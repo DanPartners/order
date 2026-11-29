@@ -72,10 +72,11 @@ describe("public API client", () => {
 
   it("loads the menu with options and the shop's add-ons, and without them from a shop server that knows neither", async () => {
     const shop = { name: "Golden Dragon", theme: null };
-    const modern = fake({ data: { shop, menu: { categories: [], items: [{ id: "item-81", options: [] }] }, addons: [{ id: "bag" }] } });
+    const modern = fake({ data: { shop, catalog: { categories: [], items: [{ id: "item-81", options: [] }] }, addons: [{ id: "bag" }] } });
     const loaded = await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
     expect(loaded.menu.addons).toEqual([{ id: "bag" }]);
     expect(String(modern.seen[0].init.body)).toContain("options { id");
+    expect(String(modern.seen[0].init.body)).toContain("catalog {");
     expect(orderFields()).toContain("addons {");
 
     // An older shop server refuses the fields it does not know: asked again without them.
@@ -83,7 +84,7 @@ describe("public API client", () => {
     const older = (_input: RequestInfo | URL, init?: RequestInit) => {
       const { query } = JSON.parse(String(init?.body)) as { query: string };
       seen.push(query);
-      const body = /\b(options|addons)\b/.test(query) ? { data: null, errors: [{ message: 'Unknown field "addons" on type "Query".' }] } : { data: { shop, menu: { categories: [], items: [{ id: "item-81" }] } } };
+      const body = /\b(options|addons)\b/.test(query) ? { data: null, errors: [{ message: 'Unknown field "addons" on type "Query".' }] } : { data: { shop, catalog: { categories: [], items: [{ id: "item-81" }] } } };
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const plain = await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });

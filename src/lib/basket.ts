@@ -82,7 +82,7 @@ function choicesFor(item: MenuItem, ids: string[]): OptionChoice[] | null {
  * changed its options since): the shop would refuse it.
  */
 export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = []): BasketLine[] {
-  const forDish = shopAddons.filter((addon) => addon.scope === "dish");
+  const forDish = shopAddons.filter((addon) => addon.scope === "item");
   return basket.flatMap((entry) => {
     const item = items.find((candidate) => candidate.number === entry.number);
     if (!item || item.soldOut || entry.qty < 1) return [];

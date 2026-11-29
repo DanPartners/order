@@ -118,10 +118,10 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
 
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu }> {
   const ask = (withOptions: boolean) =>
-    call<{ shop: Shop; menu: Omit<Menu, "addons">; addons?: Menu["addons"] }>(
+    call<{ shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"] }>(
       `query Shop {
       shop { ${SHOP_FIELDS} }
-      menu {
+      catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withOptions ? " options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens } }" : ""} }
       }${withOptions ? "\n      addons { id nameEn nameZh scope kind value auto required }" : ""}
@@ -139,7 +139,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     data = await ask(false);
     priced = false;
   }
-  return { shop: { ...data.shop, theme: normalizeTheme(data.shop.theme) }, menu: { ...data.menu, addons: data.addons ?? [] } };
+  return { shop: { ...data.shop, theme: normalizeTheme(data.shop.theme) }, menu: { ...data.catalog, addons: data.addons ?? [] } };
 }
 
 /**

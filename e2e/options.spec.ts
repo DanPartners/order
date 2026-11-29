@@ -29,11 +29,11 @@ async function staff(request: APIRequestContext, query: string, variables: Recor
 }
 
 const SET_ADDONS = "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }";
-const SET_OPTIONS = "mutation($id: ID!, $p: MenuItemPatch!) { updateMenuItem(id: $id, patch: $p) { number } }";
+const SET_OPTIONS = "mutation($id: ID!, $p: ItemPatch!) { updateItem(id: $id, patch: $p) { number } }";
 
 async function riceId(request: APIRequestContext): Promise<string> {
-  const data = (await staff(request, "{ menu { items { id number } } }")) as { menu: { items: { id: string; number: number }[] } };
-  return data.menu.items.find((item) => item.number === 81)!.id;
+  const data = (await staff(request, "{ catalog { items { id number } } }")) as { catalog: { items: { id: string; number: number }[] } };
+  return data.catalog.items.find((item) => item.number === 81)!.id;
 }
 
 test("a customer chooses how a dish is taken, ticks add-ons, and pays the bill the shop worked out", async ({ page, request }) => {
@@ -53,7 +53,7 @@ test("a customer chooses how a dish is taken, ticks add-ons, and pays the bill t
       { id: "bag", nameEn: "Carrier bag", scope: "bill", kind: "fixed", value: 10 },
       { id: "web", nameEn: "Web offer", scope: "bill", kind: "percent", value: -500, auto: true, channels: "online" },
       { id: "staff", nameEn: "Staff discount", scope: "bill", kind: "percent", value: -2000, channels: "local" },
-      { id: "sauce", nameEn: "Extra sauce", scope: "dish", kind: "fixed", value: 50 },
+      { id: "sauce", nameEn: "Extra sauce", scope: "item", kind: "fixed", value: 50 },
     ],
   });
   try {

@@ -80,7 +80,7 @@ export type Addon = {
   id: string;
   nameEn: string;
   nameZh: string;
-  scope: "bill" | "dish";
+  scope: "bill" | "item";
   kind: "fixed" | "percent";
   /** Pence for a fixed amount; hundredths of a percent for a percentage (1000 is 10%). A minus takes off. */
   value: number;

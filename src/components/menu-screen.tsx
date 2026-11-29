@@ -33,7 +33,7 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
   const visible = menu.items.filter((item) => item.categoryId === current).sort((a, b) => a.number - b.number);
   const inBasket = lines(basket, menu.items, menu.addons);
   // The shop's add-ons for a dish. Where any can be ticked, every dish asks how it is taken.
-  const dishAddons = useMemo(() => menu.addons.filter((addon) => addon.scope === "dish"), [menu.addons]);
+  const dishAddons = useMemo(() => menu.addons.filter((addon) => addon.scope === "item"), [menu.addons]);
 
   // A shop that has just joined has no menu yet.
   if (menu.items.length === 0) {

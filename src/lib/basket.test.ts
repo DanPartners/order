@@ -82,7 +82,7 @@ describe("basket", () => {
   });
 
   it("adds what each choice costs to the dish, and says exactly how each line is taken", () => {
-    const sauce = addon("sauce", "dish");
+    const sauce = addon("sauce", "item");
     const found = lines([entry(25, 2, ["egg", "large"], ["sauce"]), entry(25, 1, ["regular"]), entry(81, 1)], withSizes, [sauce, addon("bag", "bill")]);
     // 8.20 + 1.50 + 0.80, and the plain one.
     expect(found.map((line) => line.unitPence)).toEqual([1050, 820, 390]);
@@ -101,7 +101,7 @@ describe("basket", () => {
   });
 
   it("leaves out a line whose choices no longer fit the dish, rather than send what the shop would refuse", () => {
-    const sauce = addon("sauce", "dish");
+    const sauce = addon("sauce", "item");
     const fits = (line: ReturnType<typeof entry>, addons: Addon[] = [sauce]) => lines([line], withSizes, addons).length === 1;
     expect(fits(entry(25, 1, ["large"]))).toBe(true);
     // A choice the dish no longer has; two sizes at once; an add-on the shop has taken away, or one for the bill.

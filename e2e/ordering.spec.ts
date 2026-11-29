@@ -96,13 +96,13 @@ test("the menu is painted in the shop's theme, set by the owner", async ({ page,
 });
 
 test("a sold-out dish cannot be added", async ({ page, request }) => {
-  await staff(request, 'mutation { updateMenuItem(id: "item-2", patch: { soldOut: true }) { id } }');
+  await staff(request, 'mutation { updateItem(id: "item-2", patch: { soldOut: true }) { id } }');
   await freshMenu(page);
   const dish = page.getByTestId("dish-2");
   await expect(dish).toContainText("Sold out");
   await expect(dish.getByRole("button", { name: /^Add/ })).toHaveCount(0);
   await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
-  await staff(request, 'mutation { updateMenuItem(id: "item-2", patch: { soldOut: false }) { id } }');
+  await staff(request, 'mutation { updateItem(id: "item-2", patch: { soldOut: false }) { id } }');
 });
 
 test("a pay-at-the-shop order is followed live until it is collected", async ({ page, request }) => {
