@@ -8,6 +8,8 @@ import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/l
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
+import { sitePath } from "@/lib/site";
+import { useSitePath } from "@/lib/use-site-path";
 import { useTable } from "@/lib/table";
 import { deliveryFeeFor, offerFor, orderingOf, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, Quote, Shop } from "@/lib/types";
@@ -21,6 +23,7 @@ export function CheckoutScreen() {
 
 function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   const { t, locale } = useI18n();
+  const path = useSitePath();
   const router = useRouter();
   const { basket } = useLocal();
   const table = useTable();
@@ -87,7 +90,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
       <div className="space-y-4">
         <h1 className="font-display text-3xl">{t("yourOrder")}</h1>
         <p className="text-ink-soft">{t("basketEmpty")}</p>
-        <Link href="/" className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
+        <Link href={path("/")} prefetch={false} className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
           {t("backToMenu")}
         </Link>
       </div>
@@ -154,7 +157,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         ...(currentQuote ? { deliveryQuote: currentQuote.token } : {}),
       });
       writeLocal({ basket: [] });
-      router.push(`/order/${placed.token}`);
+      router.push(sitePath(`/order/${placed.token}`));
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       // A dish sold out after the menu loaded: show the menu as it is now.
@@ -181,7 +184,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   return (
     <form onSubmit={send} className="space-y-8 pb-10" noValidate>
       <section>
-        <Link href="/" className="inline-flex min-h-11 items-center text-sm text-accent-ink underline">
+        <Link href={path("/")} prefetch={false} className="inline-flex min-h-11 items-center text-sm text-accent-ink underline">
           {t("backToMenu")}
         </Link>
         <h1 className="mt-2 border-b-[3px] border-ink pb-3 font-display text-3xl leading-none">{t("yourOrder")}</h1>

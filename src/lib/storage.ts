@@ -2,9 +2,11 @@
 
 import { useSyncExternalStore } from "react";
 import { parse, type Basket } from "./basket";
+import { shopKey } from "./site";
 
 /**
- * This browser's own conveniences: the language and the basket. Nothing here
+ * This browser's own conveniences: the language and the basket, kept per shop
+ * (every shop on the shared ordering host shares one browser origin). Nothing here
  * is sent anywhere except the dishes in the basket when the order is placed.
  * Storage can be missing (private mode), so every read and write is guarded.
  */
@@ -18,7 +20,7 @@ const listeners = new Set<() => void>();
 
 function read(): Local {
   try {
-    const raw = window.localStorage.getItem(KEY);
+    const raw = window.localStorage.getItem(shopKey(KEY));
     if (!raw) return EMPTY;
     const value = JSON.parse(raw) as Partial<Local>;
     return { locale: value.locale === "zh-Hant" ? "zh-Hant" : "en", basket: parse(value.basket) };
@@ -36,7 +38,7 @@ function snapshot(): Local {
 export function writeLocal(patch: Partial<Local>) {
   cache = { ...snapshot(), ...patch };
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(cache));
+    window.localStorage.setItem(shopKey(KEY), JSON.stringify(cache));
   } catch {
     // Kept in memory for this visit.
   }

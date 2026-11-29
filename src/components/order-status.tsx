@@ -7,6 +7,7 @@ import { apiBase, isToken, loadOrder, orderFields, shopName } from "@/lib/api";
 import { formatPence, formatTime, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { live, type LiveStatus } from "@/lib/live";
+import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { CardPayment } from "./card-payment";
 import { ShopFrame } from "./shop-frame";
@@ -62,6 +63,7 @@ export function OrderStatusScreen() {
  */
 function OrderStatus({ shop }: { shop: Shop }) {
   const { t, locale } = useI18n();
+  const path = useSitePath();
   const params = useParams<{ token: string }>();
   const token = String(params.token ?? "");
   const [order, setOrder] = useState<PublicOrder | null>(null);
@@ -90,7 +92,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
     return (
       <div className="space-y-4" data-testid="order-problem">
         <p className="text-lg">{t(errorKey(problem))}</p>
-        <Link href="/" className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
+        <Link href={path("/")} prefetch={false} className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
           {t("orderAgain")}
         </Link>
       </div>
@@ -222,7 +224,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
       </section>
 
       {order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled" ? (
-        <Link href="/" className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
+        <Link href={path("/")} prefetch={false} className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
           {t("orderAgain")}
         </Link>
       ) : (

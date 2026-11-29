@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { placeOf, shopKey, type Where } from "./site";
 import {
   BRAND,
   CONTRAST,
@@ -9,6 +10,8 @@ import {
   PRESET_IDS,
   PRESETS,
   THEME_BOOT_SCRIPT,
+  THEME_CACHE_KEY,
+  themeBootScript,
   TYPEFACE_IDS,
   contrast,
   ensureContrast,
@@ -148,7 +151,7 @@ describe("typefaces", () => {
 });
 
 describe("the script that paints before React loads", () => {
-  function boot(stored: string | null) {
+  function boot(stored: string | null, where: { host?: string; pathname?: string } = { host: "goldendragon.dan.partners", pathname: "/" }, script = THEME_BOOT_SCRIPT) {
     const applied: Record<string, string> = {};
     const attributes: Record<string, string> = {};
     const style = {
@@ -163,9 +166,10 @@ describe("the script that paints before React loads", () => {
         attributes[name] = value;
       },
     };
-    const run = new Function("localStorage", "document", THEME_BOOT_SCRIPT);
-    run({ getItem: () => stored }, { documentElement });
-    return { applied, scheme: style.colorScheme, typeface: attributes["data-typeface"] };
+    const read: string[] = [];
+    const run = new Function("localStorage", "document", "location", script);
+    run({ getItem: (key: string) => (read.push(key), stored) }, { documentElement }, { host: where.host, pathname: where.pathname });
+    return { applied, scheme: style.colorScheme, typeface: attributes["data-typeface"], read: read[0] };
   }
 
   it("applies a cached theme and typeface", () => {
@@ -174,6 +178,28 @@ describe("the script that paints before React loads", () => {
     expect(applied).toEqual(resolved.vars);
     expect(scheme).toBe("dark");
     expect(typeface).toBe("inter");
+  });
+
+  it("reads the copy kept for this shop, the same key applyTheme writes", () => {
+    const keyIn = (where: Where, script?: string) => boot(null, { host: where.host, pathname: where.pathname }, script).read;
+    const script = (configured?: string) => themeBootScript(configured, "order.dan.partners");
+    const cases: Where[] = [
+      { host: "order.dan.partners", pathname: "/goldendragon/checkout" },
+      { host: "Order.Dan.Partners", pathname: "/lotus" },
+      { host: "order.dan.partners", pathname: "/Bad_Name" },
+      { host: "order.dan.partners", pathname: "/" },
+      { host: "lotus.dan.partners", pathname: "/goldendragon" },
+      { host: "localhost:3001", pathname: "/" },
+      { host: "order.goldendragon.co.uk", pathname: "/x" },
+    ];
+    for (const where of cases) {
+      expect(keyIn(where, script())).toBe(shopKey(THEME_CACHE_KEY, placeOf({ ...where, configured: "", shared: "order.dan.partners" })));
+      expect(keyIn(where, script("GoldenDragon"))).toBe(shopKey(THEME_CACHE_KEY, placeOf({ ...where, configured: "goldendragon", shared: "order.dan.partners" })));
+    }
+    expect(keyIn(cases[0], script())).toBe("dan.theme:goldendragon");
+    expect(keyIn(cases[1], script())).toBe("dan.theme:lotus");
+    expect(keyIn(cases[5], script("goldendragon"))).toBe("dan.theme:goldendragon");
+    expect(keyIn({ host: "localhost:3001", pathname: "/shop" }, themeBootScript("", "localhost:3001"))).toBe("dan.theme:shop");
   });
 
   it("ignores a typeface it does not know", () => {

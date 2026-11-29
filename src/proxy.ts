@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { orderHost, SHOP_SEGMENT } from "./lib/site";
 
 /**
  * Security headers for every page, with a fresh nonce per request so that the
@@ -39,6 +40,44 @@ export function apiOrigins(configured: string | undefined, visited: { secure: bo
   }
 }
 
+/** Where the shared ordering host sends a visitor with no shop in the address. */
+export const HOME_ADDRESS = "https://dan.partners";
+
+/** A path no page has, so the app answers it with its not-found page. */
+const NOT_FOUND_PATH = "/_unknown";
+
+export type Route = { kind: "pass" } | { kind: "rewrite"; pathname: string } | { kind: "redirect"; to: string };
+
+/**
+ * What to do with a request. Only the shared ordering host (`order.dan.partners`)
+ * is special: the shop is the first path segment, and the pages are served
+ * without it (`/goldendragon/checkout` is the page `/checkout`). Everywhere
+ * else, and whenever `NEXT_PUBLIC_DAN_SHOP` is set, nothing changes.
+ *
+ * - `/` with `?table=` is the website's old demo QR code: it goes to `/demo`, query kept.
+ * - `/` alone goes to the Dan website.
+ * - `_next` and anything with a dot (a file) is never a shop.
+ * - Any other first segment that is not a valid address name, or a rewrite into `_next`, is not found.
+ */
+export function routeFor(
+  host: string | null,
+  pathname: string,
+  search: string,
+  shared: string = orderHost(),
+  configuredShop: string | undefined = process.env.NEXT_PUBLIC_DAN_SHOP,
+): Route {
+  if (configuredShop?.trim() || !host || host !== shared) return { kind: "pass" };
+  if (pathname === "/") {
+    return new URLSearchParams(search).has("table") ? { kind: "redirect", to: `/demo${search}` } : { kind: "redirect", to: HOME_ADDRESS };
+  }
+  const [, segment = "", ...rest] = pathname.split("/");
+  if (segment === "_next" || segment.includes(".")) return { kind: "pass" };
+  if (!SHOP_SEGMENT.test(segment)) return { kind: "rewrite", pathname: NOT_FOUND_PATH };
+  const inside = `/${rest.join("/")}`;
+  if (inside.split("/")[1] === "_next") return { kind: "rewrite", pathname: NOT_FOUND_PATH };
+  return { kind: "rewrite", pathname: inside };
+}
+
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const dev = process.env.NODE_ENV === "development";
@@ -63,7 +102,18 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", policy);
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  const action = routeFor(visited.host, request.nextUrl.pathname, request.nextUrl.search);
+  let response: NextResponse;
+  if (action.kind === "redirect") {
+    // Relative, so it stays on the address the visitor used; the Dan website is absolute.
+    response = NextResponse.redirect(action.to.startsWith("/") ? new URL(action.to, request.nextUrl) : action.to, 307);
+  } else if (action.kind === "rewrite") {
+    const target = request.nextUrl.clone();
+    target.pathname = action.pathname;
+    response = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
+  } else {
+    response = NextResponse.next({ request: { headers: requestHeaders } });
+  }
   response.headers.set("Content-Security-Policy", policy);
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Content-Type-Options", "nosniff");

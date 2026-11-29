@@ -1,5 +1,6 @@
 // Shared with the dashboard (DanPartners/dashboard src/lib/theme.ts). Keep the two files identical,
 // so a shop looks the same to its staff and its customers. A test checks the default theme values.
+import { SHOP_HOST, SHOP_SEGMENT, orderHost } from "./site";
 
 /**
  * Themes for the counter.
@@ -255,8 +256,10 @@ export function resolveTheme(input: ThemeSpec): ResolvedTheme {
 }
 
 /**
- * The last resolved theme is cached under this key so the page can paint in it
- * before React loads. The cache is only ever a copy; `dan.v1` is the truth.
+ * The last resolved theme is cached under this key, followed by `:` and the
+ * shop, so the page can paint in it before React loads. Every shop on the
+ * shared ordering host shares one browser origin, so each keeps its own copy
+ * (`shopKey`). The cache is only ever a copy; `dan.v1` is the truth.
  */
 export const THEME_CACHE_KEY = "dan.theme";
 
@@ -268,9 +271,21 @@ export function serializeResolved(resolved: ResolvedTheme, typeface: TypefaceId 
  * Runs in <head> before first paint. It trusts nothing in storage: a property
  * is applied only if its name is a `--dan-` token and its value is a hex colour,
  * and a typeface only if it is one of the known ids.
+ *
+ * It works out the shop from the address exactly as `placeOf` does (the shop
+ * in the path on the shared ordering host, else `NEXT_PUBLIC_DAN_SHOP` or the
+ * host name), so it reads the copy `applyTheme` kept for this shop. It reads
+ * the global `location`.
  */
-export const THEME_BOOT_SCRIPT = `(function(){try{var c=JSON.parse(localStorage.getItem(${JSON.stringify(
-  THEME_CACHE_KEY,
-)})||"null");if(!c||typeof c.vars!=="object"||!c.vars)return;var s=document.documentElement.style;for(var k in c.vars){var v=c.vars[k];if(/^--dan-[a-z-]+$/.test(k)&&typeof v==="string"&&/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v))s.setProperty(k,v)}if(c.scheme==="dark"||c.scheme==="light")s.colorScheme=c.scheme;if(${JSON.stringify(
-  TYPEFACE_IDS,
-)}.indexOf(c.typeface)>=0)document.documentElement.setAttribute("data-typeface",c.typeface)}catch(e){}})()`;
+export function themeBootScript(configuredShop: string | undefined, shared: string | undefined): string {
+  const configured = (configuredShop?.trim() || "").toLowerCase();
+  return `(function(){try{var q=${JSON.stringify(configured)},h=location.host.toLowerCase(),s;if(q)s=q;else if(h===${JSON.stringify(
+    orderHost(shared),
+  )}){var m=/^\\/([^\\/]*)/.exec(location.pathname);s=m&&${SHOP_SEGMENT.toString()}.test(m[1])?m[1]:""}else s=h.replace(/:\\d{1,5}$/,"");if(!${SHOP_HOST.toString()}.test(s)||s.indexOf("..")>=0)s="";var c=JSON.parse(localStorage.getItem(${JSON.stringify(
+    THEME_CACHE_KEY + ":",
+  )}+s)||"null");if(!c||typeof c.vars!=="object"||!c.vars)return;var t=document.documentElement.style;for(var k in c.vars){var v=c.vars[k];if(/^--dan-[a-z-]+$/.test(k)&&typeof v==="string"&&/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v))t.setProperty(k,v)}if(c.scheme==="dark"||c.scheme==="light")t.colorScheme=c.scheme;if(${JSON.stringify(
+    TYPEFACE_IDS,
+  )}.indexOf(c.typeface)>=0)document.documentElement.setAttribute("data-typeface",c.typeface)}catch(e){}})()`;
+}
+
+export const THEME_BOOT_SCRIPT = themeBootScript(process.env.NEXT_PUBLIC_DAN_SHOP, process.env.NEXT_PUBLIC_DAN_ORDER_HOST);

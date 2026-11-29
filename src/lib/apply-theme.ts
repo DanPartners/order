@@ -1,3 +1,4 @@
+import { shopKey } from "./site";
 import { THEME_CACHE_KEY, resolveTheme, serializeResolved, specOf, type ThemeChoice } from "./theme";
 
 /**
@@ -13,7 +14,7 @@ export function applyTheme(choice: ThemeChoice) {
   root.dataset.typeface = choice.typeface;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved.chrome.paper);
   try {
-    window.localStorage.setItem(THEME_CACHE_KEY, serializeResolved(resolved, choice.typeface));
+    window.localStorage.setItem(shopKey(THEME_CACHE_KEY), serializeResolved(resolved, choice.typeface));
   } catch {
     // Private mode. The theme still applies for this visit.
   }

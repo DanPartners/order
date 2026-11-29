@@ -1,0 +1,135 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { shopName } from "./api";
+import { orderHost, pathShop, placeOf, prefixOf, shopKey, sitePath, withPrefix } from "./site";
+
+const shared = "order.dan.partners";
+
+describe("which shop a visit is for", () => {
+  it("is the first path segment on the shared ordering host", () => {
+    expect(placeOf({ configured: "", host: shared, pathname: "/goldendragon", shared })).toEqual({ path: true, shop: "goldendragon" });
+    expect(placeOf({ configured: "", host: shared, pathname: "/goldendragon/order/abc", shared }).shop).toBe("goldendragon");
+    expect(placeOf({ configured: "", host: "Order.Dan.Partners", pathname: "/lotus-2/checkout", shared }).shop).toBe("lotus-2");
+  });
+
+  it("compares the host with its port, case-insensitively, and defaults to order.dan.partners", () => {
+    expect(placeOf({ configured: "", host: "localhost:3001", pathname: "/shop", shared: "LOCALHOST:3001" })).toEqual({ path: true, shop: "shop" });
+    expect(placeOf({ configured: "", host: "localhost:3002", pathname: "/shop", shared: "localhost:3001" })).toEqual({ path: false, shop: "localhost" });
+    expect(orderHost(undefined)).toBe("order.dan.partners");
+    expect(orderHost("  ")).toBe("order.dan.partners");
+    expect(orderHost("Localhost:3001")).toBe("localhost:3001");
+    expect(placeOf({ configured: "", host: shared, pathname: "/shop" })).toEqual({ path: true, shop: "shop" });
+  });
+
+  it("has no shop on the shared host without a valid first segment", () => {
+    for (const pathname of ["/", "", "/Bad", "/under_score", "/-x", "/x-", "/a.b", "/_next/static/x.js", "/x y", "/%2e%2e", "//x", `/${"a".repeat(64)}`]) {
+      expect(placeOf({ configured: "", host: shared, pathname, shared })).toEqual({ path: true, shop: null });
+    }
+    expect(pathShop("/a")).toBe("a");
+    expect(pathShop("/a".repeat(1))).toBe("a");
+  });
+
+  it("is the host name on a shop's own address, with the path ignored", () => {
+    expect(placeOf({ configured: "", host: "goldendragon.dan.partners", pathname: "/checkout", shared })).toEqual({ path: false, shop: "goldendragon.dan.partners" });
+    expect(placeOf({ configured: "", host: "order.goldendragon.co.uk", pathname: "/lotus", shared })).toEqual({ path: false, shop: "order.goldendragon.co.uk" });
+    expect(placeOf({ configured: "", host: "192.168.1.20:8080", pathname: "/", shared }).shop).toBe("192.168.1.20");
+  });
+
+  it("is NEXT_PUBLIC_DAN_SHOP when that is set, even on the shared host, with no prefix", () => {
+    expect(placeOf({ configured: "GoldenDragon", host: shared, pathname: "/lotus/checkout", shared })).toEqual({ path: false, shop: "goldendragon" });
+    expect(placeOf({ configured: "goldendragon", host: "localhost:3001", pathname: "/", shared })).toEqual({ path: false, shop: "goldendragon" });
+    expect(placeOf({ configured: "a b", host: "localhost", pathname: "/", shared }).shop).toBeNull();
+  });
+
+  it("reaches the cloud call by the same rule", () => {
+    expect(shopName("", shared, "/goldendragon/checkout", shared)).toBe("goldendragon");
+    expect(shopName("", shared, "/Bad", shared)).toBeNull();
+    expect(shopName("lotus", shared, "/goldendragon", shared)).toBe("lotus");
+    expect(shopName("", "lotus.dan.partners", "/goldendragon", shared)).toBe("lotus.dan.partners");
+  });
+});
+
+describe("in-site addresses", () => {
+  const path = { path: true, shop: "goldendragon" };
+  const host = { path: false, shop: "goldendragon.dan.partners" };
+
+  it("carry the shop in path mode", () => {
+    expect(prefixOf(path)).toBe("/goldendragon");
+    expect(sitePath("/", path)).toBe("/goldendragon");
+    expect(sitePath("/checkout", path)).toBe("/goldendragon/checkout");
+    expect(sitePath("/order/abc", path)).toBe("/goldendragon/order/abc");
+    expect(sitePath("/?table=3", path)).toBe("/goldendragon?table=3");
+  });
+
+  it("have no prefix in host mode, or with no shop yet", () => {
+    expect(sitePath("/", host)).toBe("/");
+    expect(sitePath("/checkout", host)).toBe("/checkout");
+    expect(sitePath("/order/abc", host)).toBe("/order/abc");
+    expect(sitePath("/checkout", { path: true, shop: null })).toBe("/checkout");
+    expect(withPrefix("", "/?table=3")).toBe("/?table=3");
+  });
+});
+
+describe("storage keys", () => {
+  it("differ for each shop", () => {
+    expect(shopKey("dan.customer.v1", { path: true, shop: "a" })).toBe("dan.customer.v1:a");
+    expect(shopKey("dan.customer.v1", { path: true, shop: "b" })).toBe("dan.customer.v1:b");
+    expect(shopKey("dan.theme", { path: false, shop: "x.dan.partners" })).toBe("dan.theme:x.dan.partners");
+  });
+});
+
+describe("one browser, two shops", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  function browser(pathname: string, local: Map<string, string>, session: Map<string, string>) {
+    const store = (map: Map<string, string>) => ({
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => void map.set(key, value),
+      removeItem: (key: string) => void map.delete(key),
+    });
+    vi.stubGlobal("window", { location: { host: shared, pathname }, localStorage: store(local), sessionStorage: store(session) });
+    vi.resetModules();
+  }
+
+  it("keeps each shop's basket and language apart", async () => {
+    const local = new Map<string, string>();
+    const session = new Map<string, string>();
+
+    browser("/goldendragon", local, session);
+    const first = await import("./storage");
+    first.writeLocal({ basket: [{ number: 7, qty: 2, options: [], addons: [] }], locale: "zh-Hant" });
+
+    browser("/lotus", local, session);
+    const second = await import("./storage");
+    expect(second.useLocal).toBeDefined();
+    second.writeLocal({ basket: [{ number: 9, qty: 1, options: [], addons: [] }] });
+    expect([...local.keys()].sort()).toEqual(["dan.customer.v1:goldendragon", "dan.customer.v1:lotus"]);
+
+    browser("/goldendragon/checkout", local, session);
+    const again = await import("./storage");
+    again.writeLocal({});
+    expect(JSON.parse(local.get("dan.customer.v1:goldendragon")!)).toMatchObject({ locale: "zh-Hant", basket: [{ number: 7, qty: 2 }] });
+    expect(JSON.parse(local.get("dan.customer.v1:lotus")!)).toMatchObject({ locale: "en", basket: [{ number: 9, qty: 1 }] });
+  });
+
+  it("keeps each shop's table apart", async () => {
+    const local = new Map<string, string>();
+    const session = new Map<string, string>();
+
+    browser("/goldendragon", local, session);
+    (await import("./table")).setTable("5");
+    browser("/lotus", local, session);
+    (await import("./table")).setTable("Patio 2");
+    expect([...session.entries()].sort()).toEqual([
+      ["dan.customer.table:goldendragon", "5"],
+      ["dan.customer.table:lotus", "Patio 2"],
+    ]);
+    // Adopting the link in one shop does not touch the other's.
+    browser("/goldendragon", local, session);
+    (await import("./table")).adoptTableFromAddress("?table=9");
+    expect(session.get("dan.customer.table:goldendragon")).toBe("9");
+    expect(session.get("dan.customer.table:lotus")).toBe("Patio 2");
+  });
+});

@@ -1,3 +1,4 @@
+import { placeOf } from "./site";
 import { normalizeTheme } from "./theme";
 import type { DeliveryQuote, Menu, OrderLineInput, PlaceOrderInput, PublicOrder, Quote, Shop } from "./types";
 
@@ -35,16 +36,18 @@ export function apiBase(configured: string | undefined = process.env.NEXT_PUBLIC
 
 /**
  * Which shop this visit is for: `NEXT_PUBLIC_DAN_SHOP` when set (local work, a
- * shop's address name), or else the address the site is visited at
- * (goldendragon.dan.partners, or one of the shop's own domains), which the
- * cloud knows. Null for anything that is not a plain host name.
+ * shop's address name); on the shared ordering host (order.dan.partners) the
+ * address name in the path (`/goldendragon`); or else the address the site is
+ * visited at (goldendragon.dan.partners, or one of the shop's own domains),
+ * which the cloud knows. Null for anything that is not a valid name. See `site.ts`.
  */
 export function shopName(
   configured: string | undefined = process.env.NEXT_PUBLIC_DAN_SHOP,
-  here: string | undefined = typeof window === "undefined" ? undefined : window.location.hostname,
+  here: string | undefined = typeof window === "undefined" ? undefined : window.location.host,
+  pathname: string | undefined = typeof window === "undefined" ? undefined : window.location.pathname,
+  shared?: string,
 ): string | null {
-  const raw = (configured?.trim() || here?.trim() || "").toLowerCase();
-  return /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(raw) && !raw.includes("..") ? raw : null;
+  return placeOf({ configured, host: here, pathname, shared }).shop;
 }
 
 /** The shop's GraphQL address on the cloud. */

@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { errorKey } from "@/lib/i18n";
+import { useSitePath } from "@/lib/use-site-path";
 import { adoptTableFromAddress, setTable, useTable } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { offerFor, orderingOf } from "@/lib/ordering";
@@ -19,6 +20,7 @@ import { Button, Notice } from "./ui";
  */
 export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => React.ReactNode }) {
   const { t, locale, setLocale } = useI18n();
+  const path = useSitePath();
   const state = useShop();
   const table = useTable();
   const offer = state.status === "ready" ? offerFor(orderingOf(state.shop), table) : null;
@@ -47,7 +49,7 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
       </a>
       <header className="chrome border-b border-rule bg-paper text-ink">
         <div className="mx-auto flex max-w-3xl items-start justify-between gap-4 px-4 py-4">
-          <Link href="/" className="min-w-0">
+          <Link href={path("/")} prefetch={false} className="min-w-0">
             {state.status === "ready" ? (
               <>
                 <p className="font-display text-3xl leading-none">{primaryName(state.shop.name, state.shop.nameZh, locale)}</p>

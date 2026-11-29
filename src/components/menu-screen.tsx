@@ -8,6 +8,7 @@ import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
 import { offerFor, orderingOf } from "@/lib/ordering";
+import { useSitePath } from "@/lib/use-site-path";
 import { useTable } from "@/lib/table";
 import type { Addon, Menu, MenuItem, Shop } from "@/lib/types";
 import { DishChooser } from "./dish-chooser";
@@ -19,6 +20,7 @@ export function MenuScreen() {
 
 function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
   const { t, locale } = useI18n();
+  const path = useSitePath();
   const { basket } = useLocal();
   const table = useTable();
   // Browsing stays open; adding dishes only when this visit can order
@@ -71,7 +73,8 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
           <div className="mx-auto max-w-3xl px-4 py-3">
             <Link
-              href="/checkout"
+              href={path("/checkout")}
+              prefetch={false}
               data-testid="basket-bar"
               className="flex min-h-14 items-center justify-between gap-3 bg-accent px-4 text-on-accent hover:bg-accent-deep"
             >

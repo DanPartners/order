@@ -2,7 +2,7 @@
 
 The site a shop's customers order from. They open the shop's link (or scan its QR code), see the bilingual menu with allergens, order for collection (or, from a table's QR code, to eat in), pay by card or at the shop, and follow their order live until it is ready.
 
-One copy of this site serves every shop, at each shop's own address (`https://<shop>.dan.partners`, or the shop's own domain). It talks to the [Dan cloud](https://github.com/DanPartners/cloud)'s one address, `https://cloud.dan.partners`, naming the shop it was opened for; that shop's own **public API** (the [Dan server](https://github.com/DanPartners/server)'s, which the cloud runs for each shop) answers (DAN-45). The counter side is the [dashboard](https://github.com/DanPartners/dashboard).
+One copy of this site serves every shop. Every shop can always be ordered from at `https://order.dan.partners/<shop>` (its address name, for example `https://order.dan.partners/goldendragon`), and also at its own address (`https://<shop>.dan.partners`, or the shop's own domain). It talks to the [Dan cloud](https://github.com/DanPartners/cloud)'s one address, `https://cloud.dan.partners`, naming the shop it was opened for; that shop's own **public API** (the [Dan server](https://github.com/DanPartners/server)'s, which the cloud runs for each shop) answers (DAN-45). The counter side is the [dashboard](https://github.com/DanPartners/dashboard).
 
 This repository is open source (MIT). It holds no secrets and needs none.
 
@@ -16,7 +16,15 @@ npm install
 NEXT_PUBLIC_DAN_CLOUD_URL=http://localhost:2290 NEXT_PUBLIC_DAN_SHOP=goldendragon npm run dev
 ```
 
-Open [http://localhost:3001](http://localhost:3001). `NEXT_PUBLIC_DAN_CLOUD_URL` is a Dan cloud (here one run locally); `NEXT_PUBLIC_DAN_SHOP` names the shop, by its address name, since `localhost` names none. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). A plain shop server works too (`NEXT_PUBLIC_DAN_CLOUD_URL=http://127.0.0.1:2284`, listing `http://localhost:3001` in its `DAN_PUBLIC_ORIGINS`); it ignores the shop's name, and has no dish photos.
+Open [http://localhost:3001](http://localhost:3001). `NEXT_PUBLIC_DAN_CLOUD_URL` is a Dan cloud (here one run locally); `NEXT_PUBLIC_DAN_SHOP` names the shop, by its address name, since `localhost` names none. When it is set, the site works as on a shop's own address: no shop in the path.
+
+To try the shared address locally, leave `NEXT_PUBLIC_DAN_SHOP` out and name this machine as the shared host:
+
+```bash
+NEXT_PUBLIC_DAN_CLOUD_URL=http://localhost:2290 NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev
+```
+
+Then open `http://localhost:3001/goldendragon`. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). A plain shop server works too (`NEXT_PUBLIC_DAN_CLOUD_URL=http://127.0.0.1:2284`, listing `http://localhost:3001` in its `DAN_PUBLIC_ORIGINS`); it ignores the shop's name, and has no dish photos.
 
 ```bash
 npm test          # basket, API client, live channel, theme rules
@@ -26,7 +34,14 @@ npm run build
 
 ## Deploy
 
-**On Vercel (how shops run it, DAN-45).** One Vercel project for every shop, with `NEXT_PUBLIC_DAN_CLOUD_URL=https://cloud.dan.partners` and nothing else. Its domains are `*.dan.partners` (every shop's address) and each shop's own domain; the site names its shop by the address it is visited at, and the cloud finds the shop by it (its address name, or a domain added with `dan-cloud shop domain-add`). Ryan creates the project, and the DNS and domains are in the cloud's DEPLOY.md, step 7. Nothing is set per shop.
+**On Vercel (how shops run it, DAN-45).** One Vercel project for every shop, with `NEXT_PUBLIC_DAN_CLOUD_URL=https://cloud.dan.partners` and nothing else needed. Its domains are `order.dan.partners` (the shared ordering address), `*.dan.partners` (every shop's address) and each shop's own domain. Ryan creates the project, and the DNS and domains are in the cloud's DEPLOY.md, step 7. Nothing is set per shop.
+
+**Shop addresses.** The site finds its shop in one of two ways:
+
+- **On the shared host** (`NEXT_PUBLIC_DAN_ORDER_HOST`, default `order.dan.partners`; compared without caring about capitals, and with the port if you give one) the shop is the first part of the path, its address name: lowercase letters, digits and hyphens. The pages are `/<shop>` (menu), `/<shop>/checkout` and `/<shop>/order/<token>`. The site's proxy ([`src/proxy.ts`](src/proxy.ts)) serves them from the ordinary pages, so every link the site makes keeps the `/<shop>` part. The cloud is asked for the bare address name.
+- **On any other address** (`<shop>.dan.partners`, or a shop's own domain) the shop is the host name, as before, with nothing added to the path. The cloud knows a subdomain only when its owner has switched it on, and an own domain once it is added.
+
+On the shared host, `/` with a `table` in the link (the website's old demo QR code, `order.dan.partners/?table=5`) goes to `/demo?table=5`, keeping every part of the link. A plain `/` goes to `https://dan.partners`. A first part that is not a valid address name shows the not-found page. The cloud accepts calls from `https://order.dan.partners` for every shop.
 
 **Card payments** use Stripe Connect: the shop's API gives Dan's platform publishable key and the shop's connected account, and Stripe's card form opens on that account, so the money goes to the shop.
 
@@ -64,7 +79,7 @@ A shop's owner can give a dish **options** and the shop **add-ons** (in the dash
 
 ### Table links
 
-A QR code on a table points at the site with the table's name: `https://order.yourshop.example/?table=3`. The header then says **Eat in · Table 3**, the order is sent as eat-in for that table, and the order page reads "on its way to your table" and "served" instead of "ready to collect" and "collected". Paying at the shop becomes "pay at the counter before you leave".
+A QR code on a table points at the site with the table's name: `https://order.yourshop.example/?table=3`, or on the shared host `https://order.dan.partners/yourshop?table=3`. The header then says **Eat in · Table 3**, the order is sent as eat-in for that table, and the order page reads "on its way to your table" and "served" instead of "ready to collect" and "collected". Paying at the shop becomes "pay at the counter before you leave".
 
 - A table name is up to 10 letters (any language), numbers, spaces or hyphens: `3`, `12A`, `Patio 2`, `窗邊-1`. Anything else in the link is ignored, and the shop server checks it again.
 - The table is remembered for that browser tab only, so someone who scanned a table's code and later orders from home is not still "at table 3". The header has "Not at a table? Order for collection" to clear it.
@@ -73,8 +88,8 @@ A QR code on a table points at the site with the table's name: `https://order.yo
 
 ## How it talks to the shop
 
-- **Queries over HTTPS** to `<cloud>/graphql?shop=<this site's address>`: the shop, the menu with the shop's add-ons, what a basket comes to (`quote`), placing an order. The contract is the server's [`public.graphql`](https://github.com/DanPartners/server/blob/main/public.graphql); this side is [`src/lib/api.ts`](src/lib/api.ts).
-- **Live over a WebSocket** at `<cloud>/graphql/ws?shop=<this site's address>` (`graphql-transport-ws`): the order page subscribes to its own order and gets each change as it happens. It reconnects by itself, and the subscription always starts with the order as it is now, so nothing is missed. [`src/lib/live.ts`](src/lib/live.ts) is the same client the dashboard uses.
+- **Queries over HTTPS** to `<cloud>/graphql?shop=<this shop>` (the address name from the path on the shared host, otherwise this site's address): the shop, the menu with the shop's add-ons, what a basket comes to (`quote`), placing an order. The contract is the server's [`public.graphql`](https://github.com/DanPartners/server/blob/main/public.graphql); this side is [`src/lib/api.ts`](src/lib/api.ts).
+- **Live over a WebSocket** at `<cloud>/graphql/ws?shop=<this shop>` (`graphql-transport-ws`): the order page subscribes to its own order and gets each change as it happens. It reconnects by itself, and the subscription always starts with the order as it is now, so nothing is missed. [`src/lib/live.ts`](src/lib/live.ts) is the same client the dashboard uses.
 - **Nothing polls.** The menu is loaded once per visit. If a dish sells out in the meantime, the server refuses the order with `sold_out` and the checkout reloads the menu.
 - **Prices are the server's.** The site sends dish numbers, quantities and what was chosen. Where a shop has add-ons the totals shown are the server's own (`quote`); otherwise they are added up here for the customer's convenience. Either way the server prices the order itself when it is placed.
 
@@ -84,16 +99,16 @@ Card payment shows only when the shop has set up its own Stripe keys on its serv
 
 ## Theme
 
-The shop's theme (colours and typeface) comes from its server and is set by the owner in the dashboard. Every component paints with the same colour roles as the dashboard (`bg-paper`, `text-ink`, `text-accent-ink`, `bg-accent`, …), and [`src/lib/theme.ts`](src/lib/theme.ts) is the dashboard's file, unchanged, so a shop looks the same to its staff and its customers, and text stays readable whatever colours the owner picks. The header is the theme's "chrome" surface, so the Seal theme puts it on vermilion. Stripe's card form gets the same colours. The last theme is remembered on the phone and painted before the page loads.
+The shop's theme (colours and typeface) comes from its server and is set by the owner in the dashboard. Every component paints with the same colour roles as the dashboard (`bg-paper`, `text-ink`, `text-accent-ink`, `bg-accent`, …), and [`src/lib/theme.ts`](src/lib/theme.ts) is the dashboard's file, unchanged, so a shop looks the same to its staff and its customers, and text stays readable whatever colours the owner picks. The header is the theme's "chrome" surface, so the Seal theme puts it on vermilion. Stripe's card form gets the same colours. The last theme is remembered on the phone, for each shop on its own, and painted before the page loads.
 
 Chinese text uses the phone's own Chinese fonts. The site ships none, which keeps it light on mobile data.
 
 ## Security
 
 - **No secrets.** The only key in the browser is Stripe's publishable key, which is meant to be public.
-- **Strict Content Security Policy** with a fresh nonce on every request ([`src/proxy.ts`](src/proxy.ts)): only this site's scripts and Stripe's can run; connections go only to this site, the Dan cloud and Stripe; only Stripe may be framed; nobody may frame this site.
+- **Strict Content Security Policy** with a fresh nonce on every request ([`src/proxy.ts`](src/proxy.ts)): only this site's scripts and Stripe's can run; connections go only to this site, the Dan cloud (its address and live channel, whichever shop is in the path) and Stripe; only Stripe may be framed; nobody may frame this site.
 - **No referrer** is ever sent, so an order's private link cannot leak to another site. Order pages are kept out of search engines.
-- **No cookies, no tracking, no analytics.** The phone keeps only the language and the basket.
+- **No cookies, no tracking, no analytics.** The phone keeps only the language and the basket, the table and the last theme, each kept for its own shop, because every shop on the shared host shares one browser address. One shop never sees another's basket.
 - The shop's API does the rest: it refuses any site but the shop's own (its dan.partners address and its own domains), limits orders per address and phone, and never shows one customer another's order. See the server's README.
 
 ## Tests

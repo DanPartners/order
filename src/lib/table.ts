@@ -1,12 +1,14 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { shopKey } from "./site";
 
 /**
  * The table a customer is sitting at, from the QR link on it (`?table=3`).
  *
  * Kept for this browser tab only (sessionStorage), so someone who scanned a
- * table's code and later orders from home is not still "at table 3". The
+ * table's code and later orders from home is not still "at table 3". Kept per
+ * shop, as one browser origin serves every shop. The
  * shop server checks the name again; this only avoids showing a bad one.
  */
 const KEY = "dan.customer.table";
@@ -23,7 +25,7 @@ export function tableName(value: string | null | undefined): string | null {
 function read(): string | null {
   if (cache !== undefined) return cache;
   try {
-    cache = tableName(window.sessionStorage.getItem(KEY));
+    cache = tableName(window.sessionStorage.getItem(shopKey(KEY)));
   } catch {
     cache = null;
   }
@@ -33,8 +35,8 @@ function read(): string | null {
 export function setTable(value: string | null) {
   cache = tableName(value);
   try {
-    if (cache) window.sessionStorage.setItem(KEY, cache);
-    else window.sessionStorage.removeItem(KEY);
+    if (cache) window.sessionStorage.setItem(shopKey(KEY), cache);
+    else window.sessionStorage.removeItem(shopKey(KEY));
   } catch {
     // Kept in memory for this visit.
   }
