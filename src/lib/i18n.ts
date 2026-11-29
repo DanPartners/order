@@ -1,11 +1,13 @@
 "use client";
 
 import { useLocal, writeLocal, type Locale } from "./storage";
+import { useWords } from "./use-shop";
+import { fillWords } from "./words";
 import type { Allergen } from "./types";
 
 const en = {
-  skip: "Skip to the menu",
-  loading: "Opening the menu…",
+  skip: "Skip to the {catalog}",
+  loading: "Opening the {catalog}…",
   notConfigured: "This ordering site is not connected to a shop yet.",
   noShop: "There is no shop at this address. Check the address, or ask the shop for its ordering link.",
   unreachable: "The shop could not be reached. Check your connection, or call the shop.",
@@ -23,7 +25,7 @@ const en = {
   statusServed: "Served. Enjoy your meal!",
   payBeforeLeaving: "Pay at the counter before you leave",
   call: "Call the shop",
-  menu: "Menu",
+  menu: "{Catalog}",
   add: "Add",
   photoOf: "Photo of",
   close: "Close",
@@ -33,14 +35,15 @@ const en = {
   allergens: "Allergens",
   noAllergens: "No listed allergens",
   basketView: "View order",
-  items: "items",
+  item: "{item}",
+  items: "{items}",
   yourOrder: "Your order",
   basketEmpty: "Nothing added yet.",
-  backToMenu: "Back to the menu",
+  backToMenu: "Back to the {catalog}",
   total: "Total",
   totalNote: "The shop confirms the price when you send the order.",
   allergenCheckTitle: "Allergens in this order",
-  allergenCheckNone: "None of these dishes list an allergen. If you have an allergy, call the shop before ordering.",
+  allergenCheckNone: "None of these {items} list an allergen. If you have an allergy, call the shop before ordering.",
   allergenConfirm: "I have checked the allergens. If I have an allergy, I will call the shop before ordering.",
   yourDetails: "Your details",
   name: "Name",
@@ -63,12 +66,12 @@ const en = {
   awaitingNumber: "Number given once paid",
   stepPay: "Payment",
   stepReceived: "Received",
-  stepPreparing: "Being cooked",
+  stepPreparing: "{Preparing}",
   stepReady: "Ready to collect",
   stepCollected: "Collected",
   statusAwaiting: "Waiting for your payment.",
   statusNew: "Sent. Waiting for the shop to accept it.",
-  statusPreparing: "The kitchen is cooking your order.",
+  statusPreparing: "Your order: {preparing}.",
   statusReady: "Ready to collect.",
   statusCompleted: "Collected. Thank you!",
   statusExpired: "This order was not paid in time, so it was not sent to the shop. Nothing was charged.",
@@ -152,7 +155,8 @@ const en = {
   checking: "Checking…",
   poweredBy: "Ordering by",
   errBusy: "The shop has a lot of orders waiting. Try again in a few minutes, or call the shop.",
-  errSoldOut: "A dish in your order has just sold out. Check your order and try again.",
+  errSoldOut: "A {item} in your order has just sold out. Check your order and try again.",
+  errUnknownItem: "A {item} in your order is no longer on the {catalog}. Check your order and try again.",
   errLimited: "Too many orders from here. Wait a few minutes and try again.",
   errTooLarge: "For an order this size, please call the shop.",
   errCardUnavailable: "Card payment is not available right now. Choose to pay at the shop.",
@@ -171,7 +175,7 @@ const en = {
   allergenSesame: "Sesame",
   allergenSoya: "Soya",
   allergenSulphites: "Sulphites",
-  menuEmptyTitle: "The menu is on its way",
+  menuEmptyTitle: "The {catalog} is on its way",
   menuEmptyLede: "This shop is still setting up. Please look again soon.",
   chooseOne: "Choose one",
   chooseAny: "Choose any",
@@ -185,15 +189,15 @@ const en = {
   optionsHint: "Choose",
   priceWorking: "Working out the price…",
   priceFailed: "The price could not be worked out. Check your connection and try again.",
-  errChoice: "The menu has changed. Check your order and try again.",
+  errChoice: "The {catalog} has changed. Check your order and try again.",
   cancelChoice: "Cancel",
 } as const;
 
 export type CopyKey = keyof typeof en;
 
 const zhHant: { [K in CopyKey]: string } = {
-  skip: "跳到餐牌",
-  loading: "正在打開餐牌…",
+  skip: "跳到{catalog}",
+  loading: "正在打開{catalog}…",
   notConfigured: "這個點餐網站還未連接到店舖。",
   noShop: "這個地址沒有店舖。請檢查地址，或向店舖索取點餐連結。",
   unreachable: "未能連接店舖。請檢查網絡，或致電店舖。",
@@ -211,7 +215,7 @@ const zhHant: { [K in CopyKey]: string } = {
   statusServed: "已上菜，請慢用！",
   payBeforeLeaving: "離開前到櫃檯付款",
   call: "致電店舖",
-  menu: "餐牌",
+  menu: "{Catalog}",
   add: "加入",
   photoOf: "相片：",
   close: "關閉",
@@ -221,14 +225,15 @@ const zhHant: { [K in CopyKey]: string } = {
   allergens: "致敏原",
   noAllergens: "沒有列出致敏原",
   basketView: "查看訂單",
-  items: "件",
+  item: "{item}",
+  items: "{items}",
   yourOrder: "你的訂單",
-  basketEmpty: "還未加入菜式。",
-  backToMenu: "返回餐牌",
+  basketEmpty: "還未加入{items}。",
+  backToMenu: "返回{catalog}",
   total: "總數",
   totalNote: "送出訂單時由店舖確認價錢。",
   allergenCheckTitle: "這張訂單的致敏原",
-  allergenCheckNone: "這些菜式沒有列出致敏原。如有過敏，請在點餐前致電店舖。",
+  allergenCheckNone: "這些{items}沒有列出致敏原。如有過敏，請在點餐前致電店舖。",
   allergenConfirm: "我已查看致敏原。如有過敏，我會在點餐前致電店舖。",
   yourDetails: "你的資料",
   name: "姓名",
@@ -251,12 +256,12 @@ const zhHant: { [K in CopyKey]: string } = {
   awaitingNumber: "付款後會有號碼",
   stepPay: "付款",
   stepReceived: "已收到",
-  stepPreparing: "烹調中",
+  stepPreparing: "{Preparing}",
   stepReady: "可以取餐",
   stepCollected: "已取餐",
   statusAwaiting: "等待你付款。",
   statusNew: "已送出，等待店舖接單。",
-  statusPreparing: "廚房正在烹調你的訂單。",
+  statusPreparing: "你的訂單：{preparing}。",
   statusReady: "可以取餐。",
   statusCompleted: "已取餐，多謝！",
   statusExpired: "這張訂單未在時限內付款，所以沒有送到店舖，亦沒有收費。",
@@ -340,7 +345,8 @@ const zhHant: { [K in CopyKey]: string } = {
   checking: "查看中…",
   poweredBy: "點餐系統",
   errBusy: "店舖現在很多訂單。請幾分鐘後再試，或致電店舖。",
-  errSoldOut: "你訂單裡有菜式剛剛沽清。請檢查訂單再試。",
+  errSoldOut: "你訂單裡有{item}剛剛沽清。請檢查訂單再試。",
+  errUnknownItem: "你訂單裡有{item}已不在{catalog}內。請檢查訂單再試。",
   errLimited: "這裡送出太多訂單。請等幾分鐘再試。",
   errTooLarge: "這麼大的訂單，請致電店舖。",
   errCardUnavailable: "現在未能用卡付款。請選擇到店付款。",
@@ -359,7 +365,7 @@ const zhHant: { [K in CopyKey]: string } = {
   allergenSesame: "芝麻",
   allergenSoya: "大豆",
   allergenSulphites: "二氧化硫",
-  menuEmptyTitle: "餐牌即將推出",
+  menuEmptyTitle: "{catalog}即將推出",
   menuEmptyLede: "店舖仍在準備中，請稍後再來。",
   chooseOne: "選一項",
   chooseAny: "可選多項",
@@ -373,7 +379,7 @@ const zhHant: { [K in CopyKey]: string } = {
   optionsHint: "可選",
   priceWorking: "正在計算價錢…",
   priceFailed: "未能計算價錢。請檢查網絡後再試。",
-  errChoice: "餐牌已更改。請檢查訂單後再試。",
+  errChoice: "{catalog}已更改。請檢查訂單後再試。",
   cancelChoice: "取消",
 };
 
@@ -401,7 +407,7 @@ export function errorKey(code: string): CopyKey {
     sold_out: "errSoldOut",
     bad_options: "errChoice",
     bad_addon: "errChoice",
-    unknown_item: "errSoldOut",
+    unknown_item: "errUnknownItem",
     rate_limited: "errLimited",
     too_large_order: "errTooLarge",
     card_unavailable: "errCardUnavailable",
@@ -434,7 +440,8 @@ export function errorKey(code: string): CopyKey {
 export function useI18n() {
   const { locale } = useLocal();
   const dictionary = locale === "zh-Hant" ? zhHant : en;
-  const t = (key: CopyKey) => dictionary[key];
+  const words = useWords();
+  const t = (key: CopyKey) => fillWords(dictionary[key], words, locale);
   const setLocale = (next: Locale) => writeLocal({ locale: next });
   return { t, locale, setLocale };
 }

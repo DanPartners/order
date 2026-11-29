@@ -1,5 +1,6 @@
 import { placeOf } from "./site";
 import { normalizeTheme } from "./theme";
+import { normalizeWords, RESTAURANT_WORDS, WORDS_FIELDS, type Words } from "./words";
 import type { DeliveryQuote, Menu, OrderLineInput, PlaceOrderInput, PublicOrder, Quote, Shop } from "./types";
 
 /**
@@ -116,10 +117,16 @@ export const orderFields = () => (priced ? ORDER_PRICED : ORDER_PLAIN);
 const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments { card atShop } ordering { acceptingOrders table collection delivery deliveryFeePence deliveryMinimumPence payInPerson cashOnDelivery card bankTransfer deliveryQuoted deliveryFreeOverPence } stripePublishableKey stripeAccount`;
 const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence allergens soldOut kind includes { number qty } photo";
 
-export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu }> {
-  const ask = (withOptions: boolean) =>
-    call<{ shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"] }>(
-      `query Shop {
+/**
+ * The shop, its menu and its words, in one request. A shop server from before
+ * `words` (DAN-56) answers with an error for that field: the request is made
+ * again without it, and the shop is read as a restaurant with the allergen
+ * check on. One from before options and add-ons is asked without those too.
+ */
+export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; words: Words }> {
+  const ask = (withOptions: boolean, withWords: boolean) =>
+    call<{ shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; words?: unknown }>(
+      `query Shop {${withWords ? `\n      words { ${WORDS_FIELDS} }` : ""}
       shop { ${SHOP_FIELDS} }
       catalog {
         categories { id nameEn nameZh sort }
@@ -129,17 +136,29 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
       {},
       options,
     );
+  const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
   try {
-    data = await ask(true);
+    data = await ask(true, true);
     priced = true;
   } catch (error) {
-    // A shop server from before options and add-ons does not know those fields: the menu without them.
-    if (!(error instanceof ApiError) || error.code !== "error") throw error;
-    data = await ask(false);
-    priced = false;
+    // A shop server from before words (but with options and add-ons).
+    if (!unknownField(error)) throw error;
+    try {
+      data = await ask(true, false);
+      priced = true;
+    } catch (second) {
+      // A shop server from before options and add-ons does not know those fields: the menu without them.
+      if (!unknownField(second)) throw second;
+      data = await ask(false, false);
+      priced = false;
+    }
   }
-  return { shop: { ...data.shop, theme: normalizeTheme(data.shop.theme) }, menu: { ...data.catalog, addons: data.addons ?? [] } };
+  return {
+    shop: { ...data.shop, theme: normalizeTheme(data.shop.theme) },
+    menu: { ...data.catalog, addons: data.addons ?? [] },
+    words: data.words === undefined ? RESTAURANT_WORDS : normalizeWords(data.words),
+  };
 }
 
 /**

@@ -13,7 +13,8 @@ import { useSitePath } from "@/lib/use-site-path";
 import { useTable } from "@/lib/table";
 import { deliveryFeeFor, offerFor, orderingOf, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, Quote, Shop } from "@/lib/types";
-import { reloadShop } from "@/lib/use-shop";
+import { reloadShop, useWords } from "@/lib/use-shop";
+import { needsAllergenCheck } from "@/lib/words";
 import { ShopFrame } from "./shop-frame";
 import { Button, Field, Kicker, Notice } from "./ui";
 
@@ -23,6 +24,7 @@ export function CheckoutScreen() {
 
 function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   const { t, locale } = useI18n();
+  const askAllergens = needsAllergenCheck(useWords());
   const path = useSitePath();
   const router = useRouter();
   const { basket } = useLocal();
@@ -133,7 +135,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
     if (!name.trim()) next.name = t("needName");
     const digits = phone.replace(/\D/g, "");
     if (digits.length < 7 || digits.length > 15) next.phone = t("needPhone");
-    if (!confirmed) next.confirm = t("needConfirm");
+    if (askAllergens && !confirmed) next.confirm = t("needConfirm");
     if (way === "delivery") {
       if (!address.trim()) next.address = t("needAddress");
       if (!postcodeLooksRight(postcode)) next.postcode = t("needPostcode");
@@ -150,7 +152,8 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         lines: wanted,
         ...(billAddons.length > 0 ? { addons: billIds } : {}),
         payWith,
-        allergensConfirmed: true,
+        // Only a shop that checks allergens asks for them to be confirmed; the server requires it only then.
+        allergensConfirmed: askAllergens,
         table: way === "eat_in" ? table : null,
         fulfilment: way === "delivery" ? "delivery" : "collection",
         ...(way === "delivery" ? { address: address.trim(), postcode: postcode.trim() } : {}),
@@ -345,19 +348,21 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         </section>
       ) : null}
 
-      <section className="border border-rule bg-paper-raised p-4" data-testid="allergen-check">
-        <h2 className="font-display text-xl">{t("allergenCheckTitle")}</h2>
-        {allergens.length ? (
-          <p className="mt-2 text-lg">{allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}</p>
-        ) : (
-          <p className="mt-2 text-ink-soft">{t("allergenCheckNone")}</p>
-        )}
-        <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3">
-          <input type="checkbox" className="mt-1 size-5" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} data-testid="allergen-confirm" />
-          <span>{t("allergenConfirm")}</span>
-        </label>
-        {errors.confirm ? <p className="mt-1 text-sm text-accent-ink" role="alert">{errors.confirm}</p> : null}
-      </section>
+      {askAllergens ? (
+        <section className="border border-rule bg-paper-raised p-4" data-testid="allergen-check">
+          <h2 className="font-display text-xl">{t("allergenCheckTitle")}</h2>
+          {allergens.length ? (
+            <p className="mt-2 text-lg">{allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}</p>
+          ) : (
+            <p className="mt-2 text-ink-soft">{t("allergenCheckNone")}</p>
+          )}
+          <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3">
+            <input type="checkbox" className="mt-1 size-5" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} data-testid="allergen-confirm" />
+            <span>{t("allergenConfirm")}</span>
+          </label>
+          {errors.confirm ? <p className="mt-1 text-sm text-accent-ink" role="alert">{errors.confirm}</p> : null}
+        </section>
+      ) : null}
 
       <section className="space-y-4">
         <h2 className="font-display text-xl">{t("yourDetails")}</h2>

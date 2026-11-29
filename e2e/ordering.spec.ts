@@ -120,7 +120,7 @@ test("a pay-at-the-shop order is followed live until it is collected", async ({ 
   await page.evaluate(() => ((window as unknown as { untouched: boolean }).untouched = true));
   const orders = (await staff(request, "{ orders { id number } }")) as { orders: { id: string; number: number }[] };
   const id = orders.orders.find((order) => order.number === number)!.id;
-  for (const [next, words] of [["preparing", "cooking"], ["ready", "Ready to collect"], ["completed", "Collected"]] as const) {
+  for (const [next, words] of [["preparing", "cooked"], ["ready", "Ready to collect"], ["completed", "Collected"]] as const) {
     await staff(request, "mutation($id: ID!, $s: OrderStatus!) { updateOrder(id: $id, status: $s) { id } }", { id, s: next });
     await expect(status).toHaveAttribute("data-status", next, { timeout: 3000 });
     await expect(page.getByTestId("order-message")).toContainText(words);
@@ -143,7 +143,7 @@ test("a table's link makes an eat-in order that is brought to that table", async
   };
   const placed = orders.orders.find((order) => order.number === number)!;
   expect(placed).toMatchObject({ fulfilment: "eat_in", table: "Patio 2" });
-  for (const [next, words] of [["preparing", "cooking"], ["ready", "on its way to your table"], ["completed", "Served"]] as const) {
+  for (const [next, words] of [["preparing", "cooked"], ["ready", "on its way to your table"], ["completed", "Served"]] as const) {
     await staff(request, "mutation($id: ID!, $s: OrderStatus!) { updateOrder(id: $id, status: $s) { id } }", { id: placed.id, s: next });
     await expect(page.getByTestId("order-message")).toContainText(words, { timeout: 3000 });
   }

@@ -4,10 +4,11 @@ import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
 import type { Menu, Shop } from "./types";
+import { RESTAURANT_WORDS, type Words } from "./words";
 
 type State =
   | { status: "loading" }
-  | { status: "ready"; shop: Shop; menu: Menu }
+  | { status: "ready"; shop: Shop; menu: Menu; words: Words }
   | { status: "error"; code: string };
 
 /*
@@ -26,9 +27,9 @@ function set(next: State) {
 
 async function refresh() {
   try {
-    const { shop, menu } = await loadShop();
+    const { shop, menu, words } = await loadShop();
     applyTheme(shop.theme);
-    set({ status: "ready", shop, menu });
+    set({ status: "ready", shop, menu, words });
   } catch (error) {
     // Keep showing the last good menu if a refresh fails.
     // No shop at this address (DAN-45) is not a missing order: its own words.
@@ -47,8 +48,8 @@ export function retryShop() {
   void refresh();
 }
 
-export function useShop(): State {
-  const current = useSyncExternalStore(
+function useShopState(): State {
+  return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -56,6 +57,16 @@ export function useShop(): State {
     () => state,
     () => state,
   );
+}
+
+/** The shop's words once loaded, the restaurant's until then. Does not start the load. */
+export function useWords(): Words {
+  const current = useShopState();
+  return current.status === "ready" ? current.words : RESTAURANT_WORDS;
+}
+
+export function useShop(): State {
+  const current = useShopState();
   useEffect(() => {
     if (started) return;
     started = true;

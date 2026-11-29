@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, apiBase, call, graphqlUrl, isToken, loadOrder, loadShop, orderFields, placeOrder, quote, shopName } from "./api";
+import { RESTAURANT_WORDS } from "./words";
 
 function fake(body: unknown, status = 200) {
   const seen: { url: string; init: RequestInit }[] = [];
@@ -88,12 +89,46 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const plain = await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
-    expect(seen).toHaveLength(2);
+    // Without words, then without options and add-ons too.
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toContain("words {");
+    expect(seen[1]).not.toContain("words {");
+    expect(seen[1]).toContain("options { id");
+    expect(plain.words).toEqual(RESTAURANT_WORDS);
     expect(plain.menu.addons).toEqual([]);
     expect(plain.menu.items[0].id).toBe("item-81");
     // Orders are then asked for as that server knows them.
     expect(orderFields()).not.toContain("addons {");
     await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
+    expect(orderFields()).toContain("addons {");
+  });
+
+  it("loads the shop's words with the shop and the catalog, in one request", async () => {
+    const shop = { name: "Paper Shop", theme: null };
+    const words = { catalogEn: "Shop", catalogZh: "商店", itemEn: "Product", itemZh: "產品", itemsEn: "Products", itemsZh: "產品", preparingEn: "Being packed", preparingZh: "包裝中", allergenCheck: false, custom: false };
+    const { fetchImpl, seen } = fake({ data: { words, shop, catalog: { categories: [], items: [] }, addons: [] } });
+    const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "paper" });
+    expect(seen).toHaveLength(1);
+    expect(String(seen[0].init.body)).toContain("words { catalogEn");
+    expect(loaded.words).toEqual(words);
+  });
+
+  it("reads a shop server that does not know words as a restaurant with the allergen check on, and still loads the shop", async () => {
+    const shop = { name: "Golden Dragon", theme: null };
+    const seen: string[] = [];
+    const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      seen.push(query);
+      const body = query.includes("words {")
+        ? { data: null, errors: [{ message: 'Cannot query field "words" on type "Query".' }] }
+        : { data: { shop, catalog: { categories: [], items: [] }, addons: [{ id: "bag" }] } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+    };
+    const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
+    expect(seen).toHaveLength(2);
+    expect(loaded.words).toEqual(RESTAURANT_WORDS);
+    expect(loaded.words.allergenCheck).toBe(true);
+    expect(loaded.menu.addons).toEqual([{ id: "bag" }]);
     expect(orderFields()).toContain("addons {");
   });
 

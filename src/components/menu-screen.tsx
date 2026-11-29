@@ -79,7 +79,7 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
               className="flex min-h-14 items-center justify-between gap-3 bg-accent px-4 text-on-accent hover:bg-accent-deep"
             >
               <span className="font-display text-lg">
-                {t("basketView")} · {count(inBasket)} {t("items")}
+                {t("basketView")} · {count(inBasket)} {t(count(inBasket) === 1 ? "item" : "items")}
               </span>
               {/* Where the shop has add-ons the bill is the shop's to work out, at the checkout: no figure here that could be wrong. */}
               {menu.addons.length === 0 ? (

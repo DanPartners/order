@@ -52,7 +52,7 @@ On the shared host, `/` with a `table` in the link (the website's old demo QR co
 | Screen | What it does |
 | --- | --- |
 | Menu | Categories, dishes in English and Chinese, prices, allergens on every dish, set meal contents. Sold-out dishes are shown but cannot be added. A dish with options (a size, extras) says so and asks how it is taken before it is added: see [Options and add-ons](#options-and-add-ons). A dish with a photo shows it beside the price; tapped, it opens large. Photos come from the Dan cloud, under the shop (`/shops/<shop>/images/...`, DAN-45); none is shown if it cannot load. A bar at the foot shows the basket. |
-| Checkout | The basket, editable: each line with what was chosen for it. The shop's add-ons for the bill, and the total. Every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). Name, phone, a note. Pay by card or at the shop. |
+| Checkout | The basket, editable: each line with what was chosen for it. The shop's add-ons for the bill, and the total. Every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). A shop that has switched the allergen check off (`words.allergenCheck`) gets no such step and no box. Name, phone, a note. Pay by card or at the shop. |
 | Order | The private link. The order number, the stage (received, being cooked, ready to collect, collected), the dishes with what was chosen, the add-ons on the bill, the total, and how it is paid. For a card order, Stripe's card form until it is paid. Updates arrive live. |
 
 English or Traditional Chinese, switched in the header and remembered on the phone.
@@ -85,6 +85,10 @@ A QR code on a table points at the site with the table's name: `https://order.yo
 - The table is remembered for that browser tab only, so someone who scanned a table's code and later orders from home is not still "at table 3". The header has "Not at a table? Order for collection" to clear it.
 - Anyone can type any table name into the address. The staff see it on the docket and can check with the customer, as they would at the counter.
 - **A shop that has just joined.** With no dishes yet, the page says the menu is on its way. A shop or dish named in one language shows that name once, in either language; an address not yet filled in is left out.
+
+## The shop's own words
+
+One system serves every kind of shop, so the copy does not say "menu" or "dish" itself. The shop's `words` (the catalog's name, an item, items, what an order is going through while it is being prepared, and whether customers check allergens) are loaded with the shop and the menu in one request. Copy in [`src/lib/i18n.ts`](src/lib/i18n.ts) uses the placeholders `{catalog}`, `{item}`, `{items}` and `{preparing}` (capitalised for a capital first letter), filled by [`src/lib/words.ts`](src/lib/words.ts) in the current language. A shop server that does not know `words` yet is read as a restaurant (Menu, Dish, Dishes, Being cooked) with the allergen check on.
 
 ## How it talks to the shop
 
