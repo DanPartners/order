@@ -5,7 +5,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  * The customer site against a real Dan shop server.
  *
  * The site's API address is set when the dev server starts
- * (NEXT_PUBLIC_DAN_API_URL, see playwright.config.ts). To test the site as the
+ * (NEXT_PUBLIC_DAN_CLOUD_URL, see playwright.config.ts). To test the site as the
  * shop's machine serves it, point baseURL and DAN_E2E_PUBLIC_URL both at the
  * shop server's web front instead. The server must be set
  * up with `dan-server init --demo`, list http://localhost:3001 in

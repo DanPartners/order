@@ -14,7 +14,7 @@ export default defineConfig({
     url: "http://localhost:3001",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
-    env: { NEXT_PUBLIC_DAN_API_URL: process.env.NEXT_PUBLIC_DAN_API_URL ?? "http://127.0.0.1:2284" },
+    env: { NEXT_PUBLIC_DAN_CLOUD_URL: process.env.NEXT_PUBLIC_DAN_CLOUD_URL ?? "http://127.0.0.1:2284" },
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

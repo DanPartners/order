@@ -48,9 +48,9 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     // Dish photos come from the shop's API address (the same address, unless set apart for development).
-    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_API_URL, visited).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com`,
+    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL, visited).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com`,
     "font-src 'self'",
-    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_API_URL, visited).join(" ")} https://api.stripe.com https://*.stripe.com${dev ? " ws:" : ""}`,
+    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL, visited).join(" ")} https://api.stripe.com https://*.stripe.com${dev ? " ws:" : ""}`,
     "frame-src https://js.stripe.com https://hooks.stripe.com",
     "object-src 'none'",
     "base-uri 'none'",

@@ -13,10 +13,10 @@ npm install
 ```
 
 ```bash
-NEXT_PUBLIC_DAN_API_URL=http://localhost:2290 NEXT_PUBLIC_DAN_SHOP=goldendragon npm run dev
+NEXT_PUBLIC_DAN_CLOUD_URL=http://localhost:2290 NEXT_PUBLIC_DAN_SHOP=goldendragon npm run dev
 ```
 
-Open [http://localhost:3001](http://localhost:3001). `NEXT_PUBLIC_DAN_API_URL` is a Dan cloud (here one run locally); `NEXT_PUBLIC_DAN_SHOP` names the shop, by its address name, since `localhost` names none. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). A plain shop server works too (`NEXT_PUBLIC_DAN_API_URL=http://127.0.0.1:2284`, listing `http://localhost:3001` in its `DAN_PUBLIC_ORIGINS`); it ignores the shop's name, and has no dish photos.
+Open [http://localhost:3001](http://localhost:3001). `NEXT_PUBLIC_DAN_CLOUD_URL` is a Dan cloud (here one run locally); `NEXT_PUBLIC_DAN_SHOP` names the shop, by its address name, since `localhost` names none. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). A plain shop server works too (`NEXT_PUBLIC_DAN_CLOUD_URL=http://127.0.0.1:2284`, listing `http://localhost:3001` in its `DAN_PUBLIC_ORIGINS`); it ignores the shop's name, and has no dish photos.
 
 ```bash
 npm test          # basket, API client, live channel, theme rules
@@ -26,7 +26,7 @@ npm run build
 
 ## Deploy
 
-**On Vercel (how shops run it, DAN-45).** One Vercel project for every shop, with `NEXT_PUBLIC_DAN_API_URL=https://cloud.dan.partners` and nothing else. Its domains are `*.dan.partners` (every shop's address) and each shop's own domain; the site names its shop by the address it is visited at, and the cloud finds the shop by it (its address name, or a domain added with `dan-cloud shop domain-add`). Ryan creates the project, and the DNS and domains are in the cloud's DEPLOY.md, step 7. Nothing is set per shop.
+**On Vercel (how shops run it, DAN-45).** One Vercel project for every shop, with `NEXT_PUBLIC_DAN_CLOUD_URL=https://cloud.dan.partners` and nothing else. Its domains are `*.dan.partners` (every shop's address) and each shop's own domain; the site names its shop by the address it is visited at, and the cloud finds the shop by it (its address name, or a domain added with `dan-cloud shop domain-add`). Ryan creates the project, and the DNS and domains are in the cloud's DEPLOY.md, step 7. Nothing is set per shop.
 
 **Card payments** use Stripe Connect: the shop's API gives Dan's platform publishable key and the shop's connected account, and Stripe's card form opens on that account, so the money goes to the shop.
 

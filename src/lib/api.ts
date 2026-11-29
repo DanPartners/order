@@ -3,7 +3,7 @@ import type { DeliveryQuote, Menu, OrderLineInput, PlaceOrderInput, PublicOrder,
 
 /**
  * The shop's customer API, on the Dan cloud's one address (DAN-45):
- * `NEXT_PUBLIC_DAN_API_URL`, https://cloud.dan.partners. One copy of this site
+ * `NEXT_PUBLIC_DAN_CLOUD_URL`, https://cloud.dan.partners. One copy of this site
  * serves every shop (on Vercel); each call names the shop the site is visited
  * for (`?shop=`), and that shop's own customer API answers.
  *
@@ -22,7 +22,7 @@ export class ApiError extends Error {
 }
 
 /** The Dan cloud's address, without /graphql. Null when the site was built without it. */
-export function apiBase(configured: string | undefined = process.env.NEXT_PUBLIC_DAN_API_URL): string | null {
+export function apiBase(configured: string | undefined = process.env.NEXT_PUBLIC_DAN_CLOUD_URL): string | null {
   const raw = (configured?.trim() || "").replace(/\/+$/, "");
   if (!raw) return null;
   try {
