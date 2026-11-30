@@ -52,7 +52,7 @@ On the shared host, `/` with a `table` in the link (the website's old demo QR co
 | Screen | What it does |
 | --- | --- |
 | Menu | Categories, dishes in English and Chinese, prices, allergens on every dish, set meal contents. Sold-out dishes are shown but cannot be added. A dish with options (a size, extras) says so and asks how it is taken before it is added: see [Options and add-ons](#options-and-add-ons). A dish with a photo shows it beside the price; tapped, it opens large. Photos come from the Dan cloud, under the shop (`/shops/<shop>/images/...`, DAN-45); none is shown if it cannot load. A bar at the foot shows the basket. |
-| Checkout | The basket, editable: each line with what was chosen for it. The shop's add-ons for the bill, and the total. Every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). A shop that has switched the allergen check off (`words.allergenCheck`) gets no such step and no box. Name, phone, a note. Pay by card or at the shop. |
+| Checkout | The basket, editable: each line with what was chosen for it. The shop's add-ons for the bill, and the total. Every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). A shop that has switched the allergen check off (`words.allergenCheck`) gets no such step and no box. Allergens are one of the shop's **groups of constraints** (DAN-69); a shop can have its own beside it (Legal with 18+, say), and each group that applies to the order gets its own box here, with what in the order it is about and the shop's own sentence to tick: see [Constraints](#constraints). Name, phone, a note. Pay by card or at the shop. |
 | Order | The private link. The order number, the stage (received, being cooked, ready to collect, collected), the dishes with what was chosen, the add-ons on the bill, the total, and how it is paid. For a card order, Stripe's card form until it is paid. Updates arrive live. |
 
 English or Traditional Chinese, switched in the header and remembered on the phone.
@@ -85,6 +85,16 @@ A QR code on a table points at the site with the table's name: `https://order.yo
 - The table is remembered for that browser tab only, so someone who scanned a table's code and later orders from home is not still "at table 3". The header has "Not at a table? Order for collection" to clear it.
 - Anyone can type any table name into the address. The staff see it on the docket and can check with the customer, as they would at the counter.
 - **A shop that has just joined.** With no dishes yet, the page says the menu is on its way. A shop or dish named in one language shows that name once, in either language; an address not yet filled in is left out.
+
+## Constraints
+
+What a customer reads and confirms before ordering (DAN-69), in groups the shop sets: [`src/lib/constraints.ts`](src/lib/constraints.ts).
+
+- The shop's groups load with the shop, the menu and the words, in one request (`constraintGroups`). Each has a name, entries, the sentence the customer agrees to, `on`, and `ask`: `every_order`, or `when_tagged` (only when something in the order carries one of its entries).
+- A dish and an option choice carry entries as `group/entry` (`constraints`). What a dish carries from the shop's own groups is said on the menu, under its allergens, and on a choice before it is chosen.
+- At checkout every group that is on and applies gets one box and one tick. What applies is worked out from the order: the dishes, the dishes inside a set meal, and the choices taken. The order is not sent until each is ticked; the ids ticked go as `confirmed`, and the shop checks them again and refuses the order without them (`constraints_unconfirmed`, or `allergens_unconfirmed` for allergens). If the shop changed its groups after the page loaded, the refusal reloads them.
+- A tick is the customer's own word. Nothing here checks an age.
+- A cloud from before groups answers the first request with an error: it is asked again without them, has the allergen check alone, and is sent `allergensConfirmed` as before.
 
 ## The shop's own words
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, deliveryQuote, placeOrder, quote as askQuote } from "@/lib/api";
+import { ApiError, deliveryQuote, knowsConstraints, placeOrder, quote as askQuote } from "@/lib/api";
 import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n } from "@/lib/i18n";
@@ -13,10 +13,10 @@ import { useSitePath } from "@/lib/use-site-path";
 import { useTable } from "@/lib/table";
 import { deliveryFeeFor, offerFor, orderingOf, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, Quote, Shop } from "@/lib/types";
-import { reloadShop, useWords } from "@/lib/use-shop";
+import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { notePlaced } from "@/lib/placed";
 import { useLeaving } from "@/lib/use-leaving";
-import { needsAllergenCheck } from "@/lib/words";
+import { ALLERGENS_GROUP, applying, carriedIn, nameOf, namesIn, sentenceOf } from "@/lib/constraints";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { Figure } from "./rolling";
@@ -29,7 +29,7 @@ export function CheckoutScreen() {
 
 function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   const { t, locale } = useI18n();
-  const askAllergens = needsAllergenCheck(useWords());
+  const constraintGroups = useConstraintGroups();
   const path = useSitePath();
   const router = useRouter();
   const { basket } = useLocal();
@@ -38,6 +38,9 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   // A line taken out stays a moment, closing, so the lines under it move up and do not jump.
   const rows = useLeaving(order, (line) => line.key);
   const allergens = allergensIn(order, menu.items);
+  // The groups the customer confirms for this order (DAN-69): each one that is on, and asked on every order or carried by something in it.
+  const carriedNow = useMemo(() => carriedIn(order, menu.items), [order, menu.items]);
+  const asked = useMemo(() => applying(constraintGroups, carriedNow), [constraintGroups, carriedNow]);
   // The shop's add-ons for the whole bill. One that is not required is the customer's to tick.
   const billAddons = useMemo(() => menu.addons.filter((addon) => addon.scope === "bill"), [menu.addons]);
   const [billTicked, setBillTicked] = useState<string[] | null>(null);
@@ -66,6 +69,8 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
           const code = error instanceof ApiError ? error.code : "error";
           // The menu has changed under the order: show it as it is now.
           if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
+      // What the shop asks to be confirmed changed after the page loaded: show it as it is now.
+      if (["constraints_unconfirmed", "allergens_unconfirmed"].includes(code)) void reloadShop();
           setAnswer({ key: quoteKey, quote: null, code });
         },
       );
@@ -87,7 +92,8 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   const payWith: PayWith | null = chosenPay && payWays.includes(chosenPay) ? chosenPay : (payWays[0] ?? null);
   const [address, setAddress] = useState("");
   const [postcode, setPostcode] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  // The groups ticked, by id. A tick stays if its group goes from the order and comes back.
+  const [confirmed, setConfirmed] = useState<string[]>([]);
   /** An Uber quote, for the address it was asked for. */
   const [quote, setQuote] = useState<{ for: string; quote: DeliveryQuote } | null>(null);
   const [quoting, setQuoting] = useState(false);
@@ -143,7 +149,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
     if (!name.trim()) next.name = t("needName");
     const digits = phone.replace(/\D/g, "");
     if (digits.length < 7 || digits.length > 15) next.phone = t("needPhone");
-    if (askAllergens && !confirmed) next.confirm = t("needConfirm");
+    if (asked.some((group) => !confirmed.includes(group.id))) next.confirm = t("needConfirm");
     if (way === "delivery") {
       if (!address.trim()) next.address = t("needAddress");
       if (!postcodeLooksRight(postcode)) next.postcode = t("needPostcode");
@@ -169,8 +175,9 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         lines: wanted,
         ...(billAddons.length > 0 ? { addons: billIds } : {}),
         payWith,
-        // Only a shop that checks allergens asks for them to be confirmed; the server requires it only then.
-        allergensConfirmed: askAllergens,
+        // Every group asked was ticked, or the form would not have got here; the shop checks it again.
+        allergensConfirmed: asked.some((group) => group.id === ALLERGENS_GROUP),
+        ...(knowsConstraints() ? { confirmed: asked.map((group) => group.id) } : {}),
         table: way === "eat_in" ? table : null,
         fulfilment: way === "delivery" ? "delivery" : "collection",
         ...(way === "delivery" ? { address: address.trim(), postcode: postcode.trim() } : {}),
@@ -411,27 +418,36 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         ) : null}
       </Collapse>
 
-      {askAllergens ? (
-        <section className="mt-8 border border-rule bg-paper-raised p-4" data-testid="allergen-check">
-          <h2 className="font-display text-xl">{t("allergenCheckTitle")}</h2>
-          {allergens.length ? (
-            <p className="mt-2 text-lg">{allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}</p>
-          ) : (
-            <p className="mt-2 text-ink-soft">{t("allergenCheckNone")}</p>
-          )}
-          <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3">
-            <input type="checkbox" className="mt-1 size-5 shrink-0" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} data-testid="allergen-confirm" />
-            <span>{t("allergenConfirm")}</span>
-          </label>
-          <Collapse open={Boolean(errors.confirm)}>
-            {errors.confirm ? (
-              <p className="pt-1 text-sm text-accent-ink" role="alert">
-                {errors.confirm}
-              </p>
-            ) : null}
-          </Collapse>
-        </section>
-      ) : null}
+      {/* One box and one tick for each group asked. Allergens keep their own words; a shop's own group says its own. */}
+      {asked.map((group) => {
+        const isAllergens = group.id === ALLERGENS_GROUP;
+        const ticked = confirmed.includes(group.id);
+        const names = isAllergens ? allergens.map((allergen) => t(ALLERGEN_KEY[allergen])) : namesIn(group, carriedNow, locale);
+        const missing = Boolean(errors.confirm) && !ticked;
+        return (
+          <section key={group.id} className="mt-8 border border-rule bg-paper-raised p-4" data-testid={isAllergens ? "allergen-check" : `constraint-check-${group.id}`} data-constraint={group.id}>
+            <h2 className="font-display text-xl">{isAllergens ? t("allergenCheckTitle") : nameOf(group, locale)}</h2>
+            {names.length ? <p className="mt-2 text-lg">{names.join(" · ")}</p> : isAllergens ? <p className="mt-2 text-ink-soft">{t("allergenCheckNone")}</p> : null}
+            <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-1 size-5 shrink-0"
+                checked={ticked}
+                onChange={(event) => setConfirmed((current) => (event.target.checked ? [...current.filter((id) => id !== group.id), group.id] : current.filter((id) => id !== group.id)))}
+                data-testid={isAllergens ? "allergen-confirm" : `constraint-confirm-${group.id}`}
+              />
+              <span>{isAllergens ? t("allergenConfirm") : sentenceOf(group, locale)}</span>
+            </label>
+            <Collapse open={missing}>
+              {missing ? (
+                <p className="pt-1 text-sm text-accent-ink" role="alert">
+                  {isAllergens ? t("needConfirm") : t("needConfirmGroup")}
+                </p>
+              ) : null}
+            </Collapse>
+          </section>
+        );
+      })}
 
       <section className="mt-8 space-y-4">
         <h2 className="font-display text-xl">{t("yourDetails")}</h2>

@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
+import { carried, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import type { Addon, MenuItem } from "@/lib/types";
+import { useConstraintGroups } from "@/lib/use-shop";
 import { Button } from "./ui";
 
 /**
@@ -29,6 +31,7 @@ export function DishChooser({
   onClose: () => void;
 }) {
   const { t, locale } = useI18n();
+  const constraintGroups = useConstraintGroups();
   const dialog = useRef<HTMLDialogElement>(null);
   const [options, setOptions] = useState<string[]>(() => firstChoices(item));
   // The ones the shop ticks to begin with. A required one is not the customer's to tick.
@@ -105,6 +108,11 @@ export function DishChooser({
                         {t("allergens")}: {choice.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}
                       </span>
                     ) : null}
+                    {ownLabels(carried(choice), constraintGroups, locale).map((carriedGroup) => (
+                      <span key={carriedGroup.id} className="block text-xs tracking-wide text-accent-ink uppercase" data-testid={`choice-constraints-${choice.id}`}>
+                        {carriedGroup.name}: {carriedGroup.names.join(" · ")}
+                      </span>
+                    ))}
                   </span>
                   <span className="shrink-0 font-display">{plusPence(choice.pricePence)}</span>
                 </label>

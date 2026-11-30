@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { allergensGroup, applying, carried, carriedIn, namesIn, normalizeGroups, ownLabels, sentenceOf, type ConstraintGroup } from "./constraints";
+import type { MenuItem, OptionChoice } from "./types";
+
+const legal: ConstraintGroup = {
+  id: "g-legal",
+  nameEn: "Legal",
+  nameZh: "法律",
+  entries: [
+    { id: "e-18", nameEn: "18+", nameZh: "十八歲以上" },
+    { id: "e-knife", nameEn: "Knife", nameZh: "刀" },
+  ],
+  confirmEn: "I am 18 or over.",
+  confirmZh: "",
+  ask: "when_tagged",
+  on: true,
+};
+const terms: ConstraintGroup = { id: "g-terms", nameEn: "Terms", nameZh: "Terms", entries: [], confirmEn: "I have read the terms.", confirmZh: "", ask: "every_order", on: true };
+const item = (number: number, more: Partial<MenuItem> = {}): MenuItem => ({ id: `item-${number}`, number, categoryId: "c", nameEn: `Item ${number}`, nameZh: "", descriptionEn: "", pricePence: 100, allergens: [], soldOut: false, kind: "item", includes: [], ...more });
+const choice = (id: string, constraints: string[]): OptionChoice => ({ id, nameEn: id, nameZh: id, pricePence: 0, allergens: [], constraints });
+
+describe("what an order carries", () => {
+  it("is each item's own, a set's dishes and the choices taken, and allergens alone for an item from before", () => {
+    expect(carried({ allergens: ["soya"] })).toEqual(["allergens/soya"]);
+    const wine = item(1, { allergens: ["sulphites"], constraints: ["allergens/sulphites", "g-legal/e-18"] });
+    const bread = item(2, { allergens: ["gluten"] });
+    const set = item(3, { kind: "set", includes: [{ number: 2, qty: 1 }] });
+    const refs = carriedIn(
+      [
+        { item: wine, choices: [] },
+        { item: set, choices: [choice("gift", ["g-legal/e-knife"])] },
+      ],
+      [wine, bread, set],
+    );
+    expect(refs.sort()).toEqual(["allergens/gluten", "allergens/sulphites", "g-legal/e-18", "g-legal/e-knife"]);
+  });
+});
+
+describe("the groups a customer confirms", () => {
+  const groups = [allergensGroup(true), legal, terms];
+
+  it("are those that are on, and asked on every order or carried by something in it", () => {
+    expect(applying(groups, []).map((group) => group.id)).toEqual(["allergens", "g-terms"]);
+    expect(applying(groups, ["g-legal/e-18"]).map((group) => group.id)).toEqual(["allergens", "g-legal", "g-terms"]);
+    // Switched off, a group asks nothing; allergens asked only when carried wait for an allergen.
+    const quiet = [{ ...allergensGroup(true), ask: "when_tagged" as const }, { ...legal, on: false }];
+    expect(applying(quiet, ["g-legal/e-18"])).toEqual([]);
+    expect(applying(quiet, ["allergens/soya"]).map((group) => group.id)).toEqual(["allergens"]);
+  });
+
+  it("name what the order carries from each of the shop's own groups, in the language shown", () => {
+    const refs = ["allergens/soya", "g-legal/e-knife", "g-legal/e-18"];
+    expect(namesIn(legal, refs, "en")).toEqual(["18+", "Knife"]);
+    expect(ownLabels(refs, groups, "zh-Hant")).toEqual([{ id: "g-legal", name: "法律", names: ["十八歲以上", "刀"] }]);
+    expect(ownLabels(["allergens/soya"], groups, "en")).toEqual([]);
+    // A sentence written in one language is shown in both.
+    expect(sentenceOf(legal, "zh-Hant")).toBe("I am 18 or over.");
+  });
+
+  it("always include allergens, following the shop's allergen check where the cloud sends no groups", () => {
+    expect(normalizeGroups(undefined, false).map((group) => [group.id, group.on])).toEqual([["allergens", false]]);
+    expect(normalizeGroups([legal], true).map((group) => group.id)).toEqual(["allergens", "g-legal"]);
+    expect(normalizeGroups([{ ...allergensGroup(false) }, legal], true)[0].on).toBe(false);
+  });
+});

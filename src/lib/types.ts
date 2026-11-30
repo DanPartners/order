@@ -78,6 +78,8 @@ export type OptionChoice = {
   pricePence: number;
   /** Allergens this choice brings that the dish itself may not have. */
   allergens: Allergen[];
+  /** Everything it brings from the shop's groups of constraints (DAN-69), as `group/entry`. Missing from a cloud from before them. */
+  constraints?: string[];
 };
 
 /** A group of a dish's options: "Size", "Extras". `one`: exactly one is taken; `any`: any number. */
@@ -133,6 +135,8 @@ export type MenuItem = {
   descriptionEn: string;
   pricePence: number;
   allergens: Allergen[];
+  /** Everything it carries from the shop's groups of constraints (DAN-69), as `group/entry`: its allergens too. Missing from a cloud from before them. */
+  constraints?: string[];
   soldOut: boolean;
   kind: "item" | "set";
   includes: { number: number; qty: number }[];
@@ -188,6 +192,8 @@ export type PlaceOrderInput = {
   addons?: string[];
   payWith: PayWith;
   allergensConfirmed: boolean;
+  /** The groups of constraints the customer ticked, by id (DAN-69). Left out for a cloud from before them. */
+  confirmed?: string[];
   /** Set when ordering from a table's link: the order is brought to it. */
   table: string | null;
   /** Without a table: collection (the default) or delivery, with the address. */

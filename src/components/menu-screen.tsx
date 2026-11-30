@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { add, count, countOf, lines, MAX_QTY, plain, total } from "@/lib/basket";
+import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
 import { offerFor, orderingOf } from "@/lib/ordering";
+import { useConstraintGroups } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import { useTable } from "@/lib/table";
 import type { Addon, Menu, MenuItem, Shop } from "@/lib/types";
@@ -136,6 +138,7 @@ function BasketBar({ open, href, dishes, sum }: { open: boolean; href: string; d
 
 function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu: Menu; qty: number; canOrder: boolean; dishAddons: Addon[] }) {
   const { t, locale } = useI18n();
+  const constraintGroups = useConstraintGroups();
   const { basket } = useLocal();
   const [choosing, setChoosing] = useState(false);
   // Which control has just taken the other's place, so only that one arrives:
@@ -176,6 +179,12 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
           <p className="mt-1 text-xs tracking-wide text-ink-soft uppercase" data-testid={`allergens-${item.number}`}>
             {item.allergens.length ? `${t("allergens")}: ${item.allergens.map((a) => t(ALLERGEN_KEY[a])).join(" · ")}` : t("noAllergens")}
           </p>
+          {/* What it carries from the shop's own groups (DAN-69): an age limit, say. Said here, and confirmed at checkout. */}
+          {ownLabels(carried(item), constraintGroups, locale).map((group) => (
+            <p key={group.id} className="mt-1 text-xs tracking-wide text-accent-ink uppercase" data-testid={`constraints-${item.number}`}>
+              {group.name}: {group.names.join(" · ")}
+            </p>
+          ))}
         </div>
         {/* As wide as the count's buttons whether or not they are showing, so adding a dish never re-wraps its name. */}
         <div className="flex min-w-[7.75rem] shrink-0 flex-col items-end gap-2">

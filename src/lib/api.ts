@@ -1,3 +1,4 @@
+import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./constraints";
 import { placeOf } from "./site";
 import { normalizeTheme } from "./theme";
 import { normalizeWords, RESTAURANT_WORDS, WORDS_FIELDS, type Words } from "./words";
@@ -116,6 +117,11 @@ let priced = true;
  */
 let current = true;
 
+/** Whether the cloud knows groups of constraints (DAN-69). Found out the same way. */
+let constrained = true;
+/** Whether to send what the customer confirmed group by group: only to a cloud that knows groups. */
+export const knowsConstraints = () => constrained;
+
 /** The order fields to ask for, for queries and the live channel alike. */
 export const orderFields = () => `${priced ? ORDER_PRICED : ORDER_PLAIN}${current ? " paidPence" : ""}`;
 
@@ -134,14 +140,14 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * One from before payment per way of ordering (DAN-63) is asked first of all
  * without it: every way then takes what the shop takes at all.
  */
-export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; words: Words }> {
-  const ask = (withOptions: boolean, withWords: boolean, byWay = false) =>
-    call<{ shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; words?: unknown }>(
-      `query Shop {${withWords ? `\n      words { ${WORDS_FIELDS} }` : ""}
+export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] }> {
+  const ask = (withOptions: boolean, withWords: boolean, byWay = false, withGroups = false) =>
+    call<Loaded>(
+      `query Shop {${withWords ? `\n      words { ${WORDS_FIELDS} }` : ""}${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
       shop { ${byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS} }
       catalog {
         categories { id nameEn nameZh sort }
-        items { ${ITEM_PLAIN}${withOptions ? " options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens } }" : ""} }
+        items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withOptions ? ` options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } }` : ""} }
       }${withOptions ? "\n      addons { id nameEn nameZh scope kind value auto required }" : ""}
     }`,
       {},
@@ -149,6 +155,17 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
+  try {
+    data = await ask(true, true, true, true);
+    priced = true;
+    current = true;
+    constrained = true;
+    return shaped(data);
+  } catch (error) {
+    // A cloud from before groups of constraints: it has the allergen check alone.
+    if (!unknownField(error)) throw error;
+    constrained = false;
+  }
   try {
     data = await ask(true, true, true);
     priced = true;
@@ -178,12 +195,17 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   return shaped(data);
 }
 
-/** The answer as the site uses it: the theme and words read leniently. */
-function shaped(data: { shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; words?: unknown }): { shop: Shop; menu: Menu; words: Words } {
+type Loaded = { shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; words?: unknown; constraintGroups?: unknown };
+
+/** The answer as the site uses it: the theme, words and groups read leniently. */
+function shaped(data: Loaded): { shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] } {
+  const words = data.words === undefined ? RESTAURANT_WORDS : normalizeWords(data.words);
   return {
     shop: { ...data.shop, theme: normalizeTheme(data.shop.theme) },
     menu: { ...data.catalog, addons: data.addons ?? [] },
-    words: data.words === undefined ? RESTAURANT_WORDS : normalizeWords(data.words),
+    words,
+    // A cloud from before groups has the allergens alone, asked while its allergen check is on.
+    groups: normalizeGroups(data.constraintGroups, words.allergenCheck),
   };
 }
 

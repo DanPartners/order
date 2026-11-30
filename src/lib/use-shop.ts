@@ -3,12 +3,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
+import type { ConstraintGroup } from "./constraints";
 import type { Menu, Shop } from "./types";
 import { RESTAURANT_WORDS, type Words } from "./words";
 
 type State =
   | { status: "loading" }
-  | { status: "ready"; shop: Shop; menu: Menu; words: Words }
+  | { status: "ready"; shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] }
   | { status: "error"; code: string };
 
 /*
@@ -27,9 +28,9 @@ function set(next: State) {
 
 async function refresh() {
   try {
-    const { shop, menu, words } = await loadShop();
+    const { shop, menu, words, groups } = await loadShop();
     applyTheme(shop.theme);
-    set({ status: "ready", shop, menu, words });
+    set({ status: "ready", shop, menu, words, groups });
   } catch (error) {
     // Keep showing the last good menu if a refresh fails.
     // No shop at this address (DAN-45) is not a missing order: its own words.
@@ -63,6 +64,14 @@ function useShopState(): State {
 export function useWords(): Words {
   const current = useShopState();
   return current.status === "ready" ? current.words : RESTAURANT_WORDS;
+}
+
+const NO_GROUPS: ConstraintGroup[] = [];
+
+/** The shop's groups of constraints once loaded (DAN-69), none until then. Does not start the load. */
+export function useConstraintGroups(): ConstraintGroup[] {
+  const current = useShopState();
+  return current.status === "ready" ? current.groups : NO_GROUPS;
 }
 
 export function useShop(): State {
