@@ -30,12 +30,23 @@ export function offerFor(ordering: Ordering, table: string | null): Offer {
 
 export type PayWay = "card" | "at_shop" | "bank_transfer";
 
-/** The ways to pay for this kind of order: cash only to the shop's own driver. */
+/**
+ * The ways to pay for this kind of order. Each way of ordering has its own
+ * (DAN-63): the shop says what each takes now, and refuses anything else. A
+ * shop server from before says only what the shop takes at all, with cash
+ * only to the shop's own driver.
+ */
 export function payWaysFor(ordering: Ordering, way: Way): PayWay[] {
+  const own = ordering.payments?.[way === "eat_in" ? "table" : way];
+  const takes = own ?? {
+    card: ordering.card,
+    inPerson: way === "delivery" ? ordering.cashOnDelivery : ordering.payInPerson,
+    bankTransfer: ordering.bankTransfer,
+  };
   const ways: PayWay[] = [];
-  if (ordering.card) ways.push("card");
-  if (way === "delivery" ? ordering.cashOnDelivery : ordering.payInPerson) ways.push("at_shop");
-  if (ordering.bankTransfer) ways.push("bank_transfer");
+  if (takes.card) ways.push("card");
+  if (takes.inPerson) ways.push("at_shop");
+  if (takes.bankTransfer) ways.push("bank_transfer");
   return ways;
 }
 

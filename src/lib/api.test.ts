@@ -89,11 +89,13 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const plain = await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
-    // Without words, then without options and add-ons too.
-    expect(seen).toHaveLength(3);
-    expect(seen[0]).toContain("words {");
-    expect(seen[1]).not.toContain("words {");
-    expect(seen[1]).toContain("options { id");
+    // Without each way's payments, then without words, then without options and add-ons too.
+    expect(seen).toHaveLength(4);
+    expect(seen[0]).toContain("payments { table {");
+    expect(seen[1]).not.toContain("payments { table {");
+    expect(seen[1]).toContain("words {");
+    expect(seen[2]).not.toContain("words {");
+    expect(seen[2]).toContain("options { id");
     expect(plain.words).toEqual(RESTAURANT_WORDS);
     expect(plain.menu.addons).toEqual([]);
     expect(plain.menu.items[0].id).toBe("item-81");
@@ -125,11 +127,29 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    expect(seen).toHaveLength(2);
+    expect(seen).toHaveLength(3);
     expect(loaded.words).toEqual(RESTAURANT_WORDS);
     expect(loaded.words.allergenCheck).toBe(true);
     expect(loaded.menu.addons).toEqual([{ id: "bag" }]);
     expect(orderFields()).toContain("addons {");
+  });
+
+  it("asks a shop server from before payment per way of ordering without it, and loads the rest as before", async () => {
+    const shop = { name: "Golden Dragon", theme: null, ordering: { card: true, payInPerson: true } };
+    const seen: string[] = [];
+    const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      seen.push(query);
+      const body = query.includes("payments { table {")
+        ? { data: null, errors: [{ message: 'Unknown field "payments" on type "PublicOrdering".' }] }
+        : { data: { shop, catalog: { categories: [], items: [] }, addons: [{ id: "bag" }], words: null } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+    };
+    const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain("words {");
+    expect(loaded.shop.ordering?.payments).toBeUndefined();
+    expect(loaded.menu.addons).toEqual([{ id: "bag" }]);
   });
 
   it("passes the server's error code through", async () => {

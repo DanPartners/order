@@ -114,7 +114,11 @@ let priced = true;
 /** The order fields to ask for, for queries and the live channel alike. */
 export const orderFields = () => (priced ? ORDER_PRICED : ORDER_PLAIN);
 
+/** What one way of ordering takes as payment (DAN-63). */
+const WAY_PAY = "inPerson card bankTransfer";
 const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments { card atShop } ordering { acceptingOrders table collection delivery deliveryFeePence deliveryMinimumPence payInPerson cashOnDelivery card bankTransfer deliveryQuoted deliveryFreeOverPence } stripePublishableKey stripeAccount`;
+/** With each way of ordering's own payments (DAN-63), for a shop server that knows them. */
+const SHOP_FIELDS_BY_WAY = SHOP_FIELDS.replace("deliveryFreeOverPence }", `deliveryFreeOverPence payments { table { ${WAY_PAY} } collection { ${WAY_PAY} } delivery { ${WAY_PAY} } } }`);
 const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence allergens soldOut kind includes { number qty } photo";
 
 /**
@@ -122,12 +126,14 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * `words` (DAN-56) answers with an error for that field: the request is made
  * again without it, and the shop is read as a restaurant with the allergen
  * check on. One from before options and add-ons is asked without those too.
+ * One from before payment per way of ordering (DAN-63) is asked first of all
+ * without it: every way then takes what the shop takes at all.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; words: Words }> {
-  const ask = (withOptions: boolean, withWords: boolean) =>
+  const ask = (withOptions: boolean, withWords: boolean, byWay = false) =>
     call<{ shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; words?: unknown }>(
       `query Shop {${withWords ? `\n      words { ${WORDS_FIELDS} }` : ""}
-      shop { ${SHOP_FIELDS} }
+      shop { ${byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS} }
       catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withOptions ? " options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens } }" : ""} }
@@ -138,6 +144,14 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
+  try {
+    data = await ask(true, true, true);
+    priced = true;
+    return shaped(data);
+  } catch (error) {
+    // A shop server from before payment per way of ordering.
+    if (!unknownField(error)) throw error;
+  }
   try {
     data = await ask(true, true);
     priced = true;
@@ -154,6 +168,11 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
       priced = false;
     }
   }
+  return shaped(data);
+}
+
+/** The answer as the site uses it: the theme and words read leniently. */
+function shaped(data: { shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; words?: unknown }): { shop: Shop; menu: Menu; words: Words } {
   return {
     shop: { ...data.shop, theme: normalizeTheme(data.shop.theme) },
     menu: { ...data.catalog, addons: data.addons ?? [] },

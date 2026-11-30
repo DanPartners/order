@@ -38,6 +38,9 @@ export type Shop = {
 };
 
 /** What the owner switched on, and could work. */
+/** What one way of ordering takes as payment now (DAN-63): only payments that can be used. */
+export type WayPayments = { inPerson: boolean; card: boolean; bankTransfer: boolean };
+
 export type Ordering = {
   acceptingOrders: boolean;
   table: boolean;
@@ -53,6 +56,12 @@ export type Ordering = {
   deliveryQuoted?: boolean;
   /** Free delivery for food at or over this, when quoted. */
   deliveryFreeOverPence?: number | null;
+  /**
+   * The payments of each way of ordering (DAN-63): a table may pay
+   * afterwards while collection pays first. A shop server from before sends
+   * none: every way takes what the four switches above say.
+   */
+  payments?: { table: WayPayments; collection: WayPayments; delivery: WayPayments } | null;
 };
 
 export type Category = { id: string; nameEn: string; nameZh: string; sort: number };

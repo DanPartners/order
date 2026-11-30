@@ -41,6 +41,19 @@ describe("ways to pay", () => {
     expect(payWaysFor({ ...v01, delivery: true, cashOnDelivery: true }, "delivery")).toEqual(["card", "at_shop"]);
   });
 
+  it("are each way of ordering's own, where the shop says them (DAN-63)", () => {
+    const after = { inPerson: true, card: false, bankTransfer: false };
+    const card = { inPerson: false, card: true, bankTransfer: false };
+    const transfer = { inPerson: false, card: false, bankTransfer: true };
+    // A table pays afterwards, collection pays first, delivery by bank transfer.
+    const shop: Ordering = { ...v01, delivery: true, payments: { table: after, collection: card, delivery: transfer } };
+    expect(payWaysFor(shop, "eat_in")).toEqual(["at_shop"]);
+    expect(payWaysFor(shop, "collection")).toEqual(["card"]);
+    expect(payWaysFor(shop, "delivery")).toEqual(["bank_transfer"]);
+    // A shop server from before says nothing per way: every way takes what the shop takes.
+    expect(payWaysFor({ ...v01, payments: null }, "eat_in")).toEqual(["card", "at_shop"]);
+  });
+
   it("check postcodes as the server roughly does", () => {
     expect(postcodeLooksRight("wd17 1ab")).toBe(true);
     expect(postcodeLooksRight("M1 1AE")).toBe(true);

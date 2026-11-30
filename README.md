@@ -97,6 +97,10 @@ One system serves every kind of shop, so the copy does not say "menu" or "dish" 
 - **Nothing polls.** The menu is loaded once per visit. If a dish sells out in the meantime, the server refuses the order with `sold_out` and the checkout reloads the menu.
 - **Prices are the server's.** The site sends dish numbers, quantities and what was chosen. Where a shop has add-ons the totals shown are the server's own (`quote`); otherwise they are added up here for the customer's convenience. Either way the server prices the order itself when it is placed.
 
+## Payment per way of ordering
+
+Each way of ordering has its own payments (DAN-63): a table may pay afterwards while collection pays first. The shop says what each takes now (`shop.ordering.payments`), and the checkout offers those for the way chosen (`payWaysFor` in `src/lib/ordering.ts`); the shop refuses anything else. A way with no payment that can be used yet is not offered. A cloud from before is asked without the field, and every way then takes what the shop takes at all.
+
 ## Card payments
 
 Card payment shows only when the shop has set up its own Stripe keys on its server. The server creates each payment for its own price and hands the page a one-time `clientSecret`. Stripe's card form ([`@stripe/stripe-js`](https://github.com/stripe/stripe-js), loaded from `js.stripe.com`) takes the card details, so they go to Stripe and never to this site or the shop. Once Stripe confirms, the order joins the counter's board and the page shows its number. A card order not paid within 30 minutes expires and nothing is charged.
