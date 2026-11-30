@@ -303,6 +303,77 @@ dialog.sheet::backdrop {
     visibility 0s;
 }
 
+/* A bar fixed along the bottom (the basket, the checkout's total and send):
+   the page's last words clear it, so nothing is left underneath. */
+:root:has([data-bottom-bar]) .site-footer {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+/* The list under the sticky category tabs starts below them when it is
+   scrolled to. */
+nav.sticky + ul {
+  scroll-margin-top: 4.5rem;
+}
+
+/* The order has gone through (DAN-66): the mark lands, its tick draws itself,
+   a ring leaves it once, and the words arrive beside it. */
+.placed-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--dan-accent);
+  color: var(--dan-on-accent);
+  animation: dan-land 0.36s var(--ease-arrive) backwards;
+}
+
+.placed-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--dan-accent);
+  opacity: 0;
+  animation: dan-ring 0.7s ease-out 0.18s;
+}
+
+.placed-tick {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: dan-draw 0.34s var(--ease-travel) 0.22s backwards;
+}
+
+.placed-words {
+  animation: dan-arrive 0.28s var(--ease-arrive) 0.16s backwards;
+}
+
+@keyframes dan-land {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes dan-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes dan-ring {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
 /* A sheet over the page arrives as the page dims behind it. */
 dialog[open] {
   animation: dan-arrive 0.22s var(--ease-arrive) backwards;

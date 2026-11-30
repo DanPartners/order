@@ -35,6 +35,8 @@ export type Shop = {
   stripePublishableKey: string | null;
   /** With Stripe Connect, the shop's own Stripe account. */
   stripeAccount?: string | null;
+  /** A customer can have their bill emailed (DAN-66). Missing from an older cloud: no. */
+  emailBills?: boolean;
 };
 
 /** What the owner switched on, and could work. */
@@ -164,6 +166,8 @@ export type PublicOrder = {
   addons?: AppliedAddon[];
   totalPence: number;
   payment: { method: PayWith; status: "due" | "paid" };
+  /** What was taken, for an order paid online by card (DAN-66). Missing from an older cloud. */
+  paidPence?: number | null;
   clientSecret: string | null;
   payBy: string | null;
   /** The Uber courier bringing it, once booked. */

@@ -128,7 +128,7 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
         {state.status === "ready" ? children(state.shop, state.menu) : null}
       </main>
 
-      <footer className="border-t border-rule">
+      <footer className="site-footer border-t border-rule">
         <p className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-4 text-sm text-ink-soft">
           <DanMark size={20} />
           {t("poweredBy")} <span className="font-wordmark text-base text-ink">Dan</span>

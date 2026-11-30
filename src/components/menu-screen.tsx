@@ -50,13 +50,20 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
   return (
     <div className="pb-28">
       <h1 className="sr-only">{t("menu")}</h1>
-      <nav className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label={t("menu")}>
+      {/* The categories stay at the top while the list scrolls under them, like an app's tabs (DAN-66). */}
+      <nav className="sticky top-0 z-10 -mx-4 mb-4 flex gap-2 overflow-x-auto border-b border-rule bg-paper/95 px-4 py-2 backdrop-blur" aria-label={t("menu")}>
         {categories.map((category) => (
           <button
             key={category.id}
             type="button"
             aria-pressed={category.id === current}
-            onClick={() => setActive(category.id)}
+            onClick={(event) => {
+              setActive(category.id);
+              // The tab picked comes into view in its row; the list starts from its top.
+              event.currentTarget.scrollIntoView({ inline: "center", block: "nearest" });
+              const list = event.currentTarget.closest("nav")?.nextElementSibling;
+              if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: "start" });
+            }}
             className={`press min-h-11 shrink-0 cursor-pointer border px-3 ${category.id === current ? "border-ink bg-ink text-paper" : "border-rule text-ink-soft hover:bg-paper-deep"}`}
           >
             <span className="font-display">{primaryName(category.nameEn, category.nameZh, locale)}</span>
@@ -101,6 +108,7 @@ function BasketBar({ open, href, dishes, sum }: { open: boolean; href: string; d
     <div
       className="basket-bar fixed inset-x-0 bottom-0 z-20 border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
       data-open={open || undefined}
+      data-bottom-bar={open || undefined}
       inert={!open}
     >
       <div className="mx-auto max-w-3xl px-4 py-3">

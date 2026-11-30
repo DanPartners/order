@@ -110,15 +110,20 @@ const ORDER_PRICED = `${ORDER_PLAIN.replace("lines { number nameEn nameZh qty un
  * this site pointed at an older shop server finds out when it loads the shop.
  */
 let priced = true;
+/**
+ * Whether the cloud knows what DAN-63 and DAN-66 added: payment per way of
+ * ordering, and what an order paid online came to. Found out the same way.
+ */
+let current = true;
 
 /** The order fields to ask for, for queries and the live channel alike. */
-export const orderFields = () => (priced ? ORDER_PRICED : ORDER_PLAIN);
+export const orderFields = () => `${priced ? ORDER_PRICED : ORDER_PLAIN}${current ? " paidPence" : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
 const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments { card atShop } ordering { acceptingOrders table collection delivery deliveryFeePence deliveryMinimumPence payInPerson cashOnDelivery card bankTransfer deliveryQuoted deliveryFreeOverPence } stripePublishableKey stripeAccount`;
 /** With each way of ordering's own payments (DAN-63), for a shop server that knows them. */
-const SHOP_FIELDS_BY_WAY = SHOP_FIELDS.replace("deliveryFreeOverPence }", `deliveryFreeOverPence payments { table { ${WAY_PAY} } collection { ${WAY_PAY} } delivery { ${WAY_PAY} } } }`);
+const SHOP_FIELDS_BY_WAY = `${SHOP_FIELDS.replace("deliveryFreeOverPence }", `deliveryFreeOverPence payments { table { ${WAY_PAY} } collection { ${WAY_PAY} } delivery { ${WAY_PAY} } } }`)} emailBills`;
 const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence allergens soldOut kind includes { number qty } photo";
 
 /**
@@ -147,10 +152,12 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   try {
     data = await ask(true, true, true);
     priced = true;
+    current = true;
     return shaped(data);
   } catch (error) {
     // A shop server from before payment per way of ordering.
     if (!unknownField(error)) throw error;
+    current = false;
   }
   try {
     data = await ask(true, true);
@@ -219,6 +226,16 @@ export async function deliveryQuote(
 export async function loadOrder(token: string, options?: Options): Promise<PublicOrder> {
   const data = await call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields()} } }`, { token }, options);
   return data.order;
+}
+
+/**
+ * Emails the order's bill to this address (DAN-66), from the shop's name.
+ * The address is used for that one email and is not kept. `locale`: the
+ * page's language. Refused with `email`, `rate_limited`, `email_failed`,
+ * `email_unavailable` or `not_ready`.
+ */
+export async function emailBill(token: string, email: string, locale: string, options?: Options): Promise<void> {
+  await call<{ emailBill: boolean }>("mutation EmailBill($token: String!, $email: String!, $locale: String) { emailBill(token: $token, email: $email, locale: $locale) }", { token, email, locale }, options);
 }
 
 /** A private link's code is 32 hex characters. Anything else is not looked up. */

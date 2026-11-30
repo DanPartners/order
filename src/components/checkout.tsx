@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, deliveryQuote, placeOrder, quote as askQuote } from "@/lib/api";
 import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
@@ -14,6 +14,7 @@ import { useTable } from "@/lib/table";
 import { deliveryFeeFor, offerFor, orderingOf, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, Quote, Shop } from "@/lib/types";
 import { reloadShop, useWords } from "@/lib/use-shop";
+import { notePlaced } from "@/lib/placed";
 import { useLeaving } from "@/lib/use-leaving";
 import { needsAllergenCheck } from "@/lib/words";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -92,6 +93,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   const [quoting, setQuoting] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; phone?: string; confirm?: string; address?: string; postcode?: string; quote?: string; submit?: string }>({});
   const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
 
   if (order.length === 0) {
     return (
@@ -148,7 +150,16 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
       if (quoted && !currentQuote) next.quote = t("needQuote");
     }
     setErrors(next);
-    if (Object.keys(next).length || !way || !payWith) return;
+    if (Object.keys(next).length) {
+      // The button is always on screen now, so what is wrong may not be: bring the first of it into view.
+      window.setTimeout(() => {
+        const first = form.current?.querySelector<HTMLElement>('[role="alert"]');
+        const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        first?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+      }, 60);
+      return;
+    }
+    if (!way || !payWith) return;
     setBusy(true);
     try {
       const placed = await placeOrder({
@@ -166,6 +177,8 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         ...(currentQuote ? { deliveryQuote: currentQuote.token } : {}),
       });
       writeLocal({ basket: [] });
+      // The order page shows the moment it goes through, once, to whoever placed it.
+      notePlaced(placed.token);
       router.push(sitePath(`/order/${placed.token}`));
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
@@ -192,7 +205,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   }
   return (
     // The gaps between its parts are each part's own, so a part that opens (the delivery address, an error) brings its gap with it.
-    <form onSubmit={send} className="arrive pb-10" noValidate>
+    <form ref={form} onSubmit={send} className="arrive pb-10" noValidate>
       <section>
         <Link href={path("/")} prefetch={false} className="inline-flex min-h-11 items-center text-sm text-accent-ink underline">
           {t("backToMenu")}
@@ -446,16 +459,35 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         ) : null}
       </fieldset>
 
-      <Collapse open={Boolean(errors.submit)}>
-        {errors.submit ? (
-          <div className="pt-8">
-            <Notice tone="alert">{errors.submit}</Notice>
+      {/* The total and the way to send stay at the bottom of the screen, like an app's (DAN-66). */}
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur" data-bottom-bar data-testid="checkout-bar">
+        <div className="mx-auto max-w-3xl px-4 py-3">
+          <Collapse open={Boolean(errors.submit)}>
+            {errors.submit ? (
+              <div className="pb-3">
+                <Notice tone="alert">{errors.submit}</Notice>
+              </div>
+            ) : null}
+          </Collapse>
+          <div className="flex items-center gap-4">
+            <div className="shrink-0">
+              <p className="font-display text-[0.72rem] leading-tight tracking-[0.18em] text-ink-soft uppercase">{t("stickyTotal")}</p>
+              <p className="font-display text-2xl leading-tight">
+                <Figure value={known ? formatPence(sum) : priceFailed ? "…" : null} testId="bar-total" />
+              </p>
+            </div>
+            <Button
+              type="submit"
+              variant="accent"
+              className="min-h-14 min-w-0 flex-1"
+              disabled={busy || !known || sum > MAX_ORDER_PENCE || belowMinimum || !payWith || (quoted && !currentQuote)}
+              data-testid="send-order"
+            >
+              <Roll variant="fade">{busy ? t("sending") : payWith === "card" ? t("continueToPay") : t("send")}</Roll>
+            </Button>
           </div>
-        ) : null}
-      </Collapse>
-      <Button type="submit" variant="accent" className="mt-8 w-full" disabled={busy || !known || sum > MAX_ORDER_PENCE || belowMinimum || !payWith || (quoted && !currentQuote)} data-testid="send-order">
-        <Roll variant="fade">{busy ? t("sending") : payWith === "card" ? t("continueToPay") : t("send")}</Roll>
-      </Button>
+        </div>
+      </div>
     </form>
   );
 }

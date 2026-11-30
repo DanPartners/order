@@ -24,6 +24,19 @@ export function formatTime(iso: string, locale: string): string {
   }).format(new Date(iso));
 }
 
+/** A day and time in London, as a bill shows it: "30 Nov 2026, 18:42". */
+export function formatDateTime(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale === "zh-Hant" ? "zh-Hant-HK" : "en-GB", {
+    timeZone: "Europe/London",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso));
+}
+
 /** An amount that may take off: "£1.20", "-£2.00". */
 export function signedPence(pence: number): string {
   return pence < 0 ? `-${formatPence(-pence)}` : formatPence(pence);

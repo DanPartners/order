@@ -1,0 +1,91 @@
+import { formatDateTime, formatPence, primaryName, signedPence } from "./format";
+import type { CopyKey } from "./i18n";
+import type { PublicOrder, Shop } from "./types";
+
+/**
+ * A customer's bill (RK, 30 Nov 2026, DAN-66), as the order page shows it,
+ * as the saved image draws it and as the shop emails it. Two parts. The bill
+ * itself, always: the shop, the order, what was ordered and what it comes to.
+ * It is not proof of payment, and says so. Payment details, only for an
+ * order paid online by card through Dan; a payment in person or by bank
+ * transfer is not Dan's to vouch for, so it has no such part.
+ */
+export type BillRow = { label: string; notes: string[]; amount: string };
+
+export type BillModel = {
+  shopName: string;
+  /** The shop's address, town and phone: the lines it has. */
+  shopLines: string[];
+  title: string;
+  /** "Order #12", or just "Order" before the shop has numbered it. */
+  order: string;
+  when: string;
+  /** How it is received: "Collection", "Delivering to ...", "Eat in · Table 7". */
+  how: string;
+  cancelled: string | null;
+  rows: BillRow[];
+  totalLabel: string;
+  total: string;
+  notProof: string;
+  payment: { title: string; method: string; amountLabel: string; amount: string; refunded: string | null } | null;
+};
+
+/** Paid online by card through Dan: only then is there a payment part. */
+export function paidOnline(order: Pick<PublicOrder, "payment">): boolean {
+  return order.payment.method === "card" && order.payment.status === "paid";
+}
+
+type Words = (key: CopyKey) => string;
+
+export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city" | "phone">, order: PublicOrder, locale: string, t: Words): BillModel {
+  const name = (en: string, zh: string) => primaryName(en, zh, locale);
+  const rows: BillRow[] = order.lines.map((line) => ({
+    label: `${line.qty} × ${name(line.nameEn, line.nameZh)}`,
+    notes: [
+      ...(line.options ?? []).map((option) => name(option.nameEn, option.nameZh)),
+      ...(line.addons ?? []).map((addon) => `+ ${name(addon.nameEn, addon.nameZh)} ${signedPence(addon.amountPence)}`),
+    ],
+    // An older cloud does not say what the line comes to: the items alone.
+    amount: formatPence(line.totalPence ?? line.unitPricePence * line.qty),
+  }));
+  for (const addon of order.addons ?? []) rows.push({ label: name(addon.nameEn, addon.nameZh), notes: [], amount: signedPence(addon.amountPence) });
+  if (order.deliveryFeePence) rows.push({ label: t("deliveryFee"), notes: [], amount: formatPence(order.deliveryFeePence) });
+  const how =
+    order.fulfilment === "delivery"
+      ? `${t("deliveringTo")} ${order.address ?? ""}`.trim()
+      : order.fulfilment === "eat_in"
+        ? `${t("eatInAt")} ${order.table ?? ""}`.trim()
+        : t("wayCollection");
+  return {
+    shopName: name(shop.name, shop.nameZh),
+    shopLines: [shop.address, shop.city, shop.phone].filter((line) => line.trim() !== ""),
+    title: t("billTitle"),
+    order: order.number != null ? `${t("billOrder")} #${order.number}` : t("billOrder"),
+    when: formatDateTime(order.createdAt, locale),
+    how,
+    cancelled: order.status === "cancelled" ? t("billCancelled") : null,
+    rows,
+    totalLabel: t("total"),
+    total: formatPence(order.totalPence),
+    notProof: t("billNotProof"),
+    payment: paidOnline(order)
+      ? {
+          title: t("billPayment"),
+          method: t("billPaidCard"),
+          amountLabel: t("billAmountPaid"),
+          amount: formatPence(order.paidPence ?? order.totalPence),
+          refunded: order.refund === "refunded" ? t("billRefunded") : null,
+        }
+      : null,
+  };
+}
+
+/** The saved image's name: "golden-dragon-bill-12.png". Plain letters only, so every phone takes it. */
+export function billFileName(shopName: string, number: number | null): string {
+  const slug = shopName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return `${slug || "shop"}-bill${number != null ? `-${number}` : ""}.png`;
+}

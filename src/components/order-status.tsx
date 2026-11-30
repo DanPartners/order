@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiBase, isToken, loadOrder, orderFields, shopName } from "@/lib/api";
-import { formatPence, formatTime, primaryName, secondaryName, signedPence } from "@/lib/format";
+import { formatPence, formatTime } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { live, type LiveStatus } from "@/lib/live";
 import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder, Shop } from "@/lib/types";
+import { PLACED_KEY } from "@/lib/placed";
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { Bill } from "./bill";
 import { CardPayment } from "./card-payment";
 import { ShopFrame } from "./shop-frame";
 import { Swap } from "./swap";
@@ -70,6 +73,11 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const [order, setOrder] = useState<PublicOrder | null>(null);
   const [problem, setProblem] = useState<string | null>(isToken(token) ? null : "not_found");
   const [connection, setConnection] = useState<LiveStatus>("connecting");
+  // The moment the order goes through (DAN-66): shown once, to the person who
+  // just placed it, when it reaches the shop (at once, or when its card payment
+  // or bank transfer is confirmed while the page is open).
+  const [placed, setPlaced] = useState<"sent" | "paid" | null>(null);
+  const lastStatus = useRef<PublicOrder["status"] | null>(null);
 
   useEffect(() => {
     const base = apiBase();
@@ -81,6 +89,25 @@ function OrderStatus({ shop }: { shop: Shop }) {
       query: orderLive(),
       variables: { token },
       onData: ({ order: next }) => {
+        const was = lastStatus.current;
+        lastStatus.current = next.status;
+        const reached = next.status === "new" || next.status === "preparing";
+        let mine = false;
+        try {
+          mine = window.sessionStorage.getItem(PLACED_KEY) === token;
+        } catch {
+          // Without tab storage there is no way to know it was placed here: no celebration.
+        }
+        if (reached && ((was === null && mine) || was === "awaiting_payment")) {
+          try {
+            window.sessionStorage.removeItem(PLACED_KEY);
+          } catch {
+            // Nothing to clear.
+          }
+          setPlaced(next.payment.method === "card" ? "paid" : "sent");
+          // A short buzz where the phone has one; nothing where it does not.
+          navigator.vibrate?.(30);
+        }
         setOrder(next);
         setProblem(null);
       },
@@ -88,6 +115,13 @@ function OrderStatus({ shop }: { shop: Shop }) {
       onRefused: (code) => setProblem(code),
     });
   }, [token]);
+
+  // The moment passes by itself, and the page is the order's page again.
+  useEffect(() => {
+    if (!placed) return;
+    const timer = window.setTimeout(() => setPlaced(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [placed]);
 
   if (problem) {
     return (
@@ -107,6 +141,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const say = (key: CopyKey) => t((atTable && TABLE_LABELS[key]) || (delivering && DELIVERY_LABELS[key]) || key);
   return (
     <div className="space-y-6 pb-10" data-testid="order-status" data-status={order.status}>
+      <Collapse open={placed !== null} reveal="drop">
+        {placed ? <Placed kind={placed} /> : null}
+      </Collapse>
       <header className="border-b-[3px] border-ink pb-3">
         <Kicker>{t("orderNumber")}</Kicker>
         {/* The number is the one big figure here. It arrives once, when the shop gives it. */}
@@ -115,7 +152,8 @@ function OrderStatus({ shop }: { shop: Shop }) {
             <span key="number" className="arrive inline-block">{`#${order.number}`}</span>
           ) : (
             <span key="waiting" className="text-2xl text-ink-soft">
-              {t("awaitingNumber")}
+              {/* Unpaid, the number waits for the payment; otherwise the shop is about to give it. */}
+              {t(order.status === "awaiting_payment" ? "awaitingNumber" : "numberComing")}
             </span>
           )}
         </p>
@@ -189,56 +227,14 @@ function OrderStatus({ shop }: { shop: Shop }) {
         </div>
       ) : null}
 
-      <section>
-        <ul className="divide-y divide-rule border-y border-rule">
-          {order.lines.map((line, at) => (
-            // The same dish taken two ways is two lines: its place in the order tells them apart.
-            // Every line shares one grid: number, name, quantity, each in its own track.
-            <li key={`${line.number}-${at}`} className="grid grid-cols-[2.5rem_minmax(0,1fr)_2rem] gap-x-3 py-2.5 leading-snug" data-testid="status-line">
-              <span className="font-display tabular-nums text-accent-ink">{line.number}</span>
-              <span className="min-w-0">
-                {primaryName(line.nameEn, line.nameZh, locale)}
-                {/* The other language sits under the name, whole: it never breaks mid-word beside it. */}
-                <span className="block font-zh text-sm text-ink-soft">{secondaryName(line.nameEn, line.nameZh, locale)}</span>
-                {(line.options?.length ?? 0) > 0 ? (
-                  <span className="block text-sm text-ink-soft" data-testid="status-choices">
-                    {line.options!.map((option) => primaryName(option.nameEn, option.nameZh, locale)).join(" · ")}
-                  </span>
-                ) : null}
-                {(line.addons ?? []).map((addon) => (
-                  <span key={addon.id} className="block text-sm text-ink-soft" data-testid="status-line-addon">
-                    + {primaryName(addon.nameEn, addon.nameZh, locale)} {signedPence(addon.amountPence)}
-                  </span>
-                ))}
-              </span>
-              <span className="text-right tabular-nums">×{line.qty}</span>
-            </li>
-          ))}
-        </ul>
-        {(order.addons ?? []).map((addon) => (
-          <div key={addon.id} className="mt-2 flex items-baseline justify-between text-ink-soft" data-testid="status-addon">
-            <span>{primaryName(addon.nameEn, addon.nameZh, locale)}</span>
-            <span>{signedPence(addon.amountPence)}</span>
-          </div>
-        ))}
-        {order.deliveryFeePence ? (
-          <div className="mt-2 flex items-baseline justify-between text-ink-soft">
-            <span>{t("deliveryFee")}</span>
-            <span>{formatPence(order.deliveryFeePence)}</span>
-          </div>
-        ) : null}
-        <div className="mt-3 flex items-baseline justify-between">
-          <Kicker>{t("total")}</Kicker>
-          <span className="font-display text-2xl tabular-nums">{formatPence(order.totalPence)}</span>
-        </div>
-        <p className="mt-1 text-sm" data-testid="order-payment">
-          {order.payment.method === "at_shop"
-            ? say("payAtCollection")
-            : order.payment.status === "paid"
-              ? t(order.payment.method === "bank_transfer" ? "paidByBank" : "paidByCard")
-              : t("statusAwaiting")}
+      <Bill shop={shop} order={order} token={token} />
+
+      {/* How an order not paid online is paid: said plainly, beside the bill, never as a payment made. */}
+      {order.payment.method === "card" && order.payment.status === "paid" ? null : (
+        <p className="text-sm" data-testid="order-payment">
+          {order.payment.method === "at_shop" ? say("payAtCollection") : order.payment.status === "paid" ? t("paidByBank") : t("statusAwaiting")}
         </p>
-      </section>
+      )}
 
       {order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled" ? (
         <Link href={path("/")} prefetch={false} className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
@@ -247,6 +243,26 @@ function OrderStatus({ shop }: { shop: Shop }) {
       ) : (
         <Notice>{t("keepLink")}</Notice>
       )}
+    </div>
+  );
+}
+
+/**
+ * The order has gone through: a tick that draws itself, and the words. With
+ * reduced motion it is simply there. It says the order was sent; whether it
+ * is paid is the payment details' to say, except for a card payment just
+ * confirmed, which is what this moment is.
+ */
+function Placed({ kind }: { kind: "sent" | "paid" }) {
+  const { t } = useI18n();
+  return (
+    <div className="flex items-center gap-4 pb-2" role="status" data-testid="order-placed" data-kind={kind}>
+      <span className="placed-mark" aria-hidden>
+        <svg viewBox="0 0 48 48" width="48" height="48" fill="none">
+          <path className="placed-tick" d="M14 25l7 7 13-15" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" pathLength="1" />
+        </svg>
+      </span>
+      <span className="placed-words font-display text-3xl leading-none">{t(kind === "paid" ? "placedPaid" : "placedTitle")}</span>
     </div>
   );
 }

@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { billFileName, billModel, paidOnline } from "./bill";
+import { wrap } from "./bill-image";
+import type { PublicOrder } from "./types";
+
+const shop = { name: "Golden Dragon", nameZh: "金龍", address: "1 High St", city: "Leeds", phone: "0113 496 0000" };
+const t = (key: string) => `[${key}]`;
+
+function order(patch: Partial<PublicOrder> = {}): PublicOrder {
+  return {
+    number: 12,
+    status: "new",
+    createdAt: "2026-11-30T18:42:00Z",
+    customerName: "Alex",
+    notes: "",
+    fulfilment: "collection",
+    table: null,
+    lines: [
+      {
+        number: 81,
+        nameEn: "Egg fried rice",
+        nameZh: "蛋炒飯",
+        qty: 2,
+        unitPricePence: 550,
+        totalPence: 1100,
+        options: [{ nameEn: "Large", nameZh: "大", pricePence: 100 }],
+        addons: [],
+      },
+    ],
+    addons: [{ id: "service", nameEn: "Service", nameZh: "服務費", kind: "percent", value: 1000, amountPence: 110 }],
+    totalPence: 1210,
+    payment: { method: "at_shop", status: "due" },
+    clientSecret: null,
+    payBy: null,
+    ...patch,
+  } as PublicOrder;
+}
+
+describe("a customer's bill", () => {
+  it("says what was ordered and that it is not proof of payment", () => {
+    const bill = billModel(shop, order(), "en", t);
+    expect(bill.shopName).toBe("Golden Dragon");
+    expect(bill.shopLines).toEqual(["1 High St", "Leeds", "0113 496 0000"]);
+    expect(bill.order).toBe("[billOrder] #12");
+    // London time.
+    expect(bill.when).toBe("30 Nov 2026, 18:42");
+    expect(bill.how).toBe("[wayCollection]");
+    expect(bill.rows).toEqual([
+      { label: "2 × Egg fried rice", notes: ["Large"], amount: "£11.00" },
+      { label: "Service", notes: [], amount: "£1.10" },
+    ]);
+    expect(bill.total).toBe("£12.10");
+    expect(bill.notProof).toBe("[billNotProof]");
+    // Not paid online through Dan: no payment part.
+    expect(bill.payment).toBeNull();
+  });
+
+  it("has payment details only for an order paid online by card", () => {
+    const paid = order({ payment: { method: "card", status: "paid" }, paidPence: 1210 });
+    expect(paidOnline(paid)).toBe(true);
+    expect(billModel(shop, paid, "en", t).payment).toEqual({ title: "[billPayment]", method: "[billPaidCard]", amountLabel: "[billAmountPaid]", amount: "£12.10", refunded: null });
+    // What was taken stays, even when the bill changed afterwards.
+    expect(billModel(shop, order({ payment: { method: "card", status: "paid" }, paidPence: 1000 }), "en", t).payment?.amount).toBe("£10.00");
+    for (const payment of [
+      { method: "bank_transfer", status: "paid" },
+      { method: "at_shop", status: "paid" },
+      { method: "card", status: "due" },
+    ] as const) {
+      expect(billModel(shop, order({ payment }), "en", t).payment, JSON.stringify(payment)).toBeNull();
+    }
+    const refunded = billModel(shop, order({ status: "cancelled", refund: "refunded", payment: { method: "card", status: "paid" } }), "en", t);
+    expect(refunded.cancelled).toBe("[billCancelled]");
+    expect(refunded.payment?.refunded).toBe("[billRefunded]");
+  });
+
+  it("is in the page's language, and says where it goes", () => {
+    const zh = billModel(shop, order({ fulfilment: "eat_in", table: "7" }), "zh-Hant", t);
+    expect(zh.shopName).toBe("金龍");
+    expect(zh.rows[0]).toEqual({ label: "2 × 蛋炒飯", notes: ["大"], amount: "£11.00" });
+    expect(zh.how).toBe("[eatInAt] 7");
+    const delivery = billModel(shop, order({ fulfilment: "delivery", address: "2 Mill Lane", deliveryFeePence: 300 }), "en", t);
+    expect(delivery.how).toBe("[deliveringTo] 2 Mill Lane");
+    expect(delivery.rows.at(-1)).toEqual({ label: "[deliveryFee]", notes: [], amount: "£3.00" });
+    // Before the shop has numbered it.
+    expect(billModel(shop, order({ number: null }), "en", t).order).toBe("[billOrder]");
+  });
+
+  it("names the saved image in plain letters", () => {
+    expect(billFileName("Golden Dragon", 12)).toBe("golden-dragon-bill-12.png");
+    expect(billFileName("金龍", null)).toBe("shop-bill.png");
+    expect(billFileName("  Café & Bar!  ", 3)).toBe("caf-bar-bill-3.png");
+  });
+});
+
+describe("the image's lines", () => {
+  // Every character as wide as one unit.
+  const measure = (text: string) => text.length;
+
+  it("break at spaces, and anywhere in Chinese or one long word", () => {
+    expect(wrap(measure, "Crispy aromatic duck", 10)).toEqual(["Crispy", "aromatic", "duck"]);
+    expect(wrap(measure, "Egg fried rice", 40)).toEqual(["Egg fried rice"]);
+    expect(wrap(measure, "香酥鴨四分一", 4)).toEqual(["香酥鴨四", "分一"]);
+    expect(wrap(measure, "Supercalifragilistic", 8)).toEqual(["Supercal", "ifragili", "stic"]);
+    expect(wrap(measure, "", 8)).toEqual([""]);
+  });
+});

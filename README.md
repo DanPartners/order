@@ -97,6 +97,15 @@ One system serves every kind of shop, so the copy does not say "menu" or "dish" 
 - **Nothing polls.** The menu is loaded once per visit. If a dish sells out in the meantime, the server refuses the order with `sold_out` and the checkout reloads the menu.
 - **Prices are the server's.** The site sends dish numbers, quantities and what was chosen. Where a shop has add-ons the totals shown are the server's own (`quote`); otherwise they are added up here for the customer's convenience. Either way the server prices the order itself when it is placed.
 
+## The bill, the success moment and the bottom bar
+
+The order page shows the bill in two parts (DAN-66, `src/components/bill.tsx`, `src/lib/bill.ts`). The bill itself, always: a slip with the shop, the order's number and time, what was ordered and the total. It is not proof of payment and says so. Payment details, only for an order paid online by card through Dan. A payment in person or by bank transfer has no such part; how it is paid is said in a line beside the bill.
+
+- **Save as image**: the bill is drawn on the phone itself (`src/lib/bill-image.ts`, a canvas at three times the size, in the page's own typeface so Chinese names come out right) and saved as a PNG, through the phone's share sheet where it has one.
+- **Email it**: shown where the shop can email (`shop.emailBills`). The address typed is sent once to the cloud (`emailBill`), which sends the bill from the shop's name at `receipt@dan.partners`. It is not kept, and the field is cleared once sent.
+- **The moment an order goes through**: a tick that draws itself and "Order sent" (or "Payment received" when a card payment is confirmed), once, for whoever just placed it (`src/lib/placed.ts` leaves word in the tab's own storage). Not on later visits to the link; simply there with reduced motion.
+- **App-like layout**: at checkout the total and the Send button stay at the bottom of the screen, and sending with something missing brings the first problem into view. On the menu the category tabs stay at the top while the list scrolls. A bar fixed along the bottom marks itself (`data-bottom-bar`) so the page's footer clears it.
+
 ## Payment per way of ordering
 
 Each way of ordering has its own payments (DAN-63): a table may pay afterwards while collection pays first. The shop says what each takes now (`shop.ordering.payments`), and the checkout offers those for the way chosen (`payWaysFor` in `src/lib/ordering.ts`); the shop refuses anything else. A way with no payment that can be used yet is not offered. A cloud from before is asked without the field, and every way then takes what the shop takes at all.
