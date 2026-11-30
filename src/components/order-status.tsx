@@ -11,6 +11,7 @@ import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { CardPayment } from "./card-payment";
 import { ShopFrame } from "./shop-frame";
+import { Swap } from "./swap";
 import { Kicker, Notice } from "./ui";
 
 /** Asked when the page opens: by then the shop has loaded, so the fields are the ones its server knows. */
@@ -108,11 +109,18 @@ function OrderStatus({ shop }: { shop: Shop }) {
     <div className="space-y-6 pb-10" data-testid="order-status" data-status={order.status}>
       <header className="border-b-[3px] border-ink pb-3">
         <Kicker>{t("orderNumber")}</Kicker>
-        <p className="font-display text-5xl leading-none" data-testid="order-number">
-          {order.number != null ? `#${order.number}` : <span className="text-2xl text-ink-soft">{t("awaitingNumber")}</span>}
+        {/* The number is the one big figure here. It arrives once, when the shop gives it. */}
+        <p className="font-display text-5xl leading-none tabular-nums" data-testid="order-number">
+          {order.number != null ? (
+            <span key="number" className="arrive inline-block">{`#${order.number}`}</span>
+          ) : (
+            <span key="waiting" className="text-2xl text-ink-soft">
+              {t("awaitingNumber")}
+            </span>
+          )}
         </p>
         <p className="mt-2 text-lg" role="status" aria-live="polite" data-testid="order-message">
-          {say(STATUS_COPY[order.status])}
+          <Swap>{say(STATUS_COPY[order.status])}</Swap>
         </p>
         {atTable && order.table ? (
           <p className="mt-1 font-display tracking-[0.14em] uppercase" data-testid="order-table">
@@ -148,8 +156,15 @@ function OrderStatus({ shop }: { shop: Shop }) {
             <li
               key={entry.status}
               aria-current={index === step ? "step" : undefined}
-              className={`border-t-[3px] pt-2 text-center text-sm leading-tight ${index <= step ? "border-accent text-ink" : "border-rule text-ink-soft"}`}
+              className={`relative border-t-[3px] border-rule pt-2 text-center text-sm leading-tight transition-colors duration-200 ${index === step ? "font-medium text-ink" : index < step ? "text-ink" : "text-ink-soft"}`}
             >
+              {/* The line fills from the left as the order reaches the step; steps reached together fill one after another. */}
+              <span
+                aria-hidden
+                className="step-fill absolute inset-x-0 -top-[3px] h-[3px] bg-accent"
+                data-on={index <= step || undefined}
+                style={{ transitionDelay: index <= step ? `${index * 70}ms` : undefined }}
+              />
               {say(entry.label)}
             </li>
           ))}
@@ -178,11 +193,13 @@ function OrderStatus({ shop }: { shop: Shop }) {
         <ul className="divide-y divide-rule border-y border-rule">
           {order.lines.map((line, at) => (
             // The same dish taken two ways is two lines: its place in the order tells them apart.
-            <li key={`${line.number}-${at}`} className="flex gap-3 py-2" data-testid="status-line">
-              <span className="w-10 font-display text-accent-ink">{line.number}</span>
-              <span className="min-w-0 flex-1">
+            // Every line shares one grid: number, name, quantity, each in its own track.
+            <li key={`${line.number}-${at}`} className="grid grid-cols-[2.5rem_minmax(0,1fr)_2rem] gap-x-3 py-2.5 leading-snug" data-testid="status-line">
+              <span className="font-display tabular-nums text-accent-ink">{line.number}</span>
+              <span className="min-w-0">
                 {primaryName(line.nameEn, line.nameZh, locale)}
-                <span className="ml-2 font-zh text-sm text-ink-soft">{secondaryName(line.nameEn, line.nameZh, locale)}</span>
+                {/* The other language sits under the name, whole: it never breaks mid-word beside it. */}
+                <span className="block font-zh text-sm text-ink-soft">{secondaryName(line.nameEn, line.nameZh, locale)}</span>
                 {(line.options?.length ?? 0) > 0 ? (
                   <span className="block text-sm text-ink-soft" data-testid="status-choices">
                     {line.options!.map((option) => primaryName(option.nameEn, option.nameZh, locale)).join(" · ")}
@@ -194,7 +211,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
                   </span>
                 ))}
               </span>
-              <span>×{line.qty}</span>
+              <span className="text-right tabular-nums">×{line.qty}</span>
             </li>
           ))}
         </ul>
@@ -212,7 +229,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
         ) : null}
         <div className="mt-3 flex items-baseline justify-between">
           <Kicker>{t("total")}</Kicker>
-          <span className="font-display text-3xl">{formatPence(order.totalPence)}</span>
+          <span className="font-display text-2xl tabular-nums">{formatPence(order.totalPence)}</span>
         </div>
         <p className="mt-1 text-sm" data-testid="order-payment">
           {order.payment.method === "at_shop"

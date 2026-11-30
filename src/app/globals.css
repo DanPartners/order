@@ -232,6 +232,43 @@ dialog.sheet::backdrop {
   filter: drop-shadow(0 1px 0 var(--dan-rule));
 }
 
+/* Motion (DAN-57), after the website's demo. Two curves by job: travel and
+   resizing, and arrival from nowhere. On this site, which is used by touch,
+   arrival uses the quicker touch curve. */
+:root {
+  --ease-travel: cubic-bezier(0.45, 0, 0.1, 1);
+  --ease-arrive: cubic-bezier(0.3, 0.75, 0.1, 1);
+}
+
+/* Arrives from just below, once: a new status sentence, the order's number. */
+.arrive {
+  animation: dan-arrive 0.22s var(--ease-arrive) both;
+}
+
+/* The old words leave first, quickly, so two are never seen together. */
+.swap-out {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+@keyframes dan-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* A step of the order's progress: its line fills from the left when reached. */
+.step-fill {
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.32s var(--ease-travel);
+}
+
+.step-fill[data-on] {
+  transform: scaleX(1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
