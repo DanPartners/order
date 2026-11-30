@@ -1,5 +1,7 @@
 "use client";
 
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
+
 export function Kicker({ children }: { children: React.ReactNode }) {
   return <p className="font-display text-[0.72rem] tracking-[0.18em] text-ink-soft uppercase">{children}</p>;
 }
@@ -18,7 +20,7 @@ export function Button({
   return (
     <button
       {...props}
-      className={`inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 px-4 text-center font-display text-lg leading-none disabled:cursor-not-allowed disabled:opacity-40 ${styles} ${className}`}
+      className={`press inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 px-4 text-center font-display text-lg leading-none disabled:cursor-not-allowed disabled:opacity-40 ${styles} ${className}`}
     />
   );
 }
@@ -43,11 +45,15 @@ export function Field({
         {...props}
         className="mt-1 min-h-12 w-full border border-rule bg-paper-raised px-3 text-lg text-ink outline-none"
       />
-      {error ? (
-        <p id={`${id}-error`} className="mt-1 text-sm text-accent-ink" role="alert">
-          {error}
-        </p>
-      ) : hint ? (
+      {/* The error opens its own line; the hint stays where it is under it. */}
+      <Collapse open={Boolean(error)}>
+        {error ? (
+          <p id={`${id}-error`} className="pt-1 text-sm text-accent-ink" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </Collapse>
+      {hint ? (
         <p id={`${id}-hint`} className="mt-1 text-sm text-ink-soft">
           {hint}
         </p>

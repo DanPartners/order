@@ -115,6 +115,17 @@ Chinese text uses the phone's own Chinese fonts. The site ships none, which keep
 - **No cookies, no tracking, no analytics.** The phone keeps only the language and the basket, the table and the last theme, each kept for its own shop, because every shop on the shared host shares one browser address. One shop never sees another's basket.
 - The shop's API does the rest: it refuses any site but the shop's own (its dan.partners address and its own domains), limits orders per address and phone, and never shows one customer another's order. See the server's README.
 
+## Motion
+
+Nothing pops (DAN-57, after the website's demo). What changes on the page changes on itself, and with reduced motion every change is simply there.
+
+- **Order page.** The order's number arrives once, the status sentence leaves before the new one arrives (`src/components/swap.tsx`), and each step's line fills when it is reached.
+- **Basket.** The bar to the checkout slides up when the first thing is added and down when the last is taken out; it keeps what it last said on the way out and cannot be reached while away. Its count and total roll. "Add" and the count's buttons take each other's place in a column that never changes width, so adding a dish never re-wraps its name or moves the rows under it.
+- **Checkout.** Quantities, line totals and the total roll. A line taken out closes its space (`src/lib/use-leaving.ts` keeps it a moment, for show only). The delivery address, the delivery fee and every notice and error open their own height. Where the shop works the bill out, the last figure stays, dimmed, until the new one rolls in (`src/components/rolling.tsx`). The button's words change on the button.
+- **Curves** are in `src/app/globals.css`: `--ease-travel` for moving and resizing, `--ease-arrive` for arriving from nowhere (the quicker touch curve, as this site is used by hand).
+
+`Roll` and `Collapse` are parts of the [StageShow](https://benji.org/stageshow) kit, vendored unchanged in `src/stageshow/kit` (MIT, see `src/stageshow/LICENSE`; ESLint skips that folder).
+
 ## Tests
 
 `e2e/options.spec.ts` sets a dish's options and the shop's add-ons through the staff API, then orders as a customer and checks the order that reaches the counter is the bill the page showed, to the penny. `e2e/ordering.spec.ts` runs the site against a real shop server: security headers, the shop's theme, sold-out dishes, a pay-at-the-shop order followed live to collection, a table link's eat-in order followed until it is served, and a card order confirmed by a signed Stripe notification. It changes data, so never point it at a shop in service. Set the server up with `dan-server init --demo`, start `e2e/fake-stripe.mjs` and point the server's `DAN_STRIPE_API_BASE` at it, then:

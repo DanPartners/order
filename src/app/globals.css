@@ -240,9 +240,11 @@ dialog.sheet::backdrop {
   --ease-arrive: cubic-bezier(0.3, 0.75, 0.1, 1);
 }
 
-/* Arrives from just below, once: a new status sentence, the order's number. */
+/* Arrives from just below, once: a new status sentence, the order's number, a
+   page, the list of a category just picked. Nothing is kept once it has
+   landed, so what is inside is laid out as if it had never moved. */
 .arrive {
-  animation: dan-arrive 0.22s var(--ease-arrive) both;
+  animation: dan-arrive 0.22s var(--ease-arrive) backwards;
 }
 
 /* The old words leave first, quickly, so two are never seen together. */
@@ -267,6 +269,62 @@ dialog.sheet::backdrop {
 
 .step-fill[data-on] {
   transform: scaleX(1);
+}
+
+/* Anything pressed answers under the finger, and its colours fade, not flip. */
+.press {
+  transition:
+    transform 0.12s var(--ease-arrive),
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* The way to the checkout: up from the bottom edge when the order has
+   something in it, back down when it is empty. Away, it is hidden outright. */
+.basket-bar {
+  transform: translateY(100%);
+  visibility: hidden;
+  transition:
+    transform 0.2s var(--ease-travel),
+    visibility 0s linear 0.2s;
+}
+
+.basket-bar[data-open] {
+  transform: none;
+  visibility: visible;
+  transition:
+    transform 0.28s var(--ease-arrive),
+    visibility 0s;
+}
+
+/* A sheet over the page arrives as the page dims behind it. */
+dialog[open] {
+  animation: dan-arrive 0.22s var(--ease-arrive) backwards;
+}
+
+dialog[open]::backdrop {
+  animation: dan-dim 0.2s ease backwards;
+}
+
+@keyframes dan-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The website kit's label fade (its Roll, variant "fade"), which the kit keeps in a file this site does not carry. */
+@keyframes ss-fade-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+    transform: translateY(3px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

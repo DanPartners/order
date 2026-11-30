@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The StageShow kit parts are vendored third-party source (MIT, see src/stageshow/LICENSE).
+    "src/stageshow/**",
   ]),
 ]);
 

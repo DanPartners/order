@@ -11,7 +11,9 @@ import { offerFor, orderingOf } from "@/lib/ordering";
 import { useSitePath } from "@/lib/use-site-path";
 import { useTable } from "@/lib/table";
 import type { Addon, Menu, MenuItem, Shop } from "@/lib/types";
+import { Roll } from "@/stageshow/kit/motion/Roll";
 import { DishChooser } from "./dish-chooser";
+import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
 
 export function MenuScreen() {
@@ -55,7 +57,7 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
             type="button"
             aria-pressed={category.id === current}
             onClick={() => setActive(category.id)}
-            className={`min-h-11 shrink-0 cursor-pointer border px-3 ${category.id === current ? "border-ink bg-ink text-paper" : "border-rule text-ink-soft hover:bg-paper-deep"}`}
+            className={`press min-h-11 shrink-0 cursor-pointer border px-3 ${category.id === current ? "border-ink bg-ink text-paper" : "border-rule text-ink-soft hover:bg-paper-deep"}`}
           >
             <span className="font-display">{primaryName(category.nameEn, category.nameZh, locale)}</span>
             <span className="ml-2 font-zh text-sm">{secondaryName(category.nameEn, category.nameZh, locale)}</span>
@@ -63,34 +65,63 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
         ))}
       </nav>
 
-      <ul className="divide-y divide-rule border-y border-rule">
+      {/* Keyed by its category, so the list picked arrives; it is not swapped in one frame. */}
+      <ul key={current} className="arrive divide-y divide-rule border-y border-rule">
         {visible.map((item) => (
           <Dish key={item.id} item={item} menu={menu} qty={countOf(basket, item.number)} canOrder={canOrder} dishAddons={dishAddons} />
         ))}
       </ul>
 
-      {inBasket.length > 0 && canOrder ? (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-          <div className="mx-auto max-w-3xl px-4 py-3">
-            <Link
-              href={path("/checkout")}
-              prefetch={false}
-              data-testid="basket-bar"
-              className="flex min-h-14 items-center justify-between gap-3 bg-accent px-4 text-on-accent hover:bg-accent-deep"
-            >
-              <span className="font-display text-lg">
-                {t("basketView")} · {count(inBasket)} {t(count(inBasket) === 1 ? "item" : "items")}
-              </span>
-              {/* Where the shop has add-ons the bill is the shop's to work out, at the checkout: no figure here that could be wrong. */}
-              {menu.addons.length === 0 ? (
-                <span className="font-display text-xl" data-testid="basket-total">
-                  {formatPence(total(inBasket))}
-                </span>
-              ) : null}
-            </Link>
-          </div>
-        </div>
-      ) : null}
+      <BasketBar
+        open={inBasket.length > 0 && canOrder}
+        href={path("/checkout")}
+        dishes={count(inBasket)}
+        // Where the shop has add-ons the bill is the shop's to work out, at the checkout: no figure here that could be wrong.
+        sum={menu.addons.length === 0 ? total(inBasket) : null}
+      />
+    </div>
+  );
+}
+
+/**
+ * The way to the checkout, along the bottom once there is something to order.
+ * It slides up when the first thing is added and down when the last is taken
+ * out; its count and total roll as the order changes. Going, it keeps what it
+ * last said, and it cannot be reached while it is away.
+ */
+function BasketBar({ open, href, dishes, sum }: { open: boolean; href: string; dishes: number; sum: number | null }) {
+  const { t } = useI18n();
+  const [seen, setSeen] = useState({ open, opens: 0, dishes, sum });
+  if (seen.open !== open || (open && (seen.dishes !== dishes || seen.sum !== sum))) {
+    setSeen({ open, opens: seen.opens + (open && !seen.open ? 1 : 0), dishes: open ? dishes : seen.dishes, sum: open ? sum : seen.sum });
+  }
+  const shown = open ? { dishes, sum } : seen;
+  const label = `${t("basketView")} · ${shown.dishes} ${t(shown.dishes === 1 ? "item" : "items")}`;
+  return (
+    <div
+      className="basket-bar fixed inset-x-0 bottom-0 z-20 border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
+      data-open={open || undefined}
+      inert={!open}
+    >
+      <div className="mx-auto max-w-3xl px-4 py-3">
+        <Link
+          href={href}
+          prefetch={false}
+          data-testid={open ? "basket-bar" : undefined}
+          aria-label={shown.sum === null ? label : `${label}, ${formatPence(shown.sum)}`}
+          className="press flex min-h-14 items-center justify-between gap-3 bg-accent px-4 text-on-accent hover:bg-accent-deep"
+        >
+          {/* Keyed by each time it comes up: it arrives saying what it says, and rolls only for changes made while it is there. */}
+          <span key={`count-${seen.opens}`} className="font-display text-lg">
+            <Roll>{label}</Roll>
+          </span>
+          {shown.sum !== null ? (
+            <span key={`total-${seen.opens}`} className="font-display text-xl tabular-nums" data-testid="basket-total">
+              <Roll>{formatPence(shown.sum)}</Roll>
+            </span>
+          ) : null}
+        </Link>
+      </div>
     </div>
   );
 }
@@ -99,6 +130,14 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
   const { t, locale } = useI18n();
   const { basket } = useLocal();
   const [choosing, setChoosing] = useState(false);
+  // Which control has just taken the other's place, so only that one arrives:
+  // the count's buttons after "Add", or "Add" again after the last is taken out.
+  const [arrived, setArrived] = useState<"count" | "add" | null>(null);
+  const step = (by: number) => {
+    if (qty === 0) setArrived("count");
+    else if (qty + by === 0) setArrived("add");
+    writeLocal({ basket: add(basket, plain(item.number), by) });
+  };
   const groups = item.options ?? [];
   // A dish with options, or an add-on the customer may tick: it is chosen before it is added.
   const asks = groups.length > 0 || dishAddons.some((addon) => !addon.required);
@@ -130,7 +169,8 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
             {item.allergens.length ? `${t("allergens")}: ${item.allergens.map((a) => t(ALLERGEN_KEY[a])).join(" · ")}` : t("noAllergens")}
           </p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
+        {/* As wide as the count's buttons whether or not they are showing, so adding a dish never re-wraps its name. */}
+        <div className="flex min-w-[7.75rem] shrink-0 flex-col items-end gap-2">
           <DishPhoto item={item} />
           <span className="font-display text-lg">{formatPence(item.pricePence)}</span>
           {item.soldOut ? (
@@ -140,38 +180,38 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
               <button
                 type="button"
                 aria-label={`${t("choose")}: ${label}`}
-                className="min-h-11 cursor-pointer bg-ink px-4 font-display text-paper"
+                className="press min-h-11 cursor-pointer bg-ink px-4 font-display text-paper"
                 onClick={() => setChoosing(true)}
                 data-testid={`choose-${item.number}`}
               >
-                {qty > 0 ? t("add") : t("choose")}
+                <Roll variant="fade">{qty > 0 ? t("add") : t("choose")}</Roll>
               </button>
               {/* Taken more than one way, it has no single count to step: the checkout changes each line. */}
               {qty > 0 ? (
-                <span className="text-sm text-ink-soft" aria-live="polite" data-testid={`in-order-${item.number}`}>
-                  {qty} {t("inOrder")}
+                <span className={`text-sm text-ink-soft ${arrived === "count" ? "arrive" : ""}`}>
+                  <Figure value={`${qty} ${t("inOrder")}`} live testId={`in-order-${item.number}`} />
                 </span>
               ) : null}
             </>
           ) : qty > 0 ? (
-            <span className="flex items-center gap-1">
+            <span className={`flex items-center gap-1 ${arrived === "count" ? "arrive" : ""}`}>
               <button
                 type="button"
                 aria-label={`${t("remove")}: ${label}`}
-                className="min-h-11 min-w-11 cursor-pointer border border-rule font-display text-lg"
-                onClick={() => writeLocal({ basket: add(basket, plain(item.number), -1) })}
+                className="press min-h-11 min-w-11 cursor-pointer border border-rule font-display text-lg active:bg-paper-deep"
+                onClick={() => step(-1)}
               >
                 −
               </button>
-              <span className="w-7 text-center font-display" aria-live="polite">
-                {qty}
+              <span className="w-7 text-center font-display">
+                <Figure value={String(qty)} live />
               </span>
               <button
                 type="button"
                 aria-label={`${t("add")}: ${label}`}
                 disabled={qty >= MAX_QTY}
-                className="min-h-11 min-w-11 cursor-pointer border border-rule font-display text-lg disabled:opacity-40"
-                onClick={() => writeLocal({ basket: add(basket, plain(item.number)) })}
+                className="press min-h-11 min-w-11 cursor-pointer border border-rule font-display text-lg active:bg-paper-deep disabled:opacity-40"
+                onClick={() => step(1)}
               >
                 +
               </button>
@@ -180,8 +220,8 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
             <button
               type="button"
               aria-label={`${t("add")}: ${label}`}
-              className="min-h-11 cursor-pointer bg-ink px-4 font-display text-paper"
-              onClick={() => writeLocal({ basket: add(basket, plain(item.number)) })}
+              className={`press min-h-11 cursor-pointer bg-ink px-4 font-display text-paper ${arrived === "add" ? "arrive" : ""}`}
+              onClick={() => step(1)}
             >
               {t("add")}
             </button>
@@ -193,7 +233,10 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
           item={item}
           dishAddons={dishAddons}
           onClose={() => setChoosing(false)}
-          onAdd={(choice) => writeLocal({ basket: add(basket, { number: item.number, options: choice.options, addons: choice.addons }, choice.qty) })}
+          onAdd={(choice) => {
+            if (qty === 0) setArrived("count");
+            writeLocal({ basket: add(basket, { number: item.number, options: choice.options, addons: choice.addons }, choice.qty) });
+          }}
         />
       ) : null}
     </li>
