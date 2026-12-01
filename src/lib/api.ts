@@ -2,7 +2,7 @@ import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./cons
 import { placeOf } from "./site";
 import { normalizeTheme } from "./theme";
 import { normalizeWords, RESTAURANT_WORDS, WORDS_FIELDS, type Words } from "./words";
-import type { DeliveryQuote, Menu, OrderLineInput, PlaceOrderInput, PublicOrder, Quote, Shop } from "./types";
+import type { Addon, DeliveryQuote, Menu, OrderLineInput, PlaceOrderInput, PublicOrder, Quote, Shop } from "./types";
 
 /**
  * The shop's customer API, on the Dan cloud's one address (DAN-45):
@@ -141,20 +141,30 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * without it: every way then takes what the shop takes at all.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] }> {
-  const ask = (withOptions: boolean, withWords: boolean, byWay = false, withGroups = false) =>
+  const ask = (withOptions: boolean, withWords: boolean, byWay = false, withGroups = false, withLevels = false) =>
     call<Loaded>(
       `query Shop {${withWords ? `\n      words { ${WORDS_FIELDS} }` : ""}${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
       shop { ${byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS} }
       catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withOptions ? ` options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } }` : ""} }
-      }${withOptions ? "\n      addons { id nameEn nameZh scope kind value auto required }" : ""}
+      }${withOptions ? `\n      addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required }` : ""}
     }`,
       {},
       options,
     );
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
+  try {
+    data = await ask(true, true, true, true, true);
+    priced = true;
+    current = true;
+    constrained = true;
+    return shaped(data);
+  } catch (error) {
+    // A cloud from before add-on levels (DAN-86): an add-on on dishes is on every one of them.
+    if (!unknownField(error)) throw error;
+  }
   try {
     data = await ask(true, true, true, true);
     priced = true;
@@ -197,12 +207,18 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
 
 type Loaded = { shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; words?: unknown; constraintGroups?: unknown };
 
+/** An add-on from a cloud older than levels: on the bill, or on every dish. */
+function withLevel(addon: Omit<Addon, "level" | "targets"> & Partial<Pick<Addon, "level" | "targets">>): Addon {
+  const level = addon.level ?? (addon.scope === "item" ? "category" : "bill");
+  return { ...addon, level, targets: level === "bill" ? [] : (addon.targets ?? []) };
+}
+
 /** The answer as the site uses it: the theme, words and groups read leniently. */
 function shaped(data: Loaded): { shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] } {
   const words = data.words === undefined ? RESTAURANT_WORDS : normalizeWords(data.words);
   return {
     shop: { ...data.shop, theme: normalizeTheme(data.shop.theme) },
-    menu: { ...data.catalog, addons: data.addons ?? [] },
+    menu: { ...data.catalog, addons: (data.addons ?? []).map(withLevel) },
     words,
     // A cloud from before groups has the allergens alone, asked while its allergen check is on.
     groups: normalizeGroups(data.constraintGroups, words.allergenCheck),

@@ -53,7 +53,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   const carriedNow = useMemo(() => carriedIn(order, menu.items), [order, menu.items]);
   const asked = useMemo(() => applying(constraintGroups, carriedNow), [constraintGroups, carriedNow]);
   // The shop's add-ons for the whole bill. One that is not required is the customer's to tick.
-  const billAddons = useMemo(() => menu.addons.filter((addon) => addon.scope === "bill"), [menu.addons]);
+  const billAddons = useMemo(() => menu.addons.filter((addon) => addon.level === "bill"), [menu.addons]);
   const [billTicked, setBillTicked] = useState<string[] | null>(null);
   const billIds = useMemo(
     () => billAddons.filter((addon) => !addon.required && (billTicked ? billTicked.includes(addon.id) : addon.auto)).map((addon) => addon.id),
@@ -450,7 +450,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
             </ul>
             {billAddons.length > 0 ? (
               <fieldset className="divide-y divide-rule border-b border-rule" data-testid="checkout-addons">
-                <legend className="sr-only">{t("addOns")}</legend>
+                <legend className="sr-only">{t("billAddOns")}</legend>
                 {billAddons.map((addon) => {
                   const applied = priced?.addons.find((entry) => entry.id === addon.id);
                   const ticked = addon.required || billIds.includes(addon.id);

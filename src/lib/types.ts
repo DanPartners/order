@@ -86,14 +86,20 @@ export type OptionChoice = {
 export type OptionGroup = { id: string; nameEn: string; nameZh: string; kind: "one" | "any"; choices: OptionChoice[] };
 
 /**
- * One of the shop's add-ons for online orders: a named amount for the whole
- * bill or for one dish, plus or minus (a service charge, a bag, an offer).
+ * One of the shop's add-ons for online orders: a named amount, plus or minus.
+ * One on dishes is an "extra" (extra cheese, a box); one on the whole bill is
+ * a charge or a discount (a service charge, a bag, an offer).
  */
 export type Addon = {
   id: string;
   nameEn: string;
   nameZh: string;
+  /** `bill`, or `item` for anything on dishes. What a cloud older than `level` answers with. */
   scope: "bill" | "item";
+  /** What it is on (DAN-86): the whole bill, every dish in the categories named, or the dishes named. */
+  level: "bill" | "category" | "item";
+  /** The ids of the categories (level `category`; none means every category) or the dishes (level `item`). */
+  targets: string[];
   kind: "fixed" | "percent";
   /** Pence for a fixed amount; hundredths of a percent for a percentage (1000 is 10%). A minus takes off. */
   value: number;

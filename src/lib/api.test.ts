@@ -75,7 +75,9 @@ describe("public API client", () => {
     const shop = { name: "Golden Dragon", theme: null };
     const modern = fake({ data: { shop, catalog: { categories: [], items: [{ id: "item-81", options: [] }] }, addons: [{ id: "bag" }] } });
     const loaded = await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
-    expect(loaded.menu.addons).toEqual([{ id: "bag" }]);
+    // An add-on that says no level is one from before them: on the bill, or on every dish.
+    expect(loaded.menu.addons).toEqual([{ id: "bag", level: "bill", targets: [] }]);
+    expect(String(modern.seen[0].init.body)).toContain("scope level targets");
     expect(String(modern.seen[0].init.body)).toContain("options { id");
     expect(String(modern.seen[0].init.body)).toContain("catalog {");
     expect(orderFields()).toContain("addons {");
@@ -89,15 +91,17 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const plain = await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
-    // Without groups of constraints, then without each way's payments, then without words, then without options and add-ons too.
-    expect(seen).toHaveLength(5);
-    expect(seen[0]).toContain("constraintGroups {");
-    expect(seen[1]).not.toContain("constraintGroups {");
-    expect(seen[1]).toContain("payments { table {");
-    expect(seen[2]).not.toContain("payments { table {");
-    expect(seen[2]).toContain("words {");
-    expect(seen[3]).not.toContain("words {");
-    expect(seen[3]).toContain("options { id");
+    // Without add-on levels, then without groups of constraints, then without each way's payments, then without words, then without options and add-ons too.
+    expect(seen).toHaveLength(6);
+    expect(seen[0]).toContain("level targets");
+    expect(seen[1]).not.toContain("level targets");
+    expect(seen[1]).toContain("constraintGroups {");
+    expect(seen[2]).not.toContain("constraintGroups {");
+    expect(seen[2]).toContain("payments { table {");
+    expect(seen[3]).not.toContain("payments { table {");
+    expect(seen[3]).toContain("words {");
+    expect(seen[4]).not.toContain("words {");
+    expect(seen[4]).toContain("options { id");
     expect(plain.words).toEqual(RESTAURANT_WORDS);
     expect(plain.menu.addons).toEqual([]);
     expect(plain.menu.items[0].id).toBe("item-81");
@@ -105,6 +109,30 @@ describe("public API client", () => {
     expect(orderFields()).not.toContain("addons {");
     await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
     expect(orderFields()).toContain("addons {");
+  });
+
+  it("reads a cloud from before add-on levels: an add-on on dishes is on every one of them (DAN-86)", async () => {
+    const shop = { name: "Golden Dragon", theme: null };
+    const seen: string[] = [];
+    const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      seen.push(query);
+      const body = query.includes("level targets")
+        ? { data: null, errors: [{ message: 'Unknown field "level" on type "Addon".' }] }
+        : { data: { shop, catalog: { categories: [], items: [] }, addons: [{ id: "sauce", scope: "item" }, { id: "bag", scope: "bill" }], words: null, constraintGroups: [] } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+    };
+    const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain("constraintGroups {");
+    expect(loaded.menu.addons).toEqual([
+      { id: "sauce", scope: "item", level: "category", targets: [] },
+      { id: "bag", scope: "bill", level: "bill", targets: [] },
+    ]);
+    // A cloud that knows them is taken at its word.
+    const modern = fake({ data: { shop, catalog: { categories: [], items: [] }, addons: [{ id: "egg", scope: "item", level: "item", targets: ["item-81"] }] } });
+    const now = await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
+    expect(now.menu.addons).toEqual([{ id: "egg", scope: "item", level: "item", targets: ["item-81"] }]);
   });
 
   it("loads the shop's words with the shop and the catalog, in one request", async () => {
@@ -129,10 +157,10 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    expect(seen).toHaveLength(4);
+    expect(seen).toHaveLength(5);
     expect(loaded.words).toEqual(RESTAURANT_WORDS);
     expect(loaded.words.allergenCheck).toBe(true);
-    expect(loaded.menu.addons).toEqual([{ id: "bag" }]);
+    expect(loaded.menu.addons).toEqual([{ id: "bag", level: "bill", targets: [] }]);
     expect(orderFields()).toContain("addons {");
   });
 
@@ -148,10 +176,10 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    expect(seen).toHaveLength(3);
-    expect(seen[2]).toContain("words {");
+    expect(seen).toHaveLength(4);
+    expect(seen[3]).toContain("words {");
     expect(loaded.shop.ordering?.payments).toBeUndefined();
-    expect(loaded.menu.addons).toEqual([{ id: "bag" }]);
+    expect(loaded.menu.addons).toEqual([{ id: "bag", level: "bill", targets: [] }]);
   });
 
   it("loads the shop's groups of constraints with it, and gives a cloud from before them the allergens alone", async () => {

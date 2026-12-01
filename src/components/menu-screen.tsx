@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { add, count, countOf, lines, MAX_QTY, plain, total } from "@/lib/basket";
+import { add, count, countOf, extrasFor, lines, MAX_QTY, plain, total } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
@@ -37,8 +37,6 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
   const current = active ?? categories[0]?.id ?? null;
   const visible = menu.items.filter((item) => item.categoryId === current).sort((a, b) => a.number - b.number);
   const inBasket = lines(basket, menu.items, menu.addons);
-  // The shop's add-ons for a dish. Where any can be ticked, every dish asks how it is taken.
-  const dishAddons = useMemo(() => menu.addons.filter((addon) => addon.scope === "item"), [menu.addons]);
 
   // A shop that has just joined has no menu yet.
   if (menu.items.length === 0) {
@@ -78,7 +76,7 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
       {/* Keyed by its category, so the list picked arrives; it is not swapped in one frame. */}
       <ul key={current} className="arrive divide-y divide-rule border-y border-rule">
         {visible.map((item) => (
-          <Dish key={item.id} item={item} menu={menu} qty={countOf(basket, item.number)} canOrder={canOrder} dishAddons={dishAddons} />
+          <Dish key={item.id} item={item} menu={menu} qty={countOf(basket, item.number)} canOrder={canOrder} dishAddons={extrasFor(item, menu.addons)} />
         ))}
       </ul>
 
@@ -151,7 +149,7 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
     writeLocal({ basket: add(basket, plain(item.number), by) });
   };
   const groups = item.options ?? [];
-  // A dish with options, or an add-on the customer may tick: it is chosen before it is added.
+  // A dish with options, or an extra of its own or its category's the customer may tick: it is chosen before it is added.
   const asks = groups.length > 0 || dishAddons.some((addon) => !addon.required);
   const parts = item.includes
     .map((include) => menu.items.find((entry) => entry.number === include.number))

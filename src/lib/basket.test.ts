@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, count, countOf, firstChoices, keyOf, lines, MAX_LINES, MAX_QTY, orderLines, parse, plain, total, type Basket } from "./basket";
+import { add, allergensIn, count, countOf, extrasFor, firstChoices, keyOf, lines, MAX_LINES, MAX_QTY, orderLines, parse, plain, total, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -40,7 +40,7 @@ const SIZES: OptionGroup[] = [
   { id: "extras", nameEn: "Extras", nameZh: "加料", kind: "any", choices: [{ id: "egg", nameEn: "Fried egg", nameZh: "煎蛋", pricePence: 80, allergens: ["eggs", "milk"] }] },
 ];
 const withSizes = menu.map((item) => (item.number === 25 ? { ...item, options: SIZES } : item));
-const addon = (id: string, scope: Addon["scope"], more: Partial<Addon> = {}): Addon => ({ id, nameEn: id, nameZh: id, scope, kind: "fixed", value: 50, auto: false, required: false, ...more });
+const addon = (id: string, scope: Addon["scope"], more: Partial<Addon> = {}): Addon => ({ id, nameEn: id, nameZh: id, scope, level: scope === "bill" ? "bill" : "category", targets: [], kind: "fixed", value: 50, auto: false, required: false, ...more });
 const entry = (number: number, qty: number, options: string[] = [], addons: string[] = []) => ({ number, qty, options, addons });
 
 describe("basket", () => {
@@ -98,6 +98,24 @@ describe("basket", () => {
     expect(orderLines(lines([entry(81, 2)], menu), false)).toEqual([{ number: 81, qty: 2 }]);
     expect(firstChoices(withSizes.find((item) => item.number === 25)!)).toEqual(["regular"]);
     expect(firstChoices(menu[0])).toEqual([]);
+  });
+
+  it("offers a dish its own extras and its category's, and no other dish's (DAN-86)", () => {
+    const egg = addon("egg", "item", { level: "item", targets: ["item-25"] });
+    const dip = addon("dip", "item", { level: "category", targets: ["starters"] });
+    const large = addon("large", "item", { level: "category", targets: ["rice"] });
+    const box = addon("box", "item");
+    const all = [egg, dip, large, box, addon("bag", "bill")];
+    const rice = withSizes.find((item) => item.number === 25)!;
+    const other = withSizes.find((item) => item.number === 81)!;
+    expect(rice.categoryId).toBe("rice");
+    expect(extrasFor(rice, all).map((entry) => entry.id)).toEqual(["egg", "large", "box"]);
+    expect(extrasFor(other, all).map((entry) => entry.id)).toEqual(["large", "box"]);
+    // A basket line holding an extra its dish does not have is left out: the shop would refuse it.
+    expect(lines([entry(25, 1, ["large"], ["egg"])], withSizes, all)).toHaveLength(1);
+    expect(lines([entry(81, 1, [], ["egg"])], withSizes, all)).toHaveLength(0);
+    expect(lines([entry(81, 1, [], ["dip"])], withSizes, all)).toHaveLength(0);
+    expect(lines([entry(81, 1, [], ["box"])], withSizes, all)).toHaveLength(1);
   });
 
   it("leaves out a line whose choices no longer fit the dish, rather than send what the shop would refuse", () => {

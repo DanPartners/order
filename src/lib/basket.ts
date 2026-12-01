@@ -77,15 +77,26 @@ function choicesFor(item: MenuItem, ids: string[]): OptionChoice[] | null {
 }
 
 /**
+ * The extras a dish has (DAN-86): its own, and those of its category. One on
+ * a category that names none is on every category.
+ */
+export function extrasFor(item: Pick<MenuItem, "id" | "categoryId">, shopAddons: Addon[]): Addon[] {
+  return shopAddons.filter((addon) =>
+    addon.level === "category" ? addon.targets.length === 0 || addon.targets.includes(item.categoryId) : addon.level === "item" && addon.targets.includes(item.id),
+  );
+}
+
+/**
  * The basket against the menu as it is now. A line is left out when its dish
  * has gone or sold out, or when what was chosen no longer fits it (the owner
  * changed its options since): the shop would refuse it.
  */
 export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = []): BasketLine[] {
-  const forDish = shopAddons.filter((addon) => addon.scope === "item");
   return basket.flatMap((entry) => {
     const item = items.find((candidate) => candidate.number === entry.number);
     if (!item || item.soldOut || entry.qty < 1) return [];
+    // An extra this dish no longer has (the owner moved or removed it) leaves the line out, as the shop would refuse it.
+    const forDish = extrasFor(item, shopAddons);
     const choices = choicesFor(item, entry.options);
     if (!choices || entry.addons.some((id) => !forDish.some((addon) => addon.id === id))) return [];
     return [
