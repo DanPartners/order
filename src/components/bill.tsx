@@ -8,7 +8,7 @@ import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
-import { Button, Field } from "./ui";
+import { Button, Field, Notice } from "./ui";
 
 /** What the shop says when a bill cannot be emailed, in the page's words. */
 const SEND_ERRORS: Record<string, CopyKey> = {
@@ -30,13 +30,13 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
   const { t, locale } = useI18n();
   const model = billModel(shop, order, locale, t);
   return (
-    <section aria-labelledby="bill-title" className="space-y-3" data-testid="bill">
+    <section aria-labelledby="bill-title" className="space-y-stack" data-testid="bill">
       <div className="torn-wrap">
         <div className="torn bg-slip px-4 pt-4 text-slip-ink">
           <p className="font-display text-xl leading-tight">{model.shopName}</p>
           <p className="text-sm opacity-70">{model.shopLines.join(" · ")}</p>
           <div className="mt-3 border-t-2 border-slip-ink pt-3">
-            <h2 id="bill-title" className="font-display text-[0.72rem] tracking-[0.18em] uppercase opacity-70">
+            <h2 id="bill-title" className="type-label opacity-70">
               {model.title}
             </h2>
             <p className="font-display text-2xl leading-tight tabular-nums">{model.order}</p>
@@ -63,7 +63,7 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
             ))}
           </ul>
           <div className="mt-3 flex items-baseline justify-between">
-            <span className="font-display text-[0.72rem] tracking-[0.18em] uppercase opacity-70">{model.totalLabel}</span>
+            <span className="type-label opacity-70">{model.totalLabel}</span>
             <span className="font-display text-2xl tabular-nums" data-testid="bill-total">
               {model.total}
             </span>
@@ -76,7 +76,7 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
 
       {model.payment ? (
         <div className="border border-rule bg-paper-raised p-4" data-testid="bill-payment">
-          <h2 className="font-display text-[0.72rem] tracking-[0.18em] text-ink-soft uppercase">{model.payment.title}</h2>
+          <h2 className="type-label text-ink-soft">{model.payment.title}</h2>
           <p className="mt-1">{model.payment.method}</p>
           <p className="flex items-baseline justify-between text-ink-soft">
             <span>{model.payment.amountLabel}</span>
@@ -153,7 +153,7 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
       </div>
       <Collapse open={saveFailed}>
         {saveFailed ? (
-          <p className="pt-2 text-sm text-accent-ink" role="alert">
+          <p className="pt-2 type-hint text-accent-ink" role="alert">
             {t("billErrSave")}
           </p>
         ) : null}
@@ -161,7 +161,7 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
       {shop.emailBills ? (
         <Collapse open={open} inert={!open} id="bill-email">
           {open ? (
-            <form className="space-y-3 pt-3" onSubmit={(event) => void send(event)} noValidate data-testid="bill-email-form">
+            <form className="space-y-stack pt-3" onSubmit={(event) => void send(event)} noValidate data-testid="bill-email-form">
               <Field
                 id="bill-email-address"
                 label={t("billEmailLabel")}
@@ -184,9 +184,9 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
               </Button>
               <Collapse open={sent}>
                 {sent ? (
-                  <p className="border-l-2 border-accent pl-3 text-sm" role="status" data-testid="bill-sent">
+                  <Notice tone="ok" data-testid="bill-sent">
                     {t("billSent")}
-                  </p>
+                  </Notice>
                 ) : null}
               </Collapse>
             </form>

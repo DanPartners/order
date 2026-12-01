@@ -11,7 +11,7 @@ import { retryShop, useShop } from "@/lib/use-shop";
 import { offerFor, orderingOf } from "@/lib/ordering";
 import type { Menu, Shop } from "@/lib/types";
 import { DanMark } from "./mark";
-import { Button, Notice } from "./ui";
+import { Button, LinkButton, Notice, Toggle } from "./ui";
 
 /**
  * The page around every screen: the shop's name and contact details on its
@@ -48,7 +48,7 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
         {t("skip")}
       </a>
       <header className="chrome border-b border-rule bg-paper text-ink">
-        <div className="mx-auto flex max-w-3xl items-start justify-between gap-4 px-4 py-4">
+        <div className="mx-auto flex max-w-list items-start justify-between gap-4 px-4 py-4">
           <Link href={path("/")} prefetch={false} className="min-w-0">
             {state.status === "ready" ? (
               <>
@@ -59,28 +59,18 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
               <p className="font-display text-3xl leading-none">&nbsp;</p>
             )}
           </Link>
-          <div className="grid shrink-0 grid-cols-2 border border-rule" role="group" aria-label="Language">
-            <button
-              type="button"
-              aria-pressed={locale === "en"}
-              className={`min-h-11 cursor-pointer px-3 font-display text-sm ${locale === "en" ? "bg-ink text-paper" : "text-ink-soft"}`}
-              onClick={() => setLocale("en")}
-            >
+          <div className="grid shrink-0 grid-cols-2" role="group" aria-label="Language">
+            <Toggle pressed={locale === "en"} className="text-sm" onClick={() => setLocale("en")}>
               EN
-            </button>
-            <button
-              type="button"
-              aria-pressed={locale === "zh-Hant"}
-              className={`min-h-11 cursor-pointer px-3 font-zh text-sm ${locale === "zh-Hant" ? "bg-ink text-paper" : "text-ink-soft"}`}
-              onClick={() => setLocale("zh-Hant")}
-            >
-              中文
-            </button>
+            </Toggle>
+            <Toggle pressed={locale === "zh-Hant"} className="text-sm" onClick={() => setLocale("zh-Hant")}>
+              <span className="font-zh font-normal">中文</span>
+            </Toggle>
           </div>
         </div>
         {state.status === "ready" ? (
-          <div className="mx-auto flex max-w-3xl flex-wrap items-baseline gap-x-4 gap-y-1 px-4 pb-3 text-sm text-ink-soft">
-            <span className="font-display tracking-[0.14em] text-ink uppercase" data-testid="ordering-for">
+          <div className="mx-auto flex max-w-list flex-wrap items-baseline gap-x-4 gap-y-1 px-4 pb-3 type-hint text-ink-soft">
+            <span className="type-tag text-ink" data-testid="ordering-for">
               {ordering}
             </span>
             <span>
@@ -90,18 +80,18 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
               {state.shop.phone}
             </a>
             {table && offer?.ways.includes("eat_in") && (offer.ways.length > 1 || orderingOf(state.shop).collection) ? (
-              <button type="button" className="min-h-11 cursor-pointer text-accent-ink underline" onClick={() => setTable(null)} data-testid="not-at-table">
+              <LinkButton onClick={() => setTable(null)} data-testid="not-at-table">
                 {t("notAtTable")}
-              </button>
+              </LinkButton>
             ) : null}
           </div>
         ) : null}
       </header>
 
-      <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">
+      <main id="main" className="mx-auto w-full max-w-list flex-1 px-4 py-6">
         {state.status === "loading" ? <p className="text-ink-soft">{t("loading")}</p> : null}
         {state.status === "error" ? (
-          <div className="space-y-4" role="alert" data-testid="shop-error">
+          <div className="space-y-stack" role="alert" data-testid="shop-error">
             <p className="text-lg">{t(errorKey(state.code))}</p>
             {state.code !== "not_configured" && state.code !== "no_shop" ? (
               <Button variant="line" onClick={retryShop}>
@@ -129,7 +119,7 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
       </main>
 
       <footer className="site-footer border-t border-rule">
-        <p className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-4 text-sm text-ink-soft">
+        <p className="mx-auto flex max-w-list items-center gap-2 px-4 py-4 type-hint text-ink-soft">
           <DanMark size={20} />
           {t("poweredBy")} <span className="font-wordmark text-base text-ink">Dan</span>
         </p>

@@ -17,6 +17,7 @@ import { Roll } from "@/stageshow/kit/motion/Roll";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
+import { Button, IconButton } from "./ui";
 
 export function MenuScreen() {
   return <ShopFrame>{(shop, menu) => <MenuList shop={shop} menu={menu} />}</ShopFrame>;
@@ -43,8 +44,8 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
   if (menu.items.length === 0) {
     return (
       <div className="border-y border-rule py-12 text-center" data-testid="menu-empty">
-        <h1 className="font-display text-2xl">{t("menuEmptyTitle")}</h1>
-        <p className="mt-2 text-ink-soft">{t("menuEmptyLede")}</p>
+        <h1 className="type-page">{t("menuEmptyTitle")}</h1>
+        <p className="mt-2 type-lede text-ink-soft">{t("menuEmptyLede")}</p>
       </div>
     );
   }
@@ -66,7 +67,7 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
               const list = event.currentTarget.closest("nav")?.nextElementSibling;
               if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: "start" });
             }}
-            className={`press min-h-11 shrink-0 cursor-pointer border px-3 ${category.id === current ? "border-ink bg-ink text-paper" : "border-rule text-ink-soft hover:bg-paper-deep"}`}
+            className={`press min-h-control shrink-0 cursor-pointer border px-3 ${category.id === current ? "border-ink bg-ink text-paper" : "border-rule text-ink-soft hover:bg-paper-deep"}`}
           >
             <span className="font-display">{primaryName(category.nameEn, category.nameZh, locale)}</span>
             <span className="ml-2 font-zh text-sm">{secondaryName(category.nameEn, category.nameZh, locale)}</span>
@@ -113,7 +114,7 @@ function BasketBar({ open, href, dishes, sum }: { open: boolean; href: string; d
       data-bottom-bar={open || undefined}
       inert={!open}
     >
-      <div className="mx-auto max-w-3xl px-4 py-3">
+      <div className="mx-auto max-w-list px-4 py-3">
         <Link
           href={href}
           prefetch={false}
@@ -165,14 +166,14 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
             <span className={`text-lg leading-snug ${item.soldOut ? "line-through" : ""}`}>{primaryName(item.nameEn, item.nameZh, locale)}</span>
           </p>
           <p className="font-zh text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p>
-          {item.descriptionEn ? <p className="mt-1 text-sm text-ink-soft">{item.descriptionEn}</p> : null}
+          {item.descriptionEn ? <p className="mt-1 type-hint text-ink-soft">{item.descriptionEn}</p> : null}
           {parts.length ? (
-            <p className="mt-1 text-sm text-ink-soft">
+            <p className="mt-1 type-hint text-ink-soft">
               {t("setIncludes")}: {parts.map((part) => primaryName(part.nameEn, part.nameZh, locale)).join(", ")}
             </p>
           ) : null}
           {groups.length > 0 ? (
-            <p className="mt-1 text-sm text-ink-soft" data-testid={`options-${item.number}`}>
+            <p className="mt-1 type-hint text-ink-soft" data-testid={`options-${item.number}`}>
               {t("optionsHint")}: {groups.map((group) => primaryName(group.nameEn, group.nameZh, locale)).join(" · ")}
             </p>
           ) : null}
@@ -191,13 +192,13 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
           <DishPhoto item={item} />
           <span className="font-display text-lg">{formatPence(item.pricePence)}</span>
           {item.soldOut ? (
-            <span className="font-display text-sm tracking-[0.14em] text-accent-ink uppercase">{t("soldOut")}</span>
+            <span className="type-tag text-accent-ink">{t("soldOut")}</span>
           ) : !canOrder ? null : asks ? (
             <>
               <button
                 type="button"
                 aria-label={`${t("choose")}: ${label}`}
-                className="press min-h-11 cursor-pointer bg-ink px-4 font-display text-paper"
+                className="press min-h-control cursor-pointer bg-ink px-4 font-display text-paper"
                 onClick={() => setChoosing(true)}
                 data-testid={`choose-${item.number}`}
               >
@@ -205,39 +206,28 @@ function Dish({ item, menu, qty, canOrder, dishAddons }: { item: MenuItem; menu:
               </button>
               {/* Taken more than one way, it has no single count to step: the checkout changes each line. */}
               {qty > 0 ? (
-                <span className={`text-sm text-ink-soft ${arrived === "count" ? "arrive" : ""}`}>
+                <span className={`type-hint text-ink-soft ${arrived === "count" ? "arrive" : ""}`}>
                   <Figure value={`${qty} ${t("inOrder")}`} live testId={`in-order-${item.number}`} />
                 </span>
               ) : null}
             </>
           ) : qty > 0 ? (
             <span className={`flex items-center gap-1 ${arrived === "count" ? "arrive" : ""}`}>
-              <button
-                type="button"
-                aria-label={`${t("remove")}: ${label}`}
-                className="press min-h-11 min-w-11 cursor-pointer border border-rule font-display text-lg active:bg-paper-deep"
-                onClick={() => step(-1)}
-              >
+              <IconButton label={`${t("remove")}: ${label}`} className="font-display text-lg" onClick={() => step(-1)}>
                 −
-              </button>
+              </IconButton>
               <span className="w-7 text-center font-display">
                 <Figure value={String(qty)} live />
               </span>
-              <button
-                type="button"
-                aria-label={`${t("add")}: ${label}`}
-                disabled={qty >= MAX_QTY}
-                className="press min-h-11 min-w-11 cursor-pointer border border-rule font-display text-lg active:bg-paper-deep disabled:opacity-40"
-                onClick={() => step(1)}
-              >
+              <IconButton label={`${t("add")}: ${label}`} disabled={qty >= MAX_QTY} className="font-display text-lg" onClick={() => step(1)}>
                 +
-              </button>
+              </IconButton>
             </span>
           ) : (
             <button
               type="button"
               aria-label={`${t("add")}: ${label}`}
-              className={`press min-h-11 cursor-pointer bg-ink px-4 font-display text-paper ${arrived === "add" ? "arrive" : ""}`}
+              className={`press min-h-control cursor-pointer bg-ink px-4 font-display text-paper ${arrived === "add" ? "arrive" : ""}`}
               onClick={() => step(1)}
             >
               {t("add")}
@@ -298,9 +288,9 @@ function DishPhoto({ item }: { item: MenuItem }) {
             <span className="font-display text-accent-ink">{item.number}</span> {name}{" "}
             <span className="font-zh text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</span>
           </p>
-          <button type="button" className="min-h-11 shrink-0 cursor-pointer border border-rule px-4 font-display" onClick={() => dialog.current?.close()}>
+          <Button type="button" variant="line" className="shrink-0" onClick={() => dialog.current?.close()}>
             {t("close")}
-          </button>
+          </Button>
         </div>
       </dialog>
     </>

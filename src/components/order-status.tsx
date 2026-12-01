@@ -15,7 +15,7 @@ import { Bill } from "./bill";
 import { CardPayment } from "./card-payment";
 import { ShopFrame } from "./shop-frame";
 import { Swap } from "./swap";
-import { Kicker, Notice } from "./ui";
+import { Hint, Kicker, Notice } from "./ui";
 
 /** Asked when the page opens: by then the shop has loaded, so the fields are the ones its server knows. */
 const orderLive = () => `subscription Order($token: String!) { order(token: $token) { ${orderFields()} } }`;
@@ -125,9 +125,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
 
   if (problem) {
     return (
-      <div className="space-y-4" data-testid="order-problem">
+      <div className="space-y-stack" data-testid="order-problem">
         <p className="text-lg">{t(errorKey(problem))}</p>
-        <Link href={path("/")} prefetch={false} className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
+        <Link href={path("/")} prefetch={false} className="inline-flex min-h-control items-center font-display text-accent-ink underline">
           {t("orderAgain")}
         </Link>
       </div>
@@ -161,7 +161,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
           <Swap>{say(STATUS_COPY[order.status])}</Swap>
         </p>
         {atTable && order.table ? (
-          <p className="mt-1 font-display tracking-[0.14em] uppercase" data-testid="order-table">
+          <p className="mt-1 font-display tracking-tag uppercase" data-testid="order-table">
             {t("eatInAt")} {order.table}
           </p>
         ) : null}
@@ -171,11 +171,11 @@ function OrderStatus({ shop }: { shop: Shop }) {
               {t("deliveringTo")} <span className="font-display">{order.address}</span>
             </p>
             {order.deliveryBy ? (
-              <p className="text-sm text-ink-soft">{t(order.deliveryBy === "uber_direct" ? "deliveredByUber" : "deliveredByShop")}</p>
+              <Hint>{t(order.deliveryBy === "uber_direct" ? "deliveredByUber" : "deliveredByShop")}</Hint>
             ) : null}
           </div>
         ) : null}
-        {connection === "offline" ? <p className="mt-1 text-sm text-ink-soft">{t("checking")}</p> : null}
+        {connection === "offline" ? <Hint className="mt-1">{t("checking")}</Hint> : null}
       </header>
 
       {order.status === "awaiting_payment" && order.bankTransfer ? <BankTransfer details={order.bankTransfer} payBy={order.payBy} /> : null}
@@ -212,9 +212,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
       {order.status === "awaiting_payment" && order.clientSecret && shop.stripePublishableKey ? (
         <div className="space-y-2">
           {order.payBy ? (
-            <p className="text-sm text-ink-soft">
+            <Hint>
               {t("payBy")} {formatTime(order.payBy, locale)}
-            </p>
+            </Hint>
           ) : null}
           <CardPayment
             publishableKey={shop.stripePublishableKey}
@@ -231,13 +231,13 @@ function OrderStatus({ shop }: { shop: Shop }) {
 
       {/* How an order not paid online is paid: said plainly, beside the bill, never as a payment made. */}
       {order.payment.method === "card" && order.payment.status === "paid" ? null : (
-        <p className="text-sm" data-testid="order-payment">
+        <p className="type-hint" data-testid="order-payment">
           {order.payment.method === "at_shop" ? say("payAtCollection") : order.payment.status === "paid" ? t("paidByBank") : t("statusAwaiting")}
         </p>
       )}
 
       {order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled" ? (
-        <Link href={path("/")} prefetch={false} className="inline-flex min-h-11 items-center font-display text-accent-ink underline">
+        <Link href={path("/")} prefetch={false} className="inline-flex min-h-control items-center font-display text-accent-ink underline">
           {t("orderAgain")}
         </Link>
       ) : (
@@ -281,7 +281,7 @@ function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["ba
   ];
   return (
     <section className="border border-rule border-l-[6px] border-l-accent bg-paper-raised p-4" data-testid="bank-transfer" aria-labelledby="bank-title">
-      <h2 id="bank-title" className="font-display text-xl">
+      <h2 id="bank-title" className="type-section">
         {t("bankTitle")}
       </h2>
       <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
@@ -298,12 +298,12 @@ function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["ba
           {details.reference}
         </dd>
       </dl>
-      <p className="mt-3 text-sm">{t("bankUseReference")}</p>
-      <p className="mt-1 text-sm font-display">{t("bankNotConfirmed")}</p>
+      <p className="mt-3 type-hint">{t("bankUseReference")}</p>
+      <p className="mt-1 type-hint font-display">{t("bankNotConfirmed")}</p>
       {payBy ? (
-        <p className="mt-1 text-sm text-ink-soft">
+        <Hint className="mt-1">
           {t("payBy")} {formatTime(payBy, locale)}
-        </p>
+        </Hint>
       ) : null}
     </section>
   );
@@ -325,13 +325,13 @@ function Courier({ courier }: { courier: PublicOrder["courier"] }) {
   const moving = courier.status !== "delivered";
   return (
     <section className="border border-rule bg-paper-raised p-4" data-testid="order-courier">
-      <h2 className="font-display text-lg">{t("courierTitle")}</h2>
+      <h2 className="type-section">{t("courierTitle")}</h2>
       <p className="mt-1" data-testid="courier-status">
         {t(say)}
         {moving && courier.dropoffEta ? ` ${t("courierArrives")} ${formatTime(courier.dropoffEta, locale)}.` : null}
       </p>
       {moving && courier.trackingUrl.startsWith("https://") ? (
-        <a href={courier.trackingUrl} target="_blank" rel="noreferrer noopener" className="mt-2 inline-flex min-h-11 items-center font-display text-accent-ink underline" data-testid="courier-track">
+        <a href={courier.trackingUrl} target="_blank" rel="noreferrer noopener" className="mt-2 inline-flex min-h-control items-center font-display text-accent-ink underline" data-testid="courier-track">
           {t("courierTrack")}
         </a>
       ) : null}

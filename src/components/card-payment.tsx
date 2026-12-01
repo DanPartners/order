@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "@/lib/apply-theme";
 import { useI18n } from "@/lib/i18n";
 import type { ThemeChoice } from "@/lib/theme";
-import { Button, Notice } from "./ui";
+import { Button, Hint, Notice } from "./ui";
 
 /**
  * Stripe's own card form, in the shop's colours. Card details go from here
@@ -70,9 +70,9 @@ export function CardPayment({
   }
 
   return (
-    <section className="space-y-3 border border-rule bg-paper-raised p-4" data-testid="card-payment">
+    <section className="space-y-stack border border-rule bg-paper-raised p-4" data-testid="card-payment">
       <div ref={mountRef} />
-      {!ready ? <p className="text-sm text-ink-soft">{t("paymentLoading")}</p> : null}
+      {!ready ? <Hint>{t("paymentLoading")}</Hint> : null}
       {failed ? <Notice tone="alert">{failed}</Notice> : null}
       <Button variant="accent" className="w-full" disabled={!ready || paying} onClick={() => void pay()} data-testid="pay-button">
         {paying ? t("paying") : t("payNow")}

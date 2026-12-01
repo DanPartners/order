@@ -38,6 +38,37 @@
   /* Not themed. The word "Dan" is the brand wordmark; the ticket is a till roll. */
   --font-wordmark: var(--font-bodoni), "Didot", "Bodoni MT", "Times New Roman", serif;
   --font-ticket: var(--font-plex), "Courier New", ui-monospace, monospace;
+
+  /*
+   * Status (DAN-85). Not themed: green, amber and red mean the same in every
+   * shop, whatever its colours. Use them for a state, never for decoration.
+   */
+  --color-ok: #2f7d4f;
+  --color-warn: #c98a1b;
+  --color-bad: #d7372a;
+
+  /*
+   * Sizes (DAN-85). The same names and values in the dashboard and the
+   * ordering site; the wiki's design language page is where they are
+   * explained. A page uses these names, not the numbers behind them.
+   */
+  /* Anything tapped is at least this high and wide: 44px. */
+  --spacing-control: 2.75rem;
+  /* Between the sections of a page. */
+  --spacing-section: 2rem;
+  /* Between the fields of a form, or the blocks of a section. */
+  --spacing-stack: 1rem;
+  /* The widest a form, or a paragraph to read, runs. */
+  --container-form: 36rem;
+  /* One page of a flow. */
+  --container-read: 42rem;
+  /* A list or a table. */
+  --container-list: 48rem;
+  /* The small capital label over a field or a figure. */
+  --text-label: 0.72rem;
+  --tracking-label: 0.16em;
+  /* A short word in capitals that says a state: PREPARING, DEMO, DRAFT. */
+  --tracking-tag: 0.14em;
 }
 
 /*
@@ -85,6 +116,94 @@
   .font-display {
     font-weight: var(--dan-display-weight);
   }
+}
+
+/*
+ * Type and blocks (DAN-85). Each name is one decision, made once: what a
+ * label, a page's title, a section's heading or a notice looks like. The
+ * same names are in the dashboard and the ordering site. None sets a colour,
+ * so a page still says text-ink-soft or text-accent-ink beside it.
+ *
+ * The kitchen and pass screens are read from across a room, and keep their
+ * own larger sizes.
+ */
+/* The small capital label over a field, a figure or a group. */
+@utility type-label {
+  font-family: var(--font-display);
+  font-weight: var(--dan-display-weight);
+  font-size: var(--text-label);
+  line-height: 1.5;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+/* A short word in capitals that says a state. */
+@utility type-tag {
+  font-family: var(--font-display);
+  font-weight: var(--dan-display-weight);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  letter-spacing: var(--tracking-tag);
+  text-transform: uppercase;
+}
+/* A page's title: one to a page. */
+@utility type-page {
+  font-family: var(--font-display);
+  font-weight: var(--dan-display-weight);
+  font-size: 1.5rem;
+  line-height: 1.1;
+  @variant md {
+    font-size: 2.25rem;
+  }
+}
+/* A section's heading. */
+@utility type-section {
+  font-family: var(--font-display);
+  font-weight: var(--dan-display-weight);
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+/* A heading inside a section, or a row's name. */
+@utility type-sub {
+  font-family: var(--font-display);
+  font-weight: var(--dan-display-weight);
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+/* The sentence under a title that says what the page is for. */
+@utility type-lede {
+  font-size: 1.125rem;
+  line-height: 1.625;
+}
+/* A hint under a field, or a line of small print. */
+@utility type-hint {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+/* Something to notice: a rule down the side, the words beside it. */
+@utility notice {
+  /* Longhand, so a colour beside it (border-ok, border-l-warn) still wins. */
+  border-left-width: 2px;
+  border-left-style: solid;
+  border-left-color: var(--color-accent);
+  padding-left: 0.75rem;
+}
+/* Something that must not be missed: a heavier rule, on a tint. */
+@utility notice-strong {
+  border-left-width: 4px;
+  border-left-style: solid;
+  border-left-color: var(--color-accent);
+  background-color: color-mix(in oklab, var(--color-accent) 10%, transparent);
+  padding: 0.75rem;
+}
+/* A text box, a select or a text area. */
+@utility field {
+  min-height: var(--spacing-control);
+  width: 100%;
+  border: 1px solid var(--color-rule);
+  background-color: var(--color-paper-raised);
+  padding-inline: 0.75rem;
+  font-size: 1rem;
+  color: var(--color-ink);
 }
 
 :root {

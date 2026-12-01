@@ -7,7 +7,7 @@ import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from 
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import type { Addon, MenuItem } from "@/lib/types";
 import { useConstraintGroups } from "@/lib/use-shop";
-import { Button } from "./ui";
+import { Button, IconButton, Label } from "./ui";
 
 /**
  * How a dish is taken: one of each "choose one" group, any of each "choose
@@ -68,7 +68,7 @@ export function DishChooser({
     >
       <form
         method="dialog"
-        className="space-y-5 p-4"
+        className="space-y-stack p-4"
         onSubmit={(event) => {
           event.preventDefault();
           onAdd({ options, addons, qty });
@@ -76,17 +76,17 @@ export function DishChooser({
         }}
       >
         <div>
-          <h2 className="font-display text-2xl leading-tight">
+          <h2 className="type-section leading-tight">
             <span className="text-accent-ink">{item.number}</span> {name}
           </h2>
           <p className="font-zh text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p>
         </div>
         {groups.map((group) => (
           <fieldset key={group.id} data-testid={`group-${group.id}`}>
-            <legend className="font-display text-lg">
+            <legend className="type-sub">
               {primaryName(group.nameEn, group.nameZh, locale)}
-              <span className="ml-2 font-zh text-sm text-ink-soft">{secondaryName(group.nameEn, group.nameZh, locale)}</span>
-              <span className="ml-2 font-display text-[0.72rem] tracking-[0.16em] text-ink-soft uppercase">{t(group.kind === "one" ? "chooseOne" : "chooseAny")}</span>
+              <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(group.nameEn, group.nameZh, locale)}</span>
+              <span className="ml-2 type-label text-ink-soft">{t(group.kind === "one" ? "chooseOne" : "chooseAny")}</span>
             </legend>
             <div className="mt-1 divide-y divide-rule border-y border-rule">
               {group.choices.map((choice) => (
@@ -101,7 +101,7 @@ export function DishChooser({
                   />
                   <span className="min-w-0 flex-1">
                     {primaryName(choice.nameEn, choice.nameZh, locale)}
-                    <span className="ml-2 font-zh text-sm text-ink-soft">{secondaryName(choice.nameEn, choice.nameZh, locale)}</span>
+                    <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(choice.nameEn, choice.nameZh, locale)}</span>
                     {/* Said before it is chosen: a choice can bring an allergen the dish does not have. */}
                     {choice.allergens.length > 0 ? (
                       <span className="block text-xs tracking-wide text-ink-soft uppercase" data-testid={`choice-allergens-${choice.id}`}>
@@ -122,7 +122,7 @@ export function DishChooser({
         ))}
         {dishAddons.length > 0 ? (
           <fieldset data-testid="chooser-addons">
-            <legend className="font-display text-lg">{t("addOns")}</legend>
+            <legend className="type-sub">{t("addOns")}</legend>
             <div className="mt-1 divide-y divide-rule border-y border-rule">
               {dishAddons.map((addon) => (
                 <label key={addon.id} className={`${row} ${addon.required ? "cursor-default" : ""}`}>
@@ -136,8 +136,8 @@ export function DishChooser({
                   />
                   <span className="min-w-0 flex-1">
                     {primaryName(addon.nameEn, addon.nameZh, locale)}
-                    <span className="ml-2 font-zh text-sm text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span>
-                    {addon.required ? <span className="block text-sm text-ink-soft">{t("included")}</span> : null}
+                    <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span>
+                    {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
                   </span>
                   <span className="shrink-0 font-display">{amountLabel(addon)}</span>
                 </label>
@@ -146,17 +146,17 @@ export function DishChooser({
           </fieldset>
         ) : null}
         <div className="flex items-center justify-between gap-3">
-          <span className="font-display text-[0.72rem] tracking-[0.16em] text-ink-soft uppercase">{t("howMany")}</span>
+          <Label>{t("howMany")}</Label>
           <span className="flex items-center gap-1">
-            <button type="button" aria-label={t("remove")} className="min-h-11 min-w-11 cursor-pointer border border-rule font-display text-lg" onClick={() => setQty(Math.max(1, qty - 1))}>
+            <IconButton label={t("remove")} className="font-display text-lg" onClick={() => setQty(Math.max(1, qty - 1))}>
               −
-            </button>
+            </IconButton>
             <span className="w-8 text-center font-display text-xl" aria-live="polite" data-testid="chooser-qty">
               {qty}
             </span>
-            <button type="button" aria-label={t("add")} disabled={qty >= MAX_QTY} className="min-h-11 min-w-11 cursor-pointer border border-rule font-display text-lg disabled:opacity-40" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
+            <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="font-display text-lg" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
               +
-            </button>
+            </IconButton>
           </span>
         </div>
         <p className="flex items-baseline justify-between">
