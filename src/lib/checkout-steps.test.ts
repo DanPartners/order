@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForError, stepNamed, stepOfProblem, stepsFor } from "./checkout-steps";
+
+const ids = (steps: { id: string }[]) => steps.map((step) => step.id);
+
+// A shop with collection and delivery, asking allergens and its own age limit.
+const full = stepsFor({ ways: ["collection", "delivery"], checks: ["allergens", "g-legal"] });
+// A table's order where nothing is confirmed.
+const short = stepsFor({ ways: ["eat_in"], checks: [] });
+
+describe("the steps of a checkout", () => {
+  it("are the order, how to get it, each check on its own page, the details and the payment", () => {
+    expect(ids(full)).toEqual(["order", "way", "check-allergens", "check-g-legal", "details", "pay"]);
+    expect(full.map((step) => step.kind)).toEqual(["order", "way", "check", "check", "details", "pay"]);
+    expect(full[3].group).toBe("g-legal");
+  });
+
+  it("leave out how to get it when there is nothing to choose and no address to give", () => {
+    expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens"] }))).toEqual(["order", "check-allergens", "details", "pay"]);
+    expect(ids(stepsFor({ ways: ["eat_in"], checks: ["allergens"] }))).toEqual(["order", "check-allergens", "details", "pay"]);
+    // Delivery alone is no choice, but it has an address to ask for.
+    expect(ids(stepsFor({ ways: ["delivery"], checks: [] }))).toEqual(["order", "way", "details", "pay"]);
+  });
+
+  it("leave out the checks when none applies, and always end with the details and the payment", () => {
+    expect(ids(short)).toEqual(["order", "details", "pay"]);
+    expect(ids(stepsFor({ ways: [], checks: [] }))).toEqual(["order", "details", "pay"]);
+  });
+
+  it("ask a group once, however often it is named", () => {
+    expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens", "allergens"] }))).toEqual(["order", "check-allergens", "details", "pay"]);
+  });
+});
+
+describe("moving between steps", () => {
+  it("goes to the next and the one before, and stops at each end", () => {
+    expect(nextStep(full, "order")?.id).toBe("way");
+    expect(nextStep(full, "check-allergens")?.id).toBe("check-g-legal");
+    expect(nextStep(full, "pay")).toBeNull();
+    expect(previousStep(full, "pay")?.id).toBe("details");
+    expect(previousStep(full, "details")?.id).toBe("check-g-legal");
+    expect(previousStep(full, "order")).toBeNull();
+  });
+
+  it("skips what this visit does not have", () => {
+    expect(nextStep(short, "order")?.id).toBe("details");
+    expect(previousStep(short, "details")?.id).toBe("order");
+  });
+
+  it("has no next or before for a name that is no step", () => {
+    expect(nextStep(full, "main")).toBeNull();
+    expect(previousStep(full, "main")).toBeNull();
+    expect(stepNamed(full, "main")).toBeNull();
+    expect(stepNamed(full, "")).toBeNull();
+    expect(stepNamed(full, null)).toBeNull();
+    expect(stepNamed(full, "details")?.kind).toBe("details");
+  });
+
+  it("says where the customer is", () => {
+    expect(placeIn(full, "order")).toEqual({ number: 1, of: 6 });
+    expect(placeIn(full, "check-g-legal")).toEqual({ number: 4, of: 6 });
+    expect(placeIn(short, "pay")).toEqual({ number: 3, of: 3 });
+    expect(placeIn(short, "way")).toEqual({ number: 1, of: 3 });
+  });
+});
+
+describe("where a problem is put right", () => {
+  it("is the step that asks for it", () => {
+    expect(stepOfProblem(full, "price").id).toBe("order");
+    expect(stepOfProblem(full, "size").id).toBe("order");
+    expect(stepOfProblem(full, "minimum").id).toBe("way");
+    expect(stepOfProblem(full, "address").id).toBe("way");
+    expect(stepOfProblem(full, "postcode").id).toBe("way");
+    expect(stepOfProblem(full, "quote").id).toBe("way");
+    expect(stepOfProblem(full, "confirm:g-legal").id).toBe("check-g-legal");
+    expect(stepOfProblem(full, "name").id).toBe("details");
+    expect(stepOfProblem(full, "phone").id).toBe("details");
+  });
+
+  it("is the last step when this visit has no such step", () => {
+    expect(stepOfProblem(short, "address").id).toBe("pay");
+    expect(stepOfProblem(short, "confirm:allergens").id).toBe("pay");
+  });
+
+  it("finds the earliest step with a problem", () => {
+    expect(firstProblemStep(full, [])).toBeNull();
+    expect(firstProblemStep(full, ["phone", "confirm:g-legal", "postcode"])?.id).toBe("way");
+    expect(firstProblemStep(full, ["name", "confirm:g-legal"])?.id).toBe("check-g-legal");
+    expect(firstProblemStep(full, ["name"])?.id).toBe("details");
+  });
+});
+
+describe("the step shown for an address", () => {
+  it("is the one named when every step before it is done", () => {
+    expect(reachable(full, "pay", []).id).toBe("pay");
+    expect(reachable(full, "details", ["name", "phone"]).id).toBe("details");
+    expect(reachable(full, "way", ["address", "name"]).id).toBe("way");
+  });
+
+  it("is the earliest step with something left to do, when the address names a later one", () => {
+    expect(reachable(full, "pay", ["name"]).id).toBe("details");
+    expect(reachable(full, "pay", ["confirm:allergens", "confirm:g-legal", "name", "phone"]).id).toBe("check-allergens");
+    expect(reachable(full, "details", ["price"]).id).toBe("order");
+  });
+
+  it("never sends the customer forward", () => {
+    expect(reachable(full, "order", ["name"]).id).toBe("order");
+    expect(reachable(full, "way", ["confirm:g-legal"]).id).toBe("way");
+  });
+
+  it("is the first step for no name, or one that is no step", () => {
+    expect(reachable(full, "", []).id).toBe("order");
+    expect(reachable(full, null, []).id).toBe("order");
+    expect(reachable(full, "main", []).id).toBe("order");
+    // A check the basket no longer needs.
+    expect(reachable(short, "check-allergens", []).id).toBe("order");
+  });
+});
+
+describe("where a refusal from the shop sends the customer", () => {
+  it("is the order for an item sold out or changed, and an order too large", () => {
+    for (const code of ["sold_out", "unknown_item", "bad_options", "bad_addon", "too_large_order"]) expect(stepForError(code, full).id, code).toBe("order");
+  });
+
+  it("is how to get it for the way of ordering, the address and the delivery price", () => {
+    for (const code of ["collection_off", "delivery_off", "below_minimum", "postcode", "address", "quote_expired", "uber_undeliverable", "uber_busy", "uber_unavailable"]) {
+      expect(stepForError(code, full).id, code).toBe("way");
+    }
+  });
+
+  it("is the allergens' own page when they were not confirmed", () => {
+    expect(stepForError("allergens_unconfirmed", full, ["g-legal"]).id).toBe("check-allergens");
+    // A shop that asks its own group and not allergens: the check not ticked.
+    const own = stepsFor({ ways: ["collection"], checks: ["g-legal"] });
+    expect(stepForError("allergens_unconfirmed", own, ["g-legal"]).id).toBe("check-g-legal");
+  });
+
+  it("is the first check not ticked when the shop does not say which, or the first check", () => {
+    expect(stepForError("constraints_unconfirmed", full, ["g-legal"]).id).toBe("check-g-legal");
+    expect(stepForError("constraints_unconfirmed", full, ["allergens", "g-legal"]).id).toBe("check-allergens");
+    expect(stepForError("constraints_unconfirmed", full, []).id).toBe("check-allergens");
+    expect(stepForError("constraints_unconfirmed", full).id).toBe("check-allergens");
+  });
+
+  it("is your details for a phone number that cannot be called", () => {
+    expect(stepForError("phone", full).id).toBe("details");
+  });
+
+  it("is the payment for the terms of payment", () => {
+    for (const code of ["pay_in_person_off", "bank_transfer_off", "card_unavailable", "payment_unavailable"]) expect(stepForError(code, full).id, code).toBe("pay");
+  });
+
+  it("stays on the last step for anything else, to send again", () => {
+    for (const code of ["busy", "rate_limited", "unreachable", "not_taking_orders", "table_off", "invalid", "error", "something_new"]) expect(stepForError(code, full).id, code).toBe("pay");
+  });
+
+  it("stays on the last step when this visit has no step for it", () => {
+    expect(stepForError("delivery_off", short).id).toBe("pay");
+    expect(stepForError("allergens_unconfirmed", short).id).toBe("pay");
+    expect(stepForError("constraints_unconfirmed", short, ["g-legal"]).id).toBe("pay");
+  });
+});

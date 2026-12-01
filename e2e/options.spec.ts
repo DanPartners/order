@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 /**
  * Dish options and add-ons, against a real Dan shop server (see
@@ -26,6 +26,13 @@ async function staff(request: APIRequestContext, query: string, variables: Recor
   const body = (await response.json()) as { data: Record<string, unknown>; errors?: unknown[] };
   expect(body.errors).toBeUndefined();
   return body.data;
+}
+
+/** Presses "Continue" until the checkout is on this step (DAN-76): one section at a time, each the whole page. */
+async function onTo(page: Page, step: string) {
+  const shown = page.getByTestId("checkout-step");
+  for (let pressed = 0; pressed < 8 && (await shown.getAttribute("data-step")) !== step; pressed++) await page.getByTestId("checkout-next").click();
+  await expect(shown).toHaveAttribute("data-step", step);
 }
 
 const SET_ADDONS = "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }";
@@ -114,14 +121,19 @@ test("a customer chooses how a dish is taken, ticks add-ons, and pays the bill t
     await expect(page.getByTestId("checkout-total")).toHaveText("£26.56");
     await addons.getByTestId("bill-addon-web").uncheck();
     await expect(page.getByTestId("checkout-total")).toHaveText("£27.82");
-    // The cheese's milk is in the allergen check.
+    // The cheese's milk is in the allergen check, which is the next page (DAN-76).
+    await onTo(page, "check-allergens");
     await expect(page.getByTestId("allergen-check")).toContainText("Milk");
 
     const name = `Options ${Date.now()}`;
-    await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("allergen-confirm").check();
+    await onTo(page, "details");
     await page.getByLabel("Name").fill(name);
     await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
+    // The bill is said again where the order is sent.
+    await onTo(page, "pay");
+    await expect(page.getByTestId("checkout-total")).toHaveText("£27.82");
+    await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("send-order").click();
     const status = page.getByTestId("order-status");
     await expect(status).toBeVisible();

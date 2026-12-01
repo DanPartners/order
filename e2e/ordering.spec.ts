@@ -45,6 +45,13 @@ async function freshMenu(page: Page) {
   await expect(page.getByTestId("dish-1")).toBeVisible();
 }
 
+/** Presses "Continue" until the checkout is on this step (DAN-76). A shop that asks more (how to get it, a check of its own) has more steps on the way. */
+async function onTo(page: Page, step: string) {
+  const shown = page.getByTestId("checkout-step");
+  for (let pressed = 0; pressed < 8 && (await shown.getAttribute("data-step")) !== step; pressed++) await page.getByTestId("checkout-next").click();
+  await expect(shown).toHaveAttribute("data-step", step);
+}
+
 async function checkout(page: Page, payWith: "card" | "at_shop", name: string) {
   await page.getByRole("button", { name: /^Add: 1 / }).click();
   await page.getByRole("button", { name: /Rice/ }).first().click();
@@ -52,14 +59,26 @@ async function checkout(page: Page, payWith: "card" | "at_shop", name: string) {
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await expect(page.getByTestId("basket-bar")).toContainText("3 items");
   await page.getByTestId("basket-bar").click();
-  await page.getByTestId(`pay-${payWith}`).check();
-  await page.getByTestId("send-order").click();
-  // The allergen check comes first.
-  await expect(page.getByText("Tick the allergen check")).toBeVisible();
+  // One step at a time, each the whole page (DAN-76): the order first.
+  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("checkout-progress")).toHaveText(/^Step 1 of \d$/);
+  // The allergen check has its own page, and is not passed without its tick.
+  await onTo(page, "check-allergens");
   await expect(page.getByTestId("allergen-check")).toContainText("Gluten");
+  await page.getByTestId("checkout-next").click();
+  await expect(page.getByText("Tick the allergen check")).toBeVisible();
+  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "check-allergens");
   await page.getByTestId("allergen-confirm").check();
+  await onTo(page, "details");
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
+  // "Back" keeps what was typed.
+  await page.getByTestId("checkout-back").click();
+  await expect(page.getByTestId("checkout-step")).not.toHaveAttribute("data-step", "details");
+  await onTo(page, "details");
+  await expect(page.getByLabel("Name")).toHaveValue(name);
+  await onTo(page, "pay");
+  await page.getByTestId(`pay-${payWith}`).check();
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("order-status")).toBeVisible();
 }

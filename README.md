@@ -27,7 +27,7 @@ NEXT_PUBLIC_DAN_CLOUD_URL=http://localhost:2290 NEXT_PUBLIC_DAN_ORDER_HOST=local
 Then open `http://localhost:3001/goldendragon`. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). A plain shop server works too (`NEXT_PUBLIC_DAN_CLOUD_URL=http://127.0.0.1:2284`, listing `http://localhost:3001` in its `DAN_PUBLIC_ORIGINS`); it ignores the shop's name, and has no dish photos.
 
 ```bash
-npm test          # basket, API client, live channel, theme rules
+npm test          # basket, API client, live channel, theme rules, checkout steps
 npm run lint
 npm run build
 ```
@@ -52,7 +52,7 @@ On the shared host, `/` with a `table` in the link (the website's old demo QR co
 | Screen | What it does |
 | --- | --- |
 | Menu | Categories, dishes in English and Chinese, prices, allergens on every dish, set meal contents. Sold-out dishes are shown but cannot be added. A dish with options (a size, extras) says so and asks how it is taken before it is added: see [Options and add-ons](#options-and-add-ons). A dish with a photo shows it beside the price; tapped, it opens large. Photos come from the Dan cloud, under the shop (`/shops/<shop>/images/...`, DAN-45); none is shown if it cannot load. A bar at the foot shows the basket. |
-| Checkout | The basket, editable: each line with what was chosen for it. The shop's add-ons for the bill, and the total. Every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). A shop that has switched the allergen check off (`words.allergenCheck`) gets no such step and no box. Allergens are one of the shop's **groups of constraints** (DAN-69); a shop can have its own beside it (Legal with 18+, say), and each group that applies to the order gets its own box here, with what in the order it is about and the shop's own sentence to tick: see [Constraints](#constraints). Name, phone, a note. Pay by card or at the shop. |
+| Checkout | One section at a time, each the whole page (DAN-76): see [The checkout, step by step](#the-checkout-step-by-step). First the basket, editable: each line with what was chosen for it, the shop's add-ons for the bill, and the total. Then how to get it, where there is a choice or an address to give. Then every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). A shop that has switched the allergen check off (`words.allergenCheck`) gets no such step and no box. Allergens are one of the shop's **groups of constraints** (DAN-69); a shop can have its own beside it (Legal with 18+, say), and each group that applies to the order gets its own page, with what in the order it is about and the shop's own sentence to tick: see [Constraints](#constraints). Then name, phone, a note. Last, pay by card or at the shop, the total, and the button that sends the order. |
 | Order | The private link. The order number, the stage (received, being cooked, ready to collect, collected), the dishes with what was chosen, the add-ons on the bill, the total, and how it is paid. For a card order, Stripe's card form until it is paid. Updates arrive live. |
 
 English or Traditional Chinese, switched in the header and remembered on the phone.
@@ -92,7 +92,7 @@ What a customer reads and confirms before ordering (DAN-69), in groups the shop 
 
 - The shop's groups load with the shop, the menu and the words, in one request (`constraintGroups`). Each has a name, entries, the sentence the customer agrees to, `on`, and `ask`: `every_order`, or `when_tagged` (only when something in the order carries one of its entries).
 - A dish and an option choice carry entries as `group/entry` (`constraints`). What a dish carries from the shop's own groups is said on the menu, under its allergens, and on a choice before it is chosen.
-- At checkout every group that is on and applies gets one box and one tick. What applies is worked out from the order: the dishes, the dishes inside a set meal, and the choices taken. The order is not sent until each is ticked; the ids ticked go as `confirmed`, and the shop checks them again and refuses the order without them (`constraints_unconfirmed`, or `allergens_unconfirmed` for allergens). If the shop changed its groups after the page loaded, the refusal reloads them.
+- At checkout every group that is on and applies gets its own page (DAN-76), with one box and one tick. What applies is worked out from the order: the dishes, the dishes inside a set meal, and the choices taken. The order is not sent until each is ticked; the ids ticked go as `confirmed`, and the shop checks them again and refuses the order without them (`constraints_unconfirmed`, or `allergens_unconfirmed` for allergens). If the shop changed its groups after the page loaded, the refusal reloads them and takes the customer to the page of the one not ticked.
 - A tick is the customer's own word. Nothing here checks an age.
 - A cloud from before groups answers the first request with an error: it is asked again without them, has the allergen check alone, and is sent `allergensConfirmed` as before.
 
@@ -114,7 +114,26 @@ The order page shows the bill in two parts (DAN-66, `src/components/bill.tsx`, `
 - **Save as image**: the bill is drawn on the phone itself (`src/lib/bill-image.ts`, a canvas at three times the size, in the page's own typeface so Chinese names come out right) and saved as a PNG, through the phone's share sheet where it has one.
 - **Email it**: shown where the shop can email (`shop.emailBills`). The address typed is sent once to the cloud (`emailBill`), which sends the bill from the shop's name at `receipt@dan.partners`. It is not kept, and the field is cleared once sent.
 - **The moment an order goes through**: a tick that draws itself and "Order sent" (or "Payment received" when a card payment is confirmed), once, for whoever just placed it (`src/lib/placed.ts` leaves word in the tab's own storage). Not on later visits to the link; simply there with reduced motion.
-- **App-like layout**: at checkout the total and the Send button stay at the bottom of the screen, and sending with something missing brings the first problem into view. On the menu the category tabs stay at the top while the list scrolls. A bar fixed along the bottom marks itself (`data-bottom-bar`) so the page's footer clears it.
+- **App-like layout**: at checkout the total and the button that goes on ("Continue", and on the last step the one that sends the order) stay at the bottom of the screen, and going on with something missing brings the first problem into view. On the menu the category tabs stay at the top while the list scrolls. A bar fixed along the bottom marks itself (`data-bottom-bar`) so the page's footer clears it.
+
+## The checkout, step by step
+
+The checkout shows one section at a time, and each section is the whole page (DAN-76): one heading, one job, "Continue" at the bottom beside the total, and a quiet "Back" at the top. The page always says where the customer is ("Step 2 of 4").
+
+| Step | What it asks | Left out when |
+| --- | --- | --- |
+| Your order | The basket and the add-ons for the bill. | Never. |
+| How to get it | Collection or delivery, and for a delivery the address (with Uber's price, where the shop delivers by Uber). | There is one way and no address to give: a table's order, or a shop with collection alone. |
+| Checks | Each group the customer confirms, a page for each. | No group applies to the order. |
+| Your details | Name, phone, a note. | Never. |
+| Payment | How to pay, the total, and the button that sends the order. | Never. |
+
+- **Which steps there are**, which comes next and before, and which step a problem belongs to, are worked out in [`src/lib/checkout-steps.ts`](src/lib/checkout-steps.ts), which knows nothing of the page.
+- **The step is in the address**, after "#": `/checkout#details`, and on the shared host `/goldendragon/checkout#details` ([`src/lib/use-checkout-step.ts`](src/lib/use-checkout-step.ts)). Only what follows "#" is written, so the shop's part of the path stays and the server is not asked for anything. Each step gone to is an entry of the browser's history: the browser's back and forward move between steps, and the page's own "Back" is the browser's back wherever that leads to the step before. What was typed stays, as the page is never left. It is kept in the page only, never on the phone, so loading the page again starts the details afresh.
+- **A step is not passed with something missing.** "Continue" says what is missing under its own field. An address that names a later step (a link, or the page loaded again half way) shows the earliest step that still has something to do.
+- **A refusal from the shop when the order is sent** is said on the step that fixes it, and the customer is taken there: an item sold out or changed, to the order; a way of ordering switched off, the address, the delivery price or minimum, to how to get it; a check not confirmed, to that check's page; a phone number the courier cannot call, to the details; the terms of payment, and anything else (the shop is busy), stay on the payment step to send again.
+- **Uber's price** is asked for with the address, and Uber wants the number its courier calls, so on that step the phone number is asked for too; "Your details" shows it again, filled in.
+- **What is sent to the shop is unchanged**: the steps are only how the page asks.
 
 ## Payment per way of ordering
 
@@ -144,7 +163,7 @@ Nothing pops (DAN-57, after the website's demo). What changes on the page change
 
 - **Order page.** The order's number arrives once, the status sentence leaves before the new one arrives (`src/components/swap.tsx`), and each step's line fills when it is reached.
 - **Basket.** The bar to the checkout slides up when the first thing is added and down when the last is taken out; it keeps what it last said on the way out and cannot be reached while away. Its count and total roll. "Add" and the count's buttons take each other's place in a column that never changes width, so adding a dish never re-wraps its name or moves the rows under it.
-- **Checkout.** Quantities, line totals and the total roll. A line taken out closes its space (`src/lib/use-leaving.ts` keeps it a moment, for show only). The delivery address, the delivery fee and every notice and error open their own height. Where the shop works the bill out, the last figure stays, dimmed, until the new one rolls in (`src/components/rolling.tsx`). The button's words change on the button.
+- **Checkout.** Each step arrives as a page does, and the line that says how far the customer is fills to it. Quantities, line totals and the total roll. A line taken out closes its space (`src/lib/use-leaving.ts` keeps it a moment, for show only). The delivery address, the delivery fee and every notice and error open their own height. Where the shop works the bill out, the last figure stays, dimmed, until the new one rolls in (`src/components/rolling.tsx`). The button's words change on the button.
 - **Curves** are in `src/app/globals.css`: `--ease-travel` for moving and resizing, `--ease-arrive` for arriving from nowhere (the quicker touch curve, as this site is used by hand).
 
 `Roll` and `Collapse` are parts of the [StageShow](https://benji.org/stageshow) kit, vendored unchanged in `src/stageshow/kit` (MIT, see `src/stageshow/LICENSE`; ESLint skips that folder).
