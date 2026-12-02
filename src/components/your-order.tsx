@@ -19,12 +19,13 @@ const STATUS: Partial<Record<PublicOrder["status"], CopyKey>> = {
 /**
  * Above the menu, while this browser has an order on its way at this shop
  * (DAN-89): its number and where it has got to, live, and the way back to it.
- * Gone once the order is collected, cancelled, rejected or expired.
+ * Gone once the order is collected, cancelled, rejected or expired. A shop on
+ * the second column preset has the order rather than preparing it (DAN-90).
  */
 /** Another tab's order shows on this tab's next visit to the menu; nothing to follow meanwhile. */
 const noChanges = () => () => undefined;
 
-export function YourOrder() {
+export function YourOrder({ ownTill = false }: { ownTill?: boolean }) {
   const { t } = useI18n();
   const path = useSitePath();
   // Read in the browser only: storage is the browser's, not the server's.
@@ -60,7 +61,7 @@ export function YourOrder() {
 
   if (!token || !order) return null;
   const ready = order.status === "ready";
-  const say = ready && order.fulfilment === "eat_in" ? "readyTableTitle" : (STATUS[order.status] ?? "stepReceived");
+  const say = ready && order.fulfilment === "eat_in" ? "readyTableTitle" : ownTill && order.status === "preparing" ? "stepWithShop" : (STATUS[order.status] ?? "stepReceived");
   return (
     <Link
       href={path(`/order/${token}`)}

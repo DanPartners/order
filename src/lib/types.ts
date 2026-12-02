@@ -37,6 +37,12 @@ export type Shop = {
   stripeAccount?: string | null;
   /** A customer can have their bill emailed (DAN-66). Missing from an older cloud: no. */
   emailBills?: boolean;
+  /**
+   * The shop's column preset (DAN-90): the order page's steps follow it. With
+   * `own_till` the second step is that the shop has the order. Missing from an
+   * older cloud: the first preset.
+   */
+  boardPreset?: "standard" | "own_till";
 };
 
 /** What the owner switched on, and could work. */

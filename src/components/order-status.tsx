@@ -47,6 +47,16 @@ const STATUS_COPY: Record<PublicOrder["status"], CopyKey> = {
   cancelled: "statusCancelled",
 };
 
+/**
+ * A shop working alongside its own till (the second column preset, DAN-90)
+ * keys the order into its till rather than preparing it in Dan: the second
+ * step says the shop has it.
+ */
+const OWN_TILL_LABELS: Partial<Record<CopyKey, CopyKey>> = {
+  stepPreparing: "stepWithShop",
+  statusPreparing: "statusWithShop",
+};
+
 /** A delivery is brought to the door, so its last steps read differently too. */
 const DELIVERY_LABELS: Partial<Record<CopyKey, CopyKey>> = {
   stepReady: "stepOnItsWay",
@@ -154,7 +164,8 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const step = STEPS.findIndex((entry) => entry.status === order.status);
   const atTable = order.fulfilment === "eat_in";
   const delivering = order.fulfilment === "delivery";
-  const say = (key: CopyKey) => t((atTable && TABLE_LABELS[key]) || (delivering && DELIVERY_LABELS[key]) || key);
+  const ownTill = shop.boardPreset === "own_till";
+  const say = (key: CopyKey) => t((atTable && TABLE_LABELS[key]) || (delivering && DELIVERY_LABELS[key]) || (ownTill && OWN_TILL_LABELS[key]) || key);
   return (
     <div className="space-y-6 pb-10" data-testid="order-status" data-status={order.status}>
       <Collapse open={placed !== null} reveal="drop">

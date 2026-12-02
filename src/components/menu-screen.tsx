@@ -52,7 +52,7 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
   return (
     <div className="pb-28">
       <h1 className="sr-only">{t("menu")}</h1>
-      <YourOrder />
+      <YourOrder ownTill={shop.boardPreset === "own_till"} />
       {/* The categories stay at the top while the list scrolls under them, like an app's tabs (DAN-66). */}
       <nav className="sticky top-0 z-10 -mx-4 mb-4 flex gap-2 overflow-x-auto border-b border-rule bg-paper/95 px-4 py-2 backdrop-blur" aria-label={t("menu")}>
         {categories.map((category) => (
