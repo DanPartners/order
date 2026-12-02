@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { isDemo, loadShop, photoUrl, placeOrder } from "../api";
 import { ApiError } from "../api-error";
-import type { PlaceOrderInput } from "../types";
+import type { Menu, PlaceOrderInput } from "../types";
 import { DEMO_SPEED, DemoBackend, READY_MS, RECEIVED_MS, WAIT_MINUTES } from "./backend";
-import { DEMO_MENU, DEMO_SHOP } from "./takoyaki";
+import { TAKOYAKI_PARTY } from "./takoyaki";
 
-/** The demo shop (DAN-100): Takoyaki Party, answered from the browser, moving on by itself. */
+/** The first demo shop (DAN-100): Takoyaki Party, answered from the browser, moving on by itself. */
 
-function shop(start = Date.UTC(2026, 11, 2, 12, 0, 0)) {
+const DEMO_SHOP = TAKOYAKI_PARTY.slug;
+
+function shop(start = Date.UTC(2026, 11, 2, 12, 0, 0), menu: Menu = TAKOYAKI_PARTY.menu) {
   let now = start;
   let saved: string | null = null;
-  const demo = new DemoBackend({ read: () => saved, write: (value) => void (saved = value) }, () => now);
+  const demo = new DemoBackend(menu, { read: () => saved, write: (value) => void (saved = value) }, () => now);
   return { demo, at: (ms: number) => void (now = start + ms), raw: () => saved };
 }
 
@@ -47,9 +49,11 @@ describe("the demo shop's menu", () => {
     expect(loaded.shop.emailBills).toBe(false);
   });
 
-  it("is only the address name demo", () => {
+  it("answers only at the demo shops' address names", () => {
     expect(isDemo("demo")).toBe(true);
-    for (const other of ["Demo", "demo.dan.partners", "goldendragon", "", null, undefined]) expect(isDemo(other)).toBe(false);
+    expect(isDemo("pearl-party")).toBe(true);
+    // Names an object has of its own are no demo shop's.
+    for (const other of ["Demo", "demo.dan.partners", "goldendragon", "pearl", "pearl-party-2", "constructor", "__proto__", "toString", "", null, undefined]) expect(isDemo(other)).toBe(false);
   });
 
   it("serves its own pictures, and a real shop's photos are unchanged", () => {
@@ -185,6 +189,6 @@ describe("a demo order", () => {
     // Without a browser the demo keeps its orders in memory.
     const placed = await placeOrder(order(), { shop: DEMO_SHOP, fetchImpl: () => Promise.reject(new Error("the demo sends nothing")) }).catch((error: unknown) => error);
     expect(placed).not.toBeInstanceOf(Error);
-    expect(DEMO_MENU.items).toHaveLength(9);
+    expect(TAKOYAKI_PARTY.menu.items).toHaveLength(9);
   });
 });

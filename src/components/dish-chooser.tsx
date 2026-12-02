@@ -93,7 +93,8 @@ export function DishChooser({
         }}
       >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="relative aspect-[16/10] overflow-hidden bg-accent-tint">
+          {/* A photo gets the room a picture needs; without one, a band in the shop's colour, so the choices come sooner. */}
+          <div className={`relative overflow-hidden bg-accent-tint ${photo ? "aspect-[16/10]" : "h-32"}`}>
             {photo ? (
               <>
                 {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}
@@ -103,7 +104,7 @@ export function DishChooser({
                 <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover shadow-lift sm:rounded-none" onError={() => setPhotoFailed(true)} />
               </>
             ) : (
-              <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-7xl font-extrabold text-on-accent/40">
+              <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-6xl font-extrabold text-on-accent/40">
                 {item.number}
               </span>
             )}
@@ -165,7 +166,8 @@ export function DishChooser({
                   </span>
                   <span className="rounded-full bg-paper-deep/70 px-2 py-0.5 type-label text-ink-soft">{t(group.kind === "one" ? "chooseOne" : "chooseAny")}</span>
                 </legend>
-                <div className={`mt-2 grid gap-2 ${group.choices.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+                {/* Side by side where they fit (two on a phone, three on a wide sheet), one to a row on a narrow phone. */}
+                <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
                   {group.choices.map((option) => (
                     <label key={option.id} className={choice}>
                       <input
@@ -243,7 +245,9 @@ export function DishChooser({
                   </IconButton>
                 </span>
                 <Button ref={addButton} type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
-                  <span>{t("addToOrder")}</span>
+                  {/* On a narrow phone the short word, so the price is never cut off. */}
+                  <span className="min-[360px]:hidden">{t("add")}</span>
+                  <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
                   <span className="tabular-nums">
                     <Roll>{formatPence(unit * qty)}</Roll>
                   </span>

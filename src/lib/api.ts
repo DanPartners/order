@@ -2,7 +2,7 @@ import { ApiError } from "./api-error";
 import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./constraints";
 import { demoPhoto } from "./demo/photos";
 import { demoBackend } from "./demo/runtime";
-import { DEMO_SHOP, demoShop } from "./demo/takoyaki";
+import { demoShopAt, loadDemoShop } from "./demo/shops";
 import { placeOf } from "./site";
 import { brandTheme } from "./brand";
 import { normalizeTheme } from "./theme";
@@ -57,15 +57,20 @@ export function graphqlUrl(base: string, shop: string): string {
 type Options = { fetchImpl?: typeof fetch; base?: string | null; shop?: string | null };
 
 /**
- * Whether this visit is the demo shop (DAN-100): Takoyaki Party, built into
- * this site at the address name `demo`. Its answers come from this browser,
- * and nothing is sent to the cloud or to Stripe.
+ * Whether this visit is one of the demo shops built into this site, by its
+ * address name (DAN-100, DAN-104): Takoyaki Party at `demo`, Pearl Party at
+ * `pearl-party`. Their answers come from this browser, and nothing is sent to
+ * the cloud or to Stripe.
  */
 export function isDemo(shop: string | null | undefined = shopName()): boolean {
-  return shop === DEMO_SHOP;
+  return demoShopAt(shop) !== null;
 }
 
-const demoHere = (options?: Options) => isDemo(options?.shop === undefined ? shopName() : options.shop);
+/** The demo shop's address name when a call is for one, or null for a real shop. */
+const demoHere = (options?: Options): string | null => {
+  const shop = options?.shop === undefined ? shopName() : options.shop;
+  return isDemo(shop) ? shop : null;
+};
 
 type Body<T> = { data?: T | null; errors?: { message?: string; extensions?: { code?: unknown } }[] };
 
@@ -149,7 +154,8 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * without it: every way then takes what the shop takes at all.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] }> {
-  if (demoHere(options)) return demoShop();
+  const demo = demoShopAt(demoHere(options));
+  if (demo) return loadDemoShop(demo);
   const ask = (withOptions: boolean, withWords: boolean, byWay = false, withGroups = false, withLevels = false, withOpen = false, withPreset = false, withBrand = false) =>
     call<Loaded>(
       `query Shop {${withWords ? `\n      words { ${WORDS_FIELDS} }` : ""}${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
@@ -271,7 +277,8 @@ function shaped(data: Loaded): { shop: Shop; menu: Menu; words: Words; groups: C
  * add-ons ticked; left out, the ones ticked to begin with.
  */
 export async function quote(input: { lines: OrderLineInput[]; addons?: string[] }, options?: Options): Promise<Quote> {
-  if (demoHere(options)) return demoBackend().quote(input);
+  const demo = demoHere(options);
+  if (demo) return demoBackend(demo).quote(input);
   const data = await call<{ quote: Quote }>(
     `query Quote($input: QuoteInput!) { quote(input: $input) { totalPence addons { ${APPLIED} } lines { number nameEn nameZh qty unitPricePence totalPence options { choiceId nameEn nameZh pricePence } addons { ${APPLIED} } } } }`,
     { input },
@@ -281,7 +288,8 @@ export async function quote(input: { lines: OrderLineInput[]; addons?: string[] 
 }
 
 export async function placeOrder(input: PlaceOrderInput, options?: Options) {
-  if (demoHere(options)) return demoBackend().placeOrder(input);
+  const demo = demoHere(options);
+  if (demo) return demoBackend(demo).placeOrder(input);
   const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
     `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields()} } } }`,
     { input },
@@ -295,7 +303,7 @@ export async function deliveryQuote(
   input: { address: string; postcode: string; phone: string; lines: OrderLineInput[]; addons?: string[] },
   options?: Options,
 ): Promise<DeliveryQuote> {
-  if (demoHere(options)) throw new ApiError("delivery_off", "The demo shop does not deliver.");
+  if (demoHere(options)) throw new ApiError("delivery_off", "A demo shop does not deliver.");
   const data = await call<{ deliveryQuote: DeliveryQuote }>(
     "mutation Quote($input: DeliveryQuoteInput!) { deliveryQuote(input: $input) { token feePence expiresAt } }",
     { input },
@@ -305,7 +313,8 @@ export async function deliveryQuote(
 }
 
 export async function loadOrder(token: string, options?: Options): Promise<PublicOrder> {
-  if (demoHere(options)) return demoBackend().order(token);
+  const demo = demoHere(options);
+  if (demo) return demoBackend(demo).order(token);
   const data = await call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields()} } }`, { token }, options);
   return data.order;
 }
@@ -318,7 +327,7 @@ export async function loadOrder(token: string, options?: Options): Promise<Publi
  */
 export async function emailBill(token: string, email: string, locale: string, options?: Options): Promise<void> {
   // The demo sends no email: it offers none (`emailBills` is off).
-  if (demoHere(options)) throw new ApiError("email_unavailable", "The demo shop sends no email.");
+  if (demoHere(options)) throw new ApiError("email_unavailable", "A demo shop sends no email.");
   await call<{ emailBill: boolean }>("mutation EmailBill($token: String!, $email: String!, $locale: String) { emailBill(token: $token, email: $email, locale: $locale) }", { token, email, locale }, options);
 }
 
@@ -334,8 +343,9 @@ export function photoUrl(
   base: string | null = apiBase(),
   shop: string | null = shopName(),
 ): string | null {
-  // The demo's pictures are this site's own.
-  if (isDemo(shop)) return demoPhoto(photo, size);
+  // A demo shop's pictures are this site's own.
+  const demo = demoShopAt(shop);
+  if (demo) return demoPhoto(demo, photo, size);
   if (!photo || !base || !shop || !/^images\/[0-9a-f]{64}$/.test(photo)) return null;
   return `${base}/shops/${encodeURIComponent(shop)}/${photo}/${size}.jpg`;
 }

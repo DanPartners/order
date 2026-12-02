@@ -34,13 +34,17 @@ npm run lint
 npm run build
 ```
 
-**The demo shop, without a cloud.** Takoyaki Party answers from the browser, so nothing else needs to run:
+**The demo shops, without a cloud.** They answer from the browser, so nothing else needs to run. One of them at the site's root (`demo` is Takoyaki Party, `pearl-party` is Pearl Party):
 
 ```bash
 NEXT_PUBLIC_DAN_SHOP=demo npm run dev
 ```
 
-Then open [http://localhost:3001](http://localhost:3001).
+Then open [http://localhost:3001](http://localhost:3001). Or both at their addresses, as on the shared host (`/demo`, `/pearl-party`):
+
+```bash
+NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev
+```
 
 ## Deploy
 
@@ -61,7 +65,7 @@ On the shared host, `/` with a `table` in the link (the website's old demo QR co
 
 | Screen | What it does |
 | --- | --- |
-| Menu | The shop at the top on its own colour: its name, whether it is open, what to expect. Then every category on one page, with tabs that stay at the top, light the section in view and bring a section into view when tapped. Items in English and Chinese, prices ("from" where a choice costs more), allergens on every item, set meal contents. A category where any item has a photo shows cards with pictures; one with none shows rows that say more. Sold-out items are shown but cannot be added. Tapping an item opens it in a sheet (from the bottom on a phone): its picture large, its allergens, its choices as cards, how many, and Add with the price. An item with options or extras asks before it is added; one without has its own **+**, then a plus and minus: see [Options and add-ons](#options-and-add-ons). Photos come from the Dan cloud, under the shop (`/shops/<shop>/images/...`, DAN-45); none is shown if it cannot load. The paper bill peeks from the foot of a phone's screen with the count and the total, and sits beside the menu on a wide screen: see [The paper bill](#the-paper-bill). |
+| Menu | The shop at the top on its own colour: its name, whether it is open, what to expect. Then every category on one page, with tabs that stay at the top, light the section in view and bring a section into view when tapped. Items in English and Chinese, prices ("from" where a choice costs more), allergens on every item, set meal contents. A category where any item has a photo shows cards with pictures; one with none shows rows that say more. Sold-out items are shown but cannot be added. Tapping an item opens it in a sheet (from the bottom on a phone): its picture large (without one, a short band in the shop's colour, so the choices come sooner), its allergens, its choices as cards, side by side where they fit, how many, and Add with the price (just "Add" on a phone narrower than 360px, so the price is never cut off). An item with options or extras asks before it is added; one without has its own **+**, then a plus and minus: see [Options and add-ons](#options-and-add-ons). Photos come from the Dan cloud, under the shop (`/shops/<shop>/images/...`, DAN-45); none is shown if it cannot load. The paper bill peeks from the foot of a phone's screen with the count and the total, and sits beside the menu on a wide screen: see [The paper bill](#the-paper-bill). |
 | Checkout | On the paper bill, one section at a time, each the whole bill (DAN-76, DAN-101): see [The checkout, step by step](#the-checkout-step-by-step). `/checkout` opens the menu with the bill up. First the bill, editable: each line with what was chosen for it, the shop's add-ons for the bill, and the total. Then how to get it, where there is a choice or an address to give. Then every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). A shop that has switched the allergen check off (`words.allergenCheck`) gets no such step and no box. Allergens are one of the shop's **groups of constraints** (DAN-69); a shop can have its own beside it (Legal with 18+, say), and each group that applies to the order gets its own page, with what in the order it is about and the shop's own sentence to tick: see [Constraints](#constraints). Then name, phone, a note. Last, pay by card or at the shop, the total, and the button that sends the order. |
 | Order | The private link. A card order is paid on the bill; one left unpaid is paid here instead: the amount large, and Stripe's card form until it is paid. Then the order number, the stage (received, being cooked, ready to collect, collected; at a shop on the second column preset, DAN-90: received, with the shop, ready to collect, collected, and "The shop has your order."), with a picture of what is happening, the order's **stations** (its stages as stops on a line, with the bill as a ticket at the one it has reached, DAN-101), the bill with what was chosen and the add-ons, the total, and how it is paid. Updates arrive live. Where the order carries an estimate (only the demo's do, DAN-58), a ring counts the minutes down with the time it should be ready by. Just sent from the bill, the ticket drops in from the top with its stamp, PAID or SENT. When the order turns ready while the page is open (DAN-89): **Ready** in large type at the top with the number to show at the counter (**On its way**, for eat in), confetti, the tab's title says it (`Ready · #12`), and the phone buzzes where it can. No text, email or notification. |
 | Your order | Above the menu, while this phone has an order on its way at this shop (DAN-89): its number and stage, live, linking back to its page. Kept in the browser (`dan.latest`, per shop) from the checkout or any visit to an order's page, and forgotten once the order is collected, cancelled, rejected or expired. |
@@ -176,22 +180,25 @@ Chinese text uses the phone's own Chinese fonts. The site ships none, which keep
 ## Security
 
 - **No secrets.** The only key in the browser is Stripe's publishable key, which is meant to be public.
-- **Stripe.js loads only to pay by card.** The card form is loaded when a card order is to be paid, and Stripe's script with it; an order paid another way, and the demo shop, never load it.
-- **The demo shop sends nothing.** At the address name `demo` the site answers from the browser: no request to the cloud or to Stripe, and its card step has no card fields.
+- **Stripe.js loads only to pay by card.** The card form is loaded when a card order is to be paid, and Stripe's script with it; an order paid another way, and the demo shops, never load it.
+- **The demo shops send nothing.** At their address names (`demo`, `pearl-party`) the site answers from the browser: no request to the cloud or to Stripe, and their card step has no card fields. The list is a `Map`, so no other name (not even `constructor`) is taken for a demo.
 - **Strict Content Security Policy** with a fresh nonce on every request ([`src/proxy.ts`](src/proxy.ts)): only this site's scripts and Stripe's can run; connections go only to this site, the Dan cloud (its address and live channel, whichever shop is in the path) and Stripe; only Stripe may be framed (`js.stripe.com`, its other `*.js.stripe.com` frames, and `hooks.stripe.com` for a bank's check); nobody may frame this site. Payment requests (the phone's wallet sheet) may come only from this site and Stripe's frames.
 - **No referrer** is ever sent, so an order's private link cannot leak to another site. Order pages are kept out of search engines.
 - **No cookies, no tracking, no analytics.** The phone keeps only the language and the basket, the table, the last theme and the link of its latest order still on its way, each kept for its own shop, because every shop on the shared host shares one browser address. One shop never sees another's basket.
 - The shop's API does the rest: it refuses any site but the shop's own (its dan.partners address and its own domains), limits orders per address and phone, and never shows one customer another's order. See the server's README.
 
-## The demo shop
+## The demo shops
 
-**Takoyaki Party** (章魚燒派對), built into this site (RK, 2 Dec 2026, DAN-100): [`src/lib/demo/`](src/lib/demo). At the address name `demo` (`order.dan.partners/demo`, or `NEXT_PUBLIC_DAN_SHOP=demo` locally) `src/lib/api.ts` answers from it instead of the cloud: the shop, its menu, quotes, placing an order, the order and its live updates (`src/lib/follow.ts`). Ryan plans to move it to the cloud later; its data is in the shapes the cloud answers with.
+Two demo shops are built into this site, in [`src/lib/demo/`](src/lib/demo), listed by the address name each answers at (`shops.ts`): **Takoyaki Party** (章魚燒派對) at `demo` (RK, 2 Dec 2026, DAN-100) and **Pearl Party** (珍珠派對), a bubble tea shop, at `pearl-party` (DAN-104). At those names (`order.dan.partners/demo`, `order.dan.partners/pearl-party`, or `NEXT_PUBLIC_DAN_SHOP=<name>` locally) `src/lib/api.ts` answers from the browser instead of the cloud: the shop, its menu, quotes, placing an order, the order and its live updates (`src/lib/follow.ts`). Every other name is a real shop's.
 
-- **The menu** (`takoyaki.ts`): nine flavours from a takoyaki menu Ryan shared, each 6 or 8 pieces (8 always £1.50 more), its HK$ prices taken at a quarter in pounds. The English names are translations; the allergens are a demo's, not a kitchen's.
-- **A demo order moves on by itself** (`backend.ts`), worked out from when it reached the shop, so a reload or another tab sees the same stage: paid (Pay opens a stand-in for the phone's wallet sheet, without Apple's or Google's names or marks: no card fields, nothing charged), received for a few seconds, being prepared with an estimate of 8 minutes, then ready, which it stays. Demo time runs 12 times faster, so the 8 minutes pass in 40 seconds; the order page can **Skip ahead**, and the strip at the top can **Start again**.
-- **The estimate is the demo's alone.** It is an optional `wait` on the order (`readyBy`, `ahead`); the site does not ask a real shop for it, and shows none, until the cloud can work one out (DAN-58).
-- **Pictures** are served from `public/_demo/` (`_demo` can never be a shop's name, so the shared host's proxy lets it through). The item photos are crops of the menu Ryan shared, without its printed names and prices (DAN-101): small, so the item sheet shows each on a blurred fill of itself rather than stretched.
-- The website's old demo QR code (`order.dan.partners/?table=5`) opens it for collection. Golden Dragon stays the dashboard's demo.
+Their data is in the shapes the cloud answers with (`common.ts` has what they share). In the end demo shops come from the cloud: a shop type at real shop addresses, which Dan's admins add from the admin app, as many as they like (DAN-105). Until then, a new demo shop is a file of its own, listed in `shops.ts`. The cloud keeps `demo` from every shop but not `pearl-party`, so a real shop joining there would be shown the demo until DAN-105.
+
+- **Takoyaki Party** (`takoyaki.ts`): nine flavours from a takoyaki menu Ryan shared, each 6 or 8 pieces (8 always £1.50 more), its HK$ prices taken at a quarter in pounds. The English names are translations; the allergens are a demo's, not a kitchen's.
+- **Pearl Party** (`pearl-party.ts`): eleven drinks in milk tea, fruit tea and specials, in taro purple. Each asks its size (Large £0.80 more), its sugar (100% to 0%) and its ice, and offers any toppings (£0.60 to £0.90) it does not already have: they are choices on the drink, not the shop's add-ons. No photos yet, so its menu shows rows. The allergens are a demo's.
+- **A demo order moves on by itself** (`backend.ts`, one for each demo shop in `runtime.ts`, each keeping its own orders and numbers under `dan.demo.v1:<name>`), worked out from when it reached the shop, so a reload or another tab sees the same stage: paid (Pay opens a stand-in for the phone's wallet sheet, without Apple's or Google's names or marks: no card fields, nothing charged), received for a few seconds, being prepared with an estimate of 8 minutes, then ready, which it stays. Demo time runs 12 times faster, so the 8 minutes pass in 40 seconds; the order page can **Skip ahead**, and the strip at the top can **Start again**.
+- **The estimate is the demos' alone.** It is an optional `wait` on the order (`readyBy`, `ahead`); the site does not ask a real shop for it, and shows none, until the cloud can work one out (DAN-58).
+- **Pictures** are served from `public/_demo/` (`_demo` can never be a shop's name, so the shared host's proxy lets it through), each demo shop's its own (`pictures` in its file), as a real shop's photos are its own: Takoyaki Party's at the top of the folder, Pearl Party's in `pearl-party/`. Both logos are drawn. Takoyaki Party's item photos are crops of the menu Ryan shared, without its printed names and prices (DAN-101): small, so the item sheet shows each on a blurred fill of itself rather than stretched. Both demos' photos are to be made with ElevenLabs once its image API can be used (it needs a Pro plan).
+- The website's old demo QR code (`order.dan.partners/?table=5`) opens Takoyaki Party for collection. Golden Dragon stays the dashboard's demo.
 
 ## Motion
 
@@ -220,7 +227,7 @@ DAN_E2E_FAKE_STRIPE_URL=http://127.0.0.1:12111 DAN_E2E_WEBHOOK_SECRET='…' npx 
 
 Without those variables the tests are skipped.
 
-`e2e/demo.spec.ts` needs no shop server: it orders from the demo shop on the paper bill, pays with the stand-in wallet, follows the ticket to Ready, opens and closes the bill on a phone, and checks nothing leaves the site. Serve the demo (`NEXT_PUBLIC_DAN_SHOP=demo npm run dev`), then:
+`e2e/demo.spec.ts` needs no shop server: it orders from both demo shops on the paper bill (at Pearl Party a drink with its size, sugar, ice and toppings), pays with the stand-in wallet, follows the ticket to Ready, opens and closes the bill on a phone, and checks each demo keeps its own orders and nothing leaves the site. Serve the site on its shared ordering host, so both demos are at their addresses (`NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`), then:
 
 ```bash
 DAN_E2E_DEMO_URL=http://localhost:3001 npx playwright test demo.spec.ts

@@ -1,22 +1,34 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The demo shop, Takoyaki Party (DAN-100), from the menu to Ready, in a real
- * browser, with the paper bill (DAN-101). It needs no shop server: point
- * DAN_E2E_DEMO_URL at a copy of this site serving the demo (for example
- * `NEXT_PUBLIC_DAN_SHOP=demo npm run dev`, then
+ * The demo shops built into the site, in a real browser: Takoyaki Party at
+ * `/demo` (DAN-100) and Pearl Party, the bubble tea shop, at `/pearl-party`
+ * (DAN-104), from the menu to Ready on the paper bill (DAN-101). They need no
+ * shop server: point DAN_E2E_DEMO_URL at a copy of this site on its shared
+ * ordering host, where the shop is the first part of the path (for example
+ * `NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`, then
  * DAN_E2E_DEMO_URL=http://localhost:3001). Nothing may leave the site.
  */
-const base = process.env.DAN_E2E_DEMO_URL;
+const base = process.env.DAN_E2E_DEMO_URL?.replace(/\/+$/, "");
 
-test.describe("the demo shop", () => {
-  test.skip(!base, "Set DAN_E2E_DEMO_URL to a copy of the site serving the demo.");
+test.describe("the demo shops", () => {
+  test.skip(!base, "Set DAN_E2E_DEMO_URL to a copy of the site on its shared ordering host.");
 
-  async function fresh(page: Page) {
-    await page.goto(base!);
+  /** A demo shop's menu, with nothing kept from before. */
+  async function fresh(page: Page, shop: "demo" | "pearl-party", name: string) {
+    await page.goto(`${base}/${shop}`);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
-    await expect(page.getByTestId("shop-hero")).toContainText("Takoyaki Party");
+    await expect(page.getByTestId("shop-hero")).toContainText(name);
+  }
+
+  /** Every request that leaves the site. */
+  function watchOutside(page: Page): string[] {
+    const outside: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).origin !== new URL(base!).origin) outside.push(request.url());
+    });
+    return outside;
   }
 
   /** The bill: on a phone it peeks, and a tap brings it up; beside the menu it is up already. */
@@ -35,11 +47,8 @@ test.describe("the demo shop", () => {
   }
 
   test("orders on the bill, pays with the wallet, and follows the ticket to Ready", async ({ page }) => {
-    const outside: string[] = [];
-    page.on("request", (request) => {
-      if (new URL(request.url()).origin !== new URL(base!).origin) outside.push(request.url());
-    });
-    await fresh(page);
+    const outside = watchOutside(page);
+    await fresh(page, "demo", "Takoyaki Party");
     await expect(page.getByTestId("demo-ribbon")).toBeVisible();
     await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
     await expect(page.getByTestId("photo-1")).toBeVisible();
@@ -74,6 +83,7 @@ test.describe("the demo shop", () => {
     // The bill goes up, and the order's page has it as a ticket at its station.
     const status = page.getByTestId("order-status");
     await expect(status).toBeVisible({ timeout: 10_000 });
+    await expect(page).toHaveURL(/\/demo\/order\/[0-9a-f]{32}$/);
     await expect(page.getByTestId("order-number")).toHaveText("#1");
     await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
     await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 10_000 });
@@ -92,7 +102,7 @@ test.describe("the demo shop", () => {
   });
 
   test("pays at the shop: stamped SENT, numbered at once, and starts again from the ribbon", async ({ page }) => {
-    await fresh(page);
+    await fresh(page, "demo", "Takoyaki Party");
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);
@@ -111,7 +121,7 @@ test.describe("the demo shop", () => {
 
   test("on a phone the bill peeks, comes up with a tap, and goes down with the back button", async ({ page, viewport }) => {
     test.skip((viewport?.width ?? 0) >= 1024, "Beside the menu the bill is always up.");
-    await fresh(page);
+    await fresh(page, "demo", "Takoyaki Party");
     await page.getByTestId("choose-5").click();
     await page.getByTestId("chooser-add").click();
     const bill = page.getByTestId("bill");
@@ -124,5 +134,63 @@ test.describe("the demo shop", () => {
     await openBill(page);
     await page.getByRole("button", { name: "Remove one: 5" }).click();
     await expect(bill).toHaveAttribute("data-bill-state", "away");
+  });
+
+  test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order and numbers", async ({ page }) => {
+    const outside = watchOutside(page);
+    await fresh(page, "pearl-party", "Pearl Party");
+    await expect(page.getByTestId("demo-ribbon")).toBeVisible();
+    // No photos yet: the menu shows rows.
+    await expect(page.getByTestId("photo-1")).toHaveCount(0);
+    await expect(page.getByTestId("allergens-8")).toContainText("Milk");
+
+    // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
+    await page.getByTestId("choose-3").click();
+    const sheet = page.getByTestId("dish-chooser");
+    await expect(sheet.getByTestId("choice-regular")).toBeChecked();
+    await expect(sheet.getByTestId("choice-sugar-100")).toBeChecked();
+    await expect(sheet.getByTestId("choice-ice-normal")).toBeChecked();
+    await sheet.getByTestId("choice-large").check();
+    await sheet.getByTestId("choice-sugar-50").check();
+    await sheet.getByTestId("choice-ice-less").check();
+    await sheet.getByTestId("choice-pearls").check();
+    await sheet.getByTestId("choice-pudding").check();
+    await expect(sheet.getByTestId("choice-allergens-pudding")).toContainText("Eggs");
+    await expect(sheet.getByTestId("chooser-price")).toHaveText("£7.00");
+    await sheet.getByTestId("chooser-add").click();
+    await expect(sheet).toBeHidden();
+
+    // The cheese foam drink does not offer cheese foam again; as it comes, £5.20.
+    await page.getByTestId("choose-10").click();
+    await expect(sheet.getByTestId("choice-pearls")).toBeVisible();
+    await expect(sheet.getByTestId("choice-cheese-foam")).toHaveCount(0);
+    await sheet.getByTestId("chooser-add").click();
+    await expect(sheet).toBeHidden();
+
+    await openBill(page);
+    await expect(page.getByTestId("checkout-total")).toHaveText("£12.20");
+    const lines = page.getByTestId("checkout-line");
+    await expect(lines).toHaveCount(2);
+    for (const named of ["Large", "50% sugar", "Less ice", "Pearls", "Egg pudding"]) await expect(lines.first()).toContainText(named);
+    await confirmAndDetails(page, "Mei", "07700 900123");
+    await page.getByTestId("pay-card").check();
+    await page.getByTestId("send-order").click();
+    await page.getByTestId("pay-button").click();
+    await page.getByTestId("wallet-confirm").click();
+    await expect(page.getByTestId("bill-stamp")).toHaveAttribute("data-kind", "paid");
+
+    const status = page.getByTestId("order-status");
+    await expect(status).toBeVisible({ timeout: 10_000 });
+    await expect(page).toHaveURL(/\/pearl-party\/order\/[0-9a-f]{32}$/);
+    await expect(page.getByTestId("order-number")).toHaveText("#1");
+    await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 10_000 });
+    await page.getByTestId("demo-skip").click();
+    await expect(status).toHaveAttribute("data-status", "ready");
+
+    // Takoyaki Party, in the same browser, knows nothing of Pearl Party's order.
+    await page.goto(`${base}/demo`);
+    await expect(page.getByTestId("shop-hero")).toContainText("Takoyaki Party");
+    await expect(page.getByTestId("your-order")).toHaveCount(0);
+    expect(outside).toEqual([]);
   });
 });

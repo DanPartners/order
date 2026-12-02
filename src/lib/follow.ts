@@ -12,13 +12,13 @@ type Follow = {
 };
 
 /**
- * Follows one order: over the shop's live channel, or for the demo shop
- * (DAN-100) from this browser. Either way the order as it is now comes first,
- * then each change. Returns a function that stops following.
+ * Follows one order: over the shop's live channel, or for a demo shop
+ * (DAN-100, DAN-104) from this browser. Either way the order as it is now
+ * comes first, then each change. Returns a function that stops following.
  */
 export function followOrder(token: string, handlers: Follow): () => void {
   const shop = shopName();
-  if (isDemo(shop)) return followDemoOrder(token, handlers);
+  if (shop && isDemo(shop)) return followDemoOrder(shop, token, handlers);
   const base = apiBase();
   if (!base || !shop) return () => undefined;
   return live<{ order: PublicOrder }>({

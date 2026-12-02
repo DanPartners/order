@@ -1,77 +1,19 @@
-import { brandTheme } from "../brand";
-import { allergensGroup, type ConstraintGroup } from "../constraints";
-import type { Allergen, Category, Menu, MenuItem, OptionGroup, Shop } from "../types";
-import type { Words } from "../words";
+import type { Allergen, Category, MenuItem, OptionGroup } from "../types";
+import { DEMO_GROUPS, DEMO_WORDS, demoShopDetails, inOrder, type DemoPicture, type DemoShop } from "./common";
 
 /**
- * Takoyaki Party (章魚燒派對), the demo shop (RK, 2 Dec 2026, DAN-100). It is
- * built into this site and answers at the address name `demo`
- * (`order.dan.partners/demo`, or `NEXT_PUBLIC_DAN_SHOP=demo` locally), so it
- * needs no cloud and nothing is sent anywhere. Ryan plans to move it to the
- * cloud later: everything here is in the shapes the shop's API answers with,
- * so it can be seeded there as it is.
+ * Takoyaki Party (章魚燒派對), the first demo shop (RK, 2 Dec 2026, DAN-100).
+ * It answers at the address name `demo` (`order.dan.partners/demo`, or
+ * `NEXT_PUBLIC_DAN_SHOP=demo` locally). The cloud keeps that name from every
+ * shop (`RESERVED_SLUGS`).
  *
  * The menu is a takoyaki menu Ryan shared: nine flavours, each 6 or 8 pieces,
  * its HK$ prices taken at a quarter in pounds. The English names are
  * translations, and the allergens are a demo's, not a kitchen's.
  */
 
-/** The address name the demo answers at. The cloud keeps it from every shop (`RESERVED_SLUGS`). */
-export const DEMO_SHOP = "demo";
-
 /** Takoyaki orange: deep enough for white words on it. */
-export const DEMO_COLOUR = "#d9480f";
-
-/** Every shop's fixed words (Menu, Item, Items, Being prepared; DAN-93). */
-export const DEMO_WORDS: Words = {
-  catalogEn: "Menu",
-  catalogZh: "餐牌",
-  itemEn: "Item",
-  itemZh: "食品",
-  itemsEn: "Items",
-  itemsZh: "食品",
-  preparingEn: "Being prepared",
-  preparingZh: "製作中",
-  allergenCheck: true,
-  custom: false,
-};
-
-export const DEMO_SHOP_DETAILS: Shop = {
-  name: "Takoyaki Party",
-  nameZh: "章魚燒派對",
-  // A demo has no street and no phone: nothing here should send anyone anywhere.
-  address: "",
-  city: "",
-  phone: "",
-  theme: brandTheme({ colour: DEMO_COLOUR, logo: null }),
-  payments: { card: true, atShop: true },
-  ordering: {
-    acceptingOrders: true,
-    open: true,
-    table: false,
-    collection: true,
-    delivery: false,
-    deliveryFeePence: null,
-    deliveryMinimumPence: null,
-    payInPerson: true,
-    cashOnDelivery: false,
-    card: true,
-    bankTransfer: false,
-    deliveryQuoted: false,
-    deliveryFreeOverPence: null,
-    payments: {
-      table: { inPerson: false, card: false, bankTransfer: false },
-      collection: { inPerson: true, card: true, bankTransfer: false },
-      delivery: { inPerson: false, card: false, bankTransfer: false },
-    },
-  },
-  // The demo's card step is its own: Stripe is never loaded.
-  stripePublishableKey: null,
-  stripeAccount: null,
-  emailBills: false,
-  brand: { colour: DEMO_COLOUR, logo: "demo/logo" },
-  boardPreset: "standard",
-};
+export const TAKOYAKI_COLOUR = "#d9480f";
 
 const CATEGORIES: Category[] = [
   { id: "classics", nameEn: "Classics", nameZh: "經典口味", sort: 1 },
@@ -95,9 +37,7 @@ const PIECES: OptionGroup[] = [
 
 /** Batter (wheat, egg, dashi), octopus, the sauce and the mayo. */
 const BASE: Allergen[] = ["gluten", "eggs", "fish", "molluscs", "mustard", "soya"];
-
-const ORDER: Allergen[] = ["celery", "gluten", "crustaceans", "eggs", "fish", "lupin", "milk", "molluscs", "mustard", "nuts", "peanuts", "sesame", "soya", "sulphites"];
-const withBase = (...more: Allergen[]): Allergen[] => ORDER.filter((allergen) => BASE.includes(allergen) || more.includes(allergen));
+const withBase = (...more: Allergen[]): Allergen[] => inOrder(...BASE, ...more);
 
 type Flavour = Pick<MenuItem, "number" | "categoryId" | "nameEn" | "nameZh" | "descriptionEn" | "pricePence" | "allergens">;
 
@@ -191,17 +131,27 @@ const ITEMS: MenuItem[] = FLAVOURS.map((flavour) => ({
   soldOut: false,
   kind: "item",
   includes: [],
-  // Each flavour's photo, bundled with the site (see photos.ts); none until it is there.
   photo: `demo/takoyaki-${flavour.number}`,
   options: PIECES,
 }));
 
-export const DEMO_MENU: Menu = { categories: CATEGORIES, items: ITEMS, addons: [] };
+/**
+ * The logo is drawn (a takoyaki in a party hat). The item photos are crops of
+ * the takoyaki menu Ryan shared (RK, 2 Dec 2026, DAN-101): the food only,
+ * without the menu's printed names and prices. The source is small, so each
+ * is about 340px wide; the menu's cards show them at about that size. As the
+ * first demo shop, its files sit at the top of `/_demo/`.
+ */
+const PICTURES: Record<string, DemoPicture> = {
+  "demo/logo": { thumb: "/_demo/logo.svg", large: "/_demo/logo.svg" },
+  ...Object.fromEntries(FLAVOURS.map(({ number }) => [`demo/takoyaki-${number}`, { thumb: `/_demo/takoyaki-${number}.webp`, large: `/_demo/takoyaki-${number}.webp` }])),
+};
 
-/** The allergens are every shop's group, checked on every order. */
-export const DEMO_GROUPS: ConstraintGroup[] = [allergensGroup(true)];
-
-/** The shop, its menu, its words and its groups, as `loadShop` gives them. Fresh copies, so nothing outside can change the demo. */
-export function demoShop(): { shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] } {
-  return structuredClone({ shop: DEMO_SHOP_DETAILS, menu: DEMO_MENU, words: DEMO_WORDS, groups: DEMO_GROUPS });
-}
+export const TAKOYAKI_PARTY: DemoShop = {
+  slug: "demo",
+  shop: demoShopDetails({ name: "Takoyaki Party", nameZh: "章魚燒派對", colour: TAKOYAKI_COLOUR, logo: "demo/logo" }),
+  menu: { categories: CATEGORIES, items: ITEMS, addons: [] },
+  words: DEMO_WORDS,
+  groups: DEMO_GROUPS,
+  pictures: PICTURES,
+};

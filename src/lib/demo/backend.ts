@@ -1,13 +1,13 @@
 import { ApiError } from "../api-error";
 import { ALLERGENS_GROUP } from "../constraints";
-import type { MenuItem, OrderLineInput, PlaceOrderInput, PricedLine, PublicOrder, Quote } from "../types";
-import { DEMO_MENU } from "./takoyaki";
+import type { Menu, MenuItem, OrderLineInput, PlaceOrderInput, PricedLine, PublicOrder, Quote } from "../types";
 
 /**
- * The demo shop's stand-in for the shop's customer API (DAN-100). It answers
- * the same questions in the same shapes (`quote`, `placeOrder`, `order`) from
- * this browser's own storage: nothing is sent anywhere, no card is charged
- * and no order reaches a shop.
+ * A demo shop's stand-in for the shop's customer API (DAN-100), one for each
+ * demo shop with its own menu and storage (DAN-104). It answers the same
+ * questions in the same shapes (`quote`, `placeOrder`, `order`) from this
+ * browser's own storage: nothing is sent anywhere, no card is charged and no
+ * order reaches a shop.
  *
  * A demo order moves on by itself, worked out from when it reached the shop
  * rather than from timers, so a reload, another tab or a phone left in a
@@ -67,9 +67,9 @@ export class DemoBackend {
   private readonly listeners = new Set<() => void>();
 
   constructor(
+    private readonly menu: Menu,
     private readonly store: DemoStore,
     private readonly now: () => number = () => Date.now(),
-    private readonly menu = DEMO_MENU,
   ) {}
 
   private load(): State {
