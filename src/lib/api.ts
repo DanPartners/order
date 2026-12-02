@@ -134,8 +134,21 @@ let constrained = true;
 /** Whether to send what the customer confirmed group by group: only to a cloud that knows groups. */
 export const knowsConstraints = () => constrained;
 
-/** The order fields to ask for, for queries and the live channel alike. */
-export const orderFields = () => `${priced ? ORDER_PRICED : ORDER_PLAIN}${current ? " paidPence" : ""}`;
+/**
+ * Whether the cloud knows the estimated wait (DAN-58). Found out when an
+ * order is first asked for: a cloud from before refuses the field, and the
+ * order is asked for again without it.
+ */
+let waits = true;
+/** Whether to ask for the estimated wait. */
+export const knowsWaits = () => waits;
+/** The cloud refused the estimated wait: stop asking for it. */
+export const noWaits = () => {
+  waits = false;
+};
+
+/** The order fields to ask for, for queries and the live channel alike; with the estimated wait unless said otherwise. */
+export const orderFields = (withWait = waits) => `${priced ? ORDER_PRICED : ORDER_PLAIN}${current ? " paidPence" : ""}${withWait ? " wait { readyBy ahead }" : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
@@ -282,7 +295,8 @@ export async function placeOrder(input: PlaceOrderInput, options?: Options) {
   const demo = demoHere(options);
   if (demo) return demoBackend(demo).placeOrder(input);
   const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
-    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields()} } } }`,
+    // Without the wait: the order's own page asks for it.
+    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)} } } }`,
     { input },
     options,
   );
@@ -306,8 +320,16 @@ export async function deliveryQuote(
 export async function loadOrder(token: string, options?: Options): Promise<PublicOrder> {
   const demo = demoHere(options);
   if (demo) return demoBackend(demo).order(token);
-  const data = await call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields()} } }`, { token }, options);
-  return data.order;
+  const ask = (withWait: boolean) => call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields(withWait)} } }`, { token }, options);
+  if (!waits) return (await ask(false)).order;
+  try {
+    return (await ask(true)).order;
+  } catch (error) {
+    // A cloud from before the estimated wait (DAN-58) does not know the field.
+    if (!(error instanceof ApiError && error.code === "error")) throw error;
+    noWaits();
+    return (await ask(false)).order;
+  }
 }
 
 /**

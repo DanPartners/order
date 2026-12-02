@@ -252,9 +252,12 @@ function OrderStatus({ shop }: { shop: Shop }) {
           </div>
         ) : null}
 
-        {/* About how long, where the shop says (only the demo does today, DAN-58); otherwise a picture of what is happening. */}
-        {(order.status === "new" || order.status === "preparing") && order.wait ? (
-          <WaitRing key={order.wait.readyBy} wait={order.wait} token={token} locale={locale} />
+        {/* About how long, where the shop shows it (the demo, or a real shop's owner, DAN-58): the minutes, or the queue alone
+            while the shop has too few finished orders to tell; otherwise a picture of what is happening. */}
+        {(order.status === "new" || order.status === "preparing") && order.wait?.readyBy ? (
+          <WaitRing key={order.wait.readyBy} wait={{ ...order.wait, readyBy: order.wait.readyBy }} token={token} locale={locale} />
+        ) : (order.status === "new" || order.status === "preparing") && order.wait ? (
+          <QueuePanel ahead={order.wait.ahead} />
         ) : order.status === "new" || order.status === "preparing" ? (
           <StageArt status={order.status} />
         ) : null}
@@ -369,7 +372,7 @@ function Ready({ number, atTable }: { number: number | null; atTable: boolean })
  * and the orders before it. Counted on the order's own clock: real time, or
  * the demo's faster one.
  */
-function WaitRing({ wait, token, locale }: { wait: OrderWait; token: string; locale: string }) {
+function WaitRing({ wait, token, locale }: { wait: OrderWait & { readyBy: string }; token: string; locale: string }) {
   const { t } = useI18n();
   const clock = useMemo(() => orderClock(token), [token]);
   const [now, setNow] = useState(() => clock());
@@ -414,6 +417,24 @@ function WaitRing({ wait, token, locale }: { wait: OrderWait; token: string; loc
         <p className="font-display text-2xl leading-tight">{minutes > 0 ? `${minutes} ${t("waitMinutesUnit")}` : t("almostReady")}</p>
         <p className="mt-1 text-ink-soft">{t("readyAround").replace("{time}", formatTime(wait.readyBy, locale))}</p>
         {wait.ahead ? <p className="mt-1 type-hint font-medium text-accent-ink">{wait.ahead === 1 ? t("aheadOne") : t("aheadMany").replace("{n}", String(wait.ahead))}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The queue alone (DAN-58): how many orders are before this one, while the
+ * shop has too few finished orders to tell the minutes.
+ */
+function QueuePanel({ ahead }: { ahead: number | null }) {
+  const { t } = useI18n();
+  const count = ahead ?? 0;
+  return (
+    <div className="mt-5 flex items-center gap-5 rounded-card bg-accent-wash p-4" data-testid="order-queue">
+      <span className="grid size-20 shrink-0 place-items-center rounded-full bg-card font-display text-4xl font-extrabold text-accent-ink tabular-nums shadow-card">{count}</span>
+      <div className="min-w-0">
+        <p className="type-label text-ink-soft">{t("queueLabel")}</p>
+        <p className="font-display text-2xl leading-tight">{count === 0 ? t("queueNext") : count === 1 ? t("aheadOne") : t("aheadMany").replace("{n}", String(count))}</p>
       </div>
     </div>
   );

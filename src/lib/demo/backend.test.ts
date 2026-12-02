@@ -108,7 +108,7 @@ describe("a demo order", () => {
     expect(preparing.wait?.ahead).toBe(0);
     // Preparing starts with the promised wait still to come, on the demo's clock.
     const clock = demo.clockFor(token);
-    expect((Date.parse(preparing.wait!.readyBy) - clock()) / 60_000).toBeCloseTo(WAIT_MINUTES, 5);
+    expect((Date.parse(preparing.wait!.readyBy!) - clock()) / 60_000).toBeCloseTo(WAIT_MINUTES, 5);
 
     at(READY_MS - 1);
     expect(demo.order(token).status).toBe("preparing");
@@ -117,7 +117,7 @@ describe("a demo order", () => {
     expect(ready.status).toBe("ready");
     expect(ready.wait).toBeNull();
     // The wait is up on the demo's clock exactly when the order is ready.
-    expect(clock()).toBe(Date.parse(preparing.wait!.readyBy));
+    expect(clock()).toBe(Date.parse(preparing.wait!.readyBy!));
   });
 
   it("by card: waits for the demo payment, then is paid, numbered and on its way", () => {

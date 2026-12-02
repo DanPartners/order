@@ -196,15 +196,20 @@ export type PublicOrder = {
   /** A cancelled card order: "refunded", or "failed" (the shop refunds it). */
   refund?: string | null;
   /**
-   * About when it will be ready, while the shop has it (DAN-100). Only the demo
-   * shop gives one today; a real shop gives none until the cloud can work it
-   * out (DAN-58), and the site does not ask for it.
+   * About when it will be ready, while it is being made: the demo shop's
+   * (DAN-100), or a real shop's when its owner shows the wait (DAN-58).
+   * Null when the shop does not show one, and once it is ready.
    */
   wait?: OrderWait | null;
 };
 
-/** An estimated wait: when the order should be ready, and how many orders are before it (null: not said). */
-export type OrderWait = { readyBy: string; ahead: number | null };
+/**
+ * An estimated wait (DAN-58): when the order should be ready (null while the
+ * shop has too few finished orders to tell, so only the queue is shown; it
+ * can be past when the shop runs late), and how many orders are before it
+ * (null: not said).
+ */
+export type OrderWait = { readyBy: string | null; ahead: number | null };
 
 /** What an Uber courier to one address costs, held for a while. */
 export type DeliveryQuote = { token: string; feePence: number; expiresAt: string };
