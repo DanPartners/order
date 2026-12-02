@@ -29,6 +29,32 @@ describe("public API client", () => {
     expect(graphqlUrl("https://cloud.dan.partners", "order.goldendragon.co.uk")).toBe("https://cloud.dan.partners/graphql?shop=order.goldendragon.co.uk");
   });
 
+  it("asks for the estimated wait (DAN-58), and asks again without it when the cloud is from before", async () => {
+    const queries: string[] = [];
+    const wait = { readyBy: "2026-12-02T18:30:00.000Z", ahead: 2 };
+    const current = (_input: RequestInfo | URL, init?: RequestInit) => {
+      queries.push(String(JSON.parse(String(init?.body)).query));
+      return Promise.resolve(new Response(JSON.stringify({ data: { order: { number: 3, wait } } }), { status: 200 }));
+    };
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    expect((await loadOrder("a".repeat(32), { fetchImpl: current, ...where })).wait).toEqual(wait);
+    expect(queries[0]).toContain("wait { readyBy ahead }");
+    // An older cloud refuses the field, with no code: asked again without it, and not asked for again.
+    const before: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      before.push(query);
+      const body = query.includes("wait {") ? { errors: [{ message: 'Unknown field "wait" on type "PublicOrder"' }] } : { data: { order: { number: 3 } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect((await loadOrder("a".repeat(32), { fetchImpl: older, ...where })).number).toBe(3);
+    expect(before).toHaveLength(2);
+    expect(before[1]).not.toContain("wait {");
+    expect(orderFields()).not.toContain("wait {");
+    // Placing an order never asks for it: the order's own page does.
+    expect(orderFields(false)).not.toContain("wait {");
+  });
+
   it("posts to the cloud's /graphql, naming the shop, without cookies or a referrer", async () => {
     const { fetchImpl, seen } = fake({ data: { order: { number: 1 } } });
     await loadOrder("a".repeat(32), { fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });

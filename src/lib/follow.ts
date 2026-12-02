@@ -1,6 +1,6 @@
 "use client";
 
-import { apiBase, isDemo, orderFields, shopName } from "./api";
+import { apiBase, isDemo, knowsWaits, noWaits, orderFields, shopName } from "./api";
 import { demoBackend, followDemoOrder } from "./demo/runtime";
 import { live, type LiveStatus } from "./live";
 import type { PublicOrder } from "./types";
@@ -21,14 +21,27 @@ export function followOrder(token: string, handlers: Follow): () => void {
   if (shop && isDemo(shop)) return followDemoOrder(shop, token, handlers);
   const base = apiBase();
   if (!base || !shop) return () => undefined;
-  return live<{ order: PublicOrder }>({
-    base,
-    params: { shop },
-    // Asked when the page opens: by then the shop has loaded, so the fields are the ones the cloud knows.
-    query: `subscription Order($token: String!) { order(token: $token) { ${orderFields()} } }`,
-    variables: { token },
-    ...handlers,
-  });
+  const start = (withWait: boolean): (() => void) =>
+    live<{ order: PublicOrder }>({
+      base,
+      params: { shop },
+      // Asked when the page opens: by then the shop has loaded, so the fields are the ones the cloud knows.
+      query: `subscription Order($token: String!) { order(token: $token) { ${orderFields(withWait)} } }`,
+      variables: { token },
+      ...handlers,
+      onRefused: (code) => {
+        // A cloud from before the estimated wait (DAN-58) refuses the field: follow again without it.
+        if (withWait && code === "error") {
+          noWaits();
+          stop();
+          stop = start(false);
+          return;
+        }
+        handlers.onRefused?.(code);
+      },
+    });
+  let stop = start(knowsWaits());
+  return () => stop();
 }
 
 /**

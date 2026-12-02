@@ -189,18 +189,18 @@ const ITEMS: MenuItem[] = DRINKS.map(({ has, ...drink }) => ({
   soldOut: false,
   kind: "item",
   includes: [],
-  // Each drink's photo, once there is one (see PICTURES); none until then, so the menu shows rows.
   photo: `demo/drink-${drink.number}`,
   options: [SIZE, SUGAR, ICE, toppings(has)],
 }));
 
 /**
- * The logo is drawn (a cup of pearl milk tea in a party hat). The drinks have
- * no photos yet: they are to be made with ElevenLabs once its image API can
- * be used (DAN-104), each added here as `demo/drink-<number>`.
+ * The logo is drawn (a cup of pearl milk tea in a party hat). Each drink's
+ * photo is `demo/drink-<number>`, in menu order (DAN-104): a thumb on the
+ * card and the large one on the item sheet.
  */
 const PICTURES: Record<string, DemoPicture> = {
   "demo/logo": { thumb: "/_demo/pearl-party/logo.svg", large: "/_demo/pearl-party/logo.svg" },
+  ...Object.fromEntries(DRINKS.map(({ number }) => [`demo/drink-${number}`, { thumb: `/_demo/pearl-party/drink-${number}-thumb.webp`, large: `/_demo/pearl-party/drink-${number}.webp` }])),
 };
 
 export const PEARL_PARTY: DemoShop = {

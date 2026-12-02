@@ -51,11 +51,12 @@ test.describe("the demo shops", () => {
     await fresh(page, "demo", "Takoyaki Party");
     await expect(page.getByTestId("demo-ribbon")).toBeVisible();
     await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
-    await expect(page.getByTestId("photo-1")).toBeVisible();
+    await expect(page.getByTestId("photo-1")).toHaveAttribute("src", "/_demo/takoyaki-party/takoyaki-1-thumb.webp");
 
     // 8 pieces of the classic, two of them: £8.50 each.
     await page.getByTestId("choose-1").click();
     const sheet = page.getByTestId("dish-chooser");
+    await expect(sheet.getByRole("img", { name: "Original Osaka" })).toHaveAttribute("src", "/_demo/takoyaki-party/takoyaki-1.webp");
     await sheet.getByTestId("choice-eight").check();
     await expect(sheet.getByTestId("chooser-price")).toHaveText("£8.50");
     await sheet.getByRole("button", { name: "Add", exact: true }).click();
@@ -140,13 +141,13 @@ test.describe("the demo shops", () => {
     const outside = watchOutside(page);
     await fresh(page, "pearl-party", "Pearl Party");
     await expect(page.getByTestId("demo-ribbon")).toBeVisible();
-    // No photos yet: the menu shows rows.
-    await expect(page.getByTestId("photo-1")).toHaveCount(0);
+    await expect(page.getByTestId("photo-1")).toHaveAttribute("src", "/_demo/pearl-party/drink-1-thumb.webp");
     await expect(page.getByTestId("allergens-8")).toContainText("Milk");
 
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
     await page.getByTestId("choose-3").click();
     const sheet = page.getByTestId("dish-chooser");
+    await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toHaveAttribute("src", "/_demo/pearl-party/drink-3.webp");
     // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.
     const buttonPrice = sheet.getByTestId("chooser-add-price");
     await expect(buttonPrice).toHaveText("£4.90");

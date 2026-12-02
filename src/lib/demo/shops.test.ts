@@ -83,8 +83,27 @@ describe("the demo shops", () => {
     expect(photoUrl("demo/logo", "thumb", null, "demo")).toBe("/_demo/logo.svg");
     expect(photoUrl("demo/logo", "thumb", null, "pearl-party")).toBe("/_demo/pearl-party/logo.svg");
     expect(photoUrl("demo/takoyaki-1", "thumb", null, "pearl-party")).toBeNull();
-    // Pearl Party's drinks have no photos yet, so its menu shows rows.
-    for (const item of PEARL_PARTY.menu.items) expect(photoUrl(item.photo, "thumb", null, "pearl-party")).toBeNull();
+    expect(photoUrl("demo/drink-1", "thumb", null, "demo")).toBeNull();
+    // Each drink's photo, in menu order (DAN-104).
+    const drinks: [number, string][] = [
+      [1, "Classic Pearl Milk Tea"],
+      [2, "Brown Sugar Pearl Milk"],
+      [3, "Taro Milk Tea"],
+      [4, "Hokkaido Milk Tea"],
+      [5, "Mango Passion Green Tea"],
+      [6, "Lychee Rose Oolong"],
+      [7, "Fresh Lemon Black Tea"],
+      [8, "Strawberry Yakult"],
+      [9, "Matcha Red Bean Latte"],
+      [10, "Cheese Foam Jasmine"],
+      [11, "Mango Pomelo Sago"],
+    ];
+    for (const [number, name] of drinks) {
+      const item = PEARL_PARTY.menu.items.find((entry) => entry.number === number);
+      expect(item?.nameEn).toBe(name);
+      expect(photoUrl(item?.photo, "thumb", null, "pearl-party")).toBe(`/_demo/pearl-party/drink-${number}-thumb.webp`);
+      expect(photoUrl(item?.photo, "large", null, "pearl-party")).toBe(`/_demo/pearl-party/drink-${number}.webp`);
+    }
     // A name an object has of its own is no picture.
     expect(photoUrl("constructor", "thumb", null, "pearl-party")).toBeNull();
   });
