@@ -57,9 +57,12 @@ describe("the groups a customer confirms", () => {
     expect(sentenceOf(legal, "zh-Hant")).toBe("I am 18 or over.");
   });
 
-  it("always include allergens, following the shop's allergen check where the cloud sends no groups", () => {
-    expect(normalizeGroups(undefined, false).map((group) => [group.id, group.on])).toEqual([["allergens", false]]);
-    expect(normalizeGroups([legal], true).map((group) => group.id)).toEqual(["allergens", "g-legal"]);
-    expect(normalizeGroups([{ ...allergensGroup(false) }, legal], true)[0].on).toBe(false);
+  it("always include allergens: switched on where the cloud sends no allergens group, and as the shop set it where it does", () => {
+    expect(normalizeGroups(undefined).map((group) => [group.id, group.on])).toEqual([["allergens", true]]);
+    expect(normalizeGroups([legal]).map((group) => [group.id, group.on])).toEqual([
+      ["allergens", true],
+      ["g-legal", true],
+    ]);
+    expect(normalizeGroups([{ ...allergensGroup(false) }, legal])[0].on).toBe(false);
   });
 });

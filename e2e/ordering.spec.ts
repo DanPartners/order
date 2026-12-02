@@ -147,7 +147,7 @@ test("a pay-at-the-shop order is followed live until it is collected", async ({ 
   const menu = await page.context().newPage();
   await menu.goto("/");
   await expect(menu.getByTestId("your-order")).toContainText(`#${number}`);
-  await move("preparing", "cooked");
+  await move("preparing", "being prepared");
   await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "preparing");
   await move("ready", "Ready to collect");
   // Ready: said big at the top, with the number to show, and in the tab's title.
@@ -179,7 +179,7 @@ test("a table's link makes an eat-in order that is brought to that table", async
   };
   const placed = orders.orders.find((order) => order.number === number)!;
   expect(placed).toMatchObject({ fulfilment: "eat_in", table: "Patio 2" });
-  for (const [next, words] of [["preparing", "cooked"], ["ready", "on its way to your table"], ["completed", "Served"]] as const) {
+  for (const [next, words] of [["preparing", "being prepared"], ["ready", "on its way to your table"], ["completed", "Served"]] as const) {
     await staff(request, "mutation($id: ID!, $s: OrderStatus!) { updateOrder(id: $id, status: $s) { id } }", { id: placed.id, s: next });
     await expect(page.getByTestId("order-message")).toContainText(words, { timeout: 3000 });
   }

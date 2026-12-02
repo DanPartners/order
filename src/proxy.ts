@@ -48,13 +48,23 @@ const NOT_FOUND_PATH = "/_unknown";
 
 export type Route = { kind: "pass" } | { kind: "rewrite"; pathname: string } | { kind: "redirect"; to: string };
 
+/** The query with every `table` left out, the rest exactly as given. */
+function withoutTable(search: string): string {
+  const kept = search
+    .replace(/^\?/, "")
+    .split("&")
+    .filter((part) => part && !new URLSearchParams(part).has("table"));
+  return kept.length ? `?${kept.join("&")}` : "";
+}
+
 /**
  * What to do with a request. Only the shared ordering host (`order.dan.partners`)
  * is special: the shop is the first path segment, and the pages are served
  * without it (`/goldendragon/checkout` is the page `/checkout`). Everywhere
  * else, and whenever `NEXT_PUBLIC_DAN_SHOP` is set, nothing changes.
  *
- * - `/` with `?table=` is the website's old demo QR code: it goes to `/demo`, query kept.
+ * - `/` with `?table=` is the website's old demo QR code: it goes to `/demo` without
+ *   the table, since the demo takes collection orders only. Any other part of the query is kept.
  * - `/` alone goes to the Dan website.
  * - `_next` and anything with a dot (a file) is never a shop.
  * - Any other first segment that is not a valid address name, or a rewrite into `_next`, is not found.
@@ -68,7 +78,7 @@ export function routeFor(
 ): Route {
   if (configuredShop?.trim() || !host || host !== shared) return { kind: "pass" };
   if (pathname === "/") {
-    return new URLSearchParams(search).has("table") ? { kind: "redirect", to: `/demo${search}` } : { kind: "redirect", to: HOME_ADDRESS };
+    return new URLSearchParams(search).has("table") ? { kind: "redirect", to: `/demo${withoutTable(search)}` } : { kind: "redirect", to: HOME_ADDRESS };
   }
   const [, segment = "", ...rest] = pathname.split("/");
   if (segment === "_next" || segment.includes(".")) return { kind: "pass" };

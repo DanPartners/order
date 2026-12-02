@@ -35,9 +35,8 @@
   --font-body: var(--dan-font-body);
   --font-zh: var(--dan-font-zh);
 
-  /* Not themed. The word "Dan" is the brand wordmark; the ticket is a till roll. */
+  /* Not themed. The word "Dan" is the brand wordmark. */
   --font-wordmark: var(--font-bodoni), "Didot", "Bodoni MT", "Times New Roman", serif;
-  --font-ticket: var(--font-plex), "Courier New", ui-monospace, monospace;
 
   /*
    * Status (DAN-85). Not themed: green, amber and red mean the same in every
@@ -123,9 +122,6 @@
  * label, a page's title, a section's heading or a notice looks like. The
  * same names are in the dashboard and the ordering site. None sets a colour,
  * so a page still says text-ink-soft or text-accent-ink beside it.
- *
- * The kitchen and pass screens are read from across a room, and keep their
- * own larger sizes.
  */
 /* The small capital label over a field, a figure or a group. */
 @utility type-label {
@@ -328,14 +324,6 @@ dialog.sheet::backdrop {
   background: rgb(0 0 0 / 46%);
 }
 
-.ticket-slip {
-  width: 80mm;
-  max-width: 100%;
-  background: var(--color-slip);
-  color: var(--color-slip-ink);
-  color-scheme: light;
-}
-
 /*
  * The torn edge from the icon, where the last stroke of 單 becomes a receipt.
  * .torn cuts the teeth; .torn-wrap draws the hairline that follows them.
@@ -529,16 +517,8 @@ dialog[open]::backdrop {
 }
 
 @media print {
-  .no-print {
-    display: none !important;
-  }
-
   body {
     background: white;
-  }
-
-  .ticket-print {
-    position: static;
   }
 
   .torn {

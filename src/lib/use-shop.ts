@@ -5,11 +5,10 @@ import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
 import type { ConstraintGroup } from "./constraints";
 import type { Menu, Shop } from "./types";
-import { RESTAURANT_WORDS, type Words } from "./words";
 
 type State =
   | { status: "loading" }
-  | { status: "ready"; shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] }
+  | { status: "ready"; shop: Shop; menu: Menu; groups: ConstraintGroup[] }
   | { status: "error"; code: string };
 
 /*
@@ -28,12 +27,12 @@ function set(next: State) {
 
 async function refresh() {
   try {
-    const { shop, menu, words, groups } = await loadShop();
+    const { shop, menu, groups } = await loadShop();
     applyTheme(shop.theme);
-    set({ status: "ready", shop, menu, words, groups });
+    set({ status: "ready", shop, menu, groups });
   } catch (error) {
     // Keep showing the last good menu if a refresh fails.
-    // No shop at this address (DAN-45) is not a missing order: its own words.
+    // No shop at this address (DAN-45) is not a missing order: its own message.
     const code = error instanceof ApiError ? (error.code === "not_found" ? "no_shop" : error.code) : "error";
     if (state.status !== "ready") set({ status: "error", code });
   }
@@ -58,12 +57,6 @@ function useShopState(): State {
     () => state,
     () => state,
   );
-}
-
-/** The shop's words once loaded, the restaurant's until then. Does not start the load. */
-export function useWords(): Words {
-  const current = useShopState();
-  return current.status === "ready" ? current.words : RESTAURANT_WORDS;
 }
 
 const NO_GROUPS: ConstraintGroup[] = [];

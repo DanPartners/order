@@ -27,8 +27,8 @@ export type ConstraintGroup = {
 export const ALLERGENS_GROUP = "allergens";
 export const CONSTRAINT_FIELDS = "id nameEn nameZh entries { id nameEn nameZh } confirmEn confirmZh ask on";
 
-/** The allergens group for a shop whose cloud is from before constraints: asked while its allergen check is on. */
-export function allergensGroup(on: boolean): ConstraintGroup {
+/** The allergens group, for a shop whose cloud is from before constraints: on, asked on every order. */
+export function allergensGroup(on = true): ConstraintGroup {
   return {
     id: ALLERGENS_GROUP,
     nameEn: "Allergens",
@@ -41,8 +41,12 @@ export function allergensGroup(on: boolean): ConstraintGroup {
   };
 }
 
-/** What the shop sent, read leniently. Without the allergens group, it is added from the shop's allergen check. */
-export function normalizeGroups(raw: unknown, allergenCheck: boolean): ConstraintGroup[] {
+/**
+ * What the shop sent, read leniently. Without the allergens group, it is
+ * added switched on (the cautious side): its on and off comes from the
+ * shop's groups alone.
+ */
+export function normalizeGroups(raw: unknown): ConstraintGroup[] {
   const list = Array.isArray(raw) ? (raw as Partial<ConstraintGroup>[]) : [];
   const groups = list
     .filter((group) => typeof group?.id === "string" && group.id)
@@ -58,7 +62,7 @@ export function normalizeGroups(raw: unknown, allergenCheck: boolean): Constrain
         on: group.on !== false,
       }),
     );
-  return groups.some((group) => group.id === ALLERGENS_GROUP) ? groups : [allergensGroup(allergenCheck), ...groups];
+  return groups.some((group) => group.id === ALLERGENS_GROUP) ? groups : [allergensGroup(), ...groups];
 }
 
 const groupOf = (ref: string) => ref.slice(0, Math.max(0, ref.indexOf("/")));

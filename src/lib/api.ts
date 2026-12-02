@@ -2,7 +2,6 @@ import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./cons
 import { placeOf } from "./site";
 import { brandTheme } from "./brand";
 import { normalizeTheme } from "./theme";
-import { normalizeWords, RESTAURANT_WORDS, WORDS_FIELDS, type Words } from "./words";
 import type { Addon, DeliveryQuote, Menu, OrderLineInput, PlaceOrderInput, PublicOrder, Quote, Shop } from "./types";
 
 /**
@@ -134,17 +133,18 @@ const SHOP_FIELDS_BY_WAY = `${SHOP_FIELDS.replace("deliveryFreeOverPence }", `de
 const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence allergens soldOut kind includes { number qty } photo";
 
 /**
- * The shop, its menu and its words, in one request. A shop server from before
- * `words` (DAN-56) answers with an error for that field: the request is made
- * again without it, and the shop is read as a restaurant with the allergen
- * check on. One from before options and add-ons is asked without those too.
- * One from before payment per way of ordering (DAN-63) is asked first of all
- * without it: every way then takes what the shop takes at all.
+ * The shop, its menu and its groups of constraints, in one request. Every
+ * shop has the same words (Menu, Item, Items, Being prepared), written into
+ * the copy, so none are asked for. A cloud or shop server from before a field
+ * answers with an error for it: the request is made again without it. One
+ * from before payment per way of ordering (DAN-63) is asked without it: every
+ * way then takes what the shop takes at all. One from before options and
+ * add-ons is asked without those too.
  */
-export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] }> {
-  const ask = (withOptions: boolean, withWords: boolean, byWay = false, withGroups = false, withLevels = false, withOpen = false, withPreset = false, withBrand = false) =>
+export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
+  const ask = (withOptions: boolean, byWay = false, withGroups = false, withLevels = false, withOpen = false, withPreset = false, withBrand = false) =>
     call<Loaded>(
-      `query Shop {${withWords ? `\n      words { ${WORDS_FIELDS} }` : ""}${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
+      `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
       shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", withOpen ? "ordering { acceptingOrders open" : "ordering { acceptingOrders")}${withPreset ? " boardPreset" : ""}${withBrand ? " brand { colour logo }" : ""} }
       catalog {
         categories { id nameEn nameZh sort }
@@ -157,7 +157,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
   try {
-    data = await ask(true, true, true, true, true, true, true, true);
+    data = await ask(true, true, true, true, true, true, true);
     priced = true;
     current = true;
     constrained = true;
@@ -167,7 +167,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true, true, true, true, true);
+    data = await ask(true, true, true, true, true, true);
     priced = true;
     current = true;
     constrained = true;
@@ -177,7 +177,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true, true, true, true);
+    data = await ask(true, true, true, true, true);
     priced = true;
     current = true;
     constrained = true;
@@ -187,7 +187,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true, true, true);
+    data = await ask(true, true, true, true);
     priced = true;
     current = true;
     constrained = true;
@@ -197,18 +197,18 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true, true);
+    data = await ask(true, true, true);
     priced = true;
     current = true;
     constrained = true;
     return shaped(data);
   } catch (error) {
-    // A cloud from before groups of constraints: it has the allergen check alone.
+    // A cloud from before groups of constraints: it has the allergens alone, switched on.
     if (!unknownField(error)) throw error;
     constrained = false;
   }
   try {
-    data = await ask(true, true, true);
+    data = await ask(true, true);
     priced = true;
     current = true;
     return shaped(data);
@@ -218,25 +218,18 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     current = false;
   }
   try {
-    data = await ask(true, true);
+    data = await ask(true);
     priced = true;
   } catch (error) {
-    // A shop server from before words (but with options and add-ons).
+    // A shop server from before options and add-ons does not know those fields: the menu without them.
     if (!unknownField(error)) throw error;
-    try {
-      data = await ask(true, false);
-      priced = true;
-    } catch (second) {
-      // A shop server from before options and add-ons does not know those fields: the menu without them.
-      if (!unknownField(second)) throw second;
-      data = await ask(false, false);
-      priced = false;
-    }
+    data = await ask(false);
+    priced = false;
   }
   return shaped(data);
 }
 
-type Loaded = { shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; words?: unknown; constraintGroups?: unknown };
+type Loaded = { shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; constraintGroups?: unknown };
 
 /** An add-on from a cloud older than levels: on the bill, or on every dish. */
 function withLevel(addon: Omit<Addon, "level" | "targets"> & Partial<Pick<Addon, "level" | "targets">>): Addon {
@@ -244,16 +237,14 @@ function withLevel(addon: Omit<Addon, "level" | "targets"> & Partial<Pick<Addon,
   return { ...addon, level, targets: level === "bill" ? [] : (addon.targets ?? []) };
 }
 
-/** The answer as the site uses it: the theme, words and groups read leniently. */
-function shaped(data: Loaded): { shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] } {
-  const words = data.words === undefined ? RESTAURANT_WORDS : normalizeWords(data.words);
+/** The answer as the site uses it: the theme and groups read leniently. */
+function shaped(data: Loaded): { shop: Shop; menu: Menu; groups: ConstraintGroup[] } {
   return {
     // The shop's colour paints its pages in Dan's look (DAN-92); a cloud from before has its theme.
     shop: { ...data.shop, theme: data.shop.brand !== undefined ? brandTheme(data.shop.brand) : normalizeTheme(data.shop.theme) },
     menu: { ...data.catalog, addons: (data.addons ?? []).map(withLevel) },
-    words,
-    // A cloud from before groups has the allergens alone, asked while its allergen check is on.
-    groups: normalizeGroups(data.constraintGroups, words.allergenCheck),
+    // A cloud from before groups has the allergens alone, asked on every order.
+    groups: normalizeGroups(data.constraintGroups),
   };
 }
 

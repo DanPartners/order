@@ -38,9 +38,10 @@ describe("the shared ordering host", () => {
     expect(route("/goldendragon/order/0123")).toEqual({ kind: "rewrite", pathname: "/order/0123" });
   });
 
-  it("sends the old demo QR code to /demo with every parameter", () => {
-    expect(route("/?table=5")).toEqual({ kind: "redirect", to: "/demo?table=5" });
-    expect(route("/?utm=qr&table=Patio%202")).toEqual({ kind: "redirect", to: "/demo?utm=qr&table=Patio%202" });
+  it("sends the old demo QR code to /demo for collection: the table is left out, every other parameter kept", () => {
+    expect(route("/?table=5")).toEqual({ kind: "redirect", to: "/demo" });
+    expect(route("/?utm=qr&table=Patio%202")).toEqual({ kind: "redirect", to: "/demo?utm=qr" });
+    expect(route("/?table=5&utm=a%20b&x")).toEqual({ kind: "redirect", to: "/demo?utm=a%20b&x" });
   });
 
   it("sends a plain / to the Dan website", () => {
@@ -84,7 +85,7 @@ describe("the shared ordering host", () => {
   it("redirects with the headers too", () => {
     const demo = proxy(new NextRequest(`https://${shared}/?table=5&a=b`, { headers: { host: shared } }));
     expect(demo.status).toBe(307);
-    expect(demo.headers.get("location")).toBe("https://order.dan.partners/demo?table=5&a=b");
+    expect(demo.headers.get("location")).toBe("https://order.dan.partners/demo?a=b");
     expect(demo.headers.get("x-frame-options")).toBe("DENY");
     const home = proxy(new NextRequest(`https://${shared}/`, { headers: { host: shared } }));
     expect(home.status).toBe(307);
