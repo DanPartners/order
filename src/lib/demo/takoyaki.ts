@@ -136,15 +136,14 @@ const ITEMS: MenuItem[] = FLAVOURS.map((flavour) => ({
 }));
 
 /**
- * The logo is drawn (a takoyaki in a party hat). The item photos are crops of
- * the takoyaki menu Ryan shared (RK, 2 Dec 2026, DAN-101): the food only,
- * without the menu's printed names and prices. The source is small, so each
- * is about 340px wide; the menu's cards show them at about that size. As the
- * first demo shop, its files sit at the top of `/_demo/`.
+ * The logo is drawn (a takoyaki in a party hat). Each flavour's photo is
+ * `demo/takoyaki-<number>` under `takoyaki-party/` (DAN-104): a thumb on the
+ * card and the large one on the item sheet. The earlier crops of the menu
+ * Ryan shared stay at the top of `/_demo/` (DAN-101) and are no longer shown.
  */
 const PICTURES: Record<string, DemoPicture> = {
   "demo/logo": { thumb: "/_demo/logo.svg", large: "/_demo/logo.svg" },
-  ...Object.fromEntries(FLAVOURS.map(({ number }) => [`demo/takoyaki-${number}`, { thumb: `/_demo/takoyaki-${number}.webp`, large: `/_demo/takoyaki-${number}.webp` }])),
+  ...Object.fromEntries(FLAVOURS.map(({ number }) => [`demo/takoyaki-${number}`, { thumb: `/_demo/takoyaki-party/takoyaki-${number}-thumb.webp`, large: `/_demo/takoyaki-party/takoyaki-${number}.webp` }])),
 };
 
 export const TAKOYAKI_PARTY: DemoShop = {

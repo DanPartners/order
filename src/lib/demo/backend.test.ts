@@ -59,8 +59,24 @@ describe("the demo shop's menu", () => {
   it("serves its own pictures, and a real shop's photos are unchanged", () => {
     expect(photoUrl("demo/logo", "thumb", null, DEMO_SHOP)).toBe("/_demo/logo.svg");
     expect(photoUrl("images/x", "thumb", null, DEMO_SHOP)).toBeNull();
-    // Each flavour has its photo, cropped from the menu Ryan shared (DAN-101).
-    for (const number of [1, 2, 3, 4, 5, 6, 7, 8, 9]) expect(photoUrl(`demo/takoyaki-${number}`, "large", null, DEMO_SHOP)).toBe(`/_demo/takoyaki-${number}.webp`);
+    // Each flavour's photo, by its name (DAN-104). The earlier crops stay unused.
+    const flavours: [number, string][] = [
+      [1, "Original Osaka"],
+      [2, "Molten Egg & 3.7 Milk"],
+      [3, "Torched Lava Cheese Crunch"],
+      [4, "Rich Black Truffle"],
+      [5, "Japanese Honey Mustard"],
+      [6, "Salted Egg Golden Lava"],
+      [7, "Loaded Mentaiko"],
+      [8, "Loaded Crab Roe"],
+      [9, "Snow Crab Roe"],
+    ];
+    for (const [number, name] of flavours) {
+      const item = TAKOYAKI_PARTY.menu.items.find((entry) => entry.number === number);
+      expect(item?.nameEn).toBe(name);
+      expect(photoUrl(item?.photo, "thumb", null, DEMO_SHOP)).toBe(`/_demo/takoyaki-party/takoyaki-${number}-thumb.webp`);
+      expect(photoUrl(item?.photo, "large", null, DEMO_SHOP)).toBe(`/_demo/takoyaki-party/takoyaki-${number}.webp`);
+    }
     expect(photoUrl("demo/logo", "thumb", "https://cloud.dan.partners", "goldendragon")).toBeNull();
     const hash = "a".repeat(64);
     expect(photoUrl(`images/${hash}`, "thumb", "https://cloud.dan.partners", "goldendragon")).toBe(`https://cloud.dan.partners/shops/goldendragon/images/${hash}/thumb.jpg`);
