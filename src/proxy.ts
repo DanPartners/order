@@ -66,7 +66,7 @@ function withoutTable(search: string): string {
  * - `/` with `?table=` is the website's old demo QR code: it goes to `/demo` without
  *   the table, since the demo takes collection orders only. Any other part of the query is kept.
  * - `/` alone goes to the Dan website.
- * - `_next` and anything with a dot (a file) is never a shop.
+ * - `_next`, `_demo` (the demo shop's own pictures, DAN-100) and anything with a dot (a file) is never a shop.
  * - Any other first segment that is not a valid address name, or a rewrite into `_next`, is not found.
  */
 export function routeFor(
@@ -81,7 +81,7 @@ export function routeFor(
     return new URLSearchParams(search).has("table") ? { kind: "redirect", to: `/demo${withoutTable(search)}` } : { kind: "redirect", to: HOME_ADDRESS };
   }
   const [, segment = "", ...rest] = pathname.split("/");
-  if (segment === "_next" || segment.includes(".")) return { kind: "pass" };
+  if (segment === "_next" || segment === "_demo" || segment.includes(".")) return { kind: "pass" };
   if (!SHOP_SEGMENT.test(segment)) return { kind: "rewrite", pathname: NOT_FOUND_PATH };
   const inside = `/${rest.join("/")}`;
   if (inside.split("/")[1] === "_next") return { kind: "rewrite", pathname: NOT_FOUND_PATH };
@@ -94,13 +94,15 @@ export function proxy(request: NextRequest) {
   const visited = visitedAddress(request.headers, request.nextUrl.protocol);
   const policy = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com${dev ? " 'unsafe-eval'" : ""}`,
+    // Stripe.js, and the frames it may start on its own other origins (Stripe's security guide).
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com https://*.js.stripe.com${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     // Dish photos come from the shop's API address (the same address, unless set apart for development).
     `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL, visited).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com`,
     "font-src 'self'",
     `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL, visited).join(" ")} https://api.stripe.com https://*.stripe.com${dev ? " ws:" : ""}`,
-    "frame-src https://js.stripe.com https://hooks.stripe.com",
+    // Stripe's card form and its wallet buttons (Apple Pay, Google Pay, DAN-101), and a bank's 3-D Secure check.
+    "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -128,14 +130,15 @@ export function proxy(request: NextRequest) {
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("Permissions-Policy", 'camera=(), microphone=(), geolocation=(), payment=(self "https://js.stripe.com")');
+  // The phone's wallet sheet is opened from Stripe's frames, wherever Stripe serves them (DAN-101).
+  response.headers.set("Permissions-Policy", 'camera=(), microphone=(), geolocation=(), payment=(self "https://js.stripe.com" "https://*.js.stripe.com")');
   return response;
 }
 
 export const config = {
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico|icon.svg).*)",
+      source: "/((?!_next/static|_next/image|_demo/|favicon.ico|icon.svg).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

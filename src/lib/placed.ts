@@ -55,3 +55,12 @@ export function forgetLatest(token: string) {
 export function isOver(status: string): boolean {
   return status === "completed" || status === "cancelled" || status === "rejected" || status === "expired";
 }
+
+/** Forgets this shop's latest order, whichever it is: the demo starting again (DAN-100). */
+export function forgetLatestOrder() {
+  try {
+    window.localStorage.removeItem(shopKey(LATEST_KEY));
+  } catch {
+    // Nothing to forget.
+  }
+}

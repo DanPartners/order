@@ -195,7 +195,16 @@ export type PublicOrder = {
   courier?: { status: string; trackingUrl: string; dropoffEta: string } | null;
   /** A cancelled card order: "refunded", or "failed" (the shop refunds it). */
   refund?: string | null;
+  /**
+   * About when it will be ready, while the shop has it (DAN-100). Only the demo
+   * shop gives one today; a real shop gives none until the cloud can work it
+   * out (DAN-58), and the site does not ask for it.
+   */
+  wait?: OrderWait | null;
 };
+
+/** An estimated wait: when the order should be ready, and how many orders are before it (null: not said). */
+export type OrderWait = { readyBy: string; ahead: number | null };
 
 /** What an Uber courier to one address costs, held for a while. */
 export type DeliveryQuote = { token: string; feePence: number; expiresAt: string };

@@ -1,5 +1,10 @@
 import { MenuScreen } from "@/components/menu-screen";
+import { PageTransition } from "@/components/page-transition";
 
 export default function MenuPage() {
-  return <MenuScreen />;
+  return (
+    <PageTransition>
+      <MenuScreen />
+    </PageTransition>
+  );
 }

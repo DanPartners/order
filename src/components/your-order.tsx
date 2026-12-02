@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { apiBase, isToken, orderFields, shopName } from "@/lib/api";
+import { isToken } from "@/lib/api";
+import { followOrder } from "@/lib/follow";
 import { useI18n, type CopyKey } from "@/lib/i18n";
-import { live } from "@/lib/live";
 import { forgetLatest, isOver, latestOrder } from "@/lib/placed";
 import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder } from "@/lib/types";
+import { FORWARD } from "./page-transition";
+import { ArrowIcon } from "./ui";
 
 const STATUS: Partial<Record<PublicOrder["status"], CopyKey>> = {
   awaiting_payment: "statusAwaiting",
@@ -36,14 +38,8 @@ export function YourOrder({ ownTill = false }: { ownTill?: boolean }) {
   const [order, setOrder] = useState<PublicOrder | null>(null);
 
   useEffect(() => {
-    const base = apiBase();
-    const shop = shopName();
-    if (!token || !base || !shop) return;
-    return live<{ order: PublicOrder }>({
-      base,
-      params: { shop },
-      query: `subscription Order($token: String!) { order(token: $token) { ${orderFields()} } }`,
-      variables: { token },
+    if (!token) return;
+    return followOrder(token, {
       onData: ({ order: next }) => {
         if (isOver(next.status)) {
           forgetLatest(token);
@@ -66,18 +62,25 @@ export function YourOrder({ ownTill = false }: { ownTill?: boolean }) {
     <Link
       href={path(`/order/${token}`)}
       prefetch={false}
-      className={`press mb-4 flex min-h-control items-center justify-between gap-3 border-2 px-4 py-3 ${ready ? "border-accent bg-accent text-paper" : "border-ink bg-paper-raised"}`}
+      transitionTypes={FORWARD}
+      className={`press arrive flex min-h-control items-center justify-between gap-3 rounded-card px-4 py-3 shadow-card ${ready ? "ready-glow bg-ok text-white" : "bg-card"}`}
       data-testid="your-order"
       data-status={order.status}
     >
-      <span className="min-w-0">
-        <span className="block text-xs tracking-wide uppercase">{t("yourOrder")}</span>
-        <span className="font-display text-xl tabular-nums">
-          {order.number != null ? `#${order.number} · ` : ""}
-          {t(say)}
+      <span className="flex min-w-0 items-center gap-3">
+        <span className={`live-dot shrink-0 ${ready ? "text-white" : "text-ok"}`} aria-hidden />
+        <span className="min-w-0">
+          <span className={`block type-label ${ready ? "text-white/85" : "text-ink-soft"}`}>{t("yourOrder")}</span>
+          <span className="block truncate font-display text-lg tabular-nums">
+            {order.number != null ? `#${order.number} · ` : ""}
+            {t(say)}
+          </span>
         </span>
       </span>
-      <span className="shrink-0 font-display underline">{t("yourOrderOpen")}</span>
+      <span className="flex shrink-0 items-center gap-1.5 font-display">
+        {t("yourOrderOpen")}
+        <ArrowIcon />
+      </span>
     </Link>
   );
 }

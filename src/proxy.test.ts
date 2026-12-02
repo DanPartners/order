@@ -53,6 +53,8 @@ describe("the shared ordering host", () => {
     expect(route("/_next/data/x.json")).toEqual({ kind: "pass" });
     expect(route("/robots.txt")).toEqual({ kind: "pass" });
     expect(route("/icon.svg")).toEqual({ kind: "pass" });
+    // The demo shop's own pictures (DAN-100): `_demo` can never be a shop's name.
+    expect(route("/_demo/logo.svg")).toEqual({ kind: "pass" });
     for (const bad of ["/Bad", "/under_score", "/-x", "/Bad%20x"]) expect(route(bad)).toEqual({ kind: "rewrite", pathname: "/_unknown" });
     expect(route("/goldendragon/_next/static/x.js")).toEqual({ kind: "rewrite", pathname: "/_unknown" });
   });
@@ -95,7 +97,11 @@ describe("the shared ordering host", () => {
   it("still allows the cloud and its live channel when the shop is in the path", () => {
     const visited = visitedAddress(new Headers({ host: shared }), "https:");
     expect(apiOrigins("https://cloud.dan.partners", visited)).toEqual(["https://cloud.dan.partners", "wss://cloud.dan.partners"]);
-    const policy = proxy(new NextRequest(`https://${shared}/goldendragon`, { headers: { host: shared } })).headers.get("content-security-policy") ?? "";
+    const response = proxy(new NextRequest(`https://${shared}/goldendragon`, { headers: { host: shared } }));
+    const policy = response.headers.get("content-security-policy") ?? "";
     expect(policy).toContain("https://api.stripe.com");
+    // Stripe's wallet buttons and frames on its other origins (DAN-101), and the phone's wallet sheet from them.
+    expect(policy).toMatch(/frame-src https:\/\/js\.stripe\.com https:\/\/\*\.js\.stripe\.com https:\/\/hooks\.stripe\.com/);
+    expect(response.headers.get("permissions-policy")).toContain('payment=(self "https://js.stripe.com" "https://*.js.stripe.com")');
   });
 });
