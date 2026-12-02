@@ -207,7 +207,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
             ) : null}
           </div>
           {/* Paying later, from the order's own page: the same as on the bill (DAN-101). */}
-          {/* Ask the shop server to check with Stripe now; the live channel then brings the result. */}
+          {/* Ask the cloud to check with Stripe now; the live channel then brings the result. */}
           <PayStep shop={shop} order={order} token={token} onPaid={() => void loadOrder(token).then(setOrder).catch(() => undefined)} />
         </section>
       ) : null}
@@ -216,14 +216,14 @@ function OrderStatus({ shop }: { shop: Shop }) {
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <Kicker>{t("orderNumber")}</Kicker>
-            {/* The number is the one big figure here. It arrives once, when the shop gives it. */}
+            {/* The number is the one big figure here. It is given when the order reaches the shop: at once, or once it is paid. */}
             <p className={`mt-1 font-display font-extrabold tracking-tight tabular-nums ${order.number != null ? "text-6xl leading-none" : "text-2xl leading-tight"}`} data-testid="order-number">
               {order.number != null ? (
                 <span key="number" className="arrive inline-block">{`#${order.number}`}</span>
               ) : (
                 <span key="waiting" className="text-ink-soft">
-                  {/* Unpaid, the number waits for the payment; otherwise the shop is about to give it. */}
-                  {t(order.status === "awaiting_payment" ? "awaitingNumber" : "numberComing")}
+                  {/* Unpaid, the number waits for the payment. An order never paid (expired, or a transfer not received) has none. */}
+                  {t(order.status === "awaiting_payment" ? "awaitingNumber" : "noNumber")}
                 </span>
               )}
             </p>
@@ -468,7 +468,7 @@ function Confetti({ contained = false }: { contained?: boolean }) {
 
 /**
  * How to pay an unpaid bank-transfer order: the shop's details, the amount
- * and the reference. Nothing here says it is paid: staff confirm that.
+ * and the reference. Nothing here says it is paid: the shop confirms that.
  */
 function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["bankTransfer"]>; payBy: string | null }) {
   const { t, locale } = useI18n();

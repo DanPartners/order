@@ -1,5 +1,5 @@
 // Shared with the dashboard (DanPartners/dashboard src/lib/theme.ts). Keep the two files identical,
-// so a shop looks the same to its staff and its customers. A test checks the default theme values.
+// so a shop looks the same to its owner and its customers. A test checks the default theme values.
 import { SHOP_HOST, SHOP_SEGMENT, orderHost } from "./site";
 
 /**

@@ -8,7 +8,7 @@ import { errorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { adoptTableFromAddress, setTable, useTable } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
-import { offerFor, orderingOf } from "@/lib/ordering";
+import { offerFor } from "@/lib/ordering";
 import { isDemo, photoUrl } from "@/lib/api";
 import { brandLogo } from "@/lib/brand";
 import type { Menu, Shop } from "@/lib/types";
@@ -31,7 +31,7 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
   const path = useSitePath();
   const state = useShop();
   const table = useTable();
-  const offer = state.status === "ready" ? offerFor(orderingOf(state.shop), table) : null;
+  const offer = state.status === "ready" ? offerFor(state.shop.ordering, table) : null;
   const ordering = !offer
     ? t("collectionOnly")
     : !offer.open
@@ -123,7 +123,7 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
             </Button>
           </div>
         ) : null}
-        {state.status === "ready" && table && offer?.ways.includes("eat_in") && (offer.ways.length > 1 || orderingOf(state.shop).collection) ? (
+        {state.status === "ready" && table && offer?.ways.includes("eat_in") && (offer.ways.length > 1 || state.shop.ordering.collection) ? (
           <div className="mb-4">
             <LinkButton className="text-sm" onClick={() => setTable(null)} data-testid="not-at-table">
               {t("notAtTable")}

@@ -2,7 +2,7 @@
 
 The site a shop's customers order from. They open the shop's link (or scan its QR code), see the bilingual menu with allergens, order for collection (or, from a table's QR code, to eat in), pay by card or at the shop, and follow their order live until it is ready.
 
-One copy of this site serves every shop. Every shop can always be ordered from at `https://order.dan.partners/<shop>` (its address name, for example `https://order.dan.partners/goldendragon`), and also at its own address (`https://<shop>.dan.partners`, or the shop's own domain). It talks to the [Dan cloud](https://github.com/DanPartners/cloud)'s one address, `https://cloud.dan.partners`, naming the shop it was opened for; that shop's own **public API** (the [Dan server](https://github.com/DanPartners/server)'s, which the cloud runs for each shop) answers (DAN-45). The counter side is the [dashboard](https://github.com/DanPartners/dashboard).
+One copy of this site serves every shop. Every shop can always be ordered from at `https://order.dan.partners/<shop>` (its address name, for example `https://order.dan.partners/goldendragon`), and also at its own address (`https://<shop>.dan.partners`, or the shop's own domain). It talks to the [Dan cloud](https://github.com/DanPartners/cloud)'s one address, `https://cloud.dan.partners`, naming the shop it was opened for; that shop's own **public API** (the shop's rules, which the cloud runs for every shop) answers (DAN-45). The owner's side is the [dashboard](https://github.com/DanPartners/dashboard).
 
 This repository is open source (MIT). It holds no secrets and needs none.
 
@@ -20,13 +20,13 @@ NEXT_PUBLIC_DAN_CLOUD_URL=http://localhost:2290 NEXT_PUBLIC_DAN_SHOP=goldendrago
 
 Open [http://localhost:3001](http://localhost:3001). `NEXT_PUBLIC_DAN_CLOUD_URL` is a Dan cloud (here one run locally); `NEXT_PUBLIC_DAN_SHOP` names the shop, by its address name, since `localhost` names none. When it is set, the site works as on a shop's own address: no shop in the path.
 
-To try the shared address locally, leave `NEXT_PUBLIC_DAN_SHOP` out and name this machine as the shared host:
+To try the shared address locally, leave `NEXT_PUBLIC_DAN_SHOP` out and name `localhost:3001` as the shared host:
 
 ```bash
 NEXT_PUBLIC_DAN_CLOUD_URL=http://localhost:2290 NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev
 ```
 
-Then open `http://localhost:3001/goldendragon`. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). A plain shop server works too (`NEXT_PUBLIC_DAN_CLOUD_URL=http://127.0.0.1:2284`, listing `http://localhost:3001` in its `DAN_PUBLIC_ORIGINS`); it ignores the shop's name, and has no dish photos.
+Then open `http://localhost:3001/goldendragon`. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). Without `NEXT_PUBLIC_DAN_CLOUD_URL` a real shop's pages say the site is not connected to a shop yet, and the site's security policy lets it call no API (the demo shops still work).
 
 ```bash
 npm test          # basket, API client, live channel, colour rules, checkout steps
@@ -59,7 +59,7 @@ On the shared host, `/` with a `table` in the link (the website's old demo QR co
 
 **Card payments** use Stripe Connect: the shop's API gives Dan's platform publishable key and the shop's connected account, and Stripe's card form opens on that account, so the money goes to the shop.
 
-**Order numbers:** an order placed here reaches the shop's machine within seconds and gets its number there; the order page says "awaiting number" until then and updates live. If the shop's machine is down, the cloud numbers it from 9001 after 20 seconds.
+**Order numbers:** the cloud numbers an order when it reaches the shop: an order paid in person as soon as it is placed, one paid by card or bank transfer once it is paid. Until then the order page says "Number given once paid", and the number arrives live.
 
 ## What a customer sees
 
@@ -74,12 +74,12 @@ English or Traditional Chinese, switched in the header and remembered on the pho
 
 ### What the shop offers
 
-The site offers only what the owner switched on (the shop's `ordering`): collection, delivery (address and UK postcode, the shop's fee added, its minimum order checked), and eat-in from a table's link; and the ways to pay that are on: card, in person (at the counter, at the table, or cash to the shop's own driver), and bank transfer. The shop server refuses anything else, whatever the page sends.
+The site offers only what the owner switched on (the shop's `ordering`): collection, delivery (address and UK postcode, the shop's fee added, its minimum order checked), and eat-in from a table's link; and the ways to pay that are on: card, in person (at the counter, at the table, or cash to the shop's own driver), and bank transfer. The cloud refuses anything else, whatever the page sends.
 
 - The owner closed the shop for now (DAN-88; `ordering { open: false }`): the menu can be browsed, the top says "Closed for now", with "The shop is closed for now. You can still look at the menu; please order again later." and no Add buttons. The cloud closes a shop by itself when no dashboard has been open for 5 minutes. A cloud from before open and closed is asked without it.
 - No online methods on: the menu can be browsed, with "This shop is not taking online orders right now" and no Add buttons.
 - A table's link while table ordering is off: "This shop is not taking orders from tables right now", with "Order for collection" if collection is on; otherwise no order from that link.
-- **Bank transfer:** the order page shows the shop's account name, sort code, account number, the amount and a reference to use, and says the order is not confirmed until the shop sees the money. It updates live when staff mark it paid, or says the transfer was not received. Unpaid for 30 minutes, it lapses.
+- **Bank transfer:** the order page shows the shop's account name, sort code, account number, the amount and a reference to use, and says the order is not confirmed until the shop sees the money. It updates live when the shop marks it paid, or says the transfer was not received. Unpaid for 30 minutes, it lapses.
 
 ### Options and add-ons
 
@@ -87,19 +87,19 @@ A shop's owner can give a dish **options** and the shop **add-ons** (in the dash
 
 - **Options** are groups of choices on a dish: "Size", "Extras". A group is choose one (the first is ticked to begin with) or choose any. Each choice says what it adds to the price and the allergens it brings, before it is chosen. Such a dish has a **Choose** button, which opens the choices, the add-ons for a dish, and how many. The same dish taken two ways is two lines of the order.
 - **Add-ons** are named amounts, at three levels (DAN-86). An **extra** is on dishes: the owner sets it on one dish (extra cheese) or on a category (a dip with every starter; or every category), and it is offered when a dish that has it is chosen, under **Extras**. A **charge or discount** is on the whole bill (a service charge, a carrier bag, an offer) and is at the checkout. The owner decides which are ticked to begin with and which are **required**. A required one cannot be unticked: on a dish it is shown ticked and "Included", on the bill it is simply a line.
-- **The bill is the shop's.** Where a shop has add-ons, the checkout asks the shop server what the order comes to (`quote`) each time the order changes, and shows the server's own figures: each line, each add-on, the total. The site does not work add-ons out itself, so the menu's basket bar shows no figure for such a shop. Until the server has answered, the total reads "…" and the order cannot be sent; if it cannot answer, the page says so with **Try again**. Where a shop has no add-ons, the total is the dishes with their choices, added up here as before.
+- **The bill is the shop's.** Where a shop has add-ons, the checkout asks the cloud what the order comes to (`quote`) each time the order changes, and shows the cloud's own figures: each line, each add-on, the total. The site does not work add-ons out itself, so the menu's basket bar shows no figure for such a shop. Until the server has answered, the total reads "…" and the order cannot be sent; if it cannot answer, the page says so with **Try again**. Where a shop has no add-ons, the total is the dishes with their choices, added up here as before.
 - **What is sent** is still only what was chosen: dish numbers, quantities, the ids of the choices and of the add-ons ticked. Never a price. The server prices the order again when it is placed, and a card is charged that.
 - **If the menu changes under an order** (a choice removed, an add-on withdrawn), the line that no longer fits is left out of the basket rather than sent to be refused, and a refusal from the server (`bad_options`, `bad_addon`) reloads the menu.
 - A basket saved in the browser before options (dish number to quantity) is still read.
-- A shop with no options and no add-ons gets orders exactly as before, so a copy of this site pointed at an older shop server still works: it asks for the menu without the new fields when the server does not know them. A cloud from before levels answers with `scope` alone: an add-on on dishes is then offered with every dish, as it was. The other way round, a copy of this site older than levels offers every extra with every dish, and the cloud refuses one a dish does not have: update the site with the cloud.
+- A shop with no options and no add-ons gets orders exactly as before. A cloud from before levels answers with `scope` alone: an add-on on dishes is then offered with every dish, as it was. The other way round, a copy of this site older than levels offers every extra with every dish, and the cloud refuses one a dish does not have: update the site with the cloud.
 
 ### Table links
 
 A QR code on a table points at the site with the table's name: `https://order.yourshop.example/?table=3`, or on the shared host `https://order.dan.partners/yourshop?table=3`. The header then says **Eat in · Table 3**, the order is sent as eat-in for that table, and the order page reads "on its way to your table" and "served" instead of "ready to collect" and "collected". Paying at the shop becomes "pay at the counter before you leave".
 
-- A table name is up to 10 letters (any language), numbers, spaces or hyphens: `3`, `12A`, `Patio 2`, `窗邊-1`. Anything else in the link is ignored, and the shop server checks it again.
+- A table name is up to 10 letters (any language), numbers, spaces or hyphens: `3`, `12A`, `Patio 2`, `窗邊-1`. Anything else in the link is ignored, and the cloud checks it again.
 - The table is remembered for that browser tab only, so someone who scanned a table's code and later orders from home is not still "at table 3". The header has "Not at a table? Order for collection" to clear it.
-- Anyone can type any table name into the address. The staff see it on the docket and can check with the customer, as they would at the counter.
+- Anyone can type any table name into the address. The shop sees it on the order and can check with the customer, as it would at the counter.
 - **A shop that has just joined.** A new shop starts with no items (DAN-93), and until it adds some the page says the menu is on its way. A shop or dish named in one language shows that name once, in either language; an address not yet filled in is left out.
 
 ## Constraints
@@ -118,7 +118,7 @@ Every shop has the same words (DAN-93): **Menu**, **Item**, **Items** and **Bein
 
 ## How it talks to the shop
 
-- **Queries over HTTPS** to `<cloud>/graphql?shop=<this shop>` (the address name from the path on the shared host, otherwise this site's address): the shop, the menu with the shop's add-ons, what a basket comes to (`quote`), placing an order. The contract is the server's [`public.graphql`](https://github.com/DanPartners/server/blob/main/public.graphql); this side is [`src/lib/api.ts`](src/lib/api.ts).
+- **Queries over HTTPS** to `<cloud>/graphql?shop=<this shop>` (the address name from the path on the shared host, otherwise this site's address): the shop, the menu with the shop's add-ons, what a basket comes to (`quote`), placing an order. The contract is [`server/public.graphql`](https://github.com/DanPartners/cloud/blob/main/server/public.graphql) in the cloud's repository; this side is [`src/lib/api.ts`](src/lib/api.ts).
 - **Live over a WebSocket** at `<cloud>/graphql/ws?shop=<this shop>` (`graphql-transport-ws`): the order page subscribes to its own order and gets each change as it happens. It reconnects by itself, and the subscription always starts with the order as it is now, so nothing is missed. [`src/lib/live.ts`](src/lib/live.ts) is the same client the dashboard uses.
 - **Nothing polls.** The menu is loaded once per visit. If a dish sells out in the meantime, the server refuses the order with `sold_out` and the checkout reloads the menu.
 - **Prices are the server's.** The site sends dish numbers, quantities and what was chosen. Where a shop has add-ons the totals shown are the server's own (`quote`); otherwise they are added up here for the customer's convenience. Either way the server prices the order itself when it is placed.
@@ -169,7 +169,7 @@ Each way of ordering has its own payments (DAN-63): a table may pay afterwards w
 
 **Apple Pay and Google Pay** (RK, 2 Dec 2026, DAN-101). Above the card form, Stripe's Express Checkout shows the phone's own wallet where it has one; a tap opens the phone's payment sheet, and a payment there confirms the order as a card does. Only Apple Pay and Google Pay are offered (no Link, PayPal, Amazon Pay or Klarna), and the card form shows no wallet tabs of its own. Stripe shows the wallets only on domains registered for the shop's own Stripe account, which the cloud does (DAN-102, not built yet); until then, and on a phone without a wallet, the card form is all there is, with nothing in its place.
 
-Card payment shows only when the shop has set up its own Stripe keys on its server. The server creates each payment for its own price and hands the page a one-time `clientSecret`. Stripe's card form ([`@stripe/stripe-js`](https://github.com/stripe/stripe-js), loaded from `js.stripe.com` only when a card is to be paid) takes the card details, on the paper bill or, for an order left unpaid, on its own page, so they go to Stripe and never to this site or the shop. Once Stripe confirms, the order joins the counter's board and the page shows its number. A card order not paid within 30 minutes expires and nothing is charged.
+Card payment shows only when the shop's Stripe account is connected (Stripe Connect, above). The cloud creates each payment for its own price and hands the page a one-time `clientSecret`. Stripe's card form ([`@stripe/stripe-js`](https://github.com/stripe/stripe-js), loaded from `js.stripe.com` only when a card is to be paid) takes the card details, on the paper bill or, for an order left unpaid, on its own page, so they go to Stripe and never to this site or the shop. Once Stripe confirms, the order joins the shop's board and the page shows its number. A card order not paid within 30 minutes expires and nothing is charged.
 
 ## The shop's colour and logo
 
@@ -185,7 +185,7 @@ Chinese text uses the phone's own Chinese fonts. The site ships none, which keep
 - **Strict Content Security Policy** with a fresh nonce on every request ([`src/proxy.ts`](src/proxy.ts)): only this site's scripts and Stripe's can run; connections go only to this site, the Dan cloud (its address and live channel, whichever shop is in the path) and Stripe; only Stripe may be framed (`js.stripe.com`, its other `*.js.stripe.com` frames, and `hooks.stripe.com` for a bank's check); nobody may frame this site. Payment requests (the phone's wallet sheet) may come only from this site and Stripe's frames.
 - **No referrer** is ever sent, so an order's private link cannot leak to another site. Order pages are kept out of search engines.
 - **No cookies, no tracking, no analytics.** The phone keeps only the language and the basket, the table, the last theme and the link of its latest order still on its way, each kept for its own shop, because every shop on the shared host shares one browser address. One shop never sees another's basket.
-- The shop's API does the rest: it refuses any site but the shop's own (its dan.partners address and its own domains), limits orders per address and phone, and never shows one customer another's order. See the server's README.
+- The shop's API does the rest: it refuses any site but the shop's own (its dan.partners address and its own domains), limits orders per address and phone, and never shows one customer another's order. See the cloud's README.
 
 ## The demo shops
 
@@ -217,17 +217,9 @@ Things move as they change (DAN-57, made bolder for the site's own look, DAN-100
 
 ## Tests
 
-`e2e/options.spec.ts` sets a dish's options and the shop's add-ons through the staff API, then orders as a customer and checks the order that reaches the counter is the bill the page showed, to the penny. `e2e/ordering.spec.ts` runs the site against a real shop server: security headers, the shop's theme, sold-out dishes, a pay-at-the-shop order followed live to collection, a table link's eat-in order followed until it is served, and a card order confirmed by a signed Stripe notification. It changes data, so never point it at a shop in service. Set the server up with `dan-server init --demo`, start `e2e/fake-stripe.mjs` and point the server's `DAN_STRIPE_API_BASE` at it, then:
+`e2e/options.spec.ts` sets a dish's options and the shop's add-ons through the owner's API, then orders as a customer and checks the order that reaches the shop is the bill the page showed, to the penny. `e2e/ordering.spec.ts` covers security headers, the shop's colour, sold-out dishes, a pay-at-the-shop order followed live to collection, a table link's eat-in order followed until it is served, and a card order confirmed by a signed Stripe notification. Both were written against the shop server, which is gone (DAN-94), and are to be pointed at a local Dan cloud (DAN-95). Until then they are skipped unless `DAN_E2E_STAFF_URL` and `DAN_E2E_PUBLIC_URL` are set. They change data, so never point them at a shop in service.
 
-```bash
-DAN_E2E_STAFF_URL=http://127.0.0.1:2283 DAN_E2E_PUBLIC_URL=http://127.0.0.1:2284 \
-DAN_E2E_OWNER_EMAIL=you@example.com DAN_E2E_OWNER_PASSWORD='…' \
-DAN_E2E_FAKE_STRIPE_URL=http://127.0.0.1:12111 DAN_E2E_WEBHOOK_SECRET='…' npx playwright test
-```
-
-Without those variables the tests are skipped.
-
-`e2e/demo.spec.ts` needs no shop server: it orders from both demo shops on the paper bill (at Pearl Party a drink with its size, sugar, ice and toppings), pays with the stand-in wallet, follows the ticket to Ready, opens and closes the bill on a phone, and checks each demo keeps its own orders and nothing leaves the site. Serve the site on its shared ordering host, so both demos are at their addresses (`NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`), then:
+`e2e/demo.spec.ts` needs no cloud: it orders from both demo shops on the paper bill (at Pearl Party a drink with its size, sugar, ice and toppings), pays with the stand-in wallet, follows the ticket to Ready, opens and closes the bill on a phone, and checks each demo keeps its own orders and nothing leaves the site. Serve the site on its shared ordering host, so both demos are at their addresses (`NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`), then:
 
 ```bash
 DAN_E2E_DEMO_URL=http://localhost:3001 npx playwright test demo.spec.ts

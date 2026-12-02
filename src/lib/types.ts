@@ -1,7 +1,8 @@
 import type { Brand } from "./brand";
 /**
- * What the shop server's public API returns. The contract is `public.graphql`
- * in the shop server's repository; these types ask for exactly those fields.
+ * What a shop's public API on the Dan cloud returns. The contract is
+ * `server/public.graphql` in the cloud's repository (the shop's rules, which
+ * the cloud runs for every shop); these types ask for exactly those fields.
  */
 import type { ThemeChoice } from "./theme";
 
@@ -31,8 +32,8 @@ export type Shop = {
   phone: string;
   theme: ThemeChoice;
   payments: { card: boolean; atShop: boolean };
-  /** How the shop takes orders and payment online. Missing from older shop servers. */
-  ordering?: Ordering | null;
+  /** How the shop takes orders and payment online. */
+  ordering: Ordering;
   stripePublishableKey: string | null;
   /** With Stripe Connect, the shop's own Stripe account. */
   stripeAccount?: string | null;
@@ -71,8 +72,8 @@ export type Ordering = {
   deliveryFreeOverPence?: number | null;
   /**
    * The payments of each way of ordering (DAN-63): a table may pay
-   * afterwards while collection pays first. A shop server from before sends
-   * none: every way takes what the four switches above say.
+   * afterwards while collection pays first. A cloud from before sends none:
+   * every way takes what the four switches above say.
    */
   payments?: { table: WayPayments; collection: WayPayments; delivery: WayPayments } | null;
 };
@@ -133,7 +134,7 @@ export type PricedLine = {
   unitPricePence: number;
   options?: { choiceId?: string; nameEn: string; nameZh: string; pricePence: number }[];
   addons?: AppliedAddon[];
-  /** What the line comes to: the dishes and its add-ons. Missing from older shop servers. */
+  /** What the line comes to: the dishes and its add-ons. */
   totalPence?: number;
 };
 

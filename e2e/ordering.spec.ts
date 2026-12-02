@@ -5,9 +5,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  * The customer site against a real Dan shop server.
  *
  * The site's API address is set when the dev server starts
- * (NEXT_PUBLIC_DAN_CLOUD_URL, see playwright.config.ts). To test the site as the
- * shop's machine serves it, point baseURL and DAN_E2E_PUBLIC_URL both at the
- * shop server's web front instead. The server must be set
+ * (NEXT_PUBLIC_DAN_CLOUD_URL, see playwright.config.ts). The server must be set
  * up with `dan-server init --demo`, list http://localhost:3001 in
  * DAN_PUBLIC_ORIGINS, and, for the card test, use e2e/fake-stripe.mjs as its
  * Stripe (DAN_STRIPE_API_BASE). These tests change data on the server, so
@@ -83,16 +81,15 @@ async function checkout(page: Page, payWith: "card" | "at_shop", name: string) {
   await expect(page.getByTestId("order-status")).toBeVisible();
 }
 
-test("every page carries strict security headers with a fresh nonce", async ({ request, baseURL }) => {
+test("every page carries strict security headers with a fresh nonce", async ({ request }) => {
   const first = await request.get("/");
   const second = await request.get("/");
   const policy = first.headers()["content-security-policy"];
   expect(policy).toContain("frame-ancestors 'none'");
   expect(policy).toContain("object-src 'none'");
   expect(policy).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
-  // The API is either this site's own address (on the shop's machine) or its own one.
-  const site = new URL(baseURL!);
-  expect(policy).toContain(new URL(publicUrl!).origin === site.origin ? `ws://${site.host}` : publicUrl!);
+  // The cloud's address is named; there is no API at the site's own address.
+  expect(policy).toContain(new URL(publicUrl!).origin);
   const nonce = (value: string) => value.match(/'nonce-([^']+)'/)?.[1];
   expect(nonce(policy)).not.toBe(nonce(second.headers()["content-security-policy"]));
   expect(first.headers()["referrer-policy"]).toBe("no-referrer");
@@ -129,7 +126,7 @@ test("a pay-at-the-shop order is followed live until it is collected", async ({ 
   const status = page.getByTestId("order-status");
   await expect(status).toHaveAttribute("data-status", "new");
   await expect(page.getByTestId("order-payment")).toContainText("Pay at the shop");
-  // Placed through the Dan cloud, an order waits a moment for the shop's machine to number it; the number arrives live.
+  // Paid at the shop, the order is numbered as soon as it is placed.
   await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
   const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
   expect(number).toBeGreaterThan(0);
@@ -171,7 +168,7 @@ test("a table's link makes an eat-in order that is brought to that table", async
   await checkout(page, "at_shop", `Table ${Date.now()}`);
   await expect(page.getByTestId("order-table")).toContainText("Patio 2");
   await expect(page.getByTestId("order-payment")).toContainText("Pay at the counter before you leave");
-  // Placed through the Dan cloud, an order waits a moment for the shop's machine to number it; the number arrives live.
+  // Paid at the shop, the order is numbered as soon as it is placed.
   await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
   const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
   const orders = (await staff(request, "{ orders { id number fulfilment table } }")) as {

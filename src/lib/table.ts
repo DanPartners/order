@@ -9,7 +9,7 @@ import { shopKey } from "./site";
  * Kept for this browser tab only (sessionStorage), so someone who scanned a
  * table's code and later orders from home is not still "at table 3". Kept per
  * shop, as one browser origin serves every shop. The
- * shop server checks the name again; this only avoids showing a bad one.
+ * cloud checks the name again; this only avoids showing a bad one.
  */
 const KEY = "dan.customer.table";
 const listeners = new Set<() => void>();

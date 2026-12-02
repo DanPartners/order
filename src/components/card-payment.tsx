@@ -9,9 +9,9 @@ import { Button, Hint, Notice } from "./ui";
 
 /**
  * Stripe's own payment form, in the shop's colours. Card details go from here
- * to Stripe; this site and the shop server never see them. When Stripe says
- * the payment went through, `onPaid` runs so the page can ask the shop server
- * to check with Stripe, rather than wait for Stripe's notification.
+ * to Stripe; this site and the Dan cloud never see them. When Stripe says
+ * the payment went through, `onPaid` runs so the page can ask the cloud to
+ * check with Stripe, rather than wait for Stripe's notification.
  *
  * The phone's own wallet comes first (RK, 2 Dec 2026, DAN-101): Stripe's
  * Express Checkout shows Apple Pay or Google Pay where the phone has it, and

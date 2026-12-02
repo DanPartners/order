@@ -86,7 +86,7 @@ export function carriedIn(basketLines: Pick<BasketLine, "item" | "choices">[], i
   return [...found];
 }
 
-/** The groups the customer confirms for an order carrying `refs`, by the shop server's rule. */
+/** The groups the customer confirms for an order carrying `refs`, by the cloud's rule. */
 export function applying(groups: ConstraintGroup[], refs: string[]): ConstraintGroup[] {
   return groups.filter((group) => group.on && (group.ask === "every_order" || refs.some((ref) => groupOf(ref) === group.id)));
 }

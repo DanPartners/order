@@ -7,7 +7,7 @@ import { amountLabel, formatPence, primaryName, secondaryName, signedPence } fro
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
 import { useTable } from "@/lib/table";
-import { deliveryFeeFor, offerFor, orderingOf, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
+import { deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, PublicOrder, Quote, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { notePlaced } from "@/lib/placed";
@@ -102,7 +102,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
-  const ordering = orderingOf(shop);
+  const ordering = shop.ordering;
   const offer = offerFor(ordering, table);
   const [chosenWay, setWay] = useState<Way | null>(null);
   const way: Way | null = offer.open && offer.reason !== "table_off" ? (chosenWay && offer.ways.includes(chosenWay) ? chosenWay : offer.ways[0]) : null;

@@ -6,13 +6,11 @@ import { orderHost, SHOP_SEGMENT } from "./lib/site";
  * only scripts that can run are this site's own and Stripe's card form.
  *
  * - Scripts: only those carrying this request's nonce, and what they load (Stripe.js).
- * - Connections: this site, this shop's API (HTTPS and its live WebSocket), and Stripe.
- *   On the shop's machine the API shares this site's address, so that is its
- *   own address and its WebSocket.
+ * - Connections: this site, the Dan cloud (HTTPS and its live WebSocket), and Stripe.
  * - Frames: Stripe's card form only. Nobody may frame this site.
  * - No referrer is sent, so an order's private link never leaks to another site.
  */
-/** The address the visitor used, as the shop's web front passes it on. Only a plain host[:port] is accepted, so nothing can be slipped into the policy. */
+/** The address the visitor used, as the host (or a proxy in front of it) passes it on. Only a plain host[:port] is accepted, so nothing can be slipped into the policy. */
 export function visitedAddress(headers: Headers, fallbackProtocol: string): { secure: boolean; host: string | null } {
   const first = (value: string | null) => value?.split(",")[0]?.trim().toLowerCase() ?? "";
   const host = first(headers.get("x-forwarded-host")) || first(headers.get("host"));
@@ -23,14 +21,10 @@ export function visitedAddress(headers: Headers, fallbackProtocol: string): { se
   };
 }
 
-export function apiOrigins(configured: string | undefined, visited: { secure: boolean; host: string | null }): string[] {
+/** The Dan cloud's address and its live channel. None when the site was built without it: it then calls nothing. */
+export function apiOrigins(configured: string | undefined): string[] {
   const raw = configured?.trim();
-  if (!raw) {
-    // Same address as this site: 'self' covers the HTTPS calls; name the WebSocket too, for older
-    // browsers. The secure one always, in case a proxy on the way did not say the visit was HTTPS.
-    if (!visited.host) return [];
-    return visited.secure ? [`wss://${visited.host}`] : [`wss://${visited.host}`, `ws://${visited.host}`];
-  }
+  if (!raw) return [];
   try {
     const url = new URL(raw);
     const ws = url.protocol === "https:" ? "wss:" : "ws:";
@@ -97,17 +91,17 @@ export function proxy(request: NextRequest) {
     // Stripe.js, and the frames it may start on its own other origins (Stripe's security guide).
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com https://*.js.stripe.com${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    // Dish photos come from the shop's API address (the same address, unless set apart for development).
-    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL, visited).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com`,
+    // Dish photos and the shop's logo come from the Dan cloud.
+    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com`,
     "font-src 'self'",
-    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL, visited).join(" ")} https://api.stripe.com https://*.stripe.com${dev ? " ws:" : ""}`,
+    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).join(" ")} https://api.stripe.com https://*.stripe.com${dev ? " ws:" : ""}`,
     // Stripe's card form and its wallet buttons (Apple Pay, Google Pay, DAN-101), and a bank's 3-D Secure check.
     "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",
-    // Only when the visitor came over HTTPS: on the shop's own network the site may be opened over plain HTTP to test it.
+    // Only when the visitor came over HTTPS: a local `next start` may be opened over plain HTTP to test it.
     ...(!dev && visited.secure ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
 

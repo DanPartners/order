@@ -8,7 +8,7 @@ import { flyToBasket } from "@/lib/fly";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
-import { offerFor, orderingOf } from "@/lib/ordering";
+import { offerFor } from "@/lib/ordering";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
 import { useTable } from "@/lib/table";
@@ -37,7 +37,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const wide = useMedia(WIDE);
   // Browsing stays open; adding items only when this visit can order
   // (a table link the shop does not take must first switch to collection).
-  const offer = offerFor(orderingOf(shop), table);
+  const offer = offerFor(shop.ordering, table);
   const canOrder = offer.open && offer.reason !== "table_off";
   const categories = useMemo(() => [...menu.categories].sort((a, b) => a.sort - b.sort).filter((category) => menu.items.some((item) => item.categoryId === category.id)), [menu.categories, menu.items]);
   const [choosing, setChoosing] = useState<MenuItem | null>(null);

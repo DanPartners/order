@@ -64,7 +64,7 @@ const en = {
   orderTitle: "Order",
   orderNumber: "Order number",
   awaitingNumber: "Number given once paid",
-  numberComing: "Number on its way",
+  noNumber: "No number",
   stepPay: "Payment",
   stepReceived: "Received",
   stepPreparing: "Being prepared",
@@ -331,7 +331,7 @@ const zhHant: { [K in CopyKey]: string } = {
   orderTitle: "訂單",
   orderNumber: "訂單號碼",
   awaitingNumber: "付款後會有號碼",
-  numberComing: "號碼即將發出",
+  noNumber: "沒有號碼",
   stepPay: "付款",
   stepReceived: "已收到",
   stepPreparing: "準備中",
@@ -550,7 +550,7 @@ export const ALLERGEN_KEY: Record<Allergen, CopyKey> = {
   sulphites: "allergenSulphites",
 };
 
-/** The message for a code the shop server sent. */
+/** The message for a code the cloud sent. */
 export function errorKey(code: string): CopyKey {
   const map: Record<string, CopyKey> = {
     busy: "errBusy",

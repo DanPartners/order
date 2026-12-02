@@ -142,7 +142,7 @@ export function allergensIn(basketLines: BasketLine[], items: MenuItem[]): Aller
 /**
  * The basket as an order asks for it. `explicit`: the shop has options or
  * add-ons, so each line says exactly how it is taken. A shop with neither
- * gets a dish and how many, as every shop server understands.
+ * gets a dish and how many, which is all its order needs.
  */
 export function orderLines(basketLines: BasketLine[], explicit: boolean): OrderLineInput[] {
   return basketLines.map((line) =>

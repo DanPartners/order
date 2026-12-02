@@ -70,7 +70,7 @@ describe("public API client", () => {
     expect(body.variables.input).toEqual({ lines: [{ number: 81, qty: 2, options: ["large"], addons: [] }], addons: [] });
   });
 
-  it("loads the menu with options and the shop's add-ons, and without them from a shop server that knows neither", async () => {
+  it("loads the menu with options and the shop's add-ons, and asks an older cloud again without each newer field", async () => {
     const shop = { name: "Golden Dragon", theme: null };
     const modern = fake({ data: { shop, catalog: { categories: [], items: [{ id: "item-81", options: [] }] }, addons: [{ id: "bag" }] } });
     const loaded = await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
@@ -82,18 +82,20 @@ describe("public API client", () => {
     // Every shop has the same words, written into the copy: none are asked for.
     expect(String(modern.seen[0].init.body)).not.toContain("words");
     expect(orderFields()).toContain("addons {");
+    expect(orderFields()).toContain("paidPence");
 
-    // An older shop server refuses the fields it does not know: asked again without them.
+    // An older cloud refuses the fields it does not know: asked again without them, one at a time.
     const seen: string[] = [];
+    const newer = ["brand {", "boardPreset", "acceptingOrders open", "level targets", "constraintGroups {", "payments { table {"];
     const older = (_input: RequestInfo | URL, init?: RequestInit) => {
       const { query } = JSON.parse(String(init?.body)) as { query: string };
       seen.push(query);
-      const body = /\b(options|addons)\b/.test(query) ? { data: null, errors: [{ message: 'Unknown field "addons" on type "Query".' }] } : { data: { shop, catalog: { categories: [], items: [{ id: "item-81" }] } } };
+      const body = newer.some((field) => query.includes(field)) ? { data: null, errors: [{ message: "Unknown field." }] } : { data: { shop, catalog: { categories: [], items: [{ id: "item-81" }] }, addons: [] } };
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const plain = await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
-    // Without the shop's colour and logo, then without the column preset, then without open and closed, then without add-on levels, then without groups of constraints, then without each way's payments, then without options and add-ons too.
-    expect(seen).toHaveLength(8);
+    // Without the shop's colour and logo, then without the column preset, then without open and closed, then without add-on levels, then without groups of constraints, then without each way's payments.
+    expect(seen).toHaveLength(7);
     expect(seen[0]).toContain("brand { colour logo }");
     expect(seen[1]).not.toContain("brand {");
     expect(seen[1]).toContain("boardPreset");
@@ -106,15 +108,19 @@ describe("public API client", () => {
     expect(seen[5]).not.toContain("constraintGroups {");
     expect(seen[5]).toContain("payments { table {");
     expect(seen[6]).not.toContain("payments { table {");
-    expect(seen[6]).toContain("options { id");
-    expect(seen[7]).not.toContain("options { id");
-    for (const query of seen) expect(query).not.toContain("words");
+    // Options and add-ons are always asked for: every cloud knows them.
+    for (const query of seen) {
+      expect(query).toContain("options { id");
+      expect(query).toContain("addons { id");
+      expect(query).not.toContain("words");
+    }
     expect(plain.menu.addons).toEqual([]);
     expect(plain.menu.items[0].id).toBe("item-81");
-    // Orders are then asked for as that server knows them.
-    expect(orderFields()).not.toContain("addons {");
-    await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
+    // Orders are then asked for as that cloud knows them: with their add-ons, without what was paid online.
     expect(orderFields()).toContain("addons {");
+    expect(orderFields()).not.toContain("paidPence");
+    await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
+    expect(orderFields()).toContain("paidPence");
   });
 
   it("asks for the shop's colour and logo (DAN-92): the colour paints the pages, and a cloud from before keeps its theme", async () => {
@@ -212,7 +218,7 @@ describe("public API client", () => {
     expect(now.menu.addons).toEqual([{ id: "egg", scope: "item", level: "item", targets: ["item-81"] }]);
   });
 
-  it("asks a shop server from before payment per way of ordering without it, and loads the rest as before", async () => {
+  it("asks a cloud from before payment per way of ordering without it, and loads the rest as before", async () => {
     const shop = { name: "Golden Dragon", theme: null, ordering: { card: true, payInPerson: true } };
     const seen: string[] = [];
     const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {

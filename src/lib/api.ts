@@ -111,21 +111,15 @@ export async function call<T>(
 
 const THEME = "preset typeface custom { paper ink accent chrome }";
 const APPLIED = "id nameEn nameZh kind value amountPence";
-/** What every shop server knows of an order. */
-const ORDER_PLAIN =
-  "number status createdAt customerName notes fulfilment table address deliveryFeePence deliveryBy totalPence clientSecret payBy payment { method status } bankTransfer { accountName sortCode accountNumber reference amountPence } lines { number nameEn nameZh qty unitPricePence } courier { status trackingUrl dropoffEta } refund";
-/** With what was chosen for each dish and the add-ons on the bill. */
-const ORDER_PRICED = `${ORDER_PLAIN.replace("lines { number nameEn nameZh qty unitPricePence }", `lines { number nameEn nameZh qty unitPricePence totalPence options { nameEn nameZh pricePence } addons { ${APPLIED} } }`)} addons { ${APPLIED} }`;
+/** What the site asks of an order: with what was chosen for each dish, and the add-ons on the bill. */
+const ORDER =
+  `number status createdAt customerName notes fulfilment table address deliveryFeePence deliveryBy totalPence clientSecret payBy payment { method status } bankTransfer { accountName sortCode accountNumber reference amountPence } lines { number nameEn nameZh qty unitPricePence totalPence options { nameEn nameZh pricePence } addons { ${APPLIED} } } courier { status trackingUrl dropoffEta } refund addons { ${APPLIED} }`;
 
 /**
- * Whether the shop server knows dish options and add-ons. It does when it is
- * the version this site was built for (they are deployed together); a copy of
- * this site pointed at an older shop server finds out when it loads the shop.
- */
-let priced = true;
-/**
  * Whether the cloud knows what DAN-63 and DAN-66 added: payment per way of
- * ordering, and what an order paid online came to. Found out the same way.
+ * ordering, and what an order paid online came to. It does when it is the
+ * version this site was built for; a copy of this site pointed at an older
+ * cloud finds out when it loads the shop.
  */
 let current = true;
 
@@ -135,35 +129,35 @@ let constrained = true;
 export const knowsConstraints = () => constrained;
 
 /** The order fields to ask for, for queries and the live channel alike. */
-export const orderFields = () => `${priced ? ORDER_PRICED : ORDER_PLAIN}${current ? " paidPence" : ""}`;
+export const orderFields = () => `${ORDER}${current ? " paidPence" : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
 const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments { card atShop } ordering { acceptingOrders table collection delivery deliveryFeePence deliveryMinimumPence payInPerson cashOnDelivery card bankTransfer deliveryQuoted deliveryFreeOverPence } stripePublishableKey stripeAccount`;
-/** With each way of ordering's own payments (DAN-63), for a shop server that knows them. */
+/** With each way of ordering's own payments (DAN-63), for a cloud that knows them. */
 const SHOP_FIELDS_BY_WAY = `${SHOP_FIELDS.replace("deliveryFreeOverPence }", `deliveryFreeOverPence payments { table { ${WAY_PAY} } collection { ${WAY_PAY} } delivery { ${WAY_PAY} } } }`)} emailBills`;
 const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence allergens soldOut kind includes { number qty } photo";
 
 /**
- * The shop, its menu and its groups of constraints, in one request. Every
- * shop has the same words (Menu, Item, Items, Being prepared), written into
- * the copy, so none are asked for. A cloud or shop server from before a field
- * answers with an error for it: the request is made again without it. One
- * from before payment per way of ordering (DAN-63) is asked without it: every
- * way then takes what the shop takes at all. One from before options and
- * add-ons is asked without those too.
+ * The shop, its menu with each item's options and the shop's add-ons, and its
+ * groups of constraints, in one request. Every shop has the same words (Menu,
+ * Item, Items, Being prepared), written into the copy, so none are asked for.
+ * A cloud from before a field answers with an error for it: the request is
+ * made again without it. One from before payment per way of ordering (DAN-63)
+ * is asked without it: every way then takes what the shop takes at all.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
   const demo = demoShopAt(demoHere(options));
   if (demo) return loadDemoShop(demo);
-  const ask = (withOptions: boolean, byWay = false, withGroups = false, withLevels = false, withOpen = false, withPreset = false, withBrand = false) =>
+  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withPreset = false, withBrand = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
       shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", withOpen ? "ordering { acceptingOrders open" : "ordering { acceptingOrders")}${withPreset ? " boardPreset" : ""}${withBrand ? " brand { colour logo }" : ""} }
       catalog {
         categories { id nameEn nameZh sort }
-        items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withOptions ? ` options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } }` : ""} }
-      }${withOptions ? `\n      addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required }` : ""}
+        items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } } }
+      }
+      addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required }
     }`,
       {},
       options,
@@ -171,8 +165,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
   try {
-    data = await ask(true, true, true, true, true, true, true);
-    priced = true;
+    data = await ask(true, true, true, true, true, true);
     current = true;
     constrained = true;
     return shaped(data);
@@ -181,8 +174,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true, true, true, true);
-    priced = true;
+    data = await ask(true, true, true, true, true);
     current = true;
     constrained = true;
     return shaped(data);
@@ -191,8 +183,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true, true, true);
-    priced = true;
+    data = await ask(true, true, true, true);
     current = true;
     constrained = true;
     return shaped(data);
@@ -201,8 +192,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true, true);
-    priced = true;
+    data = await ask(true, true, true);
     current = true;
     constrained = true;
     return shaped(data);
@@ -211,8 +201,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true);
-    priced = true;
+    data = await ask(true, true);
     current = true;
     constrained = true;
     return shaped(data);
@@ -222,25 +211,15 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     constrained = false;
   }
   try {
-    data = await ask(true, true);
-    priced = true;
+    data = await ask(true);
     current = true;
     return shaped(data);
   } catch (error) {
-    // A shop server from before payment per way of ordering.
+    // A cloud from before payment per way of ordering.
     if (!unknownField(error)) throw error;
     current = false;
   }
-  try {
-    data = await ask(true);
-    priced = true;
-  } catch (error) {
-    // A shop server from before options and add-ons does not know those fields: the menu without them.
-    if (!unknownField(error)) throw error;
-    data = await ask(false);
-    priced = false;
-  }
-  return shaped(data);
+  return shaped(await ask());
 }
 
 type Loaded = { shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; constraintGroups?: unknown };

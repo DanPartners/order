@@ -24,7 +24,7 @@ export function followOrder(token: string, handlers: Follow): () => void {
   return live<{ order: PublicOrder }>({
     base,
     params: { shop },
-    // Asked when the page opens: by then the shop has loaded, so the fields are the ones its server knows.
+    // Asked when the page opens: by then the shop has loaded, so the fields are the ones the cloud knows.
     query: `subscription Order($token: String!) { order(token: $token) { ${orderFields()} } }`,
     variables: { token },
     ...handlers,

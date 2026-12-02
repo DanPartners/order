@@ -3,23 +3,29 @@ import { describe, expect, it } from "vitest";
 import { HOME_ADDRESS, apiOrigins, proxy, routeFor, visitedAddress } from "./proxy";
 
 describe("security policy addresses", () => {
-  it("allows the site's own live channel when the API shares its address", () => {
-    const behindTunnel = visitedAddress(new Headers({ host: "front", "x-forwarded-host": "order.goldendragon.example", "x-forwarded-proto": "https" }), "http:");
-    expect(behindTunnel).toEqual({ secure: true, host: "order.goldendragon.example" });
-    expect(apiOrigins(undefined, behindTunnel)).toEqual(["wss://order.goldendragon.example"]);
-    const onTheShopNetwork = visitedAddress(new Headers({ host: "192.168.1.20:8080" }), "http:");
-    expect(apiOrigins("", onTheShopNetwork)).toEqual(["wss://192.168.1.20:8080", "ws://192.168.1.20:8080"]);
+  it("allows the Dan cloud the site was built with, and its live channel", () => {
+    expect(apiOrigins("https://cloud.dan.partners")).toEqual(["https://cloud.dan.partners", "wss://cloud.dan.partners"]);
+    expect(apiOrigins("http://localhost:2290")).toEqual(["http://localhost:2290", "ws://localhost:2290"]);
   });
 
-  it("uses a configured API address instead", () => {
-    const visited = visitedAddress(new Headers({ host: "order.goldendragon.example" }), "https:");
-    expect(apiOrigins("https://api.goldendragon.example", visited)).toEqual(["https://api.goldendragon.example", "wss://api.goldendragon.example"]);
+  it("allows no API at all when the site was built without one", () => {
+    expect(apiOrigins(undefined)).toEqual([]);
+    expect(apiOrigins("")).toEqual([]);
+    expect(apiOrigins("  ")).toEqual([]);
+    expect(apiOrigins("not an address")).toEqual([]);
+    const response = proxy(new NextRequest("https://goldendragon.dan.partners/", { headers: { host: "goldendragon.dan.partners" } }));
+    expect(response.headers.get("content-security-policy")).not.toContain("wss://goldendragon.dan.partners");
   });
 
-  it("never lets a forged host into the policy", () => {
+  it("reads the visitor's address behind a proxy", () => {
+    const behindProxy = visitedAddress(new Headers({ host: "front", "x-forwarded-host": "order.goldendragon.example", "x-forwarded-proto": "https" }), "http:");
+    expect(behindProxy).toEqual({ secure: true, host: "order.goldendragon.example" });
+    expect(visitedAddress(new Headers({ host: "localhost:3001" }), "http:")).toEqual({ secure: false, host: "localhost:3001" });
+  });
+
+  it("never takes a forged host", () => {
     for (const host of ["evil.example; script-src *", "a b", "x'y", "", "évil.example"]) {
-      const visited = visitedAddress(new Headers({ "x-forwarded-host": host }), "https:");
-      expect(apiOrigins(undefined, visited).join(" ")).not.toMatch(/[;'\s]/);
+      expect(visitedAddress(new Headers({ "x-forwarded-host": host }), "https:").host).toBeNull();
     }
   });
 });
@@ -95,8 +101,7 @@ describe("the shared ordering host", () => {
   });
 
   it("still allows the cloud and its live channel when the shop is in the path", () => {
-    const visited = visitedAddress(new Headers({ host: shared }), "https:");
-    expect(apiOrigins("https://cloud.dan.partners", visited)).toEqual(["https://cloud.dan.partners", "wss://cloud.dan.partners"]);
+    expect(apiOrigins("https://cloud.dan.partners")).toEqual(["https://cloud.dan.partners", "wss://cloud.dan.partners"]);
     const response = proxy(new NextRequest(`https://${shared}/goldendragon`, { headers: { host: shared } }));
     const policy = response.headers.get("content-security-policy") ?? "";
     expect(policy).toContain("https://api.stripe.com");

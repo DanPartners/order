@@ -1,5 +1,5 @@
 /**
- * A small client for the shop server's live channel, speaking the standard
+ * A small client for the Dan cloud's live channel, speaking the standard
  * GraphQL WebSocket protocol (graphql-transport-ws). The same file is in the
  * dashboard and the customer site.
  *

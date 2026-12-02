@@ -11,7 +11,7 @@ export type Offer = {
 };
 
 /**
- * The shop server refuses anything else; this decides what to offer. A table
+ * The cloud refuses anything else; this decides what to offer. A table
  * link orders eat-in when the shop takes table orders; when it does not, the
  * link falls back to collection if that is on, and takes no order if not.
  */
@@ -34,8 +34,8 @@ export type PayWay = "card" | "at_shop" | "bank_transfer";
 /**
  * The ways to pay for this kind of order. Each way of ordering has its own
  * (DAN-63): the shop says what each takes now, and refuses anything else. A
- * shop server from before says only what the shop takes at all, with cash
- * only to the shop's own driver.
+ * cloud from before says only what the shop takes at all, with cash only to
+ * the shop's own driver.
  */
 export function payWaysFor(ordering: Ordering, way: Way): PayWay[] {
   const own = ordering.payments?.[way === "eat_in" ? "table" : way];
@@ -49,24 +49,6 @@ export function payWaysFor(ordering: Ordering, way: Way): PayWay[] {
   if (takes.inPerson) ways.push("at_shop");
   if (takes.bankTransfer) ways.push("bank_transfer");
   return ways;
-}
-
-/** Older shop servers do not say: they take what v0.1 always took. */
-export function orderingOf(shop: { ordering?: Ordering | null; payments: { card: boolean; atShop: boolean } }): Ordering {
-  return (
-    shop.ordering ?? {
-      acceptingOrders: true,
-      table: true,
-      collection: true,
-      delivery: false,
-      deliveryFeePence: null,
-      deliveryMinimumPence: null,
-      payInPerson: shop.payments.atShop,
-      cashOnDelivery: false,
-      card: shop.payments.card,
-      bankTransfer: false,
-    }
-  );
 }
 
 /**

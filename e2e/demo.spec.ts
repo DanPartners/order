@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
  * The demo shops built into the site, in a real browser: Takoyaki Party at
  * `/demo` (DAN-100) and Pearl Party, the bubble tea shop, at `/pearl-party`
  * (DAN-104), from the menu to Ready on the paper bill (DAN-101). They need no
- * shop server: point DAN_E2E_DEMO_URL at a copy of this site on its shared
+ * cloud: point DAN_E2E_DEMO_URL at a copy of this site on its shared
  * ordering host, where the shop is the first part of the path (for example
  * `NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`, then
  * DAN_E2E_DEMO_URL=http://localhost:3001). Nothing may leave the site.
