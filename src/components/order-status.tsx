@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isDemo, isToken, loadOrder } from "@/lib/api";
 import { followOrder, orderClock } from "@/lib/follow";
 import { formatPence, formatTime } from "@/lib/format";
@@ -12,18 +12,12 @@ import { useSitePath } from "@/lib/use-site-path";
 import type { OrderWait, PublicOrder, Shop } from "@/lib/types";
 import { forgetLatest, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
 import { Bill } from "./bill";
-import { DemoCard, DemoControls } from "./demo";
+import { DemoControls } from "./demo";
 import { BACK } from "./page-transition";
+import { PayStep } from "./pay";
 import { ShopFrame } from "./shop-frame";
 import { Swap } from "./swap";
-import { ArrowIcon, Hint, Kicker, Notice } from "./ui";
-
-/**
- * Stripe's card form, loaded only when a card is to be paid: importing it
- * loads Stripe.js, which an order paid in person, and the demo shop, never
- * need (DAN-100).
- */
-const CardPayment = lazy(() => import("./card-payment").then((module) => ({ default: module.CardPayment })));
+import { ArrowIcon, Hint, Kicker, Notice, TickIcon } from "./ui";
 
 const STEPS: { status: PublicOrder["status"]; label: CopyKey }[] = [
   { status: "new", label: "stepReceived" },
@@ -96,7 +90,6 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const [justReady, setJustReady] = useState(false);
   const lastStatus = useRef<PublicOrder["status"] | null>(null);
   const demo = useMemo(() => isDemo(), []);
-  const placedDone = useCallback(() => setPlaced(null), []);
 
   useEffect(() => {
     if (!isToken(token)) return;
@@ -148,6 +141,13 @@ function OrderStatus({ shop }: { shop: Shop }) {
     };
   }, [readyTitle]);
 
+  // The stamp on the ticket stays a moment, then the ticket is the order's again.
+  useEffect(() => {
+    if (!placed) return;
+    const timer = window.setTimeout(() => setPlaced(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [placed]);
+
   // The confetti falls once, then is gone.
   useEffect(() => {
     if (!justReady) return;
@@ -188,7 +188,6 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
   return (
     <div className="mx-auto max-w-read space-y-4 pb-10" data-testid="order-status" data-status={order.status}>
-      {placed ? <Placed kind={placed} amount={order.paidPence ?? order.totalPence} onDone={placedDone} /> : null}
       {justReady ? <Confetti /> : null}
 
       {ready && !delivering ? <Ready number={order.number} atTable={atTable} /> : null}
@@ -207,20 +206,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
               </Hint>
             ) : null}
           </div>
-          {demo ? (
-            <DemoCard token={token} amountPence={order.totalPence} />
-          ) : shop.stripePublishableKey && order.clientSecret ? (
-            <Suspense fallback={<Hint className="text-center">{t("paymentLoading")}</Hint>}>
-              <CardPayment
-                publishableKey={shop.stripePublishableKey}
-                stripeAccount={shop.stripeAccount}
-                clientSecret={order.clientSecret}
-                theme={shop.theme}
-                // Ask the shop server to check with Stripe now; the live channel then brings the result.
-                onPaid={() => void loadOrder(token).then(setOrder).catch(() => undefined)}
-              />
-            </Suspense>
-          ) : null}
+          {/* Paying later, from the order's own page: the same as on the bill (DAN-101). */}
+          {/* Ask the shop server to check with Stripe now; the live channel then brings the result. */}
+          <PayStep shop={shop} order={order} token={token} onPaid={() => void loadOrder(token).then(setOrder).catch(() => undefined)} />
         </section>
       ) : null}
 
@@ -271,24 +259,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
           <StageArt status={order.status} />
         ) : null}
 
-        {step >= 0 ? (
-          <ol className="mt-5 grid grid-cols-4 gap-1.5" aria-label={t("orderTitle")}>
-            {STEPS.map((entry, index) => (
-              <li key={entry.status} aria-current={index === step ? "step" : undefined} className="flex flex-col items-center gap-1.5 text-center">
-                <span className="relative h-1.5 w-full overflow-hidden rounded-full bg-paper-deep">
-                  {/* The line fills from the left as the order reaches the step; steps reached together fill one after another. */}
-                  <span
-                    aria-hidden
-                    className="step-fill absolute inset-0 rounded-full bg-accent"
-                    data-on={index <= step || undefined}
-                    style={{ transitionDelay: index <= step ? `${index * 90}ms` : undefined }}
-                  />
-                </span>
-                <span className={`text-[0.8rem] leading-tight transition-colors duration-300 ${index === step ? "font-semibold text-ink" : index < step ? "text-ink" : "text-ink-soft"}`}>{say(entry.label)}</span>
-              </li>
-            ))}
-          </ol>
-        ) : null}
+        {step >= 0 ? <Stations step={step} labels={STEPS.map((entry) => say(entry.label))} number={order.number} placed={placed} /> : null}
       </section>
 
       {demo && !over ? <DemoControls token={token} canSkip={order.status === "new" || order.status === "preparing"} /> : null}
@@ -325,45 +296,45 @@ function OrderStatus({ shop }: { shop: Shop }) {
 }
 
 /**
- * The order has gone through (DAN-66): the shop's colour fills the screen, a
- * tick draws itself, rings and confetti leave it, and the words arrive. It
- * goes by itself (or at a tap) and the order's page is there under it. It
- * says the order was sent; whether it is paid is the payment details' to say,
- * except for a card payment just confirmed, which is what this moment is.
+ * The order's stations (RK, 2 Dec 2026, DAN-101): its stages as stops on a
+ * line, and the bill, small, as a ticket at the stop it has reached. The
+ * ticket travels on as the order does. Just sent from the bill, it drops in
+ * from the top with its stamp, PAID or SENT, where the bill went up.
  */
-function Placed({ kind, amount, onDone }: { kind: "sent" | "paid"; amount: number; onDone: () => void }) {
+function Stations({ step, labels, number, placed }: { step: number; labels: string[]; number: number | null; placed: "sent" | "paid" | null }) {
   const { t } = useI18n();
-  const [leaving, setLeaving] = useState(false);
-  useEffect(() => {
-    const fade = window.setTimeout(() => setLeaving(true), 2600);
-    const gone = window.setTimeout(onDone, 3100);
-    return () => {
-      window.clearTimeout(fade);
-      window.clearTimeout(gone);
-    };
-  }, [onDone]);
+  const at = Math.max(0, step);
   return (
-    <div
-      className="placed-moment fixed inset-0 z-50 m-0 grid place-items-center overflow-hidden bg-accent px-6 text-on-accent"
-      style={{ backgroundImage: "radial-gradient(circle at 50% 40%, color-mix(in oklab, white 22%, transparent), transparent 60%)" }}
-      data-leaving={leaving || undefined}
-      role="status"
-      onClick={() => setLeaving(true)}
-      data-testid="order-placed"
-      data-kind={kind}
-    >
-      <Confetti contained />
-      <div className="flex flex-col items-center text-center">
-        <span className="placed-mark" aria-hidden>
-          <svg viewBox="0 0 48 48" width="64" height="64" fill="none">
-            <path className="placed-tick" d="M13 25l7.5 7.5L35 17" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" pathLength="1" />
-          </svg>
-        </span>
-        <p className="placed-words mt-7 font-display text-4xl leading-none font-extrabold tracking-tight">{t(kind === "paid" ? "placedPaid" : "placedTitle")}</p>
-        <p className="placed-words mt-3 max-w-xs text-lg opacity-90" style={{ animationDelay: "0.45s" }}>
-          {kind === "paid" ? t("placedPaidNote").replace("{amount}", formatPence(amount)) : t("placedSentNote")}
-        </p>
+    <div className="mt-6" data-testid="order-stations" data-station={at}>
+      <div className="relative h-[5.25rem]" aria-hidden>
+        <div className={`ticket absolute top-0 w-[4.75rem] -translate-x-1/2 ${placed ? "ticket-drop" : ""}`} style={{ left: `${((at + 0.5) / labels.length) * 100}%` }}>
+          <div className="torn-wrap">
+            <div className="torn relative bg-slip px-2 pt-2 text-center text-slip-ink" style={{ "--tooth": "0.5rem" } as React.CSSProperties}>
+              <p className="text-[0.55rem] font-bold tracking-[0.14em] text-slip-ink/55 uppercase">{t("billTitle")}</p>
+              <p className="font-display text-xl leading-tight tabular-nums">{number != null ? `#${number}` : "…"}</p>
+            </div>
+          </div>
+          {/* Its stamp over the corner, outside the torn paper so the teeth do not cut it. */}
+          {placed ? (
+            <span className="bill-stamp small" data-testid="order-placed" data-kind={placed}>
+              {t(placed === "paid" ? "stampPaid" : "stampSent")}
+            </span>
+          ) : null}
+        </div>
       </div>
+      <div className="relative mx-[12.5%] h-1.5 rounded-full bg-paper-deep">
+        <div className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-700" style={{ width: `${(at / (labels.length - 1)) * 100}%` }} />
+      </div>
+      <ol className="-mt-[0.85rem] grid grid-cols-4" aria-label={t("stationsLabel")}>
+        {labels.map((label, index) => (
+          <li key={index} aria-current={index === at ? "step" : undefined} className="flex flex-col items-center gap-1.5 text-center">
+            <span className={`grid size-6 place-items-center rounded-full border-2 transition-colors duration-500 ${index <= at ? "border-accent bg-accent text-on-accent" : "border-rule bg-card"}`}>
+              {index < at ? <TickIcon className="size-3.5" /> : index === at ? <span className="live-dot size-2 text-on-accent" /> : null}
+            </span>
+            <span className={`text-[0.78rem] leading-tight transition-colors duration-300 ${index === at ? "font-semibold text-ink" : index < at ? "text-ink" : "text-ink-soft"}`}>{label}</span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

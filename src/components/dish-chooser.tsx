@@ -88,15 +88,20 @@ export function DishChooser({
           event.preventDefault();
           if (!canAdd) return dialog.current?.close();
           onAdd({ options, addons, qty });
-          flyToBasket(addButton.current);
+          flyToBasket(addButton.current, { image: photoUrl(item.photo, "thumb"), label: String(item.number) });
           dialog.current?.close();
         }}
       >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div className="relative aspect-[16/10] overflow-hidden bg-accent-tint">
             {photo ? (
-              // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already, or the demo's own
-              <img src={photo} alt={name} className="size-full object-cover" onError={() => setPhotoFailed(true)} />
+              <>
+                {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}
+                {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
+                <img src={photo} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-80 blur-2xl" />
+                {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already, or the demo's own */}
+                <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover shadow-lift sm:rounded-none" onError={() => setPhotoFailed(true)} />
+              </>
             ) : (
               <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-7xl font-extrabold text-on-accent/40">
                 {item.number}

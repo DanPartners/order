@@ -71,3 +71,19 @@ export function backToStep(id: string, first: boolean) {
   if (came === id || (first && came === "")) window.history.back();
   else goToStep(id);
 }
+
+/** The bill is closed (DAN-101): no step after "#". This entry of the history is renamed, so nothing is added. */
+export function clearStep() {
+  window.history.replaceState({ danCameFrom: (window.history.state as Came)?.danCameFrom }, "", window.location.pathname + window.location.search);
+  tell();
+}
+
+/** Whether the address names a step of the checkout, so the bill is up (DAN-101). */
+export function isStepName(name: string): boolean {
+  return /^(order|way|details|pay|check-[^\s]+)$/.test(name);
+}
+
+/** Where this entry of the history was come from: "" when the bill was opened from the menu. */
+export function cameFrom(): unknown {
+  return (window.history.state as Came)?.danCameFrom;
+}

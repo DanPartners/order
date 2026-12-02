@@ -55,6 +55,8 @@ describe("the demo shop's menu", () => {
   it("serves its own pictures, and a real shop's photos are unchanged", () => {
     expect(photoUrl("demo/logo", "thumb", null, DEMO_SHOP)).toBe("/_demo/logo.svg");
     expect(photoUrl("images/x", "thumb", null, DEMO_SHOP)).toBeNull();
+    // Each flavour has its photo, cropped from the menu Ryan shared (DAN-101).
+    for (const number of [1, 2, 3, 4, 5, 6, 7, 8, 9]) expect(photoUrl(`demo/takoyaki-${number}`, "large", null, DEMO_SHOP)).toBe(`/_demo/takoyaki-${number}.webp`);
     expect(photoUrl("demo/logo", "thumb", "https://cloud.dan.partners", "goldendragon")).toBeNull();
     const hash = "a".repeat(64);
     expect(photoUrl(`images/${hash}`, "thumb", "https://cloud.dan.partners", "goldendragon")).toBe(`https://cloud.dan.partners/shops/goldendragon/images/${hash}/thumb.jpg`);

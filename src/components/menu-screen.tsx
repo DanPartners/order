@@ -1,40 +1,37 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isDemo, photoUrl } from "@/lib/api";
-import { add, count, countOf, extrasFor, lines, MAX_QTY, plain, total, type BasketLine } from "@/lib/basket";
+import { add, countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { flyToBasket, LANDED } from "@/lib/fly";
+import { flyToBasket } from "@/lib/fly";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
 import { offerFor, orderingOf } from "@/lib/ordering";
 import { useConstraintGroups } from "@/lib/use-shop";
-import { useSitePath } from "@/lib/use-site-path";
 import { useMedia, prefersStill } from "@/lib/use-media";
 import { useTable } from "@/lib/table";
 import type { Addon, Category, Menu, MenuItem, Shop } from "@/lib/types";
-import { Roll } from "@/stageshow/kit/motion/Roll";
+import { BillSheet, useBillOpen } from "./bill-sheet";
 import { DishChooser } from "./dish-chooser";
-import { FORWARD } from "./page-transition";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
-import { ArrowIcon, IconButton, MinusIcon, PlusIcon } from "./ui";
+import { IconButton, MinusIcon, PlusIcon } from "./ui";
 import { YourOrder } from "./your-order";
 
-/** The order beside the menu, on a screen wide enough for both. */
+/** The bill beside the menu, on a screen wide enough for both. */
 const WIDE = "(min-width: 64rem)";
 /** How far down the screen a section's top must be to count as the one in view: under the shop's bar and the tabs. */
 const UNDER_BARS = 150;
 
-export function MenuScreen() {
-  return <ShopFrame home>{(shop, menu) => <MenuList shop={shop} menu={menu} />}</ShopFrame>;
+/** The menu, with the paper bill (DAN-101). `startOpen`: the bill is up when the page opens (the `/checkout` address). */
+export function MenuScreen({ startOpen = false }: { startOpen?: boolean }) {
+  return <ShopFrame home>{(shop, menu) => <MenuList shop={shop} menu={menu} startOpen={startOpen} />}</ShopFrame>;
 }
 
-function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
+function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen: boolean }) {
   const { t } = useI18n();
-  const path = useSitePath();
   const { basket } = useLocal();
   const table = useTable();
   const wide = useMedia(WIDE);
@@ -43,10 +40,9 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
   const offer = offerFor(orderingOf(shop), table);
   const canOrder = offer.open && offer.reason !== "table_off";
   const categories = useMemo(() => [...menu.categories].sort((a, b) => a.sort - b.sort).filter((category) => menu.items.some((item) => item.categoryId === category.id)), [menu.categories, menu.items]);
-  const inBasket = lines(basket, menu.items, menu.addons);
-  // Where the shop has add-ons the bill is the shop's to work out, at the checkout: no figure here that could be wrong.
-  const sum = menu.addons.length === 0 ? total(inBasket) : null;
   const [choosing, setChoosing] = useState<MenuItem | null>(null);
+  // While the bill is up on a phone, the menu under it is out of reach.
+  const billUp = useBillOpen() && !wide;
 
   // A shop that has just joined has no menu yet.
   if (menu.items.length === 0) {
@@ -67,8 +63,8 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
       <div className="mt-4">
         <YourOrder ownTill={shop.boardPreset === "own_till"} />
       </div>
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-8">
-        <div className="min-w-0">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
+        <div className="min-w-0" inert={billUp || undefined}>
           <h2 className="sr-only">{t("menu")}</h2>
           <CategoryTabs categories={categories} />
           <div className="space-y-10">
@@ -84,10 +80,9 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
             ))}
           </div>
         </div>
-        {wide ? <OrderPanel lines={inBasket} sum={sum} canOrder={canOrder} href={path("/checkout")} /> : null}
+        {/* The bill: beside the menu on a wide screen, at the foot of the screen on a phone. */}
+        <BillSheet shop={shop} menu={menu} wide={wide} startOpen={startOpen} />
       </div>
-
-      {wide ? null : <BasketBar open={inBasket.length > 0 && canOrder} href={path("/checkout")} dishes={count(inBasket)} sum={sum} />}
 
       {choosing ? (
         <DishChooser
@@ -338,7 +333,8 @@ function Dish({
   const price = from ? t("priceFrom").replace("{price}", formatPence(item.pricePence)) : formatPence(item.pricePence);
   const step = (by: number, target: Element | null) => {
     writeLocal({ basket: add(basket, plain(item.number), by) });
-    if (by > 0) flyToBasket(target);
+    // The item passes to the bill: its picture, or its number.
+    if (by > 0) flyToBasket(target, { image: photo, label: String(item.number) });
   };
 
   const control = item.soldOut ? (
@@ -457,154 +453,5 @@ function Dish({
         </div>
       </article>
     </li>
-  );
-}
-
-/**
- * The way to the checkout on a phone, floating at the bottom once there is
- * something to order. It springs up when the first thing is added and drops
- * when the last is taken out; its count and total roll, and it bumps when
- * something lands in it. Going, it keeps what it last said.
- */
-function BasketBar({ open, href, dishes, sum }: { open: boolean; href: string; dishes: number; sum: number | null }) {
-  const { t } = useI18n();
-  const [seen, setSeen] = useState({ open, opens: 0, dishes, sum });
-  if (seen.open !== open || (open && (seen.dishes !== dishes || seen.sum !== sum))) {
-    setSeen({ open, opens: seen.opens + (open && !seen.open ? 1 : 0), dishes: open ? dishes : seen.dishes, sum: open ? sum : seen.sum });
-  }
-  const bar = useLanded();
-  const shown = open ? { dishes, sum } : seen;
-  const label = `${t("basketView")} · ${shown.dishes} ${t(shown.dishes === 1 ? "item" : "items")}`;
-  return (
-    <div className="basket-bar fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]" data-open={open || undefined} data-bottom-bar={open || undefined} inert={!open}>
-      <div className="mx-auto max-w-list">
-        <Link
-          ref={bar}
-          href={href}
-          prefetch={false}
-          transitionTypes={FORWARD}
-          data-basket-target
-          data-testid={open ? "basket-bar" : undefined}
-          aria-label={shown.sum === null ? label : `${label}, ${formatPence(shown.sum)}`}
-          className="press flex min-h-[3.75rem] items-center justify-between gap-3 rounded-full bg-accent py-2 pr-5 pl-2 text-on-accent shadow-float hover:bg-accent-deep"
-        >
-          <span className="flex items-center gap-3">
-            <span key={`count-${shown.dishes}`} className="pop grid size-11 place-items-center rounded-full bg-on-accent font-display text-lg text-accent tabular-nums">
-              {shown.dishes}
-            </span>
-            {/* Keyed by each time it comes up: it arrives saying what it says, and rolls only for changes made while it is there. */}
-            <span key={`label-${seen.opens}`} className="font-display text-lg">
-              <Roll>{t("basketView")}</Roll>
-              <span className="sr-only">{` · ${shown.dishes} ${t(shown.dishes === 1 ? "item" : "items")}`}</span>
-            </span>
-          </span>
-          <span className="flex items-center gap-2">
-            {shown.sum !== null ? (
-              <span key={`total-${seen.opens}`} className="font-display text-xl tabular-nums" data-testid="basket-total">
-                <Roll>{formatPence(shown.sum)}</Roll>
-              </span>
-            ) : null}
-            <ArrowIcon className="size-5" />
-          </span>
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-/** The basket bumps when something lands in it: a small spring, played on the element itself. */
-function useLanded<T extends HTMLElement = HTMLAnchorElement>() {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const landed = () => {
-      if (prefersStill()) return;
-      element.animate(
-        [{ transform: "scale(1)" }, { transform: "scale(1.04) translateY(-2px)", offset: 0.35 }, { transform: "scale(1)" }],
-        { duration: 450, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
-      );
-    };
-    element.addEventListener(LANDED, landed);
-    return () => element.removeEventListener(LANDED, landed);
-  });
-  return ref;
-}
-
-/**
- * The order beside the menu on a wide screen: each line with its own plus
- * and minus, the total, and the way to the checkout. Empty, it says how to
- * fill it.
- */
-function OrderPanel({ lines: rows, sum, canOrder, href }: { lines: BasketLine[]; sum: number | null; canOrder: boolean; href: string }) {
-  const { t, locale } = useI18n();
-  const { basket } = useLocal();
-  const panel = useLanded<HTMLDivElement>();
-  const items = count(rows);
-  return (
-    <aside className="sticky top-20 hidden lg:block" aria-label={t("yourOrder")}>
-      <div ref={panel} data-basket-target className="rounded-sheet bg-card p-5 shadow-card">
-        <h2 className="type-section">{t("yourOrder")}</h2>
-        {rows.length === 0 ? (
-          <div className="py-10 text-center">
-            <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-accent-tint text-accent-ink">
-              <PlusIcon className="size-6" />
-            </span>
-            <p className="mt-3 type-sub">{t("orderPanelEmpty")}</p>
-            <p className="mt-1 type-hint text-ink-soft">{t("orderPanelEmptyHint")}</p>
-          </div>
-        ) : (
-          <>
-            <ul className="mt-3 max-h-[min(50vh,28rem)] divide-y divide-rule overflow-y-auto pr-1">
-              {rows.map((line) => (
-                <li key={line.key} className="arrive flex items-start gap-3 py-3">
-                  <span className="w-6 shrink-0 font-display text-accent-ink tabular-nums">{line.item.number}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block leading-snug">{primaryName(line.item.nameEn, line.item.nameZh, locale)}</span>
-                    {line.choices.length > 0 ? <span className="block type-hint text-ink-soft">{line.choices.map((choice) => primaryName(choice.nameEn, choice.nameZh, locale)).join(" · ")}</span> : null}
-                    <span className="mt-2 flex items-center gap-1.5">
-                      <IconButton label={`${t("remove")}: ${line.item.number}`} className="size-8" onClick={() => writeLocal({ basket: add(basket, line.entry, -1) })}>
-                        <MinusIcon className="size-3.5" />
-                      </IconButton>
-                      <span className="w-6 text-center font-display">
-                        <Figure value={String(line.qty)} live />
-                      </span>
-                      <IconButton label={`${t("add")}: ${line.item.number}`} className="size-8" disabled={line.qty >= MAX_QTY} onClick={() => writeLocal({ basket: add(basket, line.entry) })}>
-                        <PlusIcon className="size-3.5" />
-                      </IconButton>
-                    </span>
-                  </span>
-                  {sum !== null ? (
-                    <span className="font-display tabular-nums">
-                      <Figure value={formatPence(line.unitPence * line.qty)} align="end" />
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            {canOrder ? (
-              <Link
-                href={href}
-                prefetch={false}
-                transitionTypes={FORWARD}
-                data-testid="basket-bar"
-                className="press mt-4 flex min-h-14 items-center justify-between gap-3 rounded-full bg-accent pr-5 pl-6 text-on-accent shadow-glow hover:bg-accent-deep"
-              >
-                <span className="font-display text-lg">
-                  {t("toCheckout")} · {items} {t(items === 1 ? "item" : "items")}
-                </span>
-                {sum !== null ? (
-                  <span className="font-display text-lg tabular-nums" data-testid="basket-total">
-                    <Roll>{formatPence(sum)}</Roll>
-                  </span>
-                ) : (
-                  <ArrowIcon className="size-5" />
-                )}
-              </Link>
-            ) : null}
-          </>
-        )}
-      </div>
-    </aside>
   );
 }

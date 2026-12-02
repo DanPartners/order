@@ -1,18 +1,14 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ApiError, deliveryQuote, isDemo, knowsConstraints, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
 import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
-import { sitePath } from "@/lib/site";
-import { useSitePath } from "@/lib/use-site-path";
 import { useTable } from "@/lib/table";
 import { deliveryFeeFor, offerFor, orderingOf, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
-import type { DeliveryQuote, Menu, OrderLineInput, PayWith, Quote, Shop } from "@/lib/types";
+import type { DeliveryQuote, Menu, OrderLineInput, PayWith, PublicOrder, Quote, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { notePlaced } from "@/lib/placed";
 import { useLeaving } from "@/lib/use-leaving";
@@ -21,9 +17,7 @@ import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForEr
 import { backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
-import { BACK, FORWARD } from "./page-transition";
 import { Figure } from "./rolling";
-import { ShopFrame } from "./shop-frame";
 import { ArrowIcon, Button, Field, Hint, IconButton, Kicker, LinkButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /** The button is always on screen, so what is wrong may not be: bring the first of it into view. */
@@ -35,15 +29,28 @@ function showProblem(form: HTMLElement | null) {
   }, 60);
 }
 
-export function CheckoutScreen() {
-  return <ShopFrame>{(shop, menu) => <Checkout shop={shop} menu={menu} />}</ShopFrame>;
-}
+/** What the paper bill gives the checkout on it (DAN-101). */
+export type BillHost = {
+  /** The bill is up (always, beside the menu on a wide screen): its steps may take the keyboard and scroll. */
+  open: boolean;
+  /** The bill's own scrolling body, where the steps are. */
+  scroller: RefObject<HTMLDivElement | null>;
+  /** The order is placed: the bill takes it from here (pay, the stamp, the slide up). */
+  onPlaced: (placed: { token: string; order: PublicOrder }) => void;
+};
 
-function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
+/**
+ * The checkout, on the paper bill (DAN-76, DAN-101): one section at a time,
+ * each the whole bill. The bill first (its lines, the charges on it, the
+ * total), then how to get it, the checks, the customer's details and how to
+ * pay. Which steps there are, and where a problem or a refusal belongs, is
+ * worked out in `checkout-steps.ts`; the step is in the page's address after
+ * "#", so the phone's back goes to the step before, and from the first step
+ * closes the bill.
+ */
+export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlaced } }: { shop: Shop; menu: Menu; bill: BillHost }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
-  const path = useSitePath();
-  const router = useRouter();
   const { basket } = useLocal();
   const table = useTable();
   const order = useMemo(() => lines(basket, menu.items, menu.addons), [basket, menu.items, menu.addons]);
@@ -182,31 +189,25 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   useEffect(() => {
     if (stepping && inAddress && inAddress !== shown) replaceStep(shown);
   }, [stepping, inAddress, shown]);
-  // A new step is a new page: it starts at its top, and its heading is where a keyboard or a screen reader is.
+  // A new step is a new page of the bill: it starts at its top, and its heading is where a keyboard or a screen reader is.
   useEffect(() => {
     const was = shownBefore.current;
     shownBefore.current = shown;
     if (was === null || was === shown) return;
-    window.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
-  }, [shown]);
+    scroller.current?.scrollTo({ top: 0 });
+    if (billOpen) heading.current?.focus({ preventScroll: true });
+  }, [shown, billOpen, scroller]);
 
   if (order.length === 0) {
     return (
-      <div className="arrive mx-auto max-w-read space-y-stack rounded-sheet bg-card px-6 py-10 text-center shadow-card">
-        <h1 className="type-page">{t("yourOrder")}</h1>
+      <div className="px-5 py-10 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
-        {refused ? <Notice tone="alert">{t(errorKey(refused.code))}</Notice> : null}
-        <p className="type-lede text-ink-soft">{t("basketEmpty")}</p>
-        <Link
-          href={path("/")}
-          prefetch={false}
-          transitionTypes={BACK}
-          className="press inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-accent px-6 font-display text-on-accent shadow-glow hover:bg-accent-deep"
-        >
-          <ArrowIcon back />
-          {t("backToMenu")}
-        </Link>
+        {refused ? <Notice tone="alert" className="mb-4 text-left">{t(errorKey(refused.code))}</Notice> : null}
+        <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-accent-tint text-accent-ink">
+          <PlusIcon className="size-6" />
+        </span>
+        <p className="mt-3 type-sub">{t("orderPanelEmpty")}</p>
+        <p className="mt-1 type-hint text-ink-soft">{t("orderPanelEmptyHint")}</p>
       </div>
     );
   }
@@ -281,7 +282,8 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
       writeLocal({ basket: [] });
       // The order page shows the moment it goes through, once, to whoever placed it.
       notePlaced(placed.token);
-      router.push(sitePath(`/order/${placed.token}`), { transitionTypes: FORWARD });
+      // The bill takes it from here: paid on it, stamped, and sent up (DAN-101).
+      onPlaced(placed);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       // A dish sold out after the menu loaded: show the menu as it is now.
@@ -304,8 +306,12 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   }
 
   if (!way) {
-    // The shop frame already says why (not taking orders, or a table link to switch).
-    return null;
+    // The shop frame says why (not taking orders, or a table link to switch); the bill only that it cannot be sent now.
+    return (
+      <div className="px-5 py-6">
+        <Notice tone="alert">{t("orderingClosed")}</Notice>
+      </div>
+    );
   }
   const place = placeIn(steps, shown);
   const before = previousStep(steps, shown);
@@ -369,78 +375,84 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
       ) : null}
     </Collapse>
   );
+  // The bill's paper header: the shop, and that it is not sent yet.
+  const receipt = (
+    <div className="pb-1 text-center">
+      <p className="font-display text-xl leading-tight">{primaryName(shop.name, shop.nameZh, locale)}</p>
+      <p className="mt-0.5 type-label text-ink-soft">
+        {t("billTitle")} · {t("billNotSent")}
+      </p>
+    </div>
+  );
   return (
-    // One step at a time, each the whole page (DAN-76). The gaps between a step's parts are each part's own, so a part that opens (the delivery address, an error) brings its gap with it.
-    <form ref={form} onSubmit={submit} className="mx-auto max-w-read pb-10" noValidate>
-      {/* The way back and where the customer is. These stay while the step under them changes. */}
-      <div className="flex min-h-control items-center justify-between gap-4">
-        {before ? (
-          <LinkButton className="inline-flex items-center gap-1.5 text-sm no-underline" disabled={busy} onClick={() => backToStep(before.id, before.id === steps[0].id)} data-testid="checkout-back">
-            <ArrowIcon back />
-            {t("back")}
-          </LinkButton>
-        ) : (
-          <Link href={path("/")} prefetch={false} transitionTypes={BACK} className="press inline-flex min-h-control items-center gap-1.5 text-sm font-medium text-accent-ink">
-            <ArrowIcon back />
-            {t("backToMenu")}
-          </Link>
-        )}
-        <p id="checkout-progress" className="rounded-full bg-paper-deep/60 px-3 py-1 type-label text-ink-soft" data-testid="checkout-progress">
-          {t("stepOf").replace("{n}", String(place.number)).replace("{count}", String(place.of))}
-        </p>
-      </div>
-      {/* The same said as a line: a part for each step, filled as far as this one. */}
-      <ol className="mt-1 flex gap-1.5" aria-hidden="true">
-        {steps.map((step, index) => (
-          <li key={index} className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-paper-deep">
-            <span className="step-fill absolute inset-0 rounded-full bg-accent" data-on={index < place.number || undefined} style={{ transitionDelay: `${index * 60}ms` }} />
-          </li>
-        ))}
-      </ol>
+    // One step at a time, each the whole bill (DAN-76, DAN-101). The gaps between a step's parts are each part's own, so a part that opens (the delivery address, an error) brings its gap with it.
+    <form ref={form} onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6" inert={!billOpen || undefined}>
+        {/* The way back and where the customer is. These stay while the step under them changes. */}
+        <div className="flex min-h-control items-center justify-between gap-4">
+          {before ? (
+            <LinkButton className="inline-flex items-center gap-1.5 text-sm no-underline" disabled={busy} onClick={() => backToStep(before.id, before.id === steps[0].id)} data-testid="checkout-back">
+              <ArrowIcon back />
+              {t("back")}
+            </LinkButton>
+          ) : (
+            <span />
+          )}
+          <p id="checkout-progress" className="rounded-full bg-paper-deep/60 px-3 py-1 type-label text-ink-soft" data-testid="checkout-progress">
+            {t("stepOf").replace("{n}", String(place.number)).replace("{count}", String(place.of))}
+          </p>
+        </div>
+        {/* The same said as a line: a part for each step, filled as far as this one. */}
+        <ol className="mt-1 flex gap-1.5" aria-hidden="true">
+          {steps.map((step, index) => (
+            <li key={index} className="relative h-1 flex-1 overflow-hidden rounded-full bg-paper-deep">
+              <span className="step-fill absolute inset-0 rounded-full bg-accent" data-on={index < place.number || undefined} style={{ transitionDelay: `${index * 60}ms` }} />
+            </li>
+          ))}
+        </ol>
 
-      {/* Keyed by the step, so each one arrives as a page of its own, from the side it is on. */}
-      <section key={shown} className={arrival} data-testid="checkout-step" data-step={shown}>
-        <h1 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className="mt-6 type-page outline-none">
-          {title}
-        </h1>
-        {/* What the shop said when it refused the order, on the step that fixes it. */}
-        <Collapse open={Boolean(refused && refused.at === shown)}>
-          {refused && refused.at === shown ? (
-            <div className="pt-3" data-testid="checkout-refused">
-              <Notice tone="alert">{t(errorKey(refused.code))}</Notice>
-            </div>
-          ) : null}
-        </Collapse>
+        {/* Keyed by the step, so each one arrives as a page of its own, from the side it is on. */}
+        <section key={shown} className={arrival} data-testid="checkout-step" data-step={shown}>
+          {current.kind === "order" ? <div className="mt-4">{receipt}</div> : null}
+          <h2 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className={`${current.kind === "order" ? "sr-only" : "mt-5 type-section"} outline-none`}>
+            {title}
+          </h2>
+          {/* What the shop said when it refused the order, on the step that fixes it. */}
+          <Collapse open={Boolean(refused && refused.at === shown)}>
+            {refused && refused.at === shown ? (
+              <div className="pt-3" data-testid="checkout-refused">
+                <Notice tone="alert">{t(errorKey(refused.code))}</Notice>
+              </div>
+            ) : null}
+          </Collapse>
 
-        {current.kind === "order" ? (
-          <>
-            <ul className="mt-4 space-y-2.5" data-testid="checkout-lines">
-              {rows.map(({ key, item: line, leaving }) => {
-                const { item, qty, entry } = line;
-                // The shop's line, where it has priced the order: the add-ons on the dish are its to say.
-                const shops = leaving ? undefined : priced?.lines[order.indexOf(line)];
-                const onDish = shops?.addons ?? [];
-                const thumb = photoUrl(item.photo, "thumb");
-                return (
-                  // Going, it is only its closing space: not a line of the order, and not to be used.
-                  <li key={key} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
-                    <Collapse open={!leaving}>
-                      {leaving ? null : (
-                        <div className="flex gap-3 rounded-card bg-card p-3 shadow-card">
+          {current.kind === "order" ? (
+            <>
+              <ul className="mt-3 divide-y divide-dashed divide-slip-ink/20 border-y border-dashed border-slip-ink/25" data-testid="checkout-lines">
+                {rows.map(({ key, item: line, leaving }) => {
+                  const { item, qty, entry } = line;
+                  // The shop's line, where it has priced the order: the add-ons on the item are its to say.
+                  const shops = leaving ? undefined : priced?.lines[order.indexOf(line)];
+                  const onDish = shops?.addons ?? [];
+                  const thumb = photoUrl(item.photo, "thumb");
+                  return (
+                    // A line printed on: it feeds out (DAN-101). Going, it fades as its space closes, and is not to be used.
+                    <li key={key} className={leaving ? "line-leaving" : "print-in"} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
+                      <Collapse open={!leaving}>
+                        <div className="flex gap-3 py-3">
                           {thumb ? (
                             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already, or the demo's own
-                            <img src={thumb} alt="" className="size-16 shrink-0 rounded-2xl object-cover" />
+                            <img src={thumb} alt="" className="size-12 shrink-0 rounded-xl object-cover" />
                           ) : (
-                            <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-2xl bg-accent-tint font-display text-xl text-accent-ink tabular-nums">
+                            <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-xl bg-accent-tint font-display text-lg text-accent-ink tabular-nums">
                               {item.number}
                             </span>
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-3">
                               <span className="min-w-0">
-                                <span className="block font-display leading-snug">
-                                  <span className="mr-1.5 text-accent-ink tabular-nums">{item.number}</span>
-                                  {primaryName(item.nameEn, item.nameZh, locale)}
+                                <span className="block leading-snug">
+                                  <span className="font-display tabular-nums">{qty} ×</span> {primaryName(item.nameEn, item.nameZh, locale)}
                                 </span>
                                 {secondaryName(item.nameEn, item.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</span> : null}
                                 {line.choices.length > 0 ? (
@@ -454,233 +466,233 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
                                   </span>
                                 ))}
                               </span>
-                              <span className="shrink-0 text-right font-display">
+                              <span className="shrink-0 text-right font-display tabular-nums">
                                 <Figure value={quoteKey ? (shops?.totalPence != null ? formatPence(shops.totalPence) : null) : formatPence(line.unitPence * qty)} align="end" testId="line-total" />
                               </span>
                             </div>
-                            <span className="mt-2 flex items-center justify-end gap-1">
-                              <IconButton label={`${t("remove")}: ${item.number}`} className="size-9" onClick={() => writeLocal({ basket: add(basket, entry, -1) })}>
+                            <span className="mt-1.5 flex items-center justify-end gap-1">
+                              <IconButton label={`${t("remove")}: ${item.number}`} className="size-8" onClick={() => writeLocal({ basket: add(basket, entry, -1) })}>
                                 <MinusIcon className="size-3.5" />
                               </IconButton>
                               <span className="w-7 text-center font-display">
                                 <Figure value={String(qty)} live />
                               </span>
-                              <IconButton label={`${t("add")}: ${item.number}`} className="size-9" onClick={() => writeLocal({ basket: add(basket, entry) })}>
+                              <IconButton label={`${t("add")}: ${item.number}`} className="size-8" onClick={() => writeLocal({ basket: add(basket, entry) })}>
                                 <PlusIcon className="size-3.5" />
                               </IconButton>
                             </span>
                           </div>
                         </div>
-                      )}
-                    </Collapse>
-                  </li>
-                );
-              })}
-            </ul>
-            {billAddons.length > 0 ? (
-              <fieldset className="mt-3 divide-y divide-rule rounded-card bg-card px-4 shadow-card" data-testid="checkout-addons">
-                <legend className="sr-only">{t("billAddOns")}</legend>
-                {billAddons.map((addon) => {
-                  const applied = priced?.addons.find((entry) => entry.id === addon.id);
-                  const ticked = addon.required || billIds.includes(addon.id);
-                  return (
-                    <label key={addon.id} className={`flex min-h-14 items-center gap-3 py-2 ${addon.required ? "" : "cursor-pointer"}`}>
-                      {/* A required add-on is a line of the bill, not a choice. */}
-                      {addon.required ? null : (
-                        <input
-                          type="checkbox"
-                          className="size-5 shrink-0"
-                          checked={ticked}
-                          onChange={() => setBillTicked(ticked ? billIds.filter((id) => id !== addon.id) : [...billIds, addon.id])}
-                          data-testid={`bill-addon-${addon.id}`}
-                        />
-                      )}
-                      <span className="min-w-0 flex-1">
-                        {primaryName(addon.nameEn, addon.nameZh, locale)}
-                        <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span>
-                        <span className="ml-2 type-hint text-ink-soft">{amountLabel(addon)}</span>
-                      </span>
-                      <span className="shrink-0 font-display">
-                        <Figure value={ticked ? (applied ? signedPence(applied.amountPence) : null) : ""} align="end" testId={`bill-addon-amount-${addon.id}`} />
-                      </span>
-                    </label>
+                      </Collapse>
+                    </li>
                   );
                 })}
-              </fieldset>
-            ) : null}
-            <div className="mt-3 rounded-card bg-card px-4 pt-1 pb-4 shadow-card">{totals}</div>
-            <Collapse open={Boolean(priceFailed)}>
-              {priceFailed ? (
-                <div className="space-y-2 pt-3" data-testid="price-failed">
-                  <Notice tone="alert">{["sold_out", "unknown_item", "bad_options", "bad_addon", "rate_limited"].includes(priceFailed) ? t(errorKey(priceFailed)) : t("priceFailed")}</Notice>
-                  <Button type="button" variant="line" onClick={() => setAttempt((n) => n + 1)}>
-                    {t("retry")}
-                  </Button>
-                </div>
-              ) : null}
-            </Collapse>
-            {table ? (
-              <div className="mt-3" data-testid="checkout-table">
-                <Notice>
-                  {t("bringToTable")} <strong className="font-display">{table}</strong>
-                </Notice>
-              </div>
-            ) : null}
-            <Collapse open={tooLarge}>
-              {tooLarge ? (
-                <div className="pt-3">
-                  <Notice tone="alert">{t("errTooLarge")}</Notice>
-                </div>
-              ) : null}
-            </Collapse>
-            {underMinimum}
-          </>
-        ) : null}
-
-        {current.kind === "way" ? (
-          <>
-            {offer.ways.length > 1 ? (
-              <fieldset className="mt-5 space-y-2.5">
-                <legend className="sr-only">{t("howToGet")}</legend>
-                {offer.ways.map((option) => (
-                  <Choice
-                    key={option}
-                    name="way"
-                    testId={`way-${option}`}
-                    checked={way === option}
-                    onChange={() => setWay(option)}
-                    icon={option === "delivery" ? "delivery" : "collect"}
-                    title={t(option === "delivery" ? "wayDelivery" : "wayCollection")}
-                    hint={
-                      option !== "delivery"
-                        ? t("wayCollectionHint")
-                        : ordering.deliveryQuoted
-                          ? `${t("wayUberHint")} ${t("minimumOrder")} ${formatPence(ordering.deliveryMinimumPence ?? 0)}${ordering.deliveryFreeOverPence != null ? ` · ${t("freeDeliveryOver")} ${formatPence(ordering.deliveryFreeOverPence)}` : ""}`
-                          : `${t("wayDeliveryHint")} ${t("deliveryFee")} ${formatPence(ordering.deliveryFeePence ?? 0)} · ${t("minimumOrder")} ${formatPence(ordering.deliveryMinimumPence ?? 0)}`
-                    }
-                  />
-                ))}
-              </fieldset>
-            ) : null}
-
-            {/* Opens its own height when delivery is picked, and closes when it is not; closed, nothing of it is there to reach. */}
-            <Collapse open={way === "delivery"} inert={way !== "delivery"}>
-              {way === "delivery" ? (
-                <div className="mt-5 space-y-stack rounded-card bg-card p-4 shadow-card" data-testid="delivery-address">
-                  <Field id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
-                  <Field id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
-                  {quoted ? (
-                    <>
-                      {/* Uber prices a delivery with the number its courier calls, so that is asked for here: the same one "Your details" shows again, filled in. */}
-                      <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
-                      <div data-testid="delivery-quote">
-                        {currentQuote ? (
-                          <p>
-                            {t("deliveryFee")} <strong className="font-display" data-testid="quote-fee">{formatPence(fee)}</strong>{" "}
-                            <span className="type-hint text-ink-soft">{t("quoteHeld")}</span>
-                          </p>
-                        ) : (
-                          <Hint>{t("wayUberHint")}</Hint>
-                        )}
-                        <Button type="button" variant="line" className="mt-2" disabled={quoting} onClick={() => void getQuote()} data-testid="get-quote">
-                          <Roll variant="fade">{quoting ? t("sending") : t("getQuote")}</Roll>
-                        </Button>
-                        <Collapse open={Boolean(quoteProblem)}>
-                          {quoteProblem ? (
-                            <div className="pt-2">
-                              <Notice tone="alert">{quoteProblem}</Notice>
-                            </div>
-                          ) : null}
-                        </Collapse>
-                      </div>
-                    </>
-                  ) : null}
-                </div>
-              ) : null}
-            </Collapse>
-            {underMinimum}
-          </>
-        ) : null}
-
-        {/* One page, one box and one tick for each group asked. */}
-        {checking ? (
-          <div className="mt-5 rounded-card bg-card p-5 shadow-card" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
-            {names.length ? (
-              <ul className="flex flex-wrap gap-2">
-                {names.map((entry) => (
-                  <li key={entry} className="rounded-full bg-accent-tint px-3 py-1.5 font-medium text-accent-ink">
-                    {entry}
-                  </li>
-                ))}
               </ul>
-            ) : isAllergens ? (
-              <p className="text-ink-soft">{t("allergenCheckNone")}</p>
-            ) : null}
-            <label className={`flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] border-rule p-3.5 transition-colors has-checked:border-accent has-checked:bg-accent-tint ${names.length || isAllergens ? "mt-4" : ""}`}>
-              <input
-                type="checkbox"
-                className="mt-0.5 size-5 shrink-0"
-                checked={agreed}
-                onChange={(event) => setConfirmed((ids) => (event.target.checked ? [...ids.filter((id) => id !== checking.id), checking.id] : ids.filter((id) => id !== checking.id)))}
-                data-testid={isAllergens ? "allergen-confirm" : `constraint-confirm-${checking.id}`}
-              />
-              <span>{isAllergens ? t("allergenConfirm") : sentenceOf(checking, locale)}</span>
-            </label>
-            <Collapse open={missing}>
-              {missing ? (
-                <p className="pt-2 type-hint font-medium text-accent-ink" role="alert">
-                  {isAllergens ? t("needConfirm") : t("needConfirmGroup")}
-                </p>
+              {billAddons.length > 0 ? (
+                <fieldset className="divide-y divide-dashed divide-slip-ink/20 border-b border-dashed border-slip-ink/25" data-testid="checkout-addons">
+                  <legend className="sr-only">{t("billAddOns")}</legend>
+                  {billAddons.map((addon) => {
+                    const applied = priced?.addons.find((entry) => entry.id === addon.id);
+                    const ticked = addon.required || billIds.includes(addon.id);
+                    return (
+                      <label key={addon.id} className={`flex min-h-14 items-center gap-3 py-2 ${addon.required ? "" : "cursor-pointer"}`}>
+                        {/* A required add-on is a line of the bill, not a choice. */}
+                        {addon.required ? null : (
+                          <input
+                            type="checkbox"
+                            className="size-5 shrink-0"
+                            checked={ticked}
+                            onChange={() => setBillTicked(ticked ? billIds.filter((id) => id !== addon.id) : [...billIds, addon.id])}
+                            data-testid={`bill-addon-${addon.id}`}
+                          />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          {primaryName(addon.nameEn, addon.nameZh, locale)}
+                          <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span>
+                          <span className="ml-2 type-hint text-ink-soft">{amountLabel(addon)}</span>
+                        </span>
+                        <span className="shrink-0 font-display">
+                          <Figure value={ticked ? (applied ? signedPence(applied.amountPence) : null) : ""} align="end" testId={`bill-addon-amount-${addon.id}`} />
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
               ) : null}
-            </Collapse>
-          </div>
-        ) : null}
-
-        {current.kind === "details" ? (
-          <div className="mt-5 space-y-stack rounded-card bg-card p-5 shadow-card">
-            <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
-            <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
-            <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
-          </div>
-        ) : null}
-
-        {last ? (
-          <>
-            <fieldset className="mt-5 space-y-2.5">
-              <legend className="sr-only">{t("payWith")}</legend>
-              {payWays.includes("card") ? (
-                <PayOption value="card" current={payWith} onChange={setPayWith} icon="card" title={t("payCard")} hint={isDemo() ? t("demoCardNote") : t("payCardHint")} />
+              <div className="pb-1">{totals}</div>
+              <Collapse open={Boolean(priceFailed)}>
+                {priceFailed ? (
+                  <div className="space-y-2 pt-3" data-testid="price-failed">
+                    <Notice tone="alert">{["sold_out", "unknown_item", "bad_options", "bad_addon", "rate_limited"].includes(priceFailed) ? t(errorKey(priceFailed)) : t("priceFailed")}</Notice>
+                    <Button type="button" variant="line" onClick={() => setAttempt((n) => n + 1)}>
+                      {t("retry")}
+                    </Button>
+                  </div>
+                ) : null}
+              </Collapse>
+              {table ? (
+                <div className="mt-3" data-testid="checkout-table">
+                  <Notice>
+                    {t("bringToTable")} <strong className="font-display">{table}</strong>
+                  </Notice>
+                </div>
               ) : null}
-              {payWays.includes("at_shop") ? (
-                <PayOption
-                  value="at_shop"
-                  current={payWith}
-                  onChange={setPayWith}
-                  icon="collect"
-                  title={way === "delivery" ? t("payCashOnDelivery") : way === "eat_in" ? t("payAtCounter") : t("payAtShop")}
-                  hint={way === "delivery" ? t("payCashOnDeliveryHint") : way === "eat_in" ? t("payAtCounterHint") : t("payAtShopHint")}
+              <Collapse open={tooLarge}>
+                {tooLarge ? (
+                  <div className="pt-3">
+                    <Notice tone="alert">{t("errTooLarge")}</Notice>
+                  </div>
+                ) : null}
+              </Collapse>
+              {underMinimum}
+            </>
+          ) : null}
+
+          {current.kind === "way" ? (
+            <>
+              {offer.ways.length > 1 ? (
+                <fieldset className="mt-5 space-y-2.5">
+                  <legend className="sr-only">{t("howToGet")}</legend>
+                  {offer.ways.map((option) => (
+                    <Choice
+                      key={option}
+                      name="way"
+                      testId={`way-${option}`}
+                      checked={way === option}
+                      onChange={() => setWay(option)}
+                      icon={option === "delivery" ? "delivery" : "collect"}
+                      title={t(option === "delivery" ? "wayDelivery" : "wayCollection")}
+                      hint={
+                        option !== "delivery"
+                          ? t("wayCollectionHint")
+                          : ordering.deliveryQuoted
+                            ? `${t("wayUberHint")} ${t("minimumOrder")} ${formatPence(ordering.deliveryMinimumPence ?? 0)}${ordering.deliveryFreeOverPence != null ? ` · ${t("freeDeliveryOver")} ${formatPence(ordering.deliveryFreeOverPence)}` : ""}`
+                            : `${t("wayDeliveryHint")} ${t("deliveryFee")} ${formatPence(ordering.deliveryFeePence ?? 0)} · ${t("minimumOrder")} ${formatPence(ordering.deliveryMinimumPence ?? 0)}`
+                      }
+                    />
+                  ))}
+                </fieldset>
+              ) : null}
+
+              {/* Opens its own height when delivery is picked, and closes when it is not; closed, nothing of it is there to reach. */}
+              <Collapse open={way === "delivery"} inert={way !== "delivery"}>
+                {way === "delivery" ? (
+                  <div className="mt-5 space-y-stack rounded-card bg-card p-4 shadow-card" data-testid="delivery-address">
+                    <Field id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
+                    <Field id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
+                    {quoted ? (
+                      <>
+                        {/* Uber prices a delivery with the number its courier calls, so that is asked for here: the same one "Your details" shows again, filled in. */}
+                        <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
+                        <div data-testid="delivery-quote">
+                          {currentQuote ? (
+                            <p>
+                              {t("deliveryFee")} <strong className="font-display" data-testid="quote-fee">{formatPence(fee)}</strong>{" "}
+                              <span className="type-hint text-ink-soft">{t("quoteHeld")}</span>
+                            </p>
+                          ) : (
+                            <Hint>{t("wayUberHint")}</Hint>
+                          )}
+                          <Button type="button" variant="line" className="mt-2" disabled={quoting} onClick={() => void getQuote()} data-testid="get-quote">
+                            <Roll variant="fade">{quoting ? t("sending") : t("getQuote")}</Roll>
+                          </Button>
+                          <Collapse open={Boolean(quoteProblem)}>
+                            {quoteProblem ? (
+                              <div className="pt-2">
+                                <Notice tone="alert">{quoteProblem}</Notice>
+                              </div>
+                            ) : null}
+                          </Collapse>
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+              </Collapse>
+              {underMinimum}
+            </>
+          ) : null}
+
+          {/* One page, one box and one tick for each group asked. */}
+          {checking ? (
+            <div className="mt-5 rounded-card bg-card p-5 shadow-card" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
+              {names.length ? (
+                <ul className="flex flex-wrap gap-2">
+                  {names.map((entry) => (
+                    <li key={entry} className="rounded-full bg-accent-tint px-3 py-1.5 font-medium text-accent-ink">
+                      {entry}
+                    </li>
+                  ))}
+                </ul>
+              ) : isAllergens ? (
+                <p className="text-ink-soft">{t("allergenCheckNone")}</p>
+              ) : null}
+              <label className={`flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] border-rule p-3.5 transition-colors has-checked:border-accent has-checked:bg-accent-tint ${names.length || isAllergens ? "mt-4" : ""}`}>
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-5 shrink-0"
+                  checked={agreed}
+                  onChange={(event) => setConfirmed((ids) => (event.target.checked ? [...ids.filter((id) => id !== checking.id), checking.id] : ids.filter((id) => id !== checking.id)))}
+                  data-testid={isAllergens ? "allergen-confirm" : `constraint-confirm-${checking.id}`}
                 />
-              ) : null}
-              {payWays.includes("bank_transfer") ? (
-                <PayOption value="bank_transfer" current={payWith} onChange={setPayWith} icon="bank" title={t("payBank")} hint={t("payBankHint")} />
-              ) : null}
-            </fieldset>
-            <div className="mt-4 rounded-card bg-card px-4 pt-1 pb-4 shadow-card">{totals}</div>
-          </>
-        ) : null}
-      </section>
+                <span>{isAllergens ? t("allergenConfirm") : sentenceOf(checking, locale)}</span>
+              </label>
+              <Collapse open={missing}>
+                {missing ? (
+                  <p className="pt-2 type-hint font-medium text-accent-ink" role="alert">
+                    {isAllergens ? t("needConfirm") : t("needConfirmGroup")}
+                  </p>
+                ) : null}
+              </Collapse>
+            </div>
+          ) : null}
 
-      {/* The total and the way on stay at the bottom of the screen, like an app's (DAN-66): "Continue" on each step, and on the last the button that sends the order (DAN-76). */}
-      <div className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]" data-bottom-bar data-testid="checkout-bar">
-        <div className="mx-auto flex max-w-read items-center gap-4 rounded-full bg-card/95 py-2 pr-2 pl-6 shadow-float backdrop-blur-xl">
+          {current.kind === "details" ? (
+            <div className="mt-5 space-y-stack rounded-card bg-card p-5 shadow-card">
+              <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
+              <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
+              <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
+            </div>
+          ) : null}
+
+          {last ? (
+            <>
+              <fieldset className="mt-5 space-y-2.5">
+                <legend className="sr-only">{t("payWith")}</legend>
+                {payWays.includes("card") ? (
+                  <PayOption value="card" current={payWith} onChange={setPayWith} icon="card" title={t("payCard")} hint={isDemo() ? t("demoCardNote") : t("payCardHint")} />
+                ) : null}
+                {payWays.includes("at_shop") ? (
+                  <PayOption
+                    value="at_shop"
+                    current={payWith}
+                    onChange={setPayWith}
+                    icon="collect"
+                    title={way === "delivery" ? t("payCashOnDelivery") : way === "eat_in" ? t("payAtCounter") : t("payAtShop")}
+                    hint={way === "delivery" ? t("payCashOnDeliveryHint") : way === "eat_in" ? t("payAtCounterHint") : t("payAtShopHint")}
+                  />
+                ) : null}
+                {payWays.includes("bank_transfer") ? (
+                  <PayOption value="bank_transfer" current={payWith} onChange={setPayWith} icon="bank" title={t("payBank")} hint={t("payBankHint")} />
+                ) : null}
+              </fieldset>
+              <div className="mt-4 border-t border-dashed border-slip-ink/25 pb-1">{totals}</div>
+            </>
+          ) : null}
+        </section>
+      </div>
+
+      {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): "Confirm" on the bill, "Continue" on each step, and on the last the button that sends the order. */}
+      <div className="border-t border-dashed border-slip-ink/25 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]" data-testid="checkout-bar" inert={!billOpen || undefined}>
+        <div className="flex items-center gap-4">
           <div className="shrink-0">
             <p className="type-label leading-tight text-ink-soft">{t("stickyTotal")}</p>
-            <p className="font-display text-xl leading-tight font-extrabold">
+            <p className="font-display text-2xl leading-tight font-extrabold">
               <Figure value={known ? formatPence(sum) : priceFailed ? "…" : null} testId="bar-total" />
             </p>
           </div>
           <Button type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 text-lg" disabled={busy || held} data-testid={last ? "send-order" : "checkout-next"}>
-            <Roll variant="fade">{!last ? t("next") : busy ? t("sending") : payWith === "card" ? t("continueToPay") : t("send")}</Roll>
+            <Roll variant="fade">{!last ? (current.kind === "order" ? t("confirmBill") : t("next")) : busy ? t("sending") : payWith === "card" ? t("continueToPay") : t("send")}</Roll>
             {busy ? null : <ArrowIcon className="size-5" />}
           </Button>
         </div>
