@@ -99,19 +99,18 @@ test("every page carries strict security headers with a fresh nonce", async ({ r
   expect(first.headers()["x-frame-options"]).toBe("DENY");
 });
 
-test("the menu is painted in the shop's theme, set by the owner", async ({ page, request }) => {
-  const theme = (preset: string, typeface: string) =>
-    staff(request, "mutation($t: ThemeInput!) { updateTheme(theme: $t) { preset } }", {
-      t: { preset, typeface, custom: { paper: "#f5eedc", ink: "#1b1916", accent: "#b83a2e", chrome: "paper" } },
-    });
-  await theme("seal", "source");
+test("the menu is painted in Dan's look with the shop's colour, set by the owner (DAN-92)", async ({ page, request }) => {
+  const colour = (value: string | null) => staff(request, "mutation($c: String) { setBrandColour(colour: $c) { colour } }", { c: value });
+  await colour("#1f6f4a");
   await freshMenu(page);
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "seal");
-  await expect(page.locator("html")).toHaveAttribute("data-typeface", "source");
-  // Seal puts the shop's header on vermilion, as it does the dashboard's side menu.
-  const header = await page.locator("header").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(header).toBe("rgb(184, 58, 46)");
-  await theme("dan", "plex");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "custom");
+  await expect(page.locator("html")).toHaveAttribute("data-typeface", "plex");
+  // Dan's ivory paper, and the shop's colour as the accent.
+  const paper = await page.locator("header").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(paper).toBe("rgb(245, 238, 220)");
+  const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--dan-accent").trim());
+  expect(accent).toBe("#1f6f4a");
+  await colour(null);
 });
 
 test("a sold-out dish cannot be added", async ({ page, request }) => {

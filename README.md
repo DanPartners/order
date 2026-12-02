@@ -27,7 +27,7 @@ NEXT_PUBLIC_DAN_CLOUD_URL=http://localhost:2290 NEXT_PUBLIC_DAN_ORDER_HOST=local
 Then open `http://localhost:3001/goldendragon`. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). A plain shop server works too (`NEXT_PUBLIC_DAN_CLOUD_URL=http://127.0.0.1:2284`, listing `http://localhost:3001` in its `DAN_PUBLIC_ORIGINS`); it ignores the shop's name, and has no dish photos.
 
 ```bash
-npm test          # basket, API client, live channel, theme rules, checkout steps
+npm test          # basket, API client, live channel, colour rules, checkout steps
 npm run lint
 npm run build
 ```
@@ -145,9 +145,9 @@ Each way of ordering has its own payments (DAN-63): a table may pay afterwards w
 
 Card payment shows only when the shop has set up its own Stripe keys on its server. The server creates each payment for its own price and hands the page a one-time `clientSecret`. Stripe's card form ([`@stripe/stripe-js`](https://github.com/stripe/stripe-js), loaded from `js.stripe.com`) takes the card details, so they go to Stripe and never to this site or the shop. Once Stripe confirms, the order joins the counter's board and the page shows its number. A card order not paid within 30 minutes expires and nothing is charged.
 
-## Theme
+## The shop's colour and logo
 
-The shop's theme (colours and typeface) comes from its server and is set by the owner in the dashboard. Every component paints with the same colour roles as the dashboard (`bg-paper`, `text-ink`, `text-accent-ink`, `bg-accent`, …), and [`src/lib/theme.ts`](src/lib/theme.ts) is the dashboard's file, unchanged, so a shop looks the same to its staff and its customers, and text stays readable whatever colours the owner picks. The header is the theme's "chrome" surface, so the Seal theme puts it on vermilion. Stripe's card form gets the same colours. The last theme is remembered on the phone, for each shop on its own, and painted before the page loads.
+The pages are in Dan's look, with the shop's one colour as the accent and its logo beside its name (RK, 1 Dec 2026, DAN-92). The owner sets both in the dashboard, under Settings, Shop. The cloud gives them as `shop { brand { colour logo } }`; [`src/lib/brand.ts`](src/lib/brand.ts) turns the colour into a theme of Dan's ivory paper and near-black ink, in IBM Plex Sans, and takes only a six-digit hex colour and a logo path the cloud wrote. Every component paints with the same colour roles as the dashboard (`bg-paper`, `text-ink`, `text-accent-ink`, `bg-accent`, …), and [`src/lib/theme.ts`](src/lib/theme.ts) is the dashboard's file, unchanged, so text stays readable whatever colour the owner picks. The logo is a dish photo's kind of picture, served by the cloud, shown on a white square. Stripe's card form gets the same colours. The last look is remembered on the phone, for each shop on its own, and painted before the page loads. A cloud from before gives no `brand`: the shop's theme is used, as before.
 
 Chinese text uses the phone's own Chinese fonts. The site ships none, which keeps it light on mobile data.
 

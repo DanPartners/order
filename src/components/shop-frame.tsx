@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { errorKey } from "@/lib/i18n";
@@ -9,6 +9,8 @@ import { useSitePath } from "@/lib/use-site-path";
 import { adoptTableFromAddress, setTable, useTable } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { offerFor, orderingOf } from "@/lib/ordering";
+import { photoUrl } from "@/lib/api";
+import { brandLogo } from "@/lib/brand";
 import type { Menu, Shop } from "@/lib/types";
 import { DanMark } from "./mark";
 import { Button, LinkButton, Notice, Toggle } from "./ui";
@@ -49,11 +51,14 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
       </a>
       <header className="chrome border-b border-rule bg-paper text-ink">
         <div className="mx-auto flex max-w-list items-start justify-between gap-4 px-4 py-4">
-          <Link href={path("/")} prefetch={false} className="min-w-0">
+          <Link href={path("/")} prefetch={false} className="flex min-w-0 items-center gap-3">
             {state.status === "ready" ? (
               <>
-                <p className="font-display text-3xl leading-none">{primaryName(state.shop.name, state.shop.nameZh, locale)}</p>
-                <p className="mt-1 font-zh text-accent-ink">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</p>
+                <ShopLogo shop={state.shop} />
+                <span className="min-w-0">
+                  <span className="block font-display text-3xl leading-none">{primaryName(state.shop.name, state.shop.nameZh, locale)}</span>
+                  <span className="mt-1 block font-zh text-accent-ink">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
+                </span>
               </>
             ) : (
               <p className="font-display text-3xl leading-none">&nbsp;</p>
@@ -125,5 +130,20 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
         </p>
       </footer>
     </div>
+  );
+}
+
+/**
+ * The shop's logo beside its name (DAN-92), on a white square so any logo
+ * reads on the page. Kept by the Dan cloud like a dish photo; none, nothing.
+ */
+function ShopLogo({ shop }: { shop: Shop }) {
+  const src = photoUrl(brandLogo(shop.brand), "thumb");
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src) return null;
+  return (
+    // The cloud's own photo address, already sized.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" className="size-14 shrink-0 border border-rule bg-white object-contain" onError={() => setFailed(src)} data-testid="shop-logo" />
   );
 }

@@ -1,3 +1,4 @@
+import type { Brand } from "./brand";
 /**
  * What the shop server's public API returns. The contract is `public.graphql`
  * in the shop server's repository; these types ask for exactly those fields.
@@ -37,6 +38,8 @@ export type Shop = {
   stripeAccount?: string | null;
   /** A customer can have their bill emailed (DAN-66). Missing from an older cloud: no. */
   emailBills?: boolean;
+  /** The shop's colour and logo (DAN-92). Missing from an older cloud: its theme is used. */
+  brand?: Brand | null;
   /**
    * The shop's column preset (DAN-90): the order page's steps follow it. With
    * `own_till` the second step is that the shop has the order. Missing from an
