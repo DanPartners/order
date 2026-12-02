@@ -18,6 +18,7 @@ import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
 import { Button, IconButton } from "./ui";
+import { YourOrder } from "./your-order";
 
 export function MenuScreen() {
   return <ShopFrame>{(shop, menu) => <MenuList shop={shop} menu={menu} />}</ShopFrame>;
@@ -51,6 +52,7 @@ function MenuList({ shop, menu }: { shop: Shop; menu: Menu }) {
   return (
     <div className="pb-28">
       <h1 className="sr-only">{t("menu")}</h1>
+      <YourOrder />
       {/* The categories stay at the top while the list scrolls under them, like an app's tabs (DAN-66). */}
       <nav className="sticky top-0 z-10 -mx-4 mb-4 flex gap-2 overflow-x-auto border-b border-rule bg-paper/95 px-4 py-2 backdrop-blur" aria-label={t("menu")}>
         {categories.map((category) => (

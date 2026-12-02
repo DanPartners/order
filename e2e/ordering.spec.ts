@@ -139,11 +139,29 @@ test("a pay-at-the-shop order is followed live until it is collected", async ({ 
   await page.evaluate(() => ((window as unknown as { untouched: boolean }).untouched = true));
   const orders = (await staff(request, "{ orders { id number } }")) as { orders: { id: string; number: number }[] };
   const id = orders.orders.find((order) => order.number === number)!.id;
-  for (const [next, words] of [["preparing", "cooked"], ["ready", "Ready to collect"], ["completed", "Collected"]] as const) {
+  const move = async (next: string, words: string) => {
     await staff(request, "mutation($id: ID!, $s: OrderStatus!) { updateOrder(id: $id, status: $s) { id } }", { id, s: next });
     await expect(status).toHaveAttribute("data-status", next, { timeout: 3000 });
     await expect(page.getByTestId("order-message")).toContainText(words);
-  }
+  };
+  // Back on the menu, in another tab, the order is there to find again (DAN-89).
+  const menu = await page.context().newPage();
+  await menu.goto("/");
+  await expect(menu.getByTestId("your-order")).toContainText(`#${number}`);
+  await move("preparing", "cooked");
+  await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "preparing");
+  await move("ready", "Ready to collect");
+  // Ready: said big at the top, with the number to show, and in the tab's title.
+  await expect(page.getByTestId("order-ready")).toContainText(`Show #${number} at the counter`);
+  await expect(page).toHaveTitle(`Ready · #${number}`);
+  await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "ready");
+  await move("completed", "Collected");
+  await expect(page.getByTestId("order-ready")).toHaveCount(0);
+  // Collected, the menu forgets it.
+  await expect(menu.getByTestId("your-order")).toHaveCount(0);
+  await menu.reload();
+  await expect(menu.getByTestId("dish-1")).toBeVisible();
+  await expect(menu.getByTestId("your-order")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { untouched?: boolean }).untouched)).toBe(true);
 });
 

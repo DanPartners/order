@@ -9,7 +9,7 @@ import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { live, type LiveStatus } from "@/lib/live";
 import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder, Shop } from "@/lib/types";
-import { PLACED_KEY } from "@/lib/placed";
+import { forgetLatest, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Bill } from "./bill";
 import { CardPayment } from "./card-payment";
@@ -98,6 +98,11 @@ function OrderStatus({ shop }: { shop: Shop }) {
         } catch {
           // Without tab storage there is no way to know it was placed here: no celebration.
         }
+        // The menu leads back to an order still on its way, whoever's link this is (DAN-89).
+        if (isOver(next.status)) forgetLatest(token);
+        else noteLatest(token);
+        // Ready while the page is open: a longer buzz, said in the tab's title too, for a phone in a pocket or another tab.
+        if (next.status === "ready" && was !== null && was !== "ready") navigator.vibrate?.([200, 100, 200]);
         if (reached && ((was === null && mine) || was === "awaiting_payment")) {
           try {
             window.sessionStorage.removeItem(PLACED_KEY);
@@ -115,6 +120,17 @@ function OrderStatus({ shop }: { shop: Shop }) {
       onRefused: (code) => setProblem(code),
     });
   }, [token]);
+
+  // While the order is ready the tab says so, with its number; the page's own title comes back after.
+  const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : "readyTitle")}${order.number != null ? ` · #${order.number}` : ""}` : null;
+  useEffect(() => {
+    if (!readyTitle) return;
+    const was = document.title;
+    document.title = readyTitle;
+    return () => {
+      document.title = was;
+    };
+  }, [readyTitle]);
 
   // The moment passes by itself, and the page is the order's page again.
   useEffect(() => {
@@ -144,6 +160,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
       <Collapse open={placed !== null} reveal="drop">
         {placed ? <Placed kind={placed} /> : null}
       </Collapse>
+      {order.status === "ready" && !delivering ? <Ready number={order.number} atTable={atTable} /> : null}
       <header className="border-b-[3px] border-ink pb-3">
         <Kicker>{t("orderNumber")}</Kicker>
         {/* The number is the one big figure here. It arrives once, when the shop gives it. */}
@@ -264,6 +281,21 @@ function Placed({ kind }: { kind: "sent" | "paid" }) {
       </span>
       <span className="placed-words font-display text-3xl leading-none">{t(kind === "paid" ? "placedPaid" : "placedTitle")}</span>
     </div>
+  );
+}
+
+/**
+ * Ready (DAN-89): the one thing the customer needs, big, at the top. A
+ * collection order is shown at the counter by its number; an eat-in one is
+ * on its way to the table.
+ */
+function Ready({ number, atTable }: { number: number | null; atTable: boolean }) {
+  const { t } = useI18n();
+  return (
+    <section className="arrive bg-accent p-5 text-paper" role="status" data-testid="order-ready">
+      <p className="font-display text-4xl leading-none">{t(atTable ? "readyTableTitle" : "readyTitle")}</p>
+      <p className="mt-2 text-lg">{atTable ? t("readyTable") : t("readyCollect").replace("{number}", number != null ? `#${number}` : "")}</p>
+    </section>
   );
 }
 
