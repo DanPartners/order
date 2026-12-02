@@ -33,6 +33,17 @@ describe("what a visit may order", () => {
   });
 });
 
+describe("a shop the owner closed for now (DAN-88)", () => {
+  it("offers nothing, from a table link too, and says it is closed rather than not taking online orders", () => {
+    const closed = { ...v01, acceptingOrders: false, open: false };
+    expect(offerFor(closed, null)).toEqual({ open: false, reason: "paused", ways: [] });
+    expect(offerFor(closed, "7")).toEqual({ open: false, reason: "paused", ways: [] });
+    // Open, or a cloud from before that does not say: as before.
+    expect(offerFor({ ...v01, open: true }, null).reason).toBe(null);
+    expect(offerFor({ ...v01, acceptingOrders: false }, null).reason).toBe("closed");
+  });
+});
+
 describe("ways to pay", () => {
   it("follow the shop's methods, with cash only to the shop's own driver", () => {
     expect(payWaysFor(v01, "collection")).toEqual(["card", "at_shop"]);

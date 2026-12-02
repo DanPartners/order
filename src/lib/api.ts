@@ -141,10 +141,10 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * without it: every way then takes what the shop takes at all.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; words: Words; groups: ConstraintGroup[] }> {
-  const ask = (withOptions: boolean, withWords: boolean, byWay = false, withGroups = false, withLevels = false) =>
+  const ask = (withOptions: boolean, withWords: boolean, byWay = false, withGroups = false, withLevels = false, withOpen = false) =>
     call<Loaded>(
       `query Shop {${withWords ? `\n      words { ${WORDS_FIELDS} }` : ""}${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
-      shop { ${byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", withOpen ? "ordering { acceptingOrders open" : "ordering { acceptingOrders")} }
       catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withOptions ? ` options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } }` : ""} }
@@ -155,6 +155,16 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
+  try {
+    data = await ask(true, true, true, true, true, true);
+    priced = true;
+    current = true;
+    constrained = true;
+    return shaped(data);
+  } catch (error) {
+    // A cloud from before open and closed (DAN-88): it is open whenever it takes orders.
+    if (!unknownField(error)) throw error;
+  }
   try {
     data = await ask(true, true, true, true, true);
     priced = true;

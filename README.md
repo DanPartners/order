@@ -61,6 +61,7 @@ English or Traditional Chinese, switched in the header and remembered on the pho
 
 The site offers only what the owner switched on (the shop's `ordering`): collection, delivery (address and UK postcode, the shop's fee added, its minimum order checked), and eat-in from a table's link; and the ways to pay that are on: card, in person (at the counter, at the table, or cash to the shop's own driver), and bank transfer. The shop server refuses anything else, whatever the page sends.
 
+- The owner closed the shop for now (DAN-88; `ordering { open: false }`): the menu can be browsed, the top says "Closed for now", with "The shop is closed for now. You can still look at the menu; please order again later." and no Add buttons. The cloud closes a shop by itself when no dashboard has been open for 5 minutes. A cloud from before open and closed is asked without it.
 - No online methods on: the menu can be browsed, with "This shop is not taking online orders right now" and no Add buttons.
 - A table's link while table ordering is off: "This shop is not taking orders from tables right now", with "Order for collection" if collection is on; otherwise no order from that link.
 - **Bank transfer:** the order page shows the shop's account name, sort code, account number, the amount and a reference to use, and says the order is not confirmed until the shop sees the money. It updates live when staff mark it paid, or says the transfer was not received. Unpaid for 30 minutes, it lapses.
@@ -182,5 +183,4 @@ Without those variables the tests are skipped.
 
 ## Not built yet
 
-- A way for the owner to pause online ordering on a busy night.
 - Adding a stamp to the customer's card from an online order.

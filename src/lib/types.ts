@@ -45,6 +45,8 @@ export type WayPayments = { inPerson: boolean; card: boolean; bankTransfer: bool
 
 export type Ordering = {
   acceptingOrders: boolean;
+  /** False: the owner closed the shop for now (DAN-88); the menu can still be read. Left out by a cloud from before. */
+  open?: boolean;
   table: boolean;
   collection: boolean;
   delivery: boolean;

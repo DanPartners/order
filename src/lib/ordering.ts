@@ -5,8 +5,8 @@ export type Way = "eat_in" | "collection" | "delivery";
 /** What this visit may order, given the shop's settings and any table link. */
 export type Offer = {
   open: boolean;
-  /** Why not, or why the table link was set aside. */
-  reason: "closed" | "table_off" | "table_only" | null;
+  /** Why not, or why the table link was set aside. `paused`: the owner closed the shop for now (DAN-88). */
+  reason: "paused" | "closed" | "table_off" | "table_only" | null;
   ways: Way[];
 };
 
@@ -16,6 +16,7 @@ export type Offer = {
  * link falls back to collection if that is on, and takes no order if not.
  */
 export function offerFor(ordering: Ordering, table: string | null): Offer {
+  if (ordering.open === false) return { open: false, reason: "paused", ways: [] };
   if (!ordering.acceptingOrders) return { open: false, reason: "closed", ways: [] };
   if (table) {
     if (ordering.table) return { open: true, reason: null, ways: ["eat_in"] };

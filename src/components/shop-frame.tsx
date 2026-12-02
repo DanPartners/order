@@ -27,7 +27,7 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
   const ordering = !offer
     ? t("collectionOnly")
     : !offer.open
-      ? t("orderingClosed")
+      ? t(offer.reason === "paused" ? "closedForNow" : "orderingClosed")
       : offer.ways.includes("eat_in")
         ? `${t("eatInAt")} ${table}`
         : offer.ways.includes("delivery")
@@ -102,7 +102,7 @@ export function ShopFrame({ children }: { children: (shop: Shop, menu: Menu) => 
         ) : null}
         {offer && !offer.open ? (
           <div className="mb-5" data-testid="not-ordering" data-reason={offer.reason}>
-            <Notice tone="alert">{t(offer.reason === "table_off" ? "tableOff" : offer.reason === "table_only" ? "tableOnly" : "notTakingOrders")}</Notice>
+            <Notice tone="alert">{t(offer.reason === "paused" ? "shopClosedNow" : offer.reason === "table_off" ? "tableOff" : offer.reason === "table_only" ? "tableOnly" : "notTakingOrders")}</Notice>
           </div>
         ) : null}
         {offer?.open && offer.reason === "table_off" ? (
