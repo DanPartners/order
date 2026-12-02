@@ -34,6 +34,8 @@ npm run lint
 npm run build
 ```
 
+The end-to-end tests are under [Tests](#tests).
+
 **The demo shops, without a cloud.** They answer from the browser, so nothing else needs to run. One of them at the site's root (`demo` is Takoyaki Party, `pearl-party` is Pearl Party):
 
 ```bash
@@ -83,15 +85,15 @@ The site offers only what the owner switched on (the shop's `ordering`): collect
 
 ### Options and add-ons
 
-A shop's owner can give a dish **options** and the shop **add-ons** (in the dashboard). The site shows what the owner set, for online orders only.
+A shop's owner can give an item **options** and the shop **add-ons** (in the dashboard). The site shows what the owner set, for online orders only.
 
-- **Options** are groups of choices on a dish: "Size", "Extras". A group is choose one (the first is ticked to begin with) or choose any. Each choice says what it adds to the price and the allergens it brings, before it is chosen. Such a dish has a **Choose** button, which opens the choices, the add-ons for a dish, and how many. The same dish taken two ways is two lines of the order.
-- **Add-ons** are named amounts, at three levels (DAN-86). An **extra** is on dishes: the owner sets it on one dish (extra cheese) or on a category (a dip with every starter; or every category), and it is offered when a dish that has it is chosen, under **Extras**. A **charge or discount** is on the whole bill (a service charge, a carrier bag, an offer) and is at the checkout. The owner decides which are ticked to begin with and which are **required**. A required one cannot be unticked: on a dish it is shown ticked and "Included", on the bill it is simply a line.
-- **The bill is the shop's.** Where a shop has add-ons, the checkout asks the cloud what the order comes to (`quote`) each time the order changes, and shows the cloud's own figures: each line, each add-on, the total. The site does not work add-ons out itself, so the menu's basket bar shows no figure for such a shop. Until the server has answered, the total reads "…" and the order cannot be sent; if it cannot answer, the page says so with **Try again**. Where a shop has no add-ons, the total is the dishes with their choices, added up here as before.
-- **What is sent** is still only what was chosen: dish numbers, quantities, the ids of the choices and of the add-ons ticked. Never a price. The server prices the order again when it is placed, and a card is charged that.
+- **Options** are groups of choices on an item: "Size", "Extras". A group is choose one (the first is ticked to begin with) or choose any. Each choice says what it adds to the price and the allergens it brings, before it is chosen. Such an item has a **Choose** button, which opens the choices, the add-ons for an item, and how many. The same item taken two ways is two lines of the order.
+- **Add-ons** are named amounts, at three levels (DAN-86). An **extra** is on items: the owner sets it on one item (extra cheese) or on a category (a dip with every starter; or every category), and it is offered when an item that has it is chosen, under **Extras**. A **charge or discount** is on the whole bill (a service charge, a carrier bag, an offer) and is at the checkout. The owner decides which are ticked to begin with and which are **required**. A required one cannot be unticked: on an item it is shown ticked and "Included", on the bill it is simply a line.
+- **The bill is the shop's.** Where a shop has add-ons, the checkout asks the cloud what the order comes to (`quote`) each time the order changes, and shows the cloud's own figures: each line, each add-on, the total. The site does not work add-ons out itself, so the menu's basket bar shows no figure for such a shop. Until the server has answered, the total reads "…" and the order cannot be sent; if it cannot answer, the page says so with **Try again**. Where a shop has no add-ons, the total is the items with their choices, added up here as before.
+- **What is sent** is still only what was chosen: item numbers, quantities, the ids of the choices and of the add-ons ticked. Never a price. The server prices the order again when it is placed, and a card is charged that.
 - **If the menu changes under an order** (a choice removed, an add-on withdrawn), the line that no longer fits is left out of the basket rather than sent to be refused, and a refusal from the server (`bad_options`, `bad_addon`) reloads the menu.
-- A basket saved in the browser before options (dish number to quantity) is still read.
-- A shop with no options and no add-ons gets orders exactly as before. A cloud from before levels answers with `scope` alone: an add-on on dishes is then offered with every dish, as it was. The other way round, a copy of this site older than levels offers every extra with every dish, and the cloud refuses one a dish does not have: update the site with the cloud.
+- A basket saved in the browser before options (item number to quantity) is still read.
+- A shop with no options and no add-ons gets orders exactly as before. A cloud from before levels answers with `scope` alone: an add-on on items is then offered with every item, as it was. The other way round, a copy of this site older than levels offers every extra with every item, and the cloud refuses one an item does not have: update the site with the cloud.
 
 ### Table links
 
@@ -100,15 +102,15 @@ A QR code on a table points at the site with the table's name: `https://order.yo
 - A table name is up to 10 letters (any language), numbers, spaces or hyphens: `3`, `12A`, `Patio 2`, `窗邊-1`. Anything else in the link is ignored, and the cloud checks it again.
 - The table is remembered for that browser tab only, so someone who scanned a table's code and later orders from home is not still "at table 3". The header has "Not at a table? Order for collection" to clear it.
 - Anyone can type any table name into the address. The shop sees it on the order and can check with the customer, as it would at the counter.
-- **A shop that has just joined.** A new shop starts with no items (DAN-93), and until it adds some the page says the menu is on its way. A shop or dish named in one language shows that name once, in either language; an address not yet filled in is left out.
+- **A shop that has just joined.** A new shop starts with no items (DAN-93), and until it adds some the page says the menu is on its way. A shop or item named in one language shows that name once, in either language; an address not yet filled in is left out.
 
 ## Constraints
 
 What a customer reads and confirms before ordering (DAN-69), in groups the shop sets: [`src/lib/constraints.ts`](src/lib/constraints.ts).
 
 - The shop's groups load with the shop and the menu, in one request (`constraintGroups`). Each has a name, entries, the sentence the customer agrees to, `on`, and `ask`: `every_order`, or `when_tagged` (only when something in the order carries one of its entries).
-- A dish and an option choice carry entries as `group/entry` (`constraints`). What a dish carries from the shop's own groups is said on the menu, under its allergens, and on a choice before it is chosen.
-- At checkout every group that is on and applies gets its own page (DAN-76), with one box and one tick. What applies is worked out from the order: the dishes, the dishes inside a set meal, and the choices taken. The order is not sent until each is ticked; the ids ticked go as `confirmed`, and the shop checks them again and refuses the order without them (`constraints_unconfirmed`, or `allergens_unconfirmed` for allergens). If the shop changed its groups after the page loaded, the refusal reloads them and takes the customer to the page of the one not ticked.
+- An item and an option choice carry entries as `group/entry` (`constraints`). What an item carries from the shop's own groups is said on the menu, under its allergens, and on a choice before it is chosen.
+- At checkout every group that is on and applies gets its own page (DAN-76), with one box and one tick. What applies is worked out from the order: the items, the items inside a set meal, and the choices taken. The order is not sent until each is ticked; the ids ticked go as `confirmed`, and the shop checks them again and refuses the order without them (`constraints_unconfirmed`, or `allergens_unconfirmed` for allergens). If the shop changed its groups after the page loaded, the refusal reloads them and takes the customer to the page of the one not ticked.
 - A tick is the customer's own word. Nothing here checks an age.
 - A cloud from before groups answers the first request with an error: it is asked again without them, has the allergens alone, switched on, and is sent `allergensConfirmed` as before.
 
@@ -120,8 +122,8 @@ Every shop has the same words (DAN-93): **Menu**, **Item**, **Items** and **Bein
 
 - **Queries over HTTPS** to `<cloud>/graphql?shop=<this shop>` (the address name from the path on the shared host, otherwise this site's address): the shop, the menu with the shop's add-ons, what a basket comes to (`quote`), placing an order. The contract is [`server/public.graphql`](https://github.com/DanPartners/cloud/blob/main/server/public.graphql) in the cloud's repository; this side is [`src/lib/api.ts`](src/lib/api.ts).
 - **Live over a WebSocket** at `<cloud>/graphql/ws?shop=<this shop>` (`graphql-transport-ws`): the order page subscribes to its own order and gets each change as it happens. It reconnects by itself, and the subscription always starts with the order as it is now, so nothing is missed. [`src/lib/live.ts`](src/lib/live.ts) is the same client the dashboard uses.
-- **Nothing polls.** The menu is loaded once per visit. If a dish sells out in the meantime, the server refuses the order with `sold_out` and the checkout reloads the menu.
-- **Prices are the server's.** The site sends dish numbers, quantities and what was chosen. Where a shop has add-ons the totals shown are the server's own (`quote`); otherwise they are added up here for the customer's convenience. Either way the server prices the order itself when it is placed.
+- **Nothing polls.** The menu is loaded once per visit. If an item sells out in the meantime, the server refuses the order with `sold_out` and the checkout reloads the menu.
+- **Prices are the server's.** The site sends item numbers, quantities and what was chosen. Where a shop has add-ons the totals shown are the server's own (`quote`); otherwise they are added up here for the customer's convenience. Either way the server prices the order itself when it is placed.
 
 ## The bill, the success moment and the bottom bar
 
@@ -149,7 +151,7 @@ The checkout shows one section at a time, and each section is the whole bill (DA
 | Step | What it asks | Left out when |
 | --- | --- | --- |
 | Your order | The basket and the add-ons for the bill. | Never. |
-| How to get it | Collection or delivery, and for a delivery the address (with Uber's price, where the shop delivers by Uber). | There is one way and no address to give: a table's order, or a shop with collection alone. |
+| How to get it | Collection or delivery, and for a delivery the address. | There is one way and no address to give: a table's order, or a shop with collection alone. |
 | Checks | Each group the customer confirms, a page for each. | No group applies to the order. |
 | Your details | Name, phone, a note. | Never. |
 | Payment | How to pay, the total, and the button that sends the order. | Never. |
@@ -173,7 +175,7 @@ Card payment shows only when the shop's Stripe account is connected (Stripe Conn
 
 ## The shop's colour and logo
 
-The pages are in the ordering site's own look (RK, 2 Dec 2026, DAN-100), led by the shop's one colour, with its logo beside its name (RK, 1 Dec 2026, DAN-92). The owner sets both in the dashboard, under Settings, Shop. The cloud gives them as `shop { brand { colour logo } }`; [`src/lib/brand.ts`](src/lib/brand.ts) turns the colour into a theme of the site's warm paper (`#f8f4ee`) and warm near-black ink (`#1f1a16`), with Dan's vermilion when there is no colour, and takes only a six-digit hex colour and a logo path the cloud wrote. Type is Bricolage Grotesque for what is read at a glance and Inter for reading, both served from this site; cards are white, round and lifted. A shop with no logo shows the first letter of its name on its colour. Every component paints with the same colour roles as the dashboard (`bg-paper`, `text-ink`, `text-accent-ink`, `bg-accent`, …), and [`src/lib/theme.ts`](src/lib/theme.ts) is the dashboard's file, unchanged, so text stays readable whatever colour the owner picks. The logo is a dish photo's kind of picture, served by the cloud, shown on a white square. Stripe's card form gets the same colours. The last look is remembered on the phone, for each shop on its own, and painted before the page loads. A cloud from before gives no `brand`: the shop's theme is used, as before.
+The pages are in the ordering site's own look (RK, 2 Dec 2026, DAN-100), led by the shop's one colour, with its logo beside its name (RK, 1 Dec 2026, DAN-92). The owner sets both in the dashboard, under Settings, Shop. The cloud gives them as `shop { brand { colour logo } }`; [`src/lib/brand.ts`](src/lib/brand.ts) turns the colour into a theme of the site's warm paper (`#f8f4ee`) and warm near-black ink (`#1f1a16`), with Dan's vermilion when there is no colour, and takes only a six-digit hex colour and a logo path the cloud wrote. Type is Bricolage Grotesque for what is read at a glance and Inter for reading, both served from this site; cards are white, round and lifted. A shop with no logo shows the first letter of its name on its colour. Every component paints with the same colour roles as the dashboard (`bg-paper`, `text-ink`, `text-accent-ink`, `bg-accent`, …), and [`src/lib/theme.ts`](src/lib/theme.ts) is the dashboard's file, kept in step with it (only its script that paints before the page loads differs, as it keeps a copy for each shop), so text stays readable whatever colour the owner picks. The logo is an item photo's kind of picture, served by the cloud, shown on a white square. Stripe's card form gets the same colours. The last look is remembered on the phone, for each shop on its own, and painted before the page loads. A cloud from before gives no `brand`: the shop's theme is used, as before.
 
 Chinese text uses the phone's own Chinese fonts. The site ships none, which keeps it light on mobile data.
 
@@ -217,13 +219,44 @@ Things move as they change (DAN-57, made bolder for the site's own look, DAN-100
 
 ## Tests
 
-`e2e/options.spec.ts` sets a dish's options and the shop's add-ons through the owner's API, then orders as a customer and checks the order that reaches the shop is the bill the page showed, to the penny. `e2e/ordering.spec.ts` covers security headers, the shop's colour, sold-out dishes, a pay-at-the-shop order followed live to collection, a table link's eat-in order followed until it is served, and a card order confirmed by a signed Stripe notification. Both were written against the shop server, which is gone (DAN-94), and are to be pointed at a local Dan cloud (DAN-95). Until then they are skipped unless `DAN_E2E_STAFF_URL` and `DAN_E2E_PUBLIC_URL` are set. They change data, so never point them at a shop in service.
+```bash
+npm test          # basket, API client, live channel, colour rules, checkout steps
+```
 
-`e2e/demo.spec.ts` needs no cloud: it orders from both demo shops on the paper bill (at Pearl Party a drink with its size, sugar, ice and toppings), pays with the stand-in wallet, follows the ticket to Ready, opens and closes the bill on a phone, and checks each demo keeps its own orders and nothing leaves the site. Serve the site on its shared ordering host, so both demos are at their addresses (`NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`), then:
+The Playwright suites in `e2e/` are 12 tests in 3 files. On 2 Dec 2026 (DAN-95) all passed but one, which is for a phone and skips itself on a desktop browser by design.
+
+`e2e/demo.spec.ts` (4 tests) needs no cloud: it orders from both demo shops on the paper bill (at Pearl Party a drink with its size, sugar, ice and toppings), pays with the stand-in wallet, follows the ticket to Ready, opens and closes the bill on a phone, and checks each demo keeps its own orders and nothing leaves the site. Serve the site on its shared ordering host, so both demos are at their addresses (`NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`), then:
 
 ```bash
 DAN_E2E_DEMO_URL=http://localhost:3001 npx playwright test demo.spec.ts
 ```
+
+`e2e/ordering.spec.ts` (6 tests) and `e2e/options.spec.ts` (2) run against a local Dan cloud, on shops of their own: there is no shop server (DAN-94). [`e2e/cloud-shop.ts`](e2e/cloud-shop.ts) makes each shop as Dan would (an invite from the cloud's command, joining, then the owner's own calls), with a few items from Golden Dragon's menu, collection paid in person or by card, and Stripe connected through the stand-in [`e2e/fake-stripe.mjs`](e2e/fake-stripe.mjs), never the real Stripe. `ordering.spec.ts` covers security headers, the shop's colour, a sold-out item, a pay-at-the-shop order followed live to collection, a card order paid on the bill and confirmed by a signed Stripe notice, and a table's eat-in order followed until it is served (the shop switches to table service for it, and back). `options.spec.ts` sets an item's options and the shop's add-ons through the owner's API, then orders as a customer and checks that the order which reaches the shop is the bill the page showed, to the penny.
+
+To run them:
+
+1. MongoDB on `127.0.0.1:27017`.
+2. The stand-in Stripe: `node e2e/fake-stripe.mjs 9130`.
+3. A Dan cloud from the cloud's repository, with the ordering site at this site's address and Stripe pointed at the stand-in. The `sk_`, `pk_` and `whsec_` values are made up; the stand-in takes any:
+
+   ```bash
+   DAN_LISTEN=127.0.0.1:2290 DAN_MONGODB_URI=mongodb://127.0.0.1:27017 DAN_DATABASE=dan_e2e DAN_STORAGE_DIR=/tmp/dan-e2e-storage \
+   DAN_ORDER_SITE=http://localhost:3001 DAN_DASHBOARD_ORIGINS=http://localhost:3000 \
+   DAN_STRIPE_SECRET_KEY=sk_test_e2e DAN_STRIPE_PUBLISHABLE_KEY=pk_test_e2e DAN_STRIPE_WEBHOOK_SECRET=whsec_test_e2e \
+   DAN_STRIPE_API_BASE=http://127.0.0.1:9130 target/debug/dan-cloud serve
+   ```
+
+4. This site as a production build on port 3001, against that cloud. `playwright.config.ts` builds and starts it when nothing answers on 3001. Under `next dev` the bill's dim layer can cover the menu on a phone, and the checkout steps fail.
+5. Then:
+
+   ```bash
+   DAN_E2E_CLOUD=http://localhost:2290 DAN_E2E_CLOUD_BIN=../cloud/target/debug/dan-cloud \
+   DAN_E2E_CLOUD_MONGODB_URI=mongodb://127.0.0.1:27017 DAN_E2E_CLOUD_DATABASE=dan_e2e \
+   DAN_E2E_FAKE_STRIPE=http://127.0.0.1:9130 DAN_E2E_STRIPE_WEBHOOK_SECRET=whsec_test_e2e \
+   DAN_E2E_DEMO_URL=http://localhost:3001 npx playwright test
+   ```
+
+Each run joins 3 new shops, and the cloud lets one address join 20 times an hour (the dashboard's suite joins 10 more). It keeps that count in memory: restart the cloud between full runs. They also publish stand-in terms (`e2e-1`), which become the terms in force for every shop in that database: never point these specs at a cloud with shops in service.
 
 ## Not built yet
 

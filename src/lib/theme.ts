@@ -38,20 +38,13 @@ export type ThemeSpec = {
 };
 
 /**
- * Typefaces a person can pick. The font stacks live in globals.css under
- * [data-typeface]; only the id is stored, so storage never carries a font name.
- * `sample` is for drawing a typeface's own name in the picker.
+ * The typeface. The dashboard has one since DAN-92, IBM Plex Sans; no other is
+ * loaded, and a theme saved with another id falls back to it. The font stacks
+ * live in globals.css under [data-typeface]; only the id is stored, so storage
+ * never carries a font name.
  */
-export const TYPEFACE_IDS = ["plex", "inter", "dm", "source", "classic"] as const;
+export const TYPEFACE_IDS = ["plex"] as const;
 export type TypefaceId = (typeof TYPEFACE_IDS)[number];
-
-export const TYPEFACES: Record<TypefaceId, { name: string; sample: string; weight: number }> = {
-  plex: { name: "Plex", sample: "var(--font-plex-sans), sans-serif", weight: 500 },
-  inter: { name: "Inter", sample: "var(--font-inter), sans-serif", weight: 600 },
-  dm: { name: "DM Sans", sample: "var(--font-dm-sans), sans-serif", weight: 500 },
-  source: { name: "Source Serif", sample: "var(--font-source), serif", weight: 600 },
-  classic: { name: "Bodoni", sample: "var(--font-bodoni), serif", weight: 500 },
-};
 
 export const DEFAULT_TYPEFACE: TypefaceId = "plex";
 

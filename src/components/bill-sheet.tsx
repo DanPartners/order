@@ -94,8 +94,9 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 
   const onPlaced = useCallback((next: Placed) => {
     setPlaced(next);
-    // Paid in person, it is with the shop already: stamped SENT. A card order waits for its payment, on the bill.
-    if (next.order.status !== "awaiting_payment") setStamp("sent");
+    // Paid in person, it is with the shop already: stamped SENT. So is a bank transfer: its bank details are on the
+    // order's own page, and the shop marks it paid when the money arrives. A card order waits for its payment, on the bill.
+    if (next.order.status !== "awaiting_payment" || next.order.payment.method === "bank_transfer") setStamp("sent");
   }, []);
 
   // A card order on the bill: the order's live channel says when it is paid.
@@ -343,11 +344,15 @@ function PayingView({ shop, placed, stamped }: { shop: Shop; placed: Placed; sta
         <span className="type-label text-ink-soft">{t("total")}</span>
         <span className="font-display text-4xl font-extrabold tracking-tight tabular-nums">{formatPence(order.totalPence)}</span>
       </div>
-      <p className="mt-1 mb-4 type-hint text-ink-soft">{t("payToSend")}</p>
+      {/* A bank transfer is stamped SENT at once and goes on to its own page, which says how to pay. */}
+      {order.payment.method === "bank_transfer" ? <div className="mb-4" /> : <p className="mt-1 mb-4 type-hint text-ink-soft">{t("payToSend")}</p>}
       {/* Paid: the way to pay steps back, and the stamp has the bill. */}
-      <div className={`transition-opacity duration-300 ${stamped ? "pointer-events-none opacity-15" : ""}`} inert={stamped || undefined}>
-        <PayStep shop={shop} order={order} token={token} onPaid={() => void loadOrder(token).catch(() => undefined)} />
-      </div>
+      {/* A bank transfer is paid outside Dan: no card step, and the order's own page has the bank details. */}
+      {order.payment.method === "bank_transfer" ? null : (
+        <div className={`transition-opacity duration-300 ${stamped ? "pointer-events-none opacity-15" : ""}`} inert={stamped || undefined}>
+          <PayStep shop={shop} order={order} token={token} onPaid={() => void loadOrder(token).catch(() => undefined)} />
+        </div>
+      )}
     </div>
   );
 }

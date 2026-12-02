@@ -94,39 +94,16 @@
 }
 
 /*
- * Typefaces. One block per id in TYPEFACE_IDS (src/lib/theme.ts), which the
- * dashboard's theme machinery and its test expect. The ordering site's own
- * look sets its typefaces above and does not read these (DAN-100).
+ * The typeface: one block per id in TYPEFACE_IDS (src/lib/theme.ts), which the
+ * theme machinery shared with the dashboard and its test expect. Since DAN-92
+ * there is one, Plex. The ordering site's own look sets its typefaces above and
+ * does not read these (DAN-100).
  */
 :root,
 [data-typeface="plex"] {
   --dan-font-display: var(--font-plex-sans), "Helvetica Neue", Arial, sans-serif;
   --dan-font-body: var(--font-plex-sans), "Helvetica Neue", Arial, sans-serif;
   --dan-font-zh: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
-}
-
-[data-typeface="inter"] {
-  --dan-font-display: var(--font-inter), "Helvetica Neue", Arial, sans-serif;
-  --dan-font-body: var(--font-inter), "Helvetica Neue", Arial, sans-serif;
-  --dan-font-zh: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
-}
-
-[data-typeface="dm"] {
-  --dan-font-display: var(--font-dm-sans), "Helvetica Neue", Arial, sans-serif;
-  --dan-font-body: var(--font-dm-sans), "Helvetica Neue", Arial, sans-serif;
-  --dan-font-zh: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
-}
-
-[data-typeface="source"] {
-  --dan-font-display: var(--font-source), "Iowan Old Style", "Palatino Linotype", Palatino, serif;
-  --dan-font-body: var(--font-source), "Iowan Old Style", "Palatino Linotype", Palatino, serif;
-  --dan-font-zh: "Noto Serif TC", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
-}
-
-[data-typeface="classic"] {
-  --dan-font-display: var(--font-bodoni), "Didot", "Bodoni MT", "Times New Roman", serif;
-  --dan-font-body: var(--font-source), "Iowan Old Style", "Palatino Linotype", Palatino, serif;
-  --dan-font-zh: "Noto Serif TC", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
 }
 
 /* What is read at a glance is set heavier. A weight utility still wins. */
