@@ -147,6 +147,10 @@ test.describe("the demo shops", () => {
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
     await page.getByTestId("choose-3").click();
     const sheet = page.getByTestId("dish-chooser");
+    // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.
+    const buttonPrice = sheet.getByTestId("chooser-add-price");
+    await expect(buttonPrice).toHaveText("£4.90");
+    await expect.poll(async () => (await buttonPrice.boundingBox())?.width ?? 0).toBeGreaterThan(20);
     await expect(sheet.getByTestId("choice-regular")).toBeChecked();
     await expect(sheet.getByTestId("choice-sugar-100")).toBeChecked();
     await expect(sheet.getByTestId("choice-ice-normal")).toBeChecked();

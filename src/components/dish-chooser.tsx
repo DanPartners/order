@@ -50,11 +50,17 @@ export function DishChooser({
   const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
   const [qty, setQty] = useState(1);
   const [photoFailed, setPhotoFailed] = useState(false);
+  // Whether the sheet is open yet. The price on the button rolls only from then on: a roll measures
+  // its text when it first appears, and in a dialog not yet open there is nothing to measure, so the
+  // price would be drawn 0 wide until it changed (seen in production, where effects run once).
+  const [opened, setOpened] = useState(false);
   const groups = item.options ?? [];
 
   useEffect(() => {
     const el = dialog.current;
     if (el && !el.open) el.showModal();
+    const frame = window.requestAnimationFrame(() => setOpened(true));
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
   const pick = (groupId: string, choiceId: string, one: boolean) => {
@@ -248,8 +254,8 @@ export function DishChooser({
                   {/* On a narrow phone the short word, so the price is never cut off. */}
                   <span className="min-[360px]:hidden">{t("add")}</span>
                   <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
-                  <span className="tabular-nums">
-                    <Roll>{formatPence(unit * qty)}</Roll>
+                  <span className="tabular-nums" data-testid="chooser-add-price">
+                    {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
                   </span>
                 </Button>
               </div>
