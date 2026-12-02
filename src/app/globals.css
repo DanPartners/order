@@ -1,16 +1,19 @@
 @import "tailwindcss";
 
 /*
- * Shared with the dashboard's globals.css: the same colour roles, surfaces
- * and typefaces, so a shop's theme looks the same to staff and customers.
+ * The ordering site's own look (RK, 2 Dec 2026, DAN-100). It keeps the
+ * dashboard's colour roles and token names, so a shop's colour still flows
+ * through the same contrast rules (src/lib/theme.ts, the dashboard's file),
+ * but its typefaces, shapes, depth and motion are its own: warm paper, white
+ * cards, the shop's colour leading, and things that move as they change.
  *
  * Colour.
  *
  * Components never name a colour. They paint with the roles below, and the
- * roles point at --dan-* properties that a theme sets on <html>.
- * src/lib/theme.ts derives every value from three chosen colours and holds
- * them to a contrast floor. The values in :root are the Dan preset, used
- * until a saved theme is applied (a test keeps the two in step).
+ * roles point at --dan-* properties that a theme sets on <html>. The shop's
+ * colour is turned into a theme by src/lib/brand.ts. The values in :root are
+ * the Dan preset, used until a theme is applied (a test keeps the two in
+ * step); the page's last theme is painted before first paint anyway.
  */
 @theme inline {
   --color-paper: var(--dan-paper);
@@ -24,20 +27,28 @@
   --color-on-accent: var(--dan-on-accent);
   --color-rule: var(--dan-rule);
 
+  /* The site's own surfaces (DAN-100), from the roles above. A card sits on the paper; a wash and a tint carry the shop's colour quietly. */
+  --color-card: var(--dan-paper-raised);
+  --color-accent-wash: color-mix(in oklab, var(--dan-accent) 7%, var(--dan-paper));
+  --color-accent-tint: color-mix(in oklab, var(--dan-accent) 14%, var(--dan-paper-raised));
+
   /* Not themed. The seal is the brand mark; the slip is paper out of a printer. */
   --color-seal: #b83a2e;
   --color-on-seal: #ffffff;
   --color-slip: #fffef8;
   --color-slip-ink: #1a1612;
 
-  /* Type. The first three follow the chosen typeface; see [data-typeface] below. */
-  --font-display: var(--dan-font-display);
-  --font-body: var(--dan-font-body);
-  --font-zh: var(--dan-font-zh);
+  /*
+   * Type (DAN-100). A characterful grotesque for what is read at a glance
+   * (names, prices, numbers, headings) and a plain sans for reading. Chinese
+   * uses the phone's own fonts, named after each.
+   */
+  --font-display: var(--font-bricolage), "Avenir Next", "Segoe UI", system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  --font-body: var(--font-inter), "Segoe UI", system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  --font-zh: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
 
-  /* Not themed. The word "Dan" is the brand wordmark; the ticket is a till roll. */
+  /* Not themed. The word "Dan" is the brand wordmark. */
   --font-wordmark: var(--font-bodoni), "Didot", "Bodoni MT", "Times New Roman", serif;
-  --font-ticket: var(--font-plex), "Courier New", ui-monospace, monospace;
 
   /*
    * Status (DAN-85). Not themed: green, amber and red mean the same in every
@@ -48,9 +59,9 @@
   --color-bad: #d7372a;
 
   /*
-   * Sizes (DAN-85). The same names and values in the dashboard and the
-   * ordering site; the wiki's design language page is where they are
-   * explained. A page uses these names, not the numbers behind them.
+   * Sizes (DAN-85). The same names as the dashboard's; the values that are
+   * the ordering site's own are marked. A page uses these names, not the
+   * numbers behind them.
    */
   /* Anything tapped is at least this high and wide: 44px. */
   --spacing-control: 2.75rem;
@@ -64,73 +75,78 @@
   --container-read: 42rem;
   /* A list or a table. */
   --container-list: 48rem;
+  /* The menu with its order beside it, on a wide screen (DAN-100). */
+  --container-shop: 76rem;
   /* The small capital label over a field or a figure. */
   --text-label: 0.72rem;
-  --tracking-label: 0.16em;
+  --tracking-label: 0.14em;
   /* A short word in capitals that says a state: PREPARING, DEMO, DRAFT. */
-  --tracking-tag: 0.14em;
+  --tracking-tag: 0.12em;
+
+  /* Shapes and depth (DAN-100): soft corners, and cards that lift off the paper. */
+  --radius-field: 0.875rem;
+  --radius-card: 1.25rem;
+  --radius-sheet: 1.75rem;
+  --shadow-card: 0 1px 2px rgb(31 26 22 / 6%), 0 10px 28px -16px rgb(31 26 22 / 22%);
+  --shadow-lift: 0 2px 6px rgb(31 26 22 / 8%), 0 22px 44px -18px rgb(31 26 22 / 32%);
+  --shadow-float: 0 12px 40px -12px rgb(31 26 22 / 40%);
+  --shadow-glow: 0 12px 32px -12px color-mix(in oklab, var(--dan-accent) 70%, transparent);
 }
 
 /*
- * Typefaces. One block per id in TYPEFACE_IDS (src/lib/theme.ts); a test keeps
- * the two lists in step. :root carries the default, Plex.
+ * Typefaces. One block per id in TYPEFACE_IDS (src/lib/theme.ts), which the
+ * dashboard's theme machinery and its test expect. The ordering site's own
+ * look sets its typefaces above and does not read these (DAN-100).
  */
 :root,
 [data-typeface="plex"] {
   --dan-font-display: var(--font-plex-sans), "Helvetica Neue", Arial, sans-serif;
   --dan-font-body: var(--font-plex-sans), "Helvetica Neue", Arial, sans-serif;
   --dan-font-zh: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
-  --dan-display-weight: 500;
 }
 
 [data-typeface="inter"] {
   --dan-font-display: var(--font-inter), "Helvetica Neue", Arial, sans-serif;
   --dan-font-body: var(--font-inter), "Helvetica Neue", Arial, sans-serif;
   --dan-font-zh: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
-  --dan-display-weight: 600;
 }
 
 [data-typeface="dm"] {
   --dan-font-display: var(--font-dm-sans), "Helvetica Neue", Arial, sans-serif;
   --dan-font-body: var(--font-dm-sans), "Helvetica Neue", Arial, sans-serif;
   --dan-font-zh: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
-  --dan-display-weight: 500;
 }
 
 [data-typeface="source"] {
   --dan-font-display: var(--font-source), "Iowan Old Style", "Palatino Linotype", Palatino, serif;
   --dan-font-body: var(--font-source), "Iowan Old Style", "Palatino Linotype", Palatino, serif;
   --dan-font-zh: "Noto Serif TC", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
-  --dan-display-weight: 600;
 }
 
 [data-typeface="classic"] {
   --dan-font-display: var(--font-bodoni), "Didot", "Bodoni MT", "Times New Roman", serif;
   --dan-font-body: var(--font-source), "Iowan Old Style", "Palatino Linotype", Palatino, serif;
   --dan-font-zh: "Noto Serif TC", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
-  --dan-display-weight: 500;
 }
 
-/* Headings carry the weight that suits the typeface. A weight utility still wins. */
+/* What is read at a glance is set heavier. A weight utility still wins. */
 @layer base {
   .font-display {
-    font-weight: var(--dan-display-weight);
+    font-weight: 700;
+    letter-spacing: -0.01em;
   }
 }
 
 /*
- * Type and blocks (DAN-85). Each name is one decision, made once: what a
- * label, a page's title, a section's heading or a notice looks like. The
- * same names are in the dashboard and the ordering site. None sets a colour,
- * so a page still says text-ink-soft or text-accent-ink beside it.
- *
- * The kitchen and pass screens are read from across a room, and keep their
- * own larger sizes.
+ * Type and blocks (DAN-85 names, the ordering site's own values, DAN-100).
+ * Each name is one decision, made once: what a label, a page's title, a
+ * section's heading or a notice looks like. None sets a colour, so a page
+ * still says text-ink-soft or text-accent-ink beside it.
  */
 /* The small capital label over a field, a figure or a group. */
 @utility type-label {
   font-family: var(--font-display);
-  font-weight: var(--dan-display-weight);
+  font-weight: 700;
   font-size: var(--text-label);
   line-height: 1.5;
   letter-spacing: var(--tracking-label);
@@ -139,8 +155,8 @@
 /* A short word in capitals that says a state. */
 @utility type-tag {
   font-family: var(--font-display);
-  font-weight: var(--dan-display-weight);
-  font-size: 0.875rem;
+  font-weight: 700;
+  font-size: 0.8125rem;
   line-height: 1.25rem;
   letter-spacing: var(--tracking-tag);
   text-transform: uppercase;
@@ -148,62 +164,79 @@
 /* A page's title: one to a page. */
 @utility type-page {
   font-family: var(--font-display);
-  font-weight: var(--dan-display-weight);
-  font-size: 1.5rem;
-  line-height: 1.1;
+  font-weight: 800;
+  font-size: 1.875rem;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
   @variant md {
-    font-size: 2.25rem;
+    font-size: 2.5rem;
   }
 }
 /* A section's heading. */
 @utility type-section {
   font-family: var(--font-display);
-  font-weight: var(--dan-display-weight);
-  font-size: 1.5rem;
-  line-height: 2rem;
+  font-weight: 750;
+  font-size: 1.375rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
 }
 /* A heading inside a section, or a row's name. */
 @utility type-sub {
   font-family: var(--font-display);
-  font-weight: var(--dan-display-weight);
-  font-size: 1.25rem;
-  line-height: 1.75rem;
+  font-weight: 700;
+  font-size: 1.125rem;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
 }
 /* The sentence under a title that says what the page is for. */
 @utility type-lede {
-  font-size: 1.125rem;
-  line-height: 1.625;
+  font-size: 1.0625rem;
+  line-height: 1.55;
 }
 /* A hint under a field, or a line of small print. */
 @utility type-hint {
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: 1.45;
 }
-/* Something to notice: a rule down the side, the words beside it. */
+/* Something to notice: a soft box with a rule down its side, the words beside it. */
 @utility notice {
   /* Longhand, so a colour beside it (border-ok, border-l-warn) still wins. */
-  border-left-width: 2px;
+  border-left-width: 3px;
   border-left-style: solid;
   border-left-color: var(--color-accent);
-  padding-left: 0.75rem;
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklab, var(--color-ink) 4%, transparent);
+  padding: 0.625rem 0.875rem;
 }
-/* Something that must not be missed: a heavier rule, on a tint. */
+/* Something that must not be missed: a heavier rule, on the shop's tint. */
 @utility notice-strong {
   border-left-width: 4px;
   border-left-style: solid;
   border-left-color: var(--color-accent);
-  background-color: color-mix(in oklab, var(--color-accent) 10%, transparent);
-  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklab, var(--color-accent) 12%, transparent);
+  padding: 0.75rem 0.875rem;
 }
 /* A text box, a select or a text area. */
 @utility field {
   min-height: var(--spacing-control);
   width: 100%;
-  border: 1px solid var(--color-rule);
-  background-color: var(--color-paper-raised);
-  padding-inline: 0.75rem;
+  border: 1.5px solid var(--color-rule);
+  border-radius: var(--radius-field);
+  background-color: var(--color-card);
+  padding-inline: 0.875rem;
   font-size: 1rem;
   color: var(--color-ink);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+  &:focus {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-accent) 18%, transparent);
+  }
+  &[aria-invalid="true"] {
+    border-color: var(--color-accent-ink);
+  }
 }
 
 :root {
@@ -233,10 +266,8 @@
 }
 
 /*
- * The side menu is its own surface. Inside .chrome the same roles resolve to
- * the chrome colours, so a button or a toggle placed there needs no variant.
- * .chrome-sm does the same for the phone header only. Pair either with
- * bg-paper and text-ink to paint the surface itself.
+ * A surface of its own. Inside .chrome the same roles resolve to the chrome
+ * colours, so a button or a toggle placed there needs no variant.
  */
 .chrome {
   --dan-paper: var(--dan-chrome-paper);
@@ -251,30 +282,15 @@
   --dan-rule: var(--dan-chrome-rule);
 }
 
-@media (width < 48rem) {
-  .chrome-sm {
-    --dan-paper: var(--dan-chrome-paper);
-    --dan-paper-raised: var(--dan-chrome-paper-raised);
-    --dan-paper-deep: var(--dan-chrome-paper-deep);
-    --dan-ink: var(--dan-chrome-ink);
-    --dan-ink-soft: var(--dan-chrome-ink-soft);
-    --dan-accent: var(--dan-chrome-accent);
-    --dan-accent-deep: var(--dan-chrome-accent-deep);
-    --dan-accent-ink: var(--dan-chrome-accent-ink);
-    --dan-on-accent: var(--dan-chrome-on-accent);
-    --dan-rule: var(--dan-chrome-rule);
-  }
-}
-
 /*
  * Chinese text uses the device's own fonts (PingFang on iPhone, Noto on
- * Android, JhengHei on Windows), named in --dan-font-zh. The dashboard ships
- * subsets of its own copy; this site's Chinese is mostly dish names, which no
- * subset could cover, so it ships none and saves the download on phones.
+ * Android, JhengHei on Windows). This site's Chinese is mostly item names,
+ * which no subset could cover, so it ships none and saves the download.
  */
 
 html {
   background: var(--color-paper);
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -289,7 +305,7 @@ body {
 
 /*
  * Rules written by hand read the --dan-* properties directly. The --color-*
- * names resolve once on <html>, so they would ignore the side menu's surface.
+ * names resolve once on <html>, so they would ignore a chrome surface.
  */
 ::selection {
   background: var(--dan-accent);
@@ -297,7 +313,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--dan-accent-ink);
+  outline: 2.5px solid var(--dan-accent-ink);
   outline-offset: 2px;
 }
 
@@ -314,28 +330,6 @@ textarea {
   touch-action: manipulation;
 }
 
-dialog.sheet {
-  width: min(36rem, calc(100% - 2rem));
-  margin: auto;
-  padding: 0;
-  border: 1px solid var(--dan-rule);
-  border-top: 0.375rem solid var(--color-seal);
-  background: var(--dan-paper);
-  color: var(--dan-ink);
-}
-
-dialog.sheet::backdrop {
-  background: rgb(0 0 0 / 46%);
-}
-
-.ticket-slip {
-  width: 80mm;
-  max-width: 100%;
-  background: var(--color-slip);
-  color: var(--color-slip-ink);
-  color-scheme: light;
-}
-
 /*
  * The torn edge from the icon, where the last stroke of 單 becomes a receipt.
  * .torn cuts the teeth; .torn-wrap draws the hairline that follows them.
@@ -348,22 +342,48 @@ dialog.sheet::backdrop {
 }
 
 .torn-wrap {
-  filter: drop-shadow(0 1px 0 var(--dan-rule));
+  filter: drop-shadow(0 1px 0 var(--dan-rule)) drop-shadow(0 10px 18px rgb(31 26 22 / 10%));
 }
 
-/* Motion (DAN-57), after the website's demo. Two curves by job: travel and
-   resizing, and arrival from nowhere. On this site, which is used by touch,
-   arrival uses the quicker touch curve. */
+/* Lines of text cut to a number of lines, with an ellipsis. */
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* A row that scrolls sideways by touch, with no scrollbar drawn. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * Motion (DAN-57, made bolder for the site's own look, DAN-100). Two curves
+ * by job: travel and resizing, and arrival from nowhere, plus a spring for
+ * things that land. With reduced motion every change is simply there (the
+ * rule at the end).
+ */
 :root {
   --ease-travel: cubic-bezier(0.45, 0, 0.1, 1);
   --ease-arrive: cubic-bezier(0.3, 0.75, 0.1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 /* Arrives from just below, once: a new status sentence, the order's number, a
-   page, the list of a category just picked. Nothing is kept once it has
-   landed, so what is inside is laid out as if it had never moved. */
+   page, a list. Nothing is kept once it has landed. */
 .arrive {
-  animation: dan-arrive 0.22s var(--ease-arrive) backwards;
+  animation: dan-arrive 0.32s var(--ease-arrive) backwards;
+}
+
+/* Cards that arrive one after another: each sets --i, its place in the row. */
+.rise {
+  animation: dan-rise 0.5s var(--ease-arrive) backwards;
+  animation-delay: calc(min(var(--i, 0), 12) * 45ms);
 }
 
 /* The old words leave first, quickly, so two are never seen together. */
@@ -375,7 +395,14 @@ dialog.sheet::backdrop {
 @keyframes dan-arrive {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px);
+  }
+}
+
+@keyframes dan-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
   }
 }
 
@@ -383,7 +410,7 @@ dialog.sheet::backdrop {
 .step-fill {
   transform: scaleX(0);
   transform-origin: left;
-  transition: transform 0.32s var(--ease-travel);
+  transition: transform 0.45s var(--ease-travel);
 }
 
 .step-fill[data-on] {
@@ -393,86 +420,278 @@ dialog.sheet::backdrop {
 /* Anything pressed answers under the finger, and its colours fade, not flip. */
 .press {
   transition:
-    transform 0.12s var(--ease-arrive),
+    transform 0.16s var(--ease-arrive),
     background-color 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease,
+    box-shadow 0.2s ease,
     opacity 0.15s ease;
 }
 
 .press:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
+}
+
+/* A card that lifts towards the pointer, where there is one. */
+@media (hover: hover) {
+  .lift {
+    transition:
+      transform 0.25s var(--ease-arrive),
+      box-shadow 0.25s ease;
+  }
+
+  .lift:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-lift);
+  }
+
+  .lift:hover .lift-photo {
+    transform: scale(1.05);
+  }
+}
+
+.lift-photo {
+  transition: transform 0.6s var(--ease-arrive);
+}
+
+/* A figure that has just changed lands with a small bounce: a basket's count. */
+.pop {
+  animation: dan-pop 0.42s var(--ease-spring);
+}
+
+@keyframes dan-pop {
+  40% {
+    transform: scale(1.28);
+  }
 }
 
 /* The way to the checkout: up from the bottom edge when the order has
    something in it, back down when it is empty. Away, it is hidden outright. */
 .basket-bar {
-  transform: translateY(100%);
+  transform: translateY(140%);
   visibility: hidden;
   transition:
-    transform 0.2s var(--ease-travel),
-    visibility 0s linear 0.2s;
+    transform 0.25s var(--ease-travel),
+    visibility 0s linear 0.25s;
 }
 
 .basket-bar[data-open] {
   transform: none;
   visibility: visible;
   transition:
-    transform 0.28s var(--ease-arrive),
+    transform 0.45s var(--ease-spring),
     visibility 0s;
 }
 
 /* A bar fixed along the bottom (the basket, the checkout's total and send):
    the page's last words clear it, so nothing is left underneath. */
 :root:has([data-bottom-bar]) .site-footer {
-  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
 }
 
-/* The list under the sticky category tabs starts below them when it is
-   scrolled to. */
-nav.sticky + ul {
-  scroll-margin-top: 4.5rem;
+/* A section of the menu starts below the bars stuck to the top when it is scrolled to. */
+.menu-section {
+  scroll-margin-top: 8.75rem;
+}
+
+/* The menu's tabs: the one for the section in view has a pill that slides to it. */
+.tab-pill {
+  transition:
+    transform 0.35s var(--ease-travel),
+    width 0.35s var(--ease-travel);
+}
+
+/* A sheet over the page: from the bottom on a phone, in the middle on a wider screen; the page dims behind it. */
+dialog.sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - 2.5rem);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--dan-paper);
+  color: var(--dan-ink);
+  overflow: hidden;
+  box-shadow: var(--shadow-float);
+}
+
+dialog.sheet[open] {
+  animation: dan-sheet-up 0.42s var(--ease-arrive) backwards;
+}
+
+@media (width >= 40rem) {
+  dialog.sheet {
+    margin: auto;
+    width: min(34rem, calc(100% - 2rem));
+    border-radius: var(--radius-sheet);
+  }
+
+  dialog.sheet[open] {
+    animation: dan-sheet-in 0.32s var(--ease-arrive) backwards;
+  }
+}
+
+dialog.sheet::backdrop {
+  background: rgb(20 14 10 / 52%);
+  backdrop-filter: blur(3px);
+  animation: dan-dim 0.25s ease backwards;
+}
+
+@keyframes dan-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes dan-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
+@keyframes dan-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A plain dialog (a photo) arrives as the page dims behind it. */
+dialog:not(.sheet)[open] {
+  animation: dan-sheet-in 0.28s var(--ease-arrive) backwards;
+}
+
+dialog:not(.sheet)[open]::backdrop {
+  animation: dan-dim 0.2s ease backwards;
+}
+
+/* Waiting for something: a soft light passes over its shape. */
+.shimmer {
+  background: linear-gradient(100deg, var(--dan-paper-deep) 30%, var(--dan-paper-raised) 50%, var(--dan-paper-deep) 70%) 0 0 / 300% 100%;
+  animation: dan-shimmer 1.4s linear infinite;
+}
+
+@keyframes dan-shimmer {
+  to {
+    background-position: -150% 0;
+  }
+}
+
+/* Something live: a dot with a ring that leaves it, over and over. */
+.live-dot {
+  position: relative;
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: currentColor;
+}
+
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  animation: dan-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes dan-ping {
+  75%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+/* The shop's header: soft shapes that drift, behind the name. */
+.drift {
+  animation: dan-drift 9s ease-in-out infinite alternate;
+}
+
+@keyframes dan-drift {
+  to {
+    transform: translate(var(--dx, 10px), var(--dy, -14px)) rotate(var(--dr, 8deg));
+  }
+}
+
+/* A checkout step arrives from the side it is in: the next from the right, the one before from the left. */
+.step-forward {
+  animation: dan-from-right 0.4s var(--ease-arrive) backwards;
+}
+
+.step-back {
+  animation: dan-from-left 0.4s var(--ease-arrive) backwards;
+}
+
+@keyframes dan-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes dan-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
 }
 
 /* The order has gone through (DAN-66): the mark lands, its tick draws itself,
-   a ring leaves it once, and the words arrive beside it. */
+   rings leave it, and the words arrive under it. */
 .placed-mark {
   position: relative;
   display: grid;
   place-items: center;
-  width: 3.5rem;
-  height: 3.5rem;
+  width: 6.5rem;
+  height: 6.5rem;
   flex: none;
   border-radius: 9999px;
-  background: var(--dan-accent);
-  color: var(--dan-on-accent);
-  animation: dan-land 0.36s var(--ease-arrive) backwards;
+  background: var(--dan-on-accent);
+  color: var(--dan-accent);
+  animation: dan-land 0.5s var(--ease-spring) 0.05s backwards;
 }
 
+.placed-mark::before,
 .placed-mark::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  border: 2px solid var(--dan-accent);
+  border: 3px solid var(--dan-on-accent);
   opacity: 0;
-  animation: dan-ring 0.7s ease-out 0.18s;
+  animation: dan-ring 0.9s ease-out 0.25s;
+}
+
+.placed-mark::after {
+  animation-delay: 0.45s;
 }
 
 .placed-tick {
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: dan-draw 0.34s var(--ease-travel) 0.22s backwards;
+  animation: dan-draw 0.42s var(--ease-travel) 0.3s backwards;
 }
 
 .placed-words {
-  animation: dan-arrive 0.28s var(--ease-arrive) 0.16s backwards;
+  animation: dan-arrive 0.4s var(--ease-arrive) 0.35s backwards;
+}
+
+.placed-moment {
+  animation: dan-dim 0.3s ease backwards;
+}
+
+.placed-moment[data-leaving] {
+  opacity: 0;
+  transition: opacity 0.45s ease;
 }
 
 @keyframes dan-land {
   from {
     opacity: 0;
-    transform: scale(0.6);
+    transform: scale(0.4);
   }
 }
 
@@ -484,28 +703,74 @@ nav.sticky + ul {
 
 @keyframes dan-ring {
   from {
-    opacity: 0.7;
+    opacity: 0.8;
     transform: scale(1);
   }
   to {
     opacity: 0;
-    transform: scale(1.7);
+    transform: scale(2.1);
   }
 }
 
-/* A sheet over the page arrives as the page dims behind it. */
-dialog[open] {
-  animation: dan-arrive 0.22s var(--ease-arrive) backwards;
+/* Confetti for a moment that deserves it: each piece sets its own --x, --r, --d and --c. */
+.confetti {
+  position: absolute;
+  top: -1rem;
+  left: var(--x);
+  width: 0.55rem;
+  height: 0.9rem;
+  border-radius: 2px;
+  background: var(--c);
+  opacity: 0;
+  animation: dan-confetti var(--t, 2.4s) cubic-bezier(0.2, 0.6, 0.4, 1) var(--d, 0s) forwards;
 }
 
-dialog[open]::backdrop {
-  animation: dan-dim 0.2s ease backwards;
-}
-
-@keyframes dan-dim {
-  from {
+@keyframes dan-confetti {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0);
+  }
+  100% {
     opacity: 0;
+    transform: translate(var(--drift, 0), 105vh) rotate(var(--r, 540deg));
   }
+}
+
+/* Being prepared: steam that rises from the bowl, again and again. */
+.steam {
+  animation: dan-steam 2.4s ease-in-out infinite;
+  animation-delay: var(--d, 0s);
+  transform-origin: bottom center;
+}
+
+@keyframes dan-steam {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scaleY(0.8);
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scaleY(1.15);
+  }
+}
+
+/* Ready: the panel breathes, so it is seen from the corner of an eye. */
+.ready-glow {
+  animation: dan-glow 2.2s ease-in-out infinite;
+}
+
+@keyframes dan-glow {
+  50% {
+    box-shadow: 0 0 0 10px color-mix(in oklab, var(--dan-accent) 18%, transparent);
+  }
+}
+
+/* The estimate's ring counts down as a stroke that shortens. */
+.wait-ring {
+  transition: stroke-dashoffset 0.9s var(--ease-travel);
 }
 
 /* The website kit's label fade (its Roll, variant "fade"), which the kit keeps in a file this site does not carry. */
@@ -514,6 +779,76 @@ dialog[open]::backdrop {
     opacity: 0;
     filter: blur(2px);
     transform: translateY(3px);
+  }
+}
+
+/*
+ * Page transitions (DAN-100): React's <ViewTransition> around each page, with
+ * the navigation's direction as its type. Forward slides the new page in from
+ * the right, back from the left; the bar at the top stays where it is.
+ */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(.nav-forward) {
+  --slide-offset: -48px;
+  animation:
+    140ms ease-in both dan-vt-fade reverse,
+    360ms var(--ease-travel) both dan-vt-slide reverse;
+}
+
+::view-transition-new(.nav-forward) {
+  --slide-offset: 48px;
+  animation:
+    220ms ease-out 120ms both dan-vt-fade,
+    360ms var(--ease-travel) both dan-vt-slide;
+}
+
+::view-transition-old(.nav-back) {
+  --slide-offset: 48px;
+  animation:
+    140ms ease-in both dan-vt-fade reverse,
+    360ms var(--ease-travel) both dan-vt-slide reverse;
+}
+
+::view-transition-new(.nav-back) {
+  --slide-offset: -48px;
+  animation:
+    220ms ease-out 120ms both dan-vt-fade,
+    360ms var(--ease-travel) both dan-vt-slide;
+}
+
+::view-transition-group(site-bar) {
+  animation: none;
+  z-index: 100;
+}
+
+::view-transition-old(site-bar) {
+  display: none;
+}
+
+::view-transition-new(site-bar) {
+  animation: none;
+}
+
+@keyframes dan-vt-fade {
+  from {
+    filter: blur(2px);
+    opacity: 0;
+  }
+  to {
+    filter: blur(0);
+    opacity: 1;
+  }
+}
+
+@keyframes dan-vt-slide {
+  from {
+    translate: var(--slide-offset);
+  }
+  to {
+    translate: 0;
   }
 }
 
@@ -526,6 +861,13 @@ dialog[open]::backdrop {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
 }
 
 @media print {
@@ -535,10 +877,6 @@ dialog[open]::backdrop {
 
   body {
     background: white;
-  }
-
-  .ticket-print {
-    position: static;
   }
 
   .torn {

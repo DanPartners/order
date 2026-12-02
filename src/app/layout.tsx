@@ -1,15 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Bodoni_Moda, DM_Sans, IBM_Plex_Sans, Inter, Source_Serif_4 } from "next/font/google";
+import { Bodoni_Moda, Bricolage_Grotesque, Inter } from "next/font/google";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
-// The shop's typeface comes from its theme. Plex is the default; the others load when a shop uses them.
-const plexSans = IBM_Plex_Sans({ subsets: ["latin"], variable: "--font-plex-sans", display: "swap" });
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap", preload: false });
-const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap", preload: false });
-const sourceSerif = Source_Serif_4({ subsets: ["latin"], weight: ["400", "600"], variable: "--font-source", display: "swap", preload: false });
-const bodoni = Bodoni_Moda({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-bodoni", display: "swap", preload: false });
+// The site's own look (DAN-100): Bricolage Grotesque for what is read at a glance, Inter for reading.
+// Both are served from this site, so the Content Security Policy needs no font host.
+const bricolage = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-bricolage", display: "swap", axes: ["opsz"] });
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+// The word "Dan" in the footer is the brand's wordmark.
+const bodoni = Bodoni_Moda({ subsets: ["latin"], weight: ["500"], variable: "--font-bodoni", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   title: "Order for collection",
@@ -22,17 +22,14 @@ export const viewport: Viewport = {
   themeColor: "#F5EEDC",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Each request has its own nonce (see proxy.ts); the theme script needs it to run.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html
-      lang="en"
-      className={`${plexSans.variable} ${inter.variable} ${dmSans.variable} ${sourceSerif.variable} ${bodoni.variable} h-full antialiased`}
-      suppressHydrationWarning
-    >
+    <html lang="en" className={`${bricolage.variable} ${inter.variable} ${bodoni.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         {/* Paints the shop's last-seen theme before first paint. Accepts only hex colours and known typefaces. */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />

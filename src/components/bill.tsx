@@ -32,7 +32,7 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
   return (
     <section aria-labelledby="bill-title" className="space-y-stack" data-testid="bill">
       <div className="torn-wrap">
-        <div className="torn bg-slip px-4 pt-4 text-slip-ink">
+        <div className="torn rounded-t-[1.25rem] bg-slip px-5 pt-5 text-slip-ink">
           <p className="font-display text-xl leading-tight">{model.shopName}</p>
           <p className="text-sm opacity-70">{model.shopLines.join(" · ")}</p>
           <div className="mt-3 border-t-2 border-slip-ink pt-3">
@@ -75,7 +75,7 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
       </div>
 
       {model.payment ? (
-        <div className="border border-rule bg-paper-raised p-4" data-testid="bill-payment">
+        <div className="rounded-card bg-card p-4 shadow-card" data-testid="bill-payment">
           <h2 className="type-label text-ink-soft">{model.payment.title}</h2>
           <p className="mt-1">{model.payment.method}</p>
           <p className="flex items-baseline justify-between text-ink-soft">

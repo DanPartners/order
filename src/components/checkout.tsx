@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, deliveryQuote, knowsConstraints, placeOrder, quote as askQuote } from "@/lib/api";
+import { ApiError, deliveryQuote, isDemo, knowsConstraints, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
 import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -21,9 +21,10 @@ import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForEr
 import { backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
+import { BACK, FORWARD } from "./page-transition";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
-import { Button, Field, Hint, IconButton, Kicker, LinkButton, Notice } from "./ui";
+import { ArrowIcon, Button, Field, Hint, IconButton, Kicker, LinkButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /** The button is always on screen, so what is wrong may not be: bring the first of it into view. */
 function showProblem(form: HTMLElement | null) {
@@ -160,6 +161,13 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   const current = reachable(steps, named ? (inAddress ?? lastStep) : null, found);
   if (current.id !== lastStep) setLastStep(current.id);
   const shown = current.id;
+  // Which way the customer went, so the step arrives from that side (DAN-100): the next from the right, the one before from the left.
+  const [travel, setTravel] = useState<{ step: string | null; how: "arrive" | "step-forward" | "step-back" }>({ step: null, how: "arrive" });
+  if (travel.step !== shown) {
+    const ids = steps.map((step) => step.id);
+    setTravel({ step: shown, how: travel.step === null ? "arrive" : ids.indexOf(shown) < ids.indexOf(travel.step) ? "step-back" : "step-forward" });
+  }
+  const arrival = travel.how;
   // A refusal lands on the step that fixes it, worked out once, with the shop as it is after the refusal.
   if (refused && refused.at === null) setRefused({ code: refused.code, at: stepForError(refused.code, steps, unticked).id });
   const landOn = refused?.at ?? null;
@@ -185,12 +193,18 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
 
   if (order.length === 0) {
     return (
-      <div className="arrive space-y-stack">
-        <h1 className="type-page max-md:text-3xl">{t("yourOrder")}</h1>
+      <div className="arrive mx-auto max-w-read space-y-stack rounded-sheet bg-card px-6 py-10 text-center shadow-card">
+        <h1 className="type-page">{t("yourOrder")}</h1>
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {refused ? <Notice tone="alert">{t(errorKey(refused.code))}</Notice> : null}
         <p className="type-lede text-ink-soft">{t("basketEmpty")}</p>
-        <Link href={path("/")} prefetch={false} className="inline-flex min-h-control items-center font-display text-accent-ink underline">
+        <Link
+          href={path("/")}
+          prefetch={false}
+          transitionTypes={BACK}
+          className="press inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-accent px-6 font-display text-on-accent shadow-glow hover:bg-accent-deep"
+        >
+          <ArrowIcon back />
           {t("backToMenu")}
         </Link>
       </div>
@@ -267,7 +281,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
       writeLocal({ basket: [] });
       // The order page shows the moment it goes through, once, to whoever placed it.
       notePlaced(placed.token);
-      router.push(sitePath(`/order/${placed.token}`));
+      router.push(sitePath(`/order/${placed.token}`), { transitionTypes: FORWARD });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       // A dish sold out after the menu loaded: show the menu as it is now.
@@ -336,7 +350,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
       </Collapse>
       <div className="mt-3 flex items-baseline justify-between">
         <Kicker>{t("total")}</Kicker>
-        <span className="font-display text-3xl">
+        <span className="font-display text-3xl font-extrabold tracking-tight">
           {/* While the shop works it out again the last total stays, dimmed; one that could not be worked out is not shown. */}
           <Figure value={known ? formatPence(sum) : priceFailed ? "…" : null} live align="end" testId="checkout-total" />
         </span>
@@ -357,34 +371,36 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
   );
   return (
     // One step at a time, each the whole page (DAN-76). The gaps between a step's parts are each part's own, so a part that opens (the delivery address, an error) brings its gap with it.
-    <form ref={form} onSubmit={submit} className="pb-10" noValidate>
+    <form ref={form} onSubmit={submit} className="mx-auto max-w-read pb-10" noValidate>
       {/* The way back and where the customer is. These stay while the step under them changes. */}
       <div className="flex min-h-control items-center justify-between gap-4">
         {before ? (
-          <LinkButton className="inline-flex items-center text-sm" disabled={busy} onClick={() => backToStep(before.id, before.id === steps[0].id)} data-testid="checkout-back">
+          <LinkButton className="inline-flex items-center gap-1.5 text-sm no-underline" disabled={busy} onClick={() => backToStep(before.id, before.id === steps[0].id)} data-testid="checkout-back">
+            <ArrowIcon back />
             {t("back")}
           </LinkButton>
         ) : (
-          <Link href={path("/")} prefetch={false} className="inline-flex min-h-control items-center text-sm text-accent-ink underline">
+          <Link href={path("/")} prefetch={false} transitionTypes={BACK} className="press inline-flex min-h-control items-center gap-1.5 text-sm font-medium text-accent-ink">
+            <ArrowIcon back />
             {t("backToMenu")}
           </Link>
         )}
-        <p id="checkout-progress" className="type-label text-ink-soft" data-testid="checkout-progress">
+        <p id="checkout-progress" className="rounded-full bg-paper-deep/60 px-3 py-1 type-label text-ink-soft" data-testid="checkout-progress">
           {t("stepOf").replace("{n}", String(place.number)).replace("{count}", String(place.of))}
         </p>
       </div>
       {/* The same said as a line: a part for each step, filled as far as this one. */}
-      <ol className="flex gap-1" aria-hidden="true">
+      <ol className="mt-1 flex gap-1.5" aria-hidden="true">
         {steps.map((step, index) => (
-          <li key={index} className="relative h-[3px] flex-1 bg-rule">
-            <span className="step-fill absolute inset-0 bg-accent" data-on={index < place.number || undefined} />
+          <li key={index} className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-paper-deep">
+            <span className="step-fill absolute inset-0 rounded-full bg-accent" data-on={index < place.number || undefined} style={{ transitionDelay: `${index * 60}ms` }} />
           </li>
         ))}
       </ol>
 
-      {/* Keyed by the step, so each one arrives as a page of its own. */}
-      <section key={shown} className="arrive" data-testid="checkout-step" data-step={shown}>
-        <h1 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className="mt-stack border-b-[3px] border-ink pb-3 type-page leading-none outline-none max-md:text-3xl">
+      {/* Keyed by the step, so each one arrives as a page of its own, from the side it is on. */}
+      <section key={shown} className={arrival} data-testid="checkout-step" data-step={shown}>
+        <h1 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className="mt-6 type-page outline-none">
           {title}
         </h1>
         {/* What the shop said when it refused the order, on the step that fixes it. */}
@@ -398,49 +414,62 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
 
         {current.kind === "order" ? (
           <>
-            <ul className="mt-3" data-testid="checkout-lines">
+            <ul className="mt-4 space-y-2.5" data-testid="checkout-lines">
               {rows.map(({ key, item: line, leaving }) => {
                 const { item, qty, entry } = line;
                 // The shop's line, where it has priced the order: the add-ons on the dish are its to say.
                 const shops = leaving ? undefined : priced?.lines[order.indexOf(line)];
                 const onDish = shops?.addons ?? [];
+                const thumb = photoUrl(item.photo, "thumb");
                 return (
                   // Going, it is only its closing space: not a line of the order, and not to be used.
                   <li key={key} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
                     <Collapse open={!leaving}>
                       {leaving ? null : (
-                        <div className="border-b border-rule py-3">
-                          <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-baseline gap-x-3">
-                            <span className="font-display text-lg text-accent-ink tabular-nums">{item.number}</span>
-                            <span className="min-w-0">
-                              <span className="block">{primaryName(item.nameEn, item.nameZh, locale)}</span>
-                              <span className="block font-zh type-hint text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</span>
-                              {line.choices.length > 0 ? (
-                                <span className="block type-hint text-ink-soft" data-testid="line-choices">
-                                  {line.choices.map((choice) => primaryName(choice.nameEn, choice.nameZh, locale)).join(" · ")}
-                                </span>
-                              ) : null}
-                              {(shops ? onDish : line.addons).map((addon) => (
-                                <span key={addon.id} className="block type-hint text-ink-soft" data-testid="line-addon">
-                                  + {primaryName(addon.nameEn, addon.nameZh, locale)} {"amountPence" in addon ? signedPence(addon.amountPence) : amountLabel(addon)}
-                                </span>
-                              ))}
+                        <div className="flex gap-3 rounded-card bg-card p-3 shadow-card">
+                          {thumb ? (
+                            // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already, or the demo's own
+                            <img src={thumb} alt="" className="size-16 shrink-0 rounded-2xl object-cover" />
+                          ) : (
+                            <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-2xl bg-accent-tint font-display text-xl text-accent-ink tabular-nums">
+                              {item.number}
                             </span>
-                            <span className="text-right font-display">
-                              <Figure value={quoteKey ? (shops?.totalPence != null ? formatPence(shops.totalPence) : null) : formatPence(line.unitPence * qty)} align="end" testId="line-total" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-3">
+                              <span className="min-w-0">
+                                <span className="block font-display leading-snug">
+                                  <span className="mr-1.5 text-accent-ink tabular-nums">{item.number}</span>
+                                  {primaryName(item.nameEn, item.nameZh, locale)}
+                                </span>
+                                {secondaryName(item.nameEn, item.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</span> : null}
+                                {line.choices.length > 0 ? (
+                                  <span className="block type-hint text-ink-soft" data-testid="line-choices">
+                                    {line.choices.map((choice) => primaryName(choice.nameEn, choice.nameZh, locale)).join(" · ")}
+                                  </span>
+                                ) : null}
+                                {(shops ? onDish : line.addons).map((addon) => (
+                                  <span key={addon.id} className="block type-hint text-ink-soft" data-testid="line-addon">
+                                    + {primaryName(addon.nameEn, addon.nameZh, locale)} {"amountPence" in addon ? signedPence(addon.amountPence) : amountLabel(addon)}
+                                  </span>
+                                ))}
+                              </span>
+                              <span className="shrink-0 text-right font-display">
+                                <Figure value={quoteKey ? (shops?.totalPence != null ? formatPence(shops.totalPence) : null) : formatPence(line.unitPence * qty)} align="end" testId="line-total" />
+                              </span>
+                            </div>
+                            <span className="mt-2 flex items-center justify-end gap-1">
+                              <IconButton label={`${t("remove")}: ${item.number}`} className="size-9" onClick={() => writeLocal({ basket: add(basket, entry, -1) })}>
+                                <MinusIcon className="size-3.5" />
+                              </IconButton>
+                              <span className="w-7 text-center font-display">
+                                <Figure value={String(qty)} live />
+                              </span>
+                              <IconButton label={`${t("add")}: ${item.number}`} className="size-9" onClick={() => writeLocal({ basket: add(basket, entry) })}>
+                                <PlusIcon className="size-3.5" />
+                              </IconButton>
                             </span>
                           </div>
-                          <span className="mt-2 flex items-center justify-end gap-1">
-                            <IconButton label={`${t("remove")}: ${item.number}`} onClick={() => writeLocal({ basket: add(basket, entry, -1) })}>
-                              −
-                            </IconButton>
-                            <span className="w-7 text-center font-display">
-                              <Figure value={String(qty)} live />
-                            </span>
-                            <IconButton label={`${t("add")}: ${item.number}`} onClick={() => writeLocal({ basket: add(basket, entry) })}>
-                              +
-                            </IconButton>
-                          </span>
                         </div>
                       )}
                     </Collapse>
@@ -449,13 +478,13 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
               })}
             </ul>
             {billAddons.length > 0 ? (
-              <fieldset className="divide-y divide-rule border-b border-rule" data-testid="checkout-addons">
+              <fieldset className="mt-3 divide-y divide-rule rounded-card bg-card px-4 shadow-card" data-testid="checkout-addons">
                 <legend className="sr-only">{t("billAddOns")}</legend>
                 {billAddons.map((addon) => {
                   const applied = priced?.addons.find((entry) => entry.id === addon.id);
                   const ticked = addon.required || billIds.includes(addon.id);
                   return (
-                    <label key={addon.id} className={`flex min-h-12 items-center gap-3 py-2 ${addon.required ? "" : "cursor-pointer"}`}>
+                    <label key={addon.id} className={`flex min-h-14 items-center gap-3 py-2 ${addon.required ? "" : "cursor-pointer"}`}>
                       {/* A required add-on is a line of the bill, not a choice. */}
                       {addon.required ? null : (
                         <input
@@ -479,7 +508,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
                 })}
               </fieldset>
             ) : null}
-            {totals}
+            <div className="mt-3 rounded-card bg-card px-4 pt-1 pb-4 shadow-card">{totals}</div>
             <Collapse open={Boolean(priceFailed)}>
               {priceFailed ? (
                 <div className="space-y-2 pt-3" data-testid="price-failed">
@@ -511,7 +540,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         {current.kind === "way" ? (
           <>
             {offer.ways.length > 1 ? (
-              <fieldset className="mt-stack space-y-2">
+              <fieldset className="mt-5 space-y-2.5">
                 <legend className="sr-only">{t("howToGet")}</legend>
                 {offer.ways.map((option) => (
                   <Choice
@@ -520,6 +549,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
                     testId={`way-${option}`}
                     checked={way === option}
                     onChange={() => setWay(option)}
+                    icon={option === "delivery" ? "delivery" : "collect"}
                     title={t(option === "delivery" ? "wayDelivery" : "wayCollection")}
                     hint={
                       option !== "delivery"
@@ -536,7 +566,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
             {/* Opens its own height when delivery is picked, and closes when it is not; closed, nothing of it is there to reach. */}
             <Collapse open={way === "delivery"} inert={way !== "delivery"}>
               {way === "delivery" ? (
-                <div className="space-y-stack pt-6" data-testid="delivery-address">
+                <div className="mt-5 space-y-stack rounded-card bg-card p-4 shadow-card" data-testid="delivery-address">
                   <Field id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
                   <Field id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
                   {quoted ? (
@@ -574,12 +604,22 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
 
         {/* One page, one box and one tick for each group asked. */}
         {checking ? (
-          <div className="mt-stack border border-rule bg-paper-raised p-4" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
-            {names.length ? <p className="text-lg">{names.join(" · ")}</p> : isAllergens ? <p className="text-ink-soft">{t("allergenCheckNone")}</p> : null}
-            <label className={`flex min-h-control cursor-pointer items-start gap-3 ${names.length || isAllergens ? "mt-3" : ""}`}>
+          <div className="mt-5 rounded-card bg-card p-5 shadow-card" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
+            {names.length ? (
+              <ul className="flex flex-wrap gap-2">
+                {names.map((entry) => (
+                  <li key={entry} className="rounded-full bg-accent-tint px-3 py-1.5 font-medium text-accent-ink">
+                    {entry}
+                  </li>
+                ))}
+              </ul>
+            ) : isAllergens ? (
+              <p className="text-ink-soft">{t("allergenCheckNone")}</p>
+            ) : null}
+            <label className={`flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] border-rule p-3.5 transition-colors has-checked:border-accent has-checked:bg-accent-tint ${names.length || isAllergens ? "mt-4" : ""}`}>
               <input
                 type="checkbox"
-                className="mt-1 size-5 shrink-0"
+                className="mt-0.5 size-5 shrink-0"
                 checked={agreed}
                 onChange={(event) => setConfirmed((ids) => (event.target.checked ? [...ids.filter((id) => id !== checking.id), checking.id] : ids.filter((id) => id !== checking.id)))}
                 data-testid={isAllergens ? "allergen-confirm" : `constraint-confirm-${checking.id}`}
@@ -588,7 +628,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
             </label>
             <Collapse open={missing}>
               {missing ? (
-                <p className="pt-1 type-hint text-accent-ink" role="alert">
+                <p className="pt-2 type-hint font-medium text-accent-ink" role="alert">
                   {isAllergens ? t("needConfirm") : t("needConfirmGroup")}
                 </p>
               ) : null}
@@ -597,7 +637,7 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
         ) : null}
 
         {current.kind === "details" ? (
-          <div className="space-y-stack pt-stack">
+          <div className="mt-5 space-y-stack rounded-card bg-card p-5 shadow-card">
             <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
             <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
             <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
@@ -606,46 +646,85 @@ function Checkout({ shop, menu }: { shop: Shop; menu: Menu }) {
 
         {last ? (
           <>
-            <fieldset className="mt-stack space-y-2">
+            <fieldset className="mt-5 space-y-2.5">
               <legend className="sr-only">{t("payWith")}</legend>
               {payWays.includes("card") ? (
-                <PayOption value="card" current={payWith} onChange={setPayWith} title={t("payCard")} hint={t("payCardHint")} />
+                <PayOption value="card" current={payWith} onChange={setPayWith} icon="card" title={t("payCard")} hint={isDemo() ? t("demoCardNote") : t("payCardHint")} />
               ) : null}
               {payWays.includes("at_shop") ? (
                 <PayOption
                   value="at_shop"
                   current={payWith}
                   onChange={setPayWith}
+                  icon="collect"
                   title={way === "delivery" ? t("payCashOnDelivery") : way === "eat_in" ? t("payAtCounter") : t("payAtShop")}
                   hint={way === "delivery" ? t("payCashOnDeliveryHint") : way === "eat_in" ? t("payAtCounterHint") : t("payAtShopHint")}
                 />
               ) : null}
               {payWays.includes("bank_transfer") ? (
-                <PayOption value="bank_transfer" current={payWith} onChange={setPayWith} title={t("payBank")} hint={t("payBankHint")} />
+                <PayOption value="bank_transfer" current={payWith} onChange={setPayWith} icon="bank" title={t("payBank")} hint={t("payBankHint")} />
               ) : null}
             </fieldset>
-            <div className="mt-6 border-t border-rule">{totals}</div>
+            <div className="mt-4 rounded-card bg-card px-4 pt-1 pb-4 shadow-card">{totals}</div>
           </>
         ) : null}
       </section>
 
       {/* The total and the way on stay at the bottom of the screen, like an app's (DAN-66): "Continue" on each step, and on the last the button that sends the order (DAN-76). */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur" data-bottom-bar data-testid="checkout-bar">
-        <div className="mx-auto max-w-list px-4 py-3">
-          <div className="flex items-center gap-4">
-            <div className="shrink-0">
-              <p className="type-label leading-tight text-ink-soft">{t("stickyTotal")}</p>
-              <p className="font-display text-2xl leading-tight">
-                <Figure value={known ? formatPence(sum) : priceFailed ? "…" : null} testId="bar-total" />
-              </p>
-            </div>
-            <Button type="submit" variant="accent" className="min-h-14 min-w-0 flex-1" disabled={busy || held} data-testid={last ? "send-order" : "checkout-next"}>
-              <Roll variant="fade">{!last ? t("next") : busy ? t("sending") : payWith === "card" ? t("continueToPay") : t("send")}</Roll>
-            </Button>
+      <div className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]" data-bottom-bar data-testid="checkout-bar">
+        <div className="mx-auto flex max-w-read items-center gap-4 rounded-full bg-card/95 py-2 pr-2 pl-6 shadow-float backdrop-blur-xl">
+          <div className="shrink-0">
+            <p className="type-label leading-tight text-ink-soft">{t("stickyTotal")}</p>
+            <p className="font-display text-xl leading-tight font-extrabold">
+              <Figure value={known ? formatPence(sum) : priceFailed ? "…" : null} testId="bar-total" />
+            </p>
           </div>
+          <Button type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 text-lg" disabled={busy || held} data-testid={last ? "send-order" : "checkout-next"}>
+            <Roll variant="fade">{!last ? t("next") : busy ? t("sending") : payWith === "card" ? t("continueToPay") : t("send")}</Roll>
+            {busy ? null : <ArrowIcon className="size-5" />}
+          </Button>
         </div>
       </div>
     </form>
+  );
+}
+
+type ChoiceIcon = "card" | "collect" | "bank" | "delivery";
+
+/** A small drawing for each way to pay or to get the order. */
+function ChoiceGlyph({ icon }: { icon: ChoiceIcon }) {
+  const paths: Record<ChoiceIcon, React.ReactNode> = {
+    card: (
+      <>
+        <rect x="3" y="6" width="18" height="13" rx="2.5" />
+        <path d="M3 10.5h18M7 15h4" />
+      </>
+    ),
+    collect: (
+      <>
+        <path d="M5 9h14l-1.2 10.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3L5 9Z" />
+        <path d="M9 9V7a3 3 0 0 1 6 0v2" />
+      </>
+    ),
+    bank: (
+      <>
+        <path d="M4 10h16M12 4l8 4H4l8-4ZM6 10v7M10 10v7M14 10v7M18 10v7M4 20h16" />
+      </>
+    ),
+    delivery: (
+      <>
+        <path d="M3 7h11v9H3zM14 10h4l3 3v3h-7" />
+        <circle cx="7" cy="17.5" r="1.8" />
+        <circle cx="17" cy="17.5" r="1.8" />
+      </>
+    ),
+  };
+  return (
+    <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-tint text-accent-ink">
+      <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        {paths[icon]}
+      </svg>
+    </span>
   );
 }
 
@@ -653,34 +732,32 @@ function PayOption({
   value,
   current,
   onChange,
+  icon,
   title,
   hint,
 }: {
   value: PayWith;
   current: PayWith | null;
   onChange: (value: PayWith) => void;
+  icon: ChoiceIcon;
   title: string;
   hint: string;
 }) {
-  return (
-    <label className={`flex min-h-14 cursor-pointer items-start gap-3 border p-3 transition-colors duration-150 ${current === value ? "border-ink bg-paper-raised" : "border-rule"}`}>
-      <input type="radio" name="pay" className="mt-1 size-5 shrink-0" checked={current === value} onChange={() => onChange(value)} data-testid={`pay-${value}`} />
-      <span>
-        <span className="block type-sub">{title}</span>
-        <span className="type-hint text-ink-soft">{hint}</span>
-      </span>
-    </label>
-  );
+  return <Choice name="pay" testId={`pay-${value}`} checked={current === value} onChange={() => onChange(value)} icon={icon} title={title} hint={hint} />;
 }
 
-function Choice({ name, testId, checked, onChange, title, hint }: { name: string; testId: string; checked: boolean; onChange: () => void; title: string; hint: string }) {
+/** One of several, as a card: its drawing, its name and what it means, and a mark when it is the one chosen. */
+function Choice({ name, testId, checked, onChange, icon, title, hint }: { name: string; testId: string; checked: boolean; onChange: () => void; icon: ChoiceIcon; title: string; hint: string }) {
   return (
-    <label className={`flex min-h-14 cursor-pointer items-start gap-3 border p-3 transition-colors duration-150 ${checked ? "border-ink bg-paper-raised" : "border-rule"}`}>
-      <input type="radio" name={name} className="mt-1 size-5 shrink-0" checked={checked} onChange={onChange} data-testid={testId} />
-      <span>
+    <label
+      className={`press flex min-h-16 cursor-pointer items-center gap-3.5 rounded-card border-[1.5px] bg-card p-3.5 shadow-card ${checked ? "border-accent bg-accent-wash ring-4 ring-accent/12" : "border-transparent hover:border-rule"}`}
+    >
+      <ChoiceGlyph icon={icon} />
+      <span className="min-w-0 flex-1">
         <span className="block type-sub">{title}</span>
-        <span className="type-hint text-ink-soft">{hint}</span>
+        <span className="block type-hint text-ink-soft">{hint}</span>
       </span>
+      <input type="radio" name={name} className="size-5 shrink-0" checked={checked} onChange={onChange} data-testid={testId} />
     </label>
   );
 }

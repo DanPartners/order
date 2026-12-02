@@ -56,7 +56,7 @@ export type Route = { kind: "pass" } | { kind: "rewrite"; pathname: string } | {
  *
  * - `/` with `?table=` is the website's old demo QR code: it goes to `/demo`, query kept.
  * - `/` alone goes to the Dan website.
- * - `_next` and anything with a dot (a file) is never a shop.
+ * - `_next`, `_demo` (the demo shop's own pictures, DAN-100) and anything with a dot (a file) is never a shop.
  * - Any other first segment that is not a valid address name, or a rewrite into `_next`, is not found.
  */
 export function routeFor(
@@ -71,7 +71,7 @@ export function routeFor(
     return new URLSearchParams(search).has("table") ? { kind: "redirect", to: `/demo${search}` } : { kind: "redirect", to: HOME_ADDRESS };
   }
   const [, segment = "", ...rest] = pathname.split("/");
-  if (segment === "_next" || segment.includes(".")) return { kind: "pass" };
+  if (segment === "_next" || segment === "_demo" || segment.includes(".")) return { kind: "pass" };
   if (!SHOP_SEGMENT.test(segment)) return { kind: "rewrite", pathname: NOT_FOUND_PATH };
   const inside = `/${rest.join("/")}`;
   if (inside.split("/")[1] === "_next") return { kind: "rewrite", pathname: NOT_FOUND_PATH };
@@ -125,7 +125,7 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico|icon.svg).*)",
+      source: "/((?!_next/static|_next/image|_demo/|favicon.ico|icon.svg).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

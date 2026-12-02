@@ -1,42 +1,55 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { photoUrl } from "@/lib/api";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
+import { flyToBasket } from "@/lib/fly";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
-import type { Addon, MenuItem } from "@/lib/types";
+import type { Addon, Menu, MenuItem } from "@/lib/types";
 import { useConstraintGroups } from "@/lib/use-shop";
-import { Button, IconButton, Label } from "./ui";
+import { Roll } from "@/stageshow/kit/motion/Roll";
+import { Button, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /**
- * How a dish is taken: one of each "choose one" group, any of each "choose
- * any" group, and the shop's add-ons for a dish. A choice says what it adds
- * to the price and the allergens it brings, before it is chosen. A required
- * add-on is shown as included: the shop always applies it.
+ * An item, up close (DAN-100): its picture large, what it is and what it
+ * contains, and how it is taken. One of each "choose one" group, any of each
+ * "choose any" group, and the shop's extras for it; each choice says what it
+ * adds to the price and the allergens it brings, before it is chosen. A
+ * required extra is shown as included: the shop always applies it.
  *
- * The price shown is one of the dish with its choices. What the add-ons come
- * to, and the bill, are worked out by the shop at the checkout.
+ * It rises from the bottom on a phone and sits in the middle on a wider
+ * screen. The price on the button is the item with its choices, times how
+ * many; what extras come to, and the bill, are the shop's to work out at the
+ * checkout.
  */
 export function DishChooser({
   item,
+  menu,
   dishAddons,
+  canAdd = true,
   onAdd,
   onClose,
 }: {
   item: MenuItem;
-  /** The shop's add-ons for a dish, for online orders. */
+  menu?: Menu;
+  /** The shop's extras for this item, for online orders. */
   dishAddons: Addon[];
+  /** False for an item sold out, or a shop not taking orders now: it can be looked at, not added. */
+  canAdd?: boolean;
   onAdd: (choice: { options: string[]; addons: string[]; qty: number }) => void;
   onClose: () => void;
 }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   const dialog = useRef<HTMLDialogElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const [options, setOptions] = useState<string[]>(() => firstChoices(item));
   // The ones the shop ticks to begin with. A required one is not the customer's to tick.
   const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
   const [qty, setQty] = useState(1);
+  const [photoFailed, setPhotoFailed] = useState(false);
   const groups = item.options ?? [];
 
   useEffect(() => {
@@ -53,12 +66,14 @@ export function DishChooser({
   };
   const unit = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
   const name = primaryName(item.nameEn, item.nameZh, locale);
-  const row = "flex min-h-12 cursor-pointer items-center gap-3 py-2";
+  const photo = photoFailed ? null : photoUrl(item.photo, "large");
+  const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
+  const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border-[1.5px] border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
 
   return (
     <dialog
       ref={dialog}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100%-2rem))] overflow-y-auto border border-rule bg-paper p-0 text-ink backdrop:bg-black/60"
+      className="sheet"
       aria-label={`${item.number} ${name}`}
       onClose={onClose}
       onClick={(event) => {
@@ -68,110 +83,179 @@ export function DishChooser({
     >
       <form
         method="dialog"
-        className="space-y-stack p-4"
+        className="flex max-h-[calc(100dvh-2.5rem)] flex-col"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!canAdd) return dialog.current?.close();
           onAdd({ options, addons, qty });
+          flyToBasket(addButton.current);
           dialog.current?.close();
         }}
       >
-        <div>
-          <h2 className="type-section leading-tight">
-            <span className="text-accent-ink">{item.number}</span> {name}
-          </h2>
-          <p className="font-zh text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p>
-        </div>
-        {groups.map((group) => (
-          <fieldset key={group.id} data-testid={`group-${group.id}`}>
-            <legend className="type-sub">
-              {primaryName(group.nameEn, group.nameZh, locale)}
-              <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(group.nameEn, group.nameZh, locale)}</span>
-              <span className="ml-2 type-label text-ink-soft">{t(group.kind === "one" ? "chooseOne" : "chooseAny")}</span>
-            </legend>
-            <div className="mt-1 divide-y divide-rule border-y border-rule">
-              {group.choices.map((choice) => (
-                <label key={choice.id} className={row}>
-                  <input
-                    type={group.kind === "one" ? "radio" : "checkbox"}
-                    name={`${item.id}-${group.id}`}
-                    className="size-5 shrink-0"
-                    checked={options.includes(choice.id)}
-                    onChange={() => pick(group.id, choice.id, group.kind === "one")}
-                    data-testid={`choice-${choice.id}`}
-                  />
-                  <span className="min-w-0 flex-1">
-                    {primaryName(choice.nameEn, choice.nameZh, locale)}
-                    <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(choice.nameEn, choice.nameZh, locale)}</span>
-                    {/* Said before it is chosen: a choice can bring an allergen the dish does not have. */}
-                    {choice.allergens.length > 0 ? (
-                      <span className="block text-xs tracking-wide text-ink-soft uppercase" data-testid={`choice-allergens-${choice.id}`}>
-                        {t("allergens")}: {choice.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}
-                      </span>
-                    ) : null}
-                    {ownLabels(carried(choice), constraintGroups, locale).map((carriedGroup) => (
-                      <span key={carriedGroup.id} className="block text-xs tracking-wide text-accent-ink uppercase" data-testid={`choice-constraints-${choice.id}`}>
-                        {carriedGroup.name}: {carriedGroup.names.join(" · ")}
-                      </span>
-                    ))}
-                  </span>
-                  <span className="shrink-0 font-display">{plusPence(choice.pricePence)}</span>
-                </label>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="relative aspect-[16/10] overflow-hidden bg-accent-tint">
+            {photo ? (
+              // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already, or the demo's own
+              <img src={photo} alt={name} className="size-full object-cover" onError={() => setPhotoFailed(true)} />
+            ) : (
+              <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-7xl font-extrabold text-on-accent/40">
+                {item.number}
+              </span>
+            )}
+            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 shadow sm:hidden" />
+            <button
+              type="button"
+              aria-label={t("close")}
+              className="press absolute top-3 right-3 grid size-10 cursor-pointer place-items-center rounded-full bg-card/90 text-ink shadow-card backdrop-blur"
+              onClick={() => dialog.current?.close()}
+            >
+              <svg viewBox="0 0 16 16" className="size-4" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="space-y-5 px-5 pt-4 pb-5">
+            <div>
+              <p className="flex items-center gap-2">
+                <span className="rounded-full bg-accent-tint px-2.5 py-0.5 font-display text-sm text-accent-ink">{item.number}</span>
+                {item.soldOut ? <span className="rounded-full bg-paper-deep px-2.5 py-0.5 type-tag text-ink-soft">{t("soldOut")}</span> : null}
+              </p>
+              <h2 className="mt-2 font-display text-[1.75rem] leading-[1.05] font-extrabold tracking-[-0.02em]">{name}</h2>
+              {secondaryName(item.nameEn, item.nameZh, locale) ? <p className="mt-0.5 font-zh text-lg text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p> : null}
+              {item.descriptionEn ? <p className="mt-2 type-lede text-ink-soft">{item.descriptionEn}</p> : null}
+              {parts.length ? (
+                <p className="mt-2 type-hint text-ink-soft">
+                  {t("setIncludes")}: {parts.map((part) => primaryName(part.nameEn, part.nameZh, locale)).join(", ")}
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <p className="type-label text-ink-soft">{t("allergens")}</p>
+              {item.allergens.length ? (
+                <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                  {item.allergens.map((allergen) => (
+                    <li key={allergen} className="rounded-full border border-rule bg-card px-2.5 py-1 text-sm">
+                      {t(ALLERGEN_KEY[allergen])}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 type-hint text-ink-soft">{t("noAllergens")}</p>
+              )}
+              {ownLabels(carried(item), constraintGroups, locale).map((group) => (
+                <p key={group.id} className="mt-2 text-xs tracking-wide text-accent-ink uppercase">
+                  {group.name}: {group.names.join(" · ")}
+                </p>
               ))}
             </div>
-          </fieldset>
-        ))}
-        {dishAddons.length > 0 ? (
-          <fieldset data-testid="chooser-addons">
-            <legend className="type-sub">{t("addOns")}</legend>
-            <div className="mt-1 divide-y divide-rule border-y border-rule">
-              {dishAddons.map((addon) => (
-                <label key={addon.id} className={`${row} ${addon.required ? "cursor-default" : ""}`}>
-                  <input
-                    type="checkbox"
-                    className="size-5 shrink-0"
-                    checked={addon.required || addons.includes(addon.id)}
-                    disabled={addon.required}
-                    onChange={() => setAddons(addons.includes(addon.id) ? addons.filter((id) => id !== addon.id) : [...addons, addon.id])}
-                    data-testid={`addon-${addon.id}`}
-                  />
-                  <span className="min-w-0 flex-1">
-                    {primaryName(addon.nameEn, addon.nameZh, locale)}
-                    <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span>
-                    {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
+
+            {groups.map((group) => (
+              <fieldset key={group.id} data-testid={`group-${group.id}`} disabled={!canAdd}>
+                <legend className="flex w-full items-baseline justify-between gap-2">
+                  <span className="type-sub">
+                    {primaryName(group.nameEn, group.nameZh, locale)}
+                    {secondaryName(group.nameEn, group.nameZh, locale) ? <span className="ml-2 font-zh text-sm font-normal text-ink-soft">{secondaryName(group.nameEn, group.nameZh, locale)}</span> : null}
                   </span>
-                  <span className="shrink-0 font-display">{amountLabel(addon)}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : null}
-        <div className="flex items-center justify-between gap-3">
-          <Label>{t("howMany")}</Label>
-          <span className="flex items-center gap-1">
-            <IconButton label={t("remove")} className="font-display text-lg" onClick={() => setQty(Math.max(1, qty - 1))}>
-              −
-            </IconButton>
-            <span className="w-8 text-center font-display text-xl" aria-live="polite" data-testid="chooser-qty">
-              {qty}
-            </span>
-            <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="font-display text-lg" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
-              +
-            </IconButton>
-          </span>
+                  <span className="rounded-full bg-paper-deep/70 px-2 py-0.5 type-label text-ink-soft">{t(group.kind === "one" ? "chooseOne" : "chooseAny")}</span>
+                </legend>
+                <div className={`mt-2 grid gap-2 ${group.choices.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+                  {group.choices.map((option) => (
+                    <label key={option.id} className={choice}>
+                      <input
+                        type={group.kind === "one" ? "radio" : "checkbox"}
+                        name={`${item.id}-${group.id}`}
+                        className="size-5 shrink-0"
+                        checked={options.includes(option.id)}
+                        onChange={() => pick(group.id, option.id, group.kind === "one")}
+                        data-testid={`choice-${option.id}`}
+                      />
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="block font-medium">{primaryName(option.nameEn, option.nameZh, locale)}</span>
+                        {secondaryName(option.nameEn, option.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(option.nameEn, option.nameZh, locale)}</span> : null}
+                        {/* Said before it is chosen: a choice can bring an allergen the item does not have. */}
+                        {option.allergens.length > 0 ? (
+                          <span className="mt-0.5 block text-xs tracking-wide text-ink-soft uppercase" data-testid={`choice-allergens-${option.id}`}>
+                            {t("allergens")}: {option.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}
+                          </span>
+                        ) : null}
+                        {ownLabels(carried(option), constraintGroups, locale).map((carriedGroup) => (
+                          <span key={carriedGroup.id} className="mt-0.5 block text-xs tracking-wide text-accent-ink uppercase" data-testid={`choice-constraints-${option.id}`}>
+                            {carriedGroup.name}: {carriedGroup.names.join(" · ")}
+                          </span>
+                        ))}
+                        {/* What it adds, under its name, so two side by side never squeeze it. */}
+                        {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-sm text-accent-ink">{plusPence(option.pricePence)}</span> : null}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+
+            {dishAddons.length > 0 ? (
+              <fieldset data-testid="chooser-addons" disabled={!canAdd}>
+                <legend className="type-sub">{t("addOns")}</legend>
+                <div className="mt-2 grid gap-2">
+                  {dishAddons.map((addon) => (
+                    <label key={addon.id} className={choice}>
+                      <input
+                        type="checkbox"
+                        className="size-5 shrink-0"
+                        checked={addon.required || addons.includes(addon.id)}
+                        disabled={addon.required}
+                        onChange={() => setAddons(addons.includes(addon.id) ? addons.filter((id) => id !== addon.id) : [...addons, addon.id])}
+                        data-testid={`addon-${addon.id}`}
+                      />
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="block font-medium">{primaryName(addon.nameEn, addon.nameZh, locale)}</span>
+                        {secondaryName(addon.nameEn, addon.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span> : null}
+                        {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
+                      </span>
+                      <span className="shrink-0 font-display text-sm text-ink-soft">{amountLabel(addon)}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+          </div>
         </div>
-        <p className="flex items-baseline justify-between">
-          <span className="text-ink-soft">{t("each")}</span>
-          <span className="font-display text-2xl" data-testid="chooser-price">
-            {formatPence(unit)}
-          </span>
-        </p>
-        <div className="flex gap-2">
-          <Button type="button" variant="ghost" className="flex-1" onClick={() => dialog.current?.close()}>
-            {t("cancelChoice")}
-          </Button>
-          <Button type="submit" variant="accent" className="flex-1" data-testid="chooser-add">
-            {t("addToOrder")}
-          </Button>
+
+        <div className="border-t border-rule bg-paper/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
+          {canAdd ? (
+            <>
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1 rounded-full bg-card p-1 shadow-card">
+                  <IconButton label={t("remove")} className="size-10 border-0 bg-paper-deep/60" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
+                    <MinusIcon />
+                  </IconButton>
+                  <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
+                    {qty}
+                  </span>
+                  <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="size-10 border-0 bg-paper-deep/60" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
+                    <PlusIcon />
+                  </IconButton>
+                </span>
+                <Button ref={addButton} type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
+                  <span>{t("addToOrder")}</span>
+                  <span className="tabular-nums">
+                    <Roll>{formatPence(unit * qty)}</Roll>
+                  </span>
+                </Button>
+              </div>
+              <p className="mt-2 text-center type-hint text-ink-soft">
+                <span data-testid="chooser-price">{formatPence(unit)}</span> {t("each")}
+              </p>
+            </>
+          ) : (
+            <div className="flex items-center gap-3">
+              <Notice className="flex-1">{item.soldOut ? t("soldOut") : t("orderingClosed")}</Notice>
+              <Button type="button" variant="line" onClick={() => dialog.current?.close()}>
+                {t("close")}
+              </Button>
+            </div>
+          )}
         </div>
       </form>
     </dialog>

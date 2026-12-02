@@ -6,6 +6,8 @@ One copy of this site serves every shop. Every shop can always be ordered from a
 
 This repository is open source (MIT). It holds no secrets and needs none.
 
+It has its own look (RK, 2 Dec 2026, DAN-100): warm paper, white cards, the shop's colour leading, and things that move as they change, with page transitions. The demo shop, **Takoyaki Party**, is built in at `order.dan.partners/demo`: see [The demo shop](#the-demo-shop).
+
 ## Run
 
 ```bash
@@ -32,6 +34,14 @@ npm run lint
 npm run build
 ```
 
+**The demo shop, without a cloud.** Takoyaki Party answers from the browser, so nothing else needs to run:
+
+```bash
+NEXT_PUBLIC_DAN_SHOP=demo npm run dev
+```
+
+Then open [http://localhost:3001](http://localhost:3001).
+
 ## Deploy
 
 **On Vercel (how shops run it, DAN-45).** One Vercel project for every shop, with `NEXT_PUBLIC_DAN_CLOUD_URL=https://cloud.dan.partners` and nothing else needed. Its domains are `order.dan.partners` (the shared ordering address), `*.dan.partners` (every shop's address) and each shop's own domain. Ryan creates the project, and the DNS and domains are in the cloud's DEPLOY.md, step 7. Nothing is set per shop.
@@ -51,9 +61,9 @@ On the shared host, `/` with a `table` in the link (the website's old demo QR co
 
 | Screen | What it does |
 | --- | --- |
-| Menu | Categories, dishes in English and Chinese, prices, allergens on every dish, set meal contents. Sold-out dishes are shown but cannot be added. A dish with options (a size, extras) says so and asks how it is taken before it is added: see [Options and add-ons](#options-and-add-ons). A dish with a photo shows it beside the price; tapped, it opens large. Photos come from the Dan cloud, under the shop (`/shops/<shop>/images/...`, DAN-45); none is shown if it cannot load. A bar at the foot shows the basket. |
+| Menu | The shop at the top on its own colour: its name, whether it is open, what to expect. Then every category on one page, with tabs that stay at the top, light the section in view and bring a section into view when tapped. Items in English and Chinese, prices ("from" where a choice costs more), allergens on every item, set meal contents. A category where any item has a photo shows cards with pictures; one with none shows rows that say more. Sold-out items are shown but cannot be added. Tapping an item opens it in a sheet (from the bottom on a phone): its picture large, its allergens, its choices as cards, how many, and Add with the price. An item with options or extras asks before it is added; one without has its own **+**, then a plus and minus: see [Options and add-ons](#options-and-add-ons). Photos come from the Dan cloud, under the shop (`/shops/<shop>/images/...`, DAN-45); none is shown if it cannot load. On a phone a bar floats at the foot with the count and total; on a wide screen the order sits beside the menu, each line with its own plus and minus. |
 | Checkout | One section at a time, each the whole page (DAN-76): see [The checkout, step by step](#the-checkout-step-by-step). First the basket, editable: each line with what was chosen for it, the shop's add-ons for the bill, and the total. Then how to get it, where there is a choice or an address to give. Then every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). A shop that has switched the allergen check off (`words.allergenCheck`) gets no such step and no box. Allergens are one of the shop's **groups of constraints** (DAN-69); a shop can have its own beside it (Legal with 18+, say), and each group that applies to the order gets its own page, with what in the order it is about and the shop's own sentence to tick: see [Constraints](#constraints). Then name, phone, a note. Last, pay by card or at the shop, the total, and the button that sends the order. |
-| Order | The private link. The order number, the stage (received, being cooked, ready to collect, collected; at a shop on the second column preset, DAN-90: received, with the shop, ready to collect, collected, and "The shop has your order."), the dishes with what was chosen, the add-ons on the bill, the total, and how it is paid. For a card order, Stripe's card form until it is paid. Updates arrive live. When the order turns ready while the page is open (DAN-89): **Ready** in large type at the top with the number to show at the counter (**On its way**, for eat in), the tab's title says it (`Ready · #12`), and the phone buzzes where it can. No text, email or notification. |
+| Order | The private link. For a card order, first a page to pay: the amount large, and Stripe's card form until it is paid. Then the order number, the stage (received, being cooked, ready to collect, collected; at a shop on the second column preset, DAN-90: received, with the shop, ready to collect, collected, and "The shop has your order."), with a picture of what is happening, the bill with what was chosen and the add-ons, the total, and how it is paid. Updates arrive live. Where the order carries an estimate (only the demo's do, DAN-58), a ring counts the minutes down with the time it should be ready by. The moment it goes through, the shop's colour fills the screen: "Payment confirmed" or "Order sent". When the order turns ready while the page is open (DAN-89): **Ready** in large type at the top with the number to show at the counter (**On its way**, for eat in), confetti, the tab's title says it (`Ready · #12`), and the phone buzzes where it can. No text, email or notification. |
 | Your order | Above the menu, while this phone has an order on its way at this shop (DAN-89): its number and stage, live, linking back to its page. Kept in the browser (`dan.latest`, per shop) from the checkout or any visit to an order's page, and forgotten once the order is collected, cancelled, rejected or expired. |
 
 English or Traditional Chinese, switched in the header and remembered on the phone.
@@ -147,26 +157,42 @@ Card payment shows only when the shop has set up its own Stripe keys on its serv
 
 ## The shop's colour and logo
 
-The pages are in Dan's look, with the shop's one colour as the accent and its logo beside its name (RK, 1 Dec 2026, DAN-92). The owner sets both in the dashboard, under Settings, Shop. The cloud gives them as `shop { brand { colour logo } }`; [`src/lib/brand.ts`](src/lib/brand.ts) turns the colour into a theme of Dan's ivory paper and near-black ink, in IBM Plex Sans, and takes only a six-digit hex colour and a logo path the cloud wrote. Every component paints with the same colour roles as the dashboard (`bg-paper`, `text-ink`, `text-accent-ink`, `bg-accent`, …), and [`src/lib/theme.ts`](src/lib/theme.ts) is the dashboard's file, unchanged, so text stays readable whatever colour the owner picks. The logo is a dish photo's kind of picture, served by the cloud, shown on a white square. Stripe's card form gets the same colours. The last look is remembered on the phone, for each shop on its own, and painted before the page loads. A cloud from before gives no `brand`: the shop's theme is used, as before.
+The pages are in the ordering site's own look (RK, 2 Dec 2026, DAN-100), led by the shop's one colour, with its logo beside its name (RK, 1 Dec 2026, DAN-92). The owner sets both in the dashboard, under Settings, Shop. The cloud gives them as `shop { brand { colour logo } }`; [`src/lib/brand.ts`](src/lib/brand.ts) turns the colour into a theme of the site's warm paper (`#f8f4ee`) and warm near-black ink (`#1f1a16`), with Dan's vermilion when there is no colour, and takes only a six-digit hex colour and a logo path the cloud wrote. Type is Bricolage Grotesque for what is read at a glance and Inter for reading, both served from this site; cards are white, round and lifted. A shop with no logo shows the first letter of its name on its colour. Every component paints with the same colour roles as the dashboard (`bg-paper`, `text-ink`, `text-accent-ink`, `bg-accent`, …), and [`src/lib/theme.ts`](src/lib/theme.ts) is the dashboard's file, unchanged, so text stays readable whatever colour the owner picks. The logo is a dish photo's kind of picture, served by the cloud, shown on a white square. Stripe's card form gets the same colours. The last look is remembered on the phone, for each shop on its own, and painted before the page loads. A cloud from before gives no `brand`: the shop's theme is used, as before.
 
 Chinese text uses the phone's own Chinese fonts. The site ships none, which keeps it light on mobile data.
 
 ## Security
 
 - **No secrets.** The only key in the browser is Stripe's publishable key, which is meant to be public.
+- **Stripe.js loads only to pay by card.** The card form is loaded when a card order is to be paid, and Stripe's script with it; an order paid another way, and the demo shop, never load it.
+- **The demo shop sends nothing.** At the address name `demo` the site answers from the browser: no request to the cloud or to Stripe, and its card step has no card fields.
 - **Strict Content Security Policy** with a fresh nonce on every request ([`src/proxy.ts`](src/proxy.ts)): only this site's scripts and Stripe's can run; connections go only to this site, the Dan cloud (its address and live channel, whichever shop is in the path) and Stripe; only Stripe may be framed; nobody may frame this site.
 - **No referrer** is ever sent, so an order's private link cannot leak to another site. Order pages are kept out of search engines.
 - **No cookies, no tracking, no analytics.** The phone keeps only the language and the basket, the table, the last theme and the link of its latest order still on its way, each kept for its own shop, because every shop on the shared host shares one browser address. One shop never sees another's basket.
 - The shop's API does the rest: it refuses any site but the shop's own (its dan.partners address and its own domains), limits orders per address and phone, and never shows one customer another's order. See the server's README.
 
+## The demo shop
+
+**Takoyaki Party** (章魚燒派對), built into this site (RK, 2 Dec 2026, DAN-100): [`src/lib/demo/`](src/lib/demo). At the address name `demo` (`order.dan.partners/demo`, or `NEXT_PUBLIC_DAN_SHOP=demo` locally) `src/lib/api.ts` answers from it instead of the cloud: the shop, its menu, quotes, placing an order, the order and its live updates (`src/lib/follow.ts`). Ryan plans to move it to the cloud later; its data is in the shapes the cloud answers with.
+
+- **The menu** (`takoyaki.ts`): nine flavours from a takoyaki menu Ryan shared, each 6 or 8 pieces (8 always £1.50 more), its HK$ prices taken at a quarter in pounds. The English names are translations; the allergens are a demo's, not a kitchen's.
+- **A demo order moves on by itself** (`backend.ts`), worked out from when it reached the shop, so a reload or another tab sees the same stage: paid (the card step is pretend: no card fields, nothing charged), received for a few seconds, being prepared with an estimate of 8 minutes, then ready, which it stays. Demo time runs 12 times faster, so the 8 minutes pass in 40 seconds; the order page can **Skip ahead**, and the strip at the top can **Start again**.
+- **The estimate is the demo's alone.** It is an optional `wait` on the order (`readyBy`, `ahead`); the site does not ask a real shop for it, and shows none, until the cloud can work one out (DAN-58).
+- **Pictures** are served from `public/_demo/` (`_demo` can never be a shop's name, so the shared host's proxy lets it through). The item photos, to be made with ElevenLabs, are not there yet: an item without one simply has none.
+- The website's old demo QR code (`order.dan.partners/?table=5`) opens it for collection. Golden Dragon stays the dashboard's demo.
+
 ## Motion
 
-Nothing pops (DAN-57, after the website's demo). What changes on the page changes on itself, and with reduced motion every change is simply there.
+Things move as they change (DAN-57, made bolder for the site's own look, DAN-100), and with reduced motion every change is simply there.
+
+- **Pages.** Each page slides in the direction of travel, forward from the right and back from the left, while the bar at the top stays put: React's `<ViewTransition>` with the navigation's type ([`src/components/page-transition.tsx`](src/components/page-transition.tsx), `nav-forward` and `nav-back` on links and pushes). The browser's own back button changes the page without sliding. In a browser without view transitions the page simply changes.
+- **Menu.** The shop's header arrives in steps over shapes that drift; cards rise one after another and lift towards a pointer; the tabs' pill slides to the section in view. An item added flies to the basket as a drop of the shop's colour ([`src/lib/fly.ts`](src/lib/fly.ts)), and the basket bumps as it lands. The item sheet rises from the bottom on a phone.
 
 - **Order page.** The order's number arrives once, the status sentence leaves before the new one arrives (`src/components/swap.tsx`), and each step's line fills when it is reached.
-- **Basket.** The bar to the checkout slides up when the first thing is added and down when the last is taken out; it keeps what it last said on the way out and cannot be reached while away. Its count and total roll. "Add" and the count's buttons take each other's place in a column that never changes width, so adding a dish never re-wraps its name or moves the rows under it.
-- **Checkout.** Each step arrives as a page does, and the line that says how far the customer is fills to it. Quantities, line totals and the total roll. A line taken out closes its space (`src/lib/use-leaving.ts` keeps it a moment, for show only). The delivery address, the delivery fee and every notice and error open their own height. Where the shop works the bill out, the last figure stays, dimmed, until the new one rolls in (`src/components/rolling.tsx`). The button's words change on the button.
-- **Curves** are in `src/app/globals.css`: `--ease-travel` for moving and resizing, `--ease-arrive` for arriving from nowhere (the quicker touch curve, as this site is used by hand).
+- **Basket.** The bar to the checkout springs up when the first thing is added and drops when the last is taken out; it keeps what it last said on the way out and cannot be reached while away. Its count pops and its total rolls. An item's **+** and its plus and minus take each other's place in a column that never changes width, so adding an item never re-wraps its name or moves the rows under it.
+- **Checkout.** Each step arrives from the side it is on (the next from the right, the one before from the left), and the line that says how far the customer is fills to it. Quantities, line totals and the total roll. A line taken out closes its space (`src/lib/use-leaving.ts` keeps it a moment, for show only). The delivery address, the delivery fee and every notice and error open their own height. Where the shop works the bill out, the last figure stays, dimmed, until the new one rolls in (`src/components/rolling.tsx`). The button's words change on the button.
+- **The order page.** The moment an order goes through fills the screen with the shop's colour, a tick that draws itself, rings and confetti; the estimate's ring empties as the minutes pass; Ready breathes, with confetti when it turns ready while the page is open.
+- **Curves** are in `src/app/globals.css`: `--ease-travel` for moving and resizing, `--ease-arrive` for arriving from nowhere (the quicker touch curve, as this site is used by hand), and `--ease-spring` for things that land.
 
 `Roll` and `Collapse` are parts of the [StageShow](https://benji.org/stageshow) kit, vendored unchanged in `src/stageshow/kit` (MIT, see `src/stageshow/LICENSE`; ESLint skips that folder).
 
@@ -181,6 +207,12 @@ DAN_E2E_FAKE_STRIPE_URL=http://127.0.0.1:12111 DAN_E2E_WEBHOOK_SECRET='…' npx 
 ```
 
 Without those variables the tests are skipped.
+
+`e2e/demo.spec.ts` needs no shop server: it orders from the demo shop, pays with the demo card, follows the order to Ready, and checks nothing leaves the site. Serve the demo (`NEXT_PUBLIC_DAN_SHOP=demo npm run dev`), then:
+
+```bash
+DAN_E2E_DEMO_URL=http://localhost:3001 npx playwright test demo.spec.ts
+```
 
 ## Not built yet
 

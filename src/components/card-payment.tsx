@@ -70,11 +70,11 @@ export function CardPayment({
   }
 
   return (
-    <section className="space-y-stack border border-rule bg-paper-raised p-4" data-testid="card-payment">
+    <section className="space-y-stack" data-testid="card-payment">
       <div ref={mountRef} />
       {!ready ? <Hint>{t("paymentLoading")}</Hint> : null}
       {failed ? <Notice tone="alert">{failed}</Notice> : null}
-      <Button variant="accent" className="w-full" disabled={!ready || paying} onClick={() => void pay()} data-testid="pay-button">
+      <Button variant="accent" className="min-h-14 w-full text-lg" disabled={!ready || paying} onClick={() => void pay()} data-testid="pay-button">
         {paying ? t("paying") : t("payNow")}
       </Button>
     </section>
