@@ -267,6 +267,7 @@ const en = {
   walletDone: "Done",
   walletDemoNote: "Demo: no card is charged.",
   stationsLabel: "Where your order is",
+  orPayByCard: "or pay by card",
 } as const;
 
 export type CopyKey = keyof typeof en;
@@ -531,6 +532,7 @@ const zhHant: { [K in CopyKey]: string } = {
   walletDone: "完成",
   walletDemoNote: "示範：不會扣款。",
   stationsLabel: "訂單進度",
+  orPayByCard: "或以卡付款",
 };
 
 export const ALLERGEN_KEY: Record<Allergen, CopyKey> = {

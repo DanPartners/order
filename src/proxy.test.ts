@@ -96,7 +96,11 @@ describe("the shared ordering host", () => {
   it("still allows the cloud and its live channel when the shop is in the path", () => {
     const visited = visitedAddress(new Headers({ host: shared }), "https:");
     expect(apiOrigins("https://cloud.dan.partners", visited)).toEqual(["https://cloud.dan.partners", "wss://cloud.dan.partners"]);
-    const policy = proxy(new NextRequest(`https://${shared}/goldendragon`, { headers: { host: shared } })).headers.get("content-security-policy") ?? "";
+    const response = proxy(new NextRequest(`https://${shared}/goldendragon`, { headers: { host: shared } }));
+    const policy = response.headers.get("content-security-policy") ?? "";
     expect(policy).toContain("https://api.stripe.com");
+    // Stripe's wallet buttons and frames on its other origins (DAN-101), and the phone's wallet sheet from them.
+    expect(policy).toMatch(/frame-src https:\/\/js\.stripe\.com https:\/\/\*\.js\.stripe\.com https:\/\/hooks\.stripe\.com/);
+    expect(response.headers.get("permissions-policy")).toContain('payment=(self "https://js.stripe.com" "https://*.js.stripe.com")');
   });
 });

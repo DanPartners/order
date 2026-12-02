@@ -3,6 +3,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isDemo } from "@/lib/api";
+import { sitePath } from "@/lib/site";
 import { demoBackend } from "@/lib/demo/runtime";
 import { formatPence, primaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -29,7 +30,15 @@ export function PayStep({ shop, order, token, onPaid }: { shop: Shop; order: Pub
   if (shop.stripePublishableKey && order.clientSecret) {
     return (
       <Suspense fallback={<Hint className="text-center">{t("paymentLoading")}</Hint>}>
-        <CardPayment publishableKey={shop.stripePublishableKey} stripeAccount={shop.stripeAccount} clientSecret={order.clientSecret} theme={shop.theme} onPaid={() => onPaid?.()} />
+        <CardPayment
+          publishableKey={shop.stripePublishableKey}
+          stripeAccount={shop.stripeAccount}
+          clientSecret={order.clientSecret}
+          theme={shop.theme}
+          // A payment that has to leave the page comes back to the order's own page, not to the bill.
+          returnUrl={new URL(sitePath(`/order/${token}`), window.location.origin).href}
+          onPaid={() => onPaid?.()}
+        />
       </Suspense>
     );
   }

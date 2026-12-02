@@ -163,6 +163,8 @@ Each way of ordering has its own payments (DAN-63): a table may pay afterwards w
 
 ## Card payments
 
+**Apple Pay and Google Pay** (RK, 2 Dec 2026, DAN-101). Above the card form, Stripe's Express Checkout shows the phone's own wallet where it has one; a tap opens the phone's payment sheet, and a payment there confirms the order as a card does. Only Apple Pay and Google Pay are offered (no Link, PayPal, Amazon Pay or Klarna), and the card form shows no wallet tabs of its own. Stripe shows the wallets only on domains registered for the shop's own Stripe account, which the cloud does (DAN-102, not built yet); until then, and on a phone without a wallet, the card form is all there is, with nothing in its place.
+
 Card payment shows only when the shop has set up its own Stripe keys on its server. The server creates each payment for its own price and hands the page a one-time `clientSecret`. Stripe's card form ([`@stripe/stripe-js`](https://github.com/stripe/stripe-js), loaded from `js.stripe.com` only when a card is to be paid) takes the card details, on the paper bill or, for an order left unpaid, on its own page, so they go to Stripe and never to this site or the shop. Once Stripe confirms, the order joins the counter's board and the page shows its number. A card order not paid within 30 minutes expires and nothing is charged.
 
 ## The shop's colour and logo
@@ -176,7 +178,7 @@ Chinese text uses the phone's own Chinese fonts. The site ships none, which keep
 - **No secrets.** The only key in the browser is Stripe's publishable key, which is meant to be public.
 - **Stripe.js loads only to pay by card.** The card form is loaded when a card order is to be paid, and Stripe's script with it; an order paid another way, and the demo shop, never load it.
 - **The demo shop sends nothing.** At the address name `demo` the site answers from the browser: no request to the cloud or to Stripe, and its card step has no card fields.
-- **Strict Content Security Policy** with a fresh nonce on every request ([`src/proxy.ts`](src/proxy.ts)): only this site's scripts and Stripe's can run; connections go only to this site, the Dan cloud (its address and live channel, whichever shop is in the path) and Stripe; only Stripe may be framed; nobody may frame this site.
+- **Strict Content Security Policy** with a fresh nonce on every request ([`src/proxy.ts`](src/proxy.ts)): only this site's scripts and Stripe's can run; connections go only to this site, the Dan cloud (its address and live channel, whichever shop is in the path) and Stripe; only Stripe may be framed (`js.stripe.com`, its other `*.js.stripe.com` frames, and `hooks.stripe.com` for a bank's check); nobody may frame this site. Payment requests (the phone's wallet sheet) may come only from this site and Stripe's frames.
 - **No referrer** is ever sent, so an order's private link cannot leak to another site. Order pages are kept out of search engines.
 - **No cookies, no tracking, no analytics.** The phone keeps only the language and the basket, the table, the last theme and the link of its latest order still on its way, each kept for its own shop, because every shop on the shared host shares one browser address. One shop never sees another's basket.
 - The shop's API does the rest: it refuses any site but the shop's own (its dan.partners address and its own domains), limits orders per address and phone, and never shows one customer another's order. See the server's README.
