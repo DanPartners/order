@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billFileName, billModel, paidOnline } from "./bill";
+import { billFileName, billModel, paidAtShop, paidOnline, toPayAtCounter } from "./bill";
 import { wrap } from "./bill-image";
 import type { PublicOrder } from "./types";
 
@@ -55,15 +55,19 @@ describe("a customer's bill", () => {
     expect(bill.payment).toBeNull();
   });
 
-  it("has payment details only for an order paid online by card", () => {
+  it("has payment details for an order paid online by card, and one the shop marked paid at the shop (DAN-118)", () => {
     const paid = order({ payment: { method: "card", status: "paid" }, paidPence: 1210 });
     expect(paidOnline(paid)).toBe(true);
     expect(billModel(shop, paid, "en", t).payment).toEqual({ title: "[billPayment]", method: "[billPaidCard]", amountLabel: "[billAmountPaid]", amount: "£12.10", refunded: null });
     // What was taken stays, even when the bill changed afterwards.
     expect(billModel(shop, order({ payment: { method: "card", status: "paid" }, paidPence: 1000 }), "en", t).payment?.amount).toBe("£10.00");
+    // Paid at the counter, once the shop marks it: the same part, as at the shop.
+    const counter = order({ payment: { method: "at_shop", status: "paid" } });
+    expect(paidAtShop(counter)).toBe(true);
+    expect(billModel(shop, counter, "en", t).payment).toEqual({ title: "[billPayment]", method: "[billPaidAtShop]", amountLabel: "[billAmountPaid]", amount: "£12.10", refunded: null });
     for (const payment of [
       { method: "bank_transfer", status: "paid" },
-      { method: "at_shop", status: "paid" },
+      { method: "at_shop", status: "due" },
       { method: "card", status: "due" },
     ] as const) {
       expect(billModel(shop, order({ payment }), "en", t).payment, JSON.stringify(payment)).toBeNull();
@@ -71,6 +75,18 @@ describe("a customer's bill", () => {
     const refunded = billModel(shop, order({ status: "cancelled", refund: "refunded", payment: { method: "card", status: "paid" } }), "en", t);
     expect(refunded.cancelled).toBe("[billCancelled]");
     expect(refunded.payment?.refunded).toBe("[billRefunded]");
+  });
+
+  it("is still to pay at the counter until the shop marks it paid, while it is open (DAN-118)", () => {
+    const due = { payment: { method: "at_shop", status: "due" }, status: "new", fulfilment: "collection" } as const;
+    expect(toPayAtCounter(due)).toBe(true);
+    expect(toPayAtCounter({ ...due, fulfilment: "eat_in" })).toBe(true);
+    expect(toPayAtCounter({ ...due, payment: { method: "at_shop", status: "paid" } })).toBe(false);
+    expect(toPayAtCounter({ ...due, payment: { method: "card", status: "due" } })).toBe(false);
+    // Over: nothing to pay for here.
+    for (const status of ["completed", "cancelled", "expired", "rejected"] as const) expect(toPayAtCounter({ ...due, status }), status).toBe(false);
+    // A cash delivery from before cash on delivery was switched off is paid to the driver, not at the counter.
+    expect(toPayAtCounter({ ...due, fulfilment: "delivery" })).toBe(false);
   });
 
   it("is in the page's language, and says where it goes", () => {

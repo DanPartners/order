@@ -6,9 +6,10 @@ import type { PublicOrder, Shop } from "./types";
  * A customer's bill (RK, 30 Nov 2026, DAN-66), as the order page shows it,
  * as the saved image draws it and as the shop emails it. Two parts. The bill
  * itself, always: the shop, the order, what was ordered and what it comes to.
- * It is not proof of payment, and says so. Payment details, only for an
- * order paid online by card through Dan; a payment in person or by bank
- * transfer is not Dan's to vouch for, so it has no such part.
+ * It is not proof of payment, and says so. Payment details for an order paid
+ * online by card through Dan, and since DAN-118 for one the shop marked Paid
+ * at the shop, so paying at the counter reads as paying online does. A bank
+ * transfer has no such part.
  */
 export type BillRow = { label: string; notes: string[]; amount: string };
 
@@ -30,9 +31,24 @@ export type BillModel = {
   payment: { title: string; method: string; amountLabel: string; amount: string; refunded: string | null } | null;
 };
 
-/** Paid online by card through Dan: only then is there a payment part. */
+/** Paid online by card through Dan. */
 export function paidOnline(order: Pick<PublicOrder, "payment">): boolean {
   return order.payment.method === "card" && order.payment.status === "paid";
+}
+
+/** Paid at the counter, and marked Paid by the shop (DAN-118). */
+export function paidAtShop(order: Pick<PublicOrder, "payment">): boolean {
+  return order.payment.method === "at_shop" && order.payment.status === "paid";
+}
+
+/**
+ * Still to pay at the counter (DAN-118): sent to pay in person and not yet
+ * marked Paid, collected or eaten in. Not once it is over. A delivery to pay
+ * in cash, from before cash on delivery was switched off, is not this.
+ */
+export function toPayAtCounter(order: Pick<PublicOrder, "payment" | "status" | "fulfilment">): boolean {
+  const open = order.status === "new" || order.status === "preparing" || order.status === "ready";
+  return open && order.fulfilment !== "delivery" && order.payment.method === "at_shop" && order.payment.status === "due";
 }
 
 type Words = (key: CopyKey) => string;
@@ -68,15 +84,16 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     totalLabel: t("total"),
     total: formatPence(order.totalPence),
     notProof: t("billNotProof"),
-    payment: paidOnline(order)
-      ? {
-          title: t("billPayment"),
-          method: t("billPaidCard"),
-          amountLabel: t("billAmountPaid"),
-          amount: formatPence(order.paidPence ?? order.totalPence),
-          refunded: order.refund === "refunded" ? t("billRefunded") : null,
-        }
-      : null,
+    payment:
+      paidOnline(order) || paidAtShop(order)
+        ? {
+            title: t("billPayment"),
+            method: t(paidOnline(order) ? "billPaidCard" : "billPaidAtShop"),
+            amountLabel: t("billAmountPaid"),
+            amount: formatPence(order.paidPence ?? order.totalPence),
+            refunded: order.refund === "refunded" ? t("billRefunded") : null,
+          }
+        : null,
   };
 }
 

@@ -169,19 +169,36 @@ test.describe("the demo shops", () => {
     await noStripe(page, seen);
   });
 
-  test("pays at the shop: stamped SENT, numbered at once, and starts again from the ribbon", async ({ page }) => {
+  test("pays at the counter: told to go there, stamped PAID once the shop marks it paid, and starts again from the ribbon (DAN-118)", async ({ page }) => {
     await fresh(page, "demo", "Takoyaki Party");
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);
     await onToPay(page, "Sam", phone());
+    await expect(page.getByTestId("pay-at_shop")).toBeVisible();
+    await expect(page.getByTestId("checkout-step")).toContainText("Pay at the counter");
     await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toHaveCount(0);
     await expect(stamped(page)).toHaveAttribute("data-kind", "sent");
     await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "sent", { timeout: 10_000 });
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
-    await expect(page.getByTestId("order-payment")).toContainText("Pay at the shop");
+
+    // Sent, and what to do now: go to the counter. Nothing says it is paid yet.
+    await expect(page.getByTestId("pay-at-counter")).toBeVisible();
+    await expect(page.getByTestId("counter-next")).toHaveText("Go to the counter and complete your payment.");
+    await expect(page.getByTestId("order-message")).toContainText("Pay at the counter and the shop will start it.");
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "new");
+    await expect(page.getByTestId("bill-payment")).toHaveCount(0);
+    await expect(page.getByTestId("order-payment")).toHaveCount(0);
+
+    // With no dashboard open the demo is the shop: it marks the order paid about 10 seconds in,
+    // and the page shows it as a card payment is shown: stamped PAID, the payment on the bill.
+    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid", { timeout: 30_000 });
+    await expect(page.getByTestId("pay-at-counter")).toHaveCount(0);
+    await expect(page.getByTestId("bill-payment")).toContainText("Paid at the shop");
+    // Paid, it leaves New at the next pass.
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "preparing", { timeout: 15_000 });
 
     await page.getByTestId("demo-start-again").click();
     await expect(page.getByTestId("shop-hero")).toBeVisible();

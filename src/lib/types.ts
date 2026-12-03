@@ -42,12 +42,6 @@ export type Shop = {
   /** The shop's colour and logo (DAN-92). Missing from an older cloud: its theme is used. */
   brand?: Brand | null;
   /**
-   * The shop's column preset (DAN-90): the order page's steps follow it. With
-   * `own_till` the second step is that the shop has the order. Missing from an
-   * older cloud: the first preset.
-   */
-  boardPreset?: "standard" | "own_till";
-  /**
    * A demo shop (DAN-105, DAN-110): anyone can order, a card payment is
    * pretend (paid at once, Stripe never loaded) and orders go after two
    * hours. Missing from an older cloud: no.

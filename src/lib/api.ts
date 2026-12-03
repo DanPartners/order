@@ -145,10 +145,10 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * special here.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
-  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withPreset = false, withBrand = false, withDemo = false) =>
+  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
-      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", withOpen ? "ordering { acceptingOrders open" : "ordering { acceptingOrders")}${withPreset ? " boardPreset" : ""}${withBrand ? " brand { colour logo }" : ""}${withDemo ? " demo" : ""} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", withOpen ? "ordering { acceptingOrders open" : "ordering { acceptingOrders")}${withBrand ? " brand { colour logo }" : ""}${withDemo ? " demo" : ""} }
       catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } } }
@@ -161,7 +161,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
   try {
-    data = await ask(true, true, true, true, true, true, true);
+    data = await ask(true, true, true, true, true, true);
     current = true;
     constrained = true;
     return shaped(data);
@@ -170,21 +170,12 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     if (!unknownField(error)) throw error;
   }
   try {
-    data = await ask(true, true, true, true, true, true);
-    current = true;
-    constrained = true;
-    return shaped(data);
-  } catch (error) {
-    // A cloud from before the shop's colour and logo (DAN-92): its theme paints the pages.
-    if (!unknownField(error)) throw error;
-  }
-  try {
     data = await ask(true, true, true, true, true);
     current = true;
     constrained = true;
     return shaped(data);
   } catch (error) {
-    // A cloud from before column presets (DAN-90): the order page has the first preset's steps.
+    // A cloud from before the shop's colour and logo (DAN-92): its theme paints the pages.
     if (!unknownField(error)) throw error;
   }
   try {

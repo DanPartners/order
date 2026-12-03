@@ -61,7 +61,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
     <div className="pb-28 lg:pb-0">
       <Hero shop={shop} open={offer.open} ways={offer.ways} />
       <div className="mt-4">
-        <YourOrder ownTill={shop.boardPreset === "own_till"} />
+        <YourOrder />
       </div>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
         <div className="min-w-0" inert={billUp || undefined}>

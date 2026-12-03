@@ -111,14 +111,18 @@ test("a sold-out item cannot be added", async ({ page, request }) => {
   await call(request, "mutation($id: ID!) { updateItem(id: $id, patch: { soldOut: false }) { id } }", { id });
 });
 
-test("a pay-at-the-shop order is followed live until it is collected", async ({ page, request }) => {
+test("a pay-at-the-counter order waits to be paid, then is followed live until it is collected", async ({ page, request }) => {
   await freshMenu(page);
   await checkout(page, "at_shop", `Live ${Date.now()}`);
   // Sent from the bill: stamped, then the order's own page.
   const status = page.getByTestId("order-status");
   await expect(status).toBeVisible({ timeout: 10_000 });
   await expect(status).toHaveAttribute("data-status", "new");
-  await expect(page.getByTestId("order-payment")).toContainText("Pay at the shop");
+  // Paid first (DAN-118): what to do now is go to the counter; nothing says it is paid yet.
+  await expect(page.getByTestId("counter-next")).toHaveText("Go to the counter and complete your payment.");
+  await expect(page.getByTestId("order-message")).toContainText("Pay at the counter and the shop will start it.");
+  await expect(page.getByTestId("bill-payment")).toHaveCount(0);
+  await expect(page.getByTestId("order-payment")).toHaveCount(0);
   // The cloud numbers an order as it is placed (DAN-94).
   await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
   const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
@@ -127,6 +131,19 @@ test("a pay-at-the-shop order is followed live until it is collected", async ({ 
   // Mark the page, so a reload would show: every update below must arrive without one.
   await page.evaluate(() => ((window as unknown as { untouched: boolean }).untouched = true));
   const { id } = await orderNumbered(request, number);
+  // Not paid yet, it cannot leave New (DAN-118).
+  const early = await request.post(`${cloud}/graphql`, {
+    headers: { authorization: `Bearer ${shop.token}` },
+    data: { query: "mutation($id: ID!, $s: OrderStatus!) { updateOrder(id: $id, status: $s) { id } }", variables: { id, s: "preparing" } },
+  });
+  const refused = (await early.json()) as { errors?: { extensions?: { code?: string } }[] };
+  expect(refused.errors?.[0]?.extensions?.code).toBe("payment_due");
+  await expect(status).toHaveAttribute("data-status", "new");
+  // The shop marks it paid: the page shows it as a card payment is shown, stamped PAID with the payment on the bill.
+  await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id });
+  await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid", { timeout: 5000 });
+  await expect(page.getByTestId("counter-next")).toHaveCount(0);
+  await expect(page.getByTestId("bill-payment")).toContainText("Paid at the shop");
   const step = async (next: string, words: string) => {
     await move(request, id, next);
     await expect(status).toHaveAttribute("data-status", next, { timeout: 5000 });
@@ -190,6 +207,10 @@ test("a table's link makes an eat-in order that is brought to that table", async
     const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
     const placed = await orderNumbered(request, number);
     expect(placed).toMatchObject({ fulfilment: "eat_in", table: "Patio 2" });
+    // A table pays at the counter first too (DAN-118): told so, and started once the shop marks it paid.
+    await expect(page.getByTestId("counter-next")).toHaveText("Go to the counter and complete your payment.");
+    await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id: placed.id });
+    await expect(page.getByTestId("counter-next")).toHaveCount(0, { timeout: 5000 });
     for (const [next, words] of [["preparing", "being prepared"], ["ready", "on its way to your table"], ["completed", "Served"]] as const) {
       await move(request, placed.id, next);
       await expect(page.getByTestId("order-message")).toContainText(words, { timeout: 5000 });

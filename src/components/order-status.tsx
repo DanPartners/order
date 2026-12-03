@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isToken, loadOrder } from "@/lib/api";
+import { paidAtShop, toPayAtCounter } from "@/lib/bill";
 import { followOrder } from "@/lib/follow";
 import { formatPence, formatTime } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -32,7 +33,6 @@ const TABLE_LABELS: Partial<Record<CopyKey, CopyKey>> = {
   stepCollected: "stepServed",
   statusReady: "statusReadyTable",
   statusCompleted: "statusServed",
-  payAtCollection: "payBeforeLeaving",
 };
 
 const STATUS_COPY: Record<PublicOrder["status"], CopyKey> = {
@@ -46,23 +46,12 @@ const STATUS_COPY: Record<PublicOrder["status"], CopyKey> = {
   cancelled: "statusCancelled",
 };
 
-/**
- * A shop working alongside its own till (the second column preset, DAN-90)
- * keys the order into its till rather than preparing it in Dan: the second
- * step says the shop has it.
- */
-const OWN_TILL_LABELS: Partial<Record<CopyKey, CopyKey>> = {
-  stepPreparing: "stepWithShop",
-  statusPreparing: "statusWithShop",
-};
-
 /** A delivery is brought to the door, so its last steps read differently too. */
 const DELIVERY_LABELS: Partial<Record<CopyKey, CopyKey>> = {
   stepReady: "stepOnItsWay",
   stepCollected: "stepDelivered",
   statusReady: "statusReadyDelivery",
   statusCompleted: "statusDelivered",
-  payAtCollection: "payOnDelivery",
 };
 
 export function OrderStatusScreen() {
@@ -89,6 +78,8 @@ function OrderStatus({ shop }: { shop: Shop }) {
   // Turned ready while the page is open: a burst of confetti, once.
   const [justReady, setJustReady] = useState(false);
   const lastStatus = useRef<PublicOrder["status"] | null>(null);
+  // Whether it was still to pay at the counter: once the shop marks it Paid, the ticket is stamped Paid (DAN-118).
+  const wasToPay = useRef<boolean | null>(null);
 
   useEffect(() => {
     if (!isToken(token)) return;
@@ -96,6 +87,8 @@ function OrderStatus({ shop }: { shop: Shop }) {
       onData: ({ order: next }) => {
         const was = lastStatus.current;
         lastStatus.current = next.status;
+        const owed = wasToPay.current;
+        wasToPay.current = next.payment.method === "at_shop" && next.payment.status === "due";
         const reached = next.status === "new" || next.status === "preparing";
         let mine = false;
         try {
@@ -119,6 +112,10 @@ function OrderStatus({ shop }: { shop: Shop }) {
           }
           setPlaced(next.payment.method === "card" ? "paid" : "sent");
           // A short buzz where the phone has one; nothing where it does not.
+          navigator.vibrate?.(30);
+        } else if (owed && paidAtShop(next)) {
+          // Paid at the counter while the page is open: stamped Paid, as a card payment is.
+          setPlaced("paid");
           navigator.vibrate?.(30);
         }
         setOrder(next);
@@ -180,8 +177,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const step = STEPS.findIndex((entry) => entry.status === order.status);
   const atTable = order.fulfilment === "eat_in";
   const delivering = order.fulfilment === "delivery";
-  const ownTill = shop.boardPreset === "own_till";
-  const say = (key: CopyKey) => t((atTable && TABLE_LABELS[key]) || (delivering && DELIVERY_LABELS[key]) || (ownTill && OWN_TILL_LABELS[key]) || key);
+  const say = (key: CopyKey) => t((atTable && TABLE_LABELS[key]) || (delivering && DELIVERY_LABELS[key]) || key);
+  // Sent to pay at the counter, not yet marked Paid (DAN-118): what to do now, at the top.
+  const counter = toPayAtCounter(order);
   // A demo's card order is paid when it is sent (DAN-110): it never waits here, and Stripe is never loaded for it.
   const paying = order.status === "awaiting_payment" && Boolean(order.clientSecret) && !shop.demo && Boolean(shop.stripePublishableKey);
   const ready = order.status === "ready";
@@ -212,6 +210,19 @@ function OrderStatus({ shop }: { shop: Shop }) {
         </section>
       ) : null}
 
+      {counter ? (
+        <section className="arrive rounded-sheet bg-card p-5 text-center shadow-card" aria-labelledby="counter-title" data-testid="pay-at-counter">
+          <p id="counter-title" className="type-label text-ink-soft">
+            {t("payAtCounter")}
+          </p>
+          <p className="mt-1 font-display text-5xl font-extrabold tracking-tight tabular-nums">{formatPence(order.totalPence)}</p>
+          <p className="mt-2 type-sub" data-testid="counter-next">
+            {t("counterNext")}
+          </p>
+          <Hint className="mt-1">{t("counterNextHint")}</Hint>
+        </section>
+      ) : null}
+
       <section className={`rounded-sheet bg-card p-5 shadow-card ${ready ? "" : "arrive"}`} aria-label={t("orderTitle")}>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -236,7 +247,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
           ) : null}
         </div>
         <p className="mt-3 text-lg leading-snug" role="status" aria-live="polite" data-testid="order-message">
-          <Swap>{say(STATUS_COPY[order.status])}</Swap>
+          <Swap>{say(counter && order.status === "new" ? "statusToPay" : STATUS_COPY[order.status])}</Swap>
         </p>
         {atTable && order.table ? (
           <p className="mt-1 type-tag text-accent-ink" data-testid="order-table">
@@ -279,12 +290,12 @@ function OrderStatus({ shop }: { shop: Shop }) {
 
       <Bill shop={shop} order={order} token={token} />
 
-      {/* How an order not paid online is paid: said plainly, beside the bill, never as a payment made. */}
-      {order.payment.method === "card" && order.payment.status === "paid" ? null : (
+      {/* A bank transfer, or a cash delivery from before DAN-118: how it is paid, said plainly beside the bill. Paid by card or at the shop, the bill says so; still to pay at the counter, the top does. */}
+      {order.payment.method === "bank_transfer" || (order.payment.method === "at_shop" && order.payment.status === "due" && delivering) ? (
         <p className="type-hint text-ink-soft" data-testid="order-payment">
-          {order.payment.method === "at_shop" ? say("payAtCollection") : order.payment.status === "paid" ? t("paidByBank") : t("statusAwaiting")}
+          {order.payment.method === "at_shop" ? t("payOnDelivery") : order.payment.status === "paid" ? t("paidByBank") : t("statusAwaiting")}
         </p>
-      )}
+      ) : null}
 
       {over ? (
         <Link href={path("/")} prefetch={false} transitionTypes={BACK} className="press flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent font-display text-lg text-on-accent shadow-glow hover:bg-accent-deep">

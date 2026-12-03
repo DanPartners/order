@@ -112,7 +112,7 @@ describe("public API client", () => {
 
     // An older cloud refuses the fields it does not know: asked again without them, one at a time.
     const seen: string[] = [];
-    const newer = [" demo }", "brand {", "boardPreset", "acceptingOrders open", "level targets", "constraintGroups {", "payments { table {"];
+    const newer = [" demo }", "brand {", "acceptingOrders open", "level targets", "constraintGroups {", "payments { table {"];
     const older = (_input: RequestInfo | URL, init?: RequestInit) => {
       const { query } = JSON.parse(String(init?.body)) as { query: string };
       seen.push(query);
@@ -120,22 +120,20 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const plain = await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
-    // Without whether it is a demo, then without the shop's colour and logo, then without the column preset, then without open and closed, then without add-on levels, then without groups of constraints, then without each way's payments.
-    expect(seen).toHaveLength(8);
+    // Without whether it is a demo, then without the shop's colour and logo, then without open and closed, then without add-on levels, then without groups of constraints, then without each way's payments.
+    expect(seen).toHaveLength(7);
     expect(seen[0]).toContain(" demo }");
     expect(seen[1]).not.toContain(" demo }");
     expect(seen[1]).toContain("brand { colour logo }");
     expect(seen[2]).not.toContain("brand {");
-    expect(seen[2]).toContain("boardPreset");
-    expect(seen[3]).not.toContain("boardPreset");
-    expect(seen[3]).toContain("acceptingOrders open");
-    expect(seen[4]).not.toContain("acceptingOrders open");
-    expect(seen[4]).toContain("level targets");
-    expect(seen[5]).not.toContain("level targets");
-    expect(seen[5]).toContain("constraintGroups {");
-    expect(seen[6]).not.toContain("constraintGroups {");
-    expect(seen[6]).toContain("payments { table {");
-    expect(seen[7]).not.toContain("payments { table {");
+    expect(seen[2]).toContain("acceptingOrders open");
+    expect(seen[3]).not.toContain("acceptingOrders open");
+    expect(seen[3]).toContain("level targets");
+    expect(seen[4]).not.toContain("level targets");
+    expect(seen[4]).toContain("constraintGroups {");
+    expect(seen[5]).not.toContain("constraintGroups {");
+    expect(seen[5]).toContain("payments { table {");
+    expect(seen[6]).not.toContain("payments { table {");
     // Options and add-ons are always asked for: every cloud knows them.
     for (const query of seen) {
       expect(query).toContain("options { id");
@@ -202,28 +200,12 @@ describe("public API client", () => {
     expect(older.shop.demo).toBe(false);
   });
 
-  it("asks for the shop's column preset (DAN-90), and reads a cloud from before as the first preset", async () => {
-    const shop = { name: "Golden Dragon", theme: null, ordering: { acceptingOrders: true, open: true }, boardPreset: "own_till" };
+  it("never asks for the column preset: one board for every shop (DAN-118)", async () => {
+    const shop = { name: "Golden Dragon", theme: null, ordering: { acceptingOrders: true, open: true } };
     const modern = fake({ data: { shop, catalog: { categories: [], items: [] }, addons: [] } });
-    const now = await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
+    await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
     expect(modern.seen).toHaveLength(1);
-    expect(String(modern.seen[0].init.body)).toContain("boardPreset");
-    expect(now.shop.boardPreset).toBe("own_till");
-    const seen: string[] = [];
-    const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
-      const { query } = JSON.parse(String(init?.body)) as { query: string };
-      seen.push(query);
-      const body = query.includes("boardPreset")
-        ? { data: null, errors: [{ message: 'Unknown field "boardPreset" on type "PublicShop".' }] }
-        : { data: { shop: { name: "Golden Dragon", theme: null, ordering: { acceptingOrders: true, open: true } }, catalog: { categories: [], items: [] }, addons: [] } };
-      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
-    };
-    const before = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    // With whether it is a demo, the shop's colour and the preset, then the colour and the preset, then the preset alone, then without.
-    expect(seen).toHaveLength(4);
-    expect(seen[3]).toContain("acceptingOrders open");
-    expect(before.shop.boardPreset).toBeUndefined();
-    expect(before.shop.ordering?.open).toBe(true);
+    expect(String(modern.seen[0].init.body)).not.toContain("boardPreset");
   });
 
   it("asks whether the shop is open (DAN-88), and reads a cloud from before as open whenever it takes orders", async () => {
@@ -242,8 +224,8 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const before = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    // Asked with whether it is a demo, the shop's colour, the column preset and open and closed, then without each in turn.
-    expect(seen).toHaveLength(5);
+    // Asked with whether it is a demo, the shop's colour and open and closed, then without each in turn.
+    expect(seen).toHaveLength(4);
     expect(before.shop.ordering?.open).toBeUndefined();
   });
 
@@ -259,9 +241,9 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    // Asked with whether it is a demo, the colour, the column preset, open and closed and levels, then without each in turn.
-    expect(seen).toHaveLength(6);
-    expect(seen[5]).toContain("constraintGroups {");
+    // Asked with whether it is a demo, the colour, open and closed and levels, then without each in turn.
+    expect(seen).toHaveLength(5);
+    expect(seen[4]).toContain("constraintGroups {");
     expect(loaded.menu.addons).toEqual([
       { id: "sauce", scope: "item", level: "category", targets: [] },
       { id: "bag", scope: "bill", level: "bill", targets: [] },
@@ -284,9 +266,9 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    expect(seen).toHaveLength(8);
-    expect(seen[7]).not.toContain("payments { table {");
-    expect(seen[7]).toContain("options { id");
+    expect(seen).toHaveLength(7);
+    expect(seen[6]).not.toContain("payments { table {");
+    expect(seen[6]).toContain("options { id");
     expect(loaded.shop.ordering?.payments).toBeUndefined();
     expect(loaded.menu.addons).toEqual([{ id: "bag", level: "bill", targets: [] }]);
   });
