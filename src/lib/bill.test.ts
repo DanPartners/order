@@ -37,7 +37,7 @@ function order(patch: Partial<PublicOrder> = {}): PublicOrder {
 }
 
 describe("a customer's bill", () => {
-  it("says what was ordered and that it is not proof of payment", () => {
+  it("says what was ordered, and unpaid says it is not proof of payment", () => {
     const bill = billModel(shop, order(), "en", t);
     expect(bill.shopName).toBe("Golden Dragon");
     expect(bill.shopLines).toEqual(["1 High St", "Leeds", "0113 496 0000"]);
@@ -51,25 +51,33 @@ describe("a customer's bill", () => {
     ]);
     expect(bill.total).toBe("£12.10");
     expect(bill.notProof).toBe("[billNotProof]");
-    // Not paid online through Dan: no payment part.
+    // Unpaid: no payment receipt.
     expect(bill.payment).toBeNull();
   });
 
-  it("has payment details only for an order paid online by card", () => {
+  it("hides the not-proof line once paid, and shows a payment receipt only for card paid online", () => {
     const paid = order({ payment: { method: "card", status: "paid" }, paidPence: 1210 });
     expect(paidOnline(paid)).toBe(true);
-    expect(billModel(shop, paid, "en", t).payment).toEqual({ title: "[billPayment]", method: "[billPaidCard]", amountLabel: "[billAmountPaid]", amount: "£12.10", refunded: null });
+    const paidBill = billModel(shop, paid, "en", t);
+    expect(paidBill.notProof).toBeNull();
+    expect(paidBill.payment).toEqual({ title: "[billPayment]", method: "[billPaidCard]", amountLabel: "[billAmountPaid]", amount: "£12.10", refunded: null });
     // What was taken stays, even when the bill changed afterwards.
     expect(billModel(shop, order({ payment: { method: "card", status: "paid" }, paidPence: 1000 }), "en", t).payment?.amount).toBe("£10.00");
     for (const payment of [
       { method: "bank_transfer", status: "paid" },
       { method: "at_shop", status: "paid" },
-      { method: "card", status: "due" },
     ] as const) {
-      expect(billModel(shop, order({ payment }), "en", t).payment, JSON.stringify(payment)).toBeNull();
+      const bill = billModel(shop, order({ payment }), "en", t);
+      // Paid another way: no not-proof line, and still no Dan payment receipt.
+      expect(bill.notProof, JSON.stringify(payment)).toBeNull();
+      expect(bill.payment, JSON.stringify(payment)).toBeNull();
     }
+    const due = billModel(shop, order({ payment: { method: "card", status: "due" } }), "en", t);
+    expect(due.notProof).toBe("[billNotProof]");
+    expect(due.payment).toBeNull();
     const refunded = billModel(shop, order({ status: "cancelled", refund: "refunded", payment: { method: "card", status: "paid" } }), "en", t);
     expect(refunded.cancelled).toBe("[billCancelled]");
+    expect(refunded.notProof).toBeNull();
     expect(refunded.payment?.refunded).toBe("[billRefunded]");
   });
 

@@ -6,7 +6,7 @@ import type { PublicOrder, Shop } from "./types";
  * A customer's bill (RK, 30 Nov 2026, DAN-66), as the order page shows it,
  * as the saved image draws it and as the shop emails it. Two parts. The bill
  * itself, always: the shop, the order, what was ordered and what it comes to.
- * It is not proof of payment, and says so. Payment details, only for an
+ * Unpaid, it says it is not proof of payment. Payment details, only for an
  * order paid online by card through Dan; a payment in person or by bank
  * transfer is not Dan's to vouch for, so it has no such part.
  */
@@ -26,7 +26,8 @@ export type BillModel = {
   rows: BillRow[];
   totalLabel: string;
   total: string;
-  notProof: string;
+  /** Said only while the order is unpaid. Null once it is paid. */
+  notProof: string | null;
   payment: { title: string; method: string; amountLabel: string; amount: string; refunded: string | null } | null;
 };
 
@@ -67,7 +68,8 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     rows,
     totalLabel: t("total"),
     total: formatPence(order.totalPence),
-    notProof: t("billNotProof"),
+    // Only while unpaid: once paid, the slip does not say it is not proof of payment.
+    notProof: order.payment.status === "paid" ? null : t("billNotProof"),
     payment: paidOnline(order)
       ? {
           title: t("billPayment"),
