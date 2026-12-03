@@ -6,7 +6,7 @@ One copy of this site serves every shop. Every shop can always be ordered from a
 
 This repository is open source (MIT). It holds no secrets and needs none.
 
-It has its own look (RK, 2 Dec 2026, DAN-100): warm paper, white cards, the shop's colour leading, and things that move as they change, with page transitions. The basket is a **paper bill** (DAN-101): it peeks from the bottom of the menu, slides up to be read, confirmed and paid, and slides away up when it is sent; see [The paper bill](#the-paper-bill). The demo shop, **Takoyaki Party**, is built in at `order.dan.partners/demo`: see [The demo shop](#the-demo-shop).
+It has its own look (RK, 2 Dec 2026, DAN-100): warm paper, white cards, the shop's colour leading, and things that move as they change, with page transitions. The basket is a **paper bill** (DAN-101): it peeks from the bottom of the menu, slides up to be read, confirmed and paid, and slides away up when it is sent; see [The paper bill](#the-paper-bill). The demo shops come from the Dan cloud like any shop (DAN-110): **Takoyaki Party** at `order.dan.partners/demo`, **Pearl Party** at `/pearl-party` and **Golden Dragon** at `/golden-dragon`; see [The demo shops](#the-demo-shops).
 
 ## Run
 
@@ -26,7 +26,7 @@ To try the shared address locally, leave `NEXT_PUBLIC_DAN_SHOP` out and name `lo
 NEXT_PUBLIC_DAN_CLOUD_URL=http://localhost:2290 NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev
 ```
 
-Then open `http://localhost:3001/goldendragon`. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). Without `NEXT_PUBLIC_DAN_CLOUD_URL` a real shop's pages say the site is not connected to a shop yet, and the site's security policy lets it call no API (the demo shops still work).
+Then open `http://localhost:3001/goldendragon`. The cloud must accept this site as the shop's own (`DAN_SHOP_SITE=http://localhost:3001`). Without `NEXT_PUBLIC_DAN_CLOUD_URL` every shop's pages say the site is not connected to a shop yet, the demo shops' too, and the site's security policy lets it call no API.
 
 ```bash
 npm test          # basket, API client, live channel, colour rules, checkout steps
@@ -36,17 +36,7 @@ npm run build
 
 The end-to-end tests are under [Tests](#tests).
 
-**The demo shops, without a cloud.** They answer from the browser, so nothing else needs to run. One of them at the site's root (`demo` is Takoyaki Party, `pearl-party` is Pearl Party):
-
-```bash
-NEXT_PUBLIC_DAN_SHOP=demo npm run dev
-```
-
-Then open [http://localhost:3001](http://localhost:3001). Or both at their addresses, as on the shared host (`/demo`, `/pearl-party`):
-
-```bash
-NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev
-```
+**The demo shops** come from the cloud like any shop (DAN-110): a Dan cloud makes Takoyaki Party (`demo`), Pearl Party (`pearl-party`) and Golden Dragon (`golden-dragon`) when it starts (DAN-105). With a local cloud running and the site on the shared host as above, open `http://localhost:3001/demo`. The cloud must accept this site for every shop (`DAN_ORDER_SITE=http://localhost:3001`).
 
 ## Deploy
 
@@ -69,7 +59,7 @@ On the shared host, `/` with a `table` in the link (the website's old demo QR co
 | --- | --- |
 | Menu | The shop at the top on its own colour: its name, whether it is open, what to expect. Then every category on one page, with tabs that stay at the top, light the section in view and bring a section into view when tapped. Items in English and Chinese, prices ("from" where a choice costs more), allergens on every item, set meal contents. A category where any item has a photo shows cards with pictures; one with none shows rows that say more. Sold-out items are shown but cannot be added. Tapping an item opens it in a sheet (from the bottom on a phone): its picture large (without one, a short band in the shop's colour, so the choices come sooner), its allergens, its choices as cards, side by side where they fit, how many, and Add with the price (just "Add" on a phone narrower than 360px, so the price is never cut off). An item with options or extras asks before it is added; one without has its own **+**, then a plus and minus: see [Options and add-ons](#options-and-add-ons). Photos come from the Dan cloud, under the shop (`/shops/<shop>/images/...`, DAN-45); none is shown if it cannot load. The paper bill peeks from the foot of a phone's screen with the count and the total, and sits beside the menu on a wide screen: see [The paper bill](#the-paper-bill). |
 | Checkout | On the paper bill, one section at a time, each the whole bill (DAN-76, DAN-101): see [The checkout, step by step](#the-checkout-step-by-step). `/checkout` opens the menu with the bill up. First the bill, editable: each line with what was chosen for it, the shop's add-ons for the bill, and the total. Then how to get it, where there is a choice or an address to give. Then every allergen in the order, including those inside set meals and those a chosen option brings, and a box to confirm they have been checked (the server refuses an order without it). A shop that has switched the allergens group off (its `on` in `constraintGroups`; on for a new shop) gets no such step and no box. Allergens are one of the shop's **groups of constraints** (DAN-69); a shop can have its own beside it (Legal with 18+, say), and each group that applies to the order gets its own page, with what in the order it is about and the shop's own sentence to tick: see [Constraints](#constraints). Then name, phone, a note. Last, pay by card or at the shop, the total, and the button that sends the order. |
-| Order | The private link. A card order is paid on the bill; one left unpaid is paid here instead: the amount large, and Stripe's card form until it is paid. Then the order number, the stage (received, being prepared, ready to collect, collected; at a shop on the second column preset, DAN-90: received, with the shop, ready to collect, collected, and "The shop has your order."), with a picture of what is happening, the order's **stations** (its stages as stops on a line, with the bill as a ticket at the one it has reached, DAN-101), the bill with what was chosen and the add-ons, the total, and how it is paid. Updates arrive live. Where the order carries an estimate (only the demo's do, DAN-58), a ring counts the minutes down with the time it should be ready by. Just sent from the bill, the ticket drops in from the top with its stamp, PAID or SENT. When the order turns ready while the page is open (DAN-89): **Ready** in large type at the top with the number to show at the counter (**On its way**, for eat in), confetti, the tab's title says it (`Ready · #12`), and the phone buzzes where it can. No text, email or notification. |
+| Order | The private link. A card order is paid on the bill; one left unpaid is paid here instead: the amount large, and Stripe's card form until it is paid. Then the order number, the stage (received, being prepared, ready to collect, collected; at a shop on the second column preset, DAN-90: received, with the shop, ready to collect, collected, and "The shop has your order."), with a picture of what is happening, the order's **stations** (its stages as stops on a line, with the bill as a ticket at the one it has reached, DAN-101), the bill with what was chosen and the add-ons, the total, and how it is paid. Updates arrive live. Where the order carries an estimate (when the shop's owner shows the wait, DAN-58), a ring counts the minutes down with the time it should be ready by. At a demo shop a note says the demo's dashboard moves the order along, or it moves on by itself within about a minute (DAN-110). Just sent from the bill, the ticket drops in from the top with its stamp, PAID or SENT. When the order turns ready while the page is open (DAN-89): **Ready** in large type at the top with the number to show at the counter (**On its way**, for eat in), confetti, the tab's title says it (`Ready · #12`), and the phone buzzes where it can. No text, email or notification. |
 | Your order | Above the menu, while this phone has an order on its way at this shop (DAN-89): its number and stage, live, linking back to its page. Kept in the browser (`dan.latest`, per shop) from the checkout or any visit to an order's page, and forgotten once the order is collected, cancelled, rejected or expired. |
 
 English or Traditional Chinese, switched in the header and remembered on the phone.
@@ -182,8 +172,8 @@ Chinese text uses the phone's own Chinese fonts. The site ships none, which keep
 ## Security
 
 - **No secrets.** The only key in the browser is Stripe's publishable key, which is meant to be public.
-- **Stripe.js loads only to pay by card.** The card form is loaded when a card order is to be paid, and Stripe's script with it; an order paid another way, and the demo shops, never load it.
-- **The demo shops send nothing.** At their address names (`demo`, `pearl-party`) the site answers from the browser: no request to the cloud or to Stripe, and their card step has no card fields. The list is a `Map`, so no other name (not even `constructor`) is taken for a demo.
+- **Stripe.js loads only to pay by card at a real shop.** The card form is loaded when a card order is to be paid, and Stripe's script with it; an order paid another way never loads it, and a demo shop never does, whatever else the cloud's answer holds (DAN-110).
+- **A demo is the cloud's word.** The site knows a shop is a demo only from the cloud's answer (`shop { demo }`); no address name is special to it. A demo's card order has no card fields: the pretend wallet sheet comes up before the order is sent, and the cloud takes the order as paid with nothing sent to Stripe (DAN-105).
 - **Strict Content Security Policy** with a fresh nonce on every request ([`src/proxy.ts`](src/proxy.ts)): only this site's scripts and Stripe's can run; connections go only to this site, the Dan cloud (its address and live channel, whichever shop is in the path) and Stripe; only Stripe may be framed (`js.stripe.com`, its other `*.js.stripe.com` frames, and `hooks.stripe.com` for a bank's check); nobody may frame this site. Payment requests (the phone's wallet sheet) may come only from this site and Stripe's frames.
 - **No referrer** is ever sent, so an order's private link cannot leak to another site. Order pages are kept out of search engines.
 - **No cookies, no tracking, no analytics.** The phone keeps only the language and the basket, the table, the last theme and the link of its latest order still on its way, each kept for its own shop, because every shop on the shared host shares one browser address. One shop never sees another's basket.
@@ -191,16 +181,18 @@ Chinese text uses the phone's own Chinese fonts. The site ships none, which keep
 
 ## The demo shops
 
-Two demo shops are built into this site, in [`src/lib/demo/`](src/lib/demo), listed by the address name each answers at (`shops.ts`): **Takoyaki Party** (章魚燒派對) at `demo` (RK, 2 Dec 2026, DAN-100) and **Pearl Party** (珍珠派對), a bubble tea shop, at `pearl-party` (DAN-104). At those names (`order.dan.partners/demo`, `order.dan.partners/pearl-party`, or `NEXT_PUBLIC_DAN_SHOP=<name>` locally) `src/lib/api.ts` answers from the browser instead of the cloud: the shop, its menu, quotes, placing an order, the order and its live updates (`src/lib/follow.ts`). Every other name is a real shop's.
+The demo shops are shops in the Dan cloud like any other (DAN-105, DAN-110), each at its own address: **Takoyaki Party** (章魚燒派對) at `order.dan.partners/demo` (RK, 2 Dec 2026, DAN-100), **Pearl Party** (珍珠派對), a bubble tea shop, at `/pearl-party` (DAN-104), and **Golden Dragon** (金龍) at `/golden-dragon`. The cloud makes those three when it starts, and Dan's admins add more from the admin app's Demo shops page, each a copy of one of them. This site has nothing of its own for them: their menus, photos, logos and colours come from the cloud, and it knows a shop is a demo only because the cloud says so (`shop { demo }`). A cloud from before demo shops is not asked, and every shop is then a real one.
 
-Their data is in the shapes the cloud answers with (`common.ts` has what they share). In the end demo shops come from the cloud: a shop type at real shop addresses, which Dan's admins add from the admin app, as many as they like (DAN-105). Until then, a new demo shop is a file of its own, listed in `shops.ts`. The cloud keeps `demo` from every shop but not `pearl-party`, so a real shop joining there would be shown the demo until DAN-105.
+Takoyaki Party has nine flavours, each 6 or 8 pieces (8 always £1.50 more). Pearl Party has eleven drinks, each asking its size, sugar and ice and offering toppings it does not already have. Golden Dragon has a Chinese takeaway's menu and takes payment in person only. Their allergens are a demo's, not a kitchen's.
 
-- **Takoyaki Party** (`takoyaki.ts`): nine flavours from a takoyaki menu Ryan shared, each 6 or 8 pieces (8 always £1.50 more), its HK$ prices taken at a quarter in pounds. The English names are translations; the allergens are a demo's, not a kitchen's.
-- **Pearl Party** (`pearl-party.ts`): eleven drinks in milk tea, fruit tea and specials, in taro purple. Each asks its size (Large £0.80 more), its sugar (100% to 0%) and its ice, and offers any toppings (£0.60 to £0.90) it does not already have: they are choices on the drink, not the shop's add-ons. Each drink has a photo, so the menu shows cards. The allergens are a demo's.
-- **A demo order moves on by itself** (`backend.ts`, one for each demo shop in `runtime.ts`, each keeping its own orders and numbers under `dan.demo.v1:<name>`), worked out from when it reached the shop, so a reload or another tab sees the same stage: paid (Pay opens a stand-in for the phone's wallet sheet, without Apple's or Google's names or marks: no card fields, nothing charged), received for a few seconds, being prepared with an estimate of 8 minutes, then ready, which it stays. Demo time runs 12 times faster, so the 8 minutes pass in 40 seconds; the order page can **Skip ahead**, and the strip at the top can **Start again**.
-- **The estimate is the demos' alone.** It is an optional `wait` on the order (`readyBy`, `ahead`); the site does not ask a real shop for it, and shows none, until the cloud can work one out (DAN-58).
-- **Pictures** are served from `public/_demo/` (`_demo` can never be a shop's name, so the shared host's proxy lets it through), each demo shop's its own (`pictures` in its file), as a real shop's photos are its own. Both logos are drawn. Pearl Party's drink photos are in `pearl-party/` (`drink-<number>.webp`, and a thumb for the card). Takoyaki Party's flavour photos are in `takoyaki-party/` (`takoyaki-<number>.webp`, and a thumb). The item sheet shows each large photo on a blurred fill of itself. The earlier crops of the takoyaki menu Ryan shared stay at the top of the folder (`takoyaki-<number>.webp`, DAN-101) and are no longer shown.
-- The website's old demo QR code (`order.dan.partners/?table=5`) opens Takoyaki Party for collection. Golden Dragon stays the dashboard's demo.
+What a demo does differently here:
+
+- **A strip at the top** of every page says "Demo shop: no card is charged, and orders are deleted after 2 hours.", with **Start again**, which forgets this browser's basket and order link for the shop and goes back to the menu. The order stays in the demo until the cloud deletes it.
+- **Card payment is pretend.** Sending a card order opens a stand-in for the phone's wallet sheet (without Apple's or Google's names or marks: no card fields, nothing charged) before anything is sent. Cancel sends nothing; confirming sends the order, which the cloud takes as paid at once, and the bill is stamped PAID. Stripe.js is never loaded for a demo.
+- **Orders are real orders in the demo**, numbered by it and followed live like any order. The demo's dashboard moves them along (anyone can open it, as a visitor); with none open, the cloud moves each on by itself, to being prepared after about 10 seconds, ready after about 30 and collected after about a minute. The order page says so, with Start again. The cloud deletes a demo's orders after two hours.
+- Orders kept by the demos that were built into this site before DAN-110 (`dan.demo.v1:<name>` in the browser) are forgotten the first time a demo shop is opened.
+- The website's old demo QR code (`order.dan.partners/?table=5`) opens Takoyaki Party for collection.
+- **`public/_demo/`** keeps only the 22 pictures the Dan website's home page shows (the demos' card thumbs and both logos), served at `order.dan.partners/_demo/` (the proxy lets `_demo` through, as it can never be a shop's name). Nothing on this site uses them. They go once the website takes its pictures from the cloud (DAN-115).
 
 ## Motion
 
@@ -223,15 +215,17 @@ Things move as they change (DAN-57, made bolder for the site's own look, DAN-100
 npm test          # basket, API client, live channel, colour rules, checkout steps
 ```
 
-The Playwright suites in `e2e/` are 12 tests in 3 files. On 2 Dec 2026 (DAN-95) all passed but one, which is for a phone and skips itself on a desktop browser by design.
+The Playwright suites in `e2e/` are 14 tests in 3 files. On 3 Dec 2026 (DAN-110) all passed on a desktop browser, a phone, and a phone with reduced motion, but one, which is for a phone and skips itself on a desktop browser by design.
 
-`e2e/demo.spec.ts` (4 tests) needs no cloud: it orders from both demo shops on the paper bill (at Pearl Party a drink with its size, sugar, ice and toppings), pays with the stand-in wallet, follows the ticket to Ready, opens and closes the bill on a phone, and checks each demo keeps its own orders and nothing leaves the site. Serve the site on its shared ordering host, so both demos are at their addresses (`NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`), then:
+`e2e/demo.spec.ts` (6 tests) runs against a local Dan cloud, on the demo shops it made when it started (DAN-110): a Takoyaki Party order paid with the pretend wallet (cancelled once first, which sends nothing) and followed live as the cloud moves it to Ready; a pay-at-the-shop order and Start again; the bill on a phone; a Pearl Party drink with its size, sugar, ice and toppings, with each demo keeping its own order; Golden Dragon taking payment in person only; and the old QR code's link. It checks that nothing goes to Stripe, or anywhere but this site and the cloud, and that Stripe.js is never loaded. It needs no stand-in Stripe, only steps 1, 3 and 4 below, on a database where the cloud made the demos fresh:
 
 ```bash
-DAN_E2E_DEMO_URL=http://localhost:3001 npx playwright test demo.spec.ts
+DAN_E2E_CLOUD=http://localhost:2290 npx playwright test e2e/demo.spec.ts
 ```
 
-`e2e/ordering.spec.ts` (6 tests) and `e2e/options.spec.ts` (2) run against a local Dan cloud, on shops of their own: there is no shop server (DAN-94). [`e2e/cloud-shop.ts`](e2e/cloud-shop.ts) makes each shop as Dan would (an invite from the cloud's command, joining, then the owner's own calls), with a few items from Golden Dragon's menu, collection paid in person or by card, and Stripe connected through the stand-in [`e2e/fake-stripe.mjs`](e2e/fake-stripe.mjs), never the real Stripe. `ordering.spec.ts` covers security headers, the shop's colour, a sold-out item, a pay-at-the-shop order followed live to collection, a card order paid on the bill and confirmed by a signed Stripe notice, and a table's eat-in order followed until it is served (the shop switches to table service for it, and back). `options.spec.ts` sets an item's options and the shop's add-ons through the owner's API, then orders as a customer and checks that the order which reaches the shop is the bill the page showed, to the penny.
+The cloud takes 5 orders from one address and 3 from one phone number in 10 minutes. Each demo test calls the cloud as a caller of its own (a local cloud reads the caller from `X-Forwarded-For`) with a phone number of its own, so runs one after another do not hit those limits.
+
+`e2e/ordering.spec.ts` (6 tests) and `e2e/options.spec.ts` (2) run against a local Dan cloud, on shops of their own: there is no shop server (DAN-94). [`e2e/cloud-shop.ts`](e2e/cloud-shop.ts) makes each shop as Dan would (an invite from the cloud's command, joining, then the owner's own calls), with a few items from Golden Dragon's menu, collection paid in person or by card, and Stripe connected through the stand-in [`e2e/fake-stripe.mjs`](e2e/fake-stripe.mjs), never the real Stripe. `ordering.spec.ts` covers security headers, the shop's colour (and no demo strip), a sold-out item, a pay-at-the-shop order followed live to collection, a card order paid on the bill and confirmed by a signed Stripe notice, and a table's eat-in order followed until it is served (the shop switches to table service for it, and back). `options.spec.ts` sets an item's options and the shop's add-ons through the owner's API, then orders as a customer and checks that the order which reaches the shop is the bill the page showed, to the penny.
 
 To run them:
 
@@ -252,8 +246,7 @@ To run them:
    ```bash
    DAN_E2E_CLOUD=http://localhost:2290 DAN_E2E_CLOUD_BIN=../cloud/target/debug/dan-cloud \
    DAN_E2E_CLOUD_MONGODB_URI=mongodb://127.0.0.1:27017 DAN_E2E_CLOUD_DATABASE=dan_e2e \
-   DAN_E2E_FAKE_STRIPE=http://127.0.0.1:9130 DAN_E2E_STRIPE_WEBHOOK_SECRET=whsec_test_e2e \
-   DAN_E2E_DEMO_URL=http://localhost:3001 npx playwright test
+   DAN_E2E_FAKE_STRIPE=http://127.0.0.1:9130 DAN_E2E_STRIPE_WEBHOOK_SECRET=whsec_test_e2e npx playwright test
    ```
 
 Each run joins 3 new shops, and the cloud lets one address join 20 times an hour (the dashboard's suite joins 10 more). It keeps that count in memory: restart the cloud between full runs. They also publish stand-in terms (`e2e-1`), which become the terms in force for every shop in that database: never point these specs at a cloud with shops in service.

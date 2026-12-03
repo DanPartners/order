@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ApiError, deliveryQuote, isDemo, knowsConstraints, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
+import { ApiError, deliveryQuote, knowsConstraints, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
 import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -17,6 +17,7 @@ import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForEr
 import { backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
+import { WalletSheet } from "./pay";
 import { Figure } from "./rolling";
 import { ArrowIcon, Button, Field, Hint, IconButton, Kicker, LinkButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
@@ -108,6 +109,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   const way: Way | null = offer.open && offer.reason !== "table_off" ? (chosenWay && offer.ways.includes(chosenWay) ? chosenWay : offer.ways[0]) : null;
   const payWays = way ? payWaysFor(ordering, way) : [];
   const [chosenPay, setPayWith] = useState<PayWith | null>(null);
+  // A demo shop's card order: the wallet's stand-in is open, to pay before it is sent (DAN-110).
+  const [wallet, setWallet] = useState(false);
   const payWith: PayWith | null = chosenPay && payWays.includes(chosenPay) ? chosenPay : (payWays[0] ?? null);
   const [address, setAddress] = useState("");
   const [postcode, setPostcode] = useState("");
@@ -251,7 +254,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     if (next) goToStep(next.id);
   }
 
-  async function send() {
+  /** Sends the order. A demo shop's card order is paid with the wallet's stand-in first (`paid`), and the cloud has it paid at once (DAN-105, DAN-110). */
+  async function send(paid = false) {
     // Every step was passed to get here, so nothing should be missing. If something is, go to where it is asked.
     const stuck = firstProblemStep(steps, found);
     if (stuck) {
@@ -261,6 +265,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
       return;
     }
     if (!way || !payWith) return;
+    if (shop.demo && payWith === "card" && !paid) {
+      setWallet(true);
+      return;
+    }
     setBusy(true);
     setRefused(null);
     try {
@@ -441,7 +449,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
                       <Collapse open={!leaving}>
                         <div className="flex gap-3 py-3">
                           {thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already, or the demo's own
+                            // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
                             <img src={thumb} alt="" className="size-12 shrink-0 rounded-xl object-cover" />
                           ) : (
                             <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-xl bg-accent-tint font-display text-lg text-accent-ink tabular-nums">
@@ -660,7 +668,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               <fieldset className="mt-5 space-y-2.5">
                 <legend className="sr-only">{t("payWith")}</legend>
                 {payWays.includes("card") ? (
-                  <PayOption value="card" current={payWith} onChange={setPayWith} icon="card" title={t("payCard")} hint={isDemo() ? t("demoCardNote") : t("payCardHint")} />
+                  <PayOption value="card" current={payWith} onChange={setPayWith} icon="card" title={t("payCard")} hint={shop.demo ? t("demoCardNote") : t("payCardHint")} />
                 ) : null}
                 {payWays.includes("at_shop") ? (
                   <PayOption
@@ -697,6 +705,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
           </Button>
         </div>
       </div>
+      {wallet ? (
+        <WalletSheet
+          shop={shop}
+          amountPence={sum}
+          onCancel={() => setWallet(false)}
+          onPaid={() => {
+            setWallet(false);
+            void send(true);
+          }}
+        />
+      ) : null}
     </form>
   );
 }

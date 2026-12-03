@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { isDemo, isToken, loadOrder } from "@/lib/api";
-import { followOrder, orderClock } from "@/lib/follow";
+import { useEffect, useRef, useState } from "react";
+import { isToken, loadOrder } from "@/lib/api";
+import { followOrder } from "@/lib/follow";
 import { formatPence, formatTime } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
@@ -12,7 +12,7 @@ import { useSitePath } from "@/lib/use-site-path";
 import type { OrderWait, PublicOrder, Shop } from "@/lib/types";
 import { forgetLatest, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
 import { Bill } from "./bill";
-import { DemoControls } from "./demo";
+import { DemoNote } from "./demo";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
 import { ShopFrame } from "./shop-frame";
@@ -70,9 +70,9 @@ export function OrderStatusScreen() {
 }
 
 /**
- * Follows one order live: over the shop's WebSocket channel, or for the demo
- * shop from this browser (DAN-100). The first message is the order as it is
- * now; each later one is a change.
+ * Follows one order live over the shop's WebSocket channel, a demo shop's
+ * too (DAN-110). The first message is the order as it is now; each later one
+ * is a change.
  */
 function OrderStatus({ shop }: { shop: Shop }) {
   const { t, locale } = useI18n();
@@ -89,7 +89,6 @@ function OrderStatus({ shop }: { shop: Shop }) {
   // Turned ready while the page is open: a burst of confetti, once.
   const [justReady, setJustReady] = useState(false);
   const lastStatus = useRef<PublicOrder["status"] | null>(null);
-  const demo = useMemo(() => isDemo(), []);
 
   useEffect(() => {
     if (!isToken(token)) return;
@@ -183,7 +182,8 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const delivering = order.fulfilment === "delivery";
   const ownTill = shop.boardPreset === "own_till";
   const say = (key: CopyKey) => t((atTable && TABLE_LABELS[key]) || (delivering && DELIVERY_LABELS[key]) || (ownTill && OWN_TILL_LABELS[key]) || key);
-  const paying = order.status === "awaiting_payment" && Boolean(order.clientSecret) && (demo || Boolean(shop.stripePublishableKey));
+  // A demo's card order is paid when it is sent (DAN-110): it never waits here, and Stripe is never loaded for it.
+  const paying = order.status === "awaiting_payment" && Boolean(order.clientSecret) && !shop.demo && Boolean(shop.stripePublishableKey);
   const ready = order.status === "ready";
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
   return (
@@ -252,10 +252,10 @@ function OrderStatus({ shop }: { shop: Shop }) {
           </div>
         ) : null}
 
-        {/* About how long, where the shop shows it (the demo, or a real shop's owner, DAN-58): the minutes, or the queue alone
+        {/* About how long, where the shop's owner shows it (DAN-58): the minutes, or the queue alone
             while the shop has too few finished orders to tell; otherwise a picture of what is happening. */}
         {(order.status === "new" || order.status === "preparing") && order.wait?.readyBy ? (
-          <WaitRing key={order.wait.readyBy} wait={{ ...order.wait, readyBy: order.wait.readyBy }} token={token} locale={locale} />
+          <WaitRing key={order.wait.readyBy} wait={{ ...order.wait, readyBy: order.wait.readyBy }} locale={locale} />
         ) : (order.status === "new" || order.status === "preparing") && order.wait ? (
           <QueuePanel ahead={order.wait.ahead} />
         ) : order.status === "new" || order.status === "preparing" ? (
@@ -265,7 +265,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
         {step >= 0 ? <Stations step={step} labels={STEPS.map((entry) => say(entry.label))} number={order.number} placed={placed} /> : null}
       </section>
 
-      {demo && !over ? <DemoControls token={token} canSkip={order.status === "new" || order.status === "preparing"} /> : null}
+      {shop.demo && !over ? <DemoNote /> : null}
 
       {order.status === "awaiting_payment" && order.bankTransfer ? <BankTransfer details={order.bankTransfer} payBy={order.payBy} /> : null}
 
@@ -369,17 +369,15 @@ function Ready({ number, atTable }: { number: number | null; atTable: boolean })
 /**
  * About how long until the order is ready (DAN-100): a ring that empties as
  * the time passes, the minutes left inside it, the time it should be ready by,
- * and the orders before it. Counted on the order's own clock: real time, or
- * the demo's faster one.
+ * and the orders before it.
  */
-function WaitRing({ wait, token, locale }: { wait: OrderWait & { readyBy: string }; token: string; locale: string }) {
+function WaitRing({ wait, locale }: { wait: OrderWait & { readyBy: string }; locale: string }) {
   const { t } = useI18n();
-  const clock = useMemo(() => orderClock(token), [token]);
-  const [now, setNow] = useState(() => clock());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(clock()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [clock]);
+  }, []);
   const left = Math.max(0, Date.parse(wait.readyBy) - now);
   // The longest wait seen is the full ring: it empties from there.
   const [longest, setLongest] = useState(left);

@@ -93,6 +93,8 @@ test("the menu is painted with the shop's colour, set by the owner (DAN-92, DAN-
   await colour("#1f6f4a");
   await freshMenu(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "custom");
+  // A real shop: the cloud does not say it is a demo, so there is no demo strip (DAN-110).
+  await expect(page.getByTestId("demo-ribbon")).toHaveCount(0);
   const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--dan-accent").trim());
   expect(accent).toBe("#1f6f4a");
   await colour(null);

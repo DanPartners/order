@@ -1,7 +1,6 @@
 "use client";
 
-import { apiBase, isDemo, knowsWaits, noWaits, orderFields, shopName } from "./api";
-import { demoBackend, followDemoOrder } from "./demo/runtime";
+import { apiBase, knowsWaits, noWaits, orderFields, shopName } from "./api";
 import { live, type LiveStatus } from "./live";
 import type { PublicOrder } from "./types";
 
@@ -12,13 +11,12 @@ type Follow = {
 };
 
 /**
- * Follows one order: over the shop's live channel, or for a demo shop
- * (DAN-100, DAN-104) from this browser. Either way the order as it is now
- * comes first, then each change. Returns a function that stops following.
+ * Follows one order over the shop's live channel, a demo shop's too
+ * (DAN-110): the order as it is now first, then each change. Returns a
+ * function that stops following.
  */
 export function followOrder(token: string, handlers: Follow): () => void {
   const shop = shopName();
-  if (shop && isDemo(shop)) return followDemoOrder(shop, token, handlers);
   const base = apiBase();
   if (!base || !shop) return () => undefined;
   const start = (withWait: boolean): (() => void) =>
@@ -42,12 +40,4 @@ export function followOrder(token: string, handlers: Follow): () => void {
     });
   let stop = start(knowsWaits());
   return () => stop();
-}
-
-/**
- * The clock an order's estimated wait counts down on: real time, or for a
- * demo order the demo's faster one, so its 8 minutes pass while you watch.
- */
-export function orderClock(token: string): () => number {
-  return isDemo() ? demoBackend().clockFor(token) : () => Date.now();
 }

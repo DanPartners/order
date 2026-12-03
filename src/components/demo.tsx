@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { demoBackend } from "@/lib/demo/runtime";
+import { useEffect } from "react";
 import { useI18n } from "@/lib/i18n";
 import { forgetLatestOrder } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
@@ -10,26 +10,42 @@ import { BACK } from "./page-transition";
 import { Button } from "./ui";
 
 /**
- * The demo shop's own pieces (DAN-100): the strip that says it is a demo,
- * its pretend card step, and the way to skip ahead or start again. Nothing
- * here is sent anywhere.
+ * A demo shop's own pieces (DAN-110): the strip that says it is a demo, and
+ * the note on its order page. A demo shop is a shop in the cloud like any
+ * other (DAN-105): its orders are real orders in that demo, moved along by
+ * its dashboard (or by the cloud, with none open), and gone after two hours.
  */
 
-/** Every demo order and the basket forgotten, and back to the menu. */
+/**
+ * Where the demo shops built into this site kept their orders, before they
+ * came from the cloud (`dan.demo.v1:<address name>`). Forgotten once seen.
+ */
+const OLD_DEMO_KEY = "dan.demo.v1";
+
+function forgetOldDemoOrders() {
+  try {
+    const old = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)).filter((key): key is string => Boolean(key?.startsWith(OLD_DEMO_KEY)));
+    for (const key of old) window.localStorage.removeItem(key);
+  } catch {
+    // No storage (private mode): nothing was kept.
+  }
+}
+
+/** This browser's basket and order link for the shop forgotten, and back to the menu. The orders stay in the demo until it clears them. */
 function useStartAgain() {
   const router = useRouter();
   return () => {
-    demoBackend().reset();
     writeLocal({ basket: [] });
     forgetLatestOrder();
     router.push(sitePath("/"), { transitionTypes: BACK });
   };
 }
 
-/** Above the bar on every page: this is a demo, and nothing is sent or charged. */
+/** Above the bar on every page of a demo shop: it is a demo, no card is charged, and orders go after two hours. */
 export function DemoRibbon() {
   const { t } = useI18n();
   const again = useStartAgain();
+  useEffect(forgetOldDemoOrders, []);
   return (
     <div className="bg-ink text-paper" data-testid="demo-ribbon">
       <div className="mx-auto flex max-w-shop items-center justify-between gap-3 px-4 py-1.5 text-[0.8125rem]">
@@ -45,24 +61,19 @@ export function DemoRibbon() {
   );
 }
 
-/** On a demo order's page: time runs fast, and the order can skip ahead or start again. */
-export function DemoControls({ token, canSkip }: { token: string; canSkip: boolean }) {
+/** On a demo order's page, while it is on its way: who moves it along, and the way to start again. */
+export function DemoNote() {
   const { t } = useI18n();
   const again = useStartAgain();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-dashed border-rule bg-card/60 px-4 py-3" data-testid="demo-controls">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-dashed border-rule bg-card/60 px-4 py-3" data-testid="demo-note">
       <p className="flex items-center gap-2 type-hint text-ink-soft">
-        <span className="rounded-full bg-ink px-2 py-0.5 text-[0.7rem] font-bold tracking-wide text-paper uppercase">{t("demoTitle")}</span>
-        {t("demoTime")}
+        <span className="shrink-0 rounded-full bg-ink px-2 py-0.5 text-[0.7rem] font-bold tracking-wide text-paper uppercase">{t("demoTitle")}</span>
+        {t("demoMoves")}
       </p>
-      <span className="flex gap-2">
-        <Button variant="line" className="min-h-10 px-4 text-sm" disabled={!canSkip} onClick={() => demoBackend().skip(token)} data-testid="demo-skip">
-          {t("demoSkip")}
-        </Button>
-        <Button variant="ghost" className="min-h-10 px-3 text-sm" onClick={again}>
-          {t("demoStartAgain")}
-        </Button>
-      </span>
+      <Button variant="ghost" className="min-h-10 px-3 text-sm" onClick={again}>
+        {t("demoStartAgain")}
+      </Button>
     </div>
   );
 }

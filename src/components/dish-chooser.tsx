@@ -106,7 +106,7 @@ export function DishChooser({
                 {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}
                 {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
                 <img src={photo} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-80 blur-2xl" />
-                {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already, or the demo's own */}
+                {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already */}
                 <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover shadow-lift sm:rounded-none" onError={() => setPhotoFailed(true)} />
               </>
             ) : (

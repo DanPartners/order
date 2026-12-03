@@ -95,8 +95,10 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const onPlaced = useCallback((next: Placed) => {
     setPlaced(next);
     // Paid in person, it is with the shop already: stamped SENT. So is a bank transfer: its bank details are on the
-    // order's own page, and the shop marks it paid when the money arrives. A card order waits for its payment, on the bill.
-    if (next.order.status !== "awaiting_payment" || next.order.payment.method === "bank_transfer") setStamp("sent");
+    // order's own page, and the shop marks it paid when the money arrives. A card order waits for its payment, on the bill;
+    // a demo shop's was paid before it was sent (DAN-110), and is stamped PAID at once.
+    if (next.order.payment.status === "paid") setStamp("paid");
+    else if (next.order.status !== "awaiting_payment" || next.order.payment.method === "bank_transfer") setStamp("sent");
   }, []);
 
   // A card order on the bill: the order's live channel says when it is paid.
@@ -314,13 +316,15 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 }
 
 /**
- * The bill once a card order is placed: what it is for, the total, and the
- * way to pay (Stripe's form, or the demo's wallet). Paid, the bill is stamped
- * and sent up.
+ * The bill once the order is placed: what it is for, the total, and for a
+ * card order still to be paid the way to pay (Stripe's form). Paid, or sent
+ * to be paid another way, the bill is stamped and sent up. A demo shop's card
+ * order was paid before it was sent (DAN-110), so it has no way to pay here.
  */
 function PayingView({ shop, placed, stamped }: { shop: Shop; placed: Placed; stamped: boolean }) {
   const { t, locale } = useI18n();
   const { order, token } = placed;
+  const toPay = order.status === "awaiting_payment" && order.payment.method === "card";
   return (
     <div className="arrive min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]" data-testid="bill-paying">
       <div className="pt-2 text-center">
@@ -344,11 +348,11 @@ function PayingView({ shop, placed, stamped }: { shop: Shop; placed: Placed; sta
         <span className="type-label text-ink-soft">{t("total")}</span>
         <span className="font-display text-4xl font-extrabold tracking-tight tabular-nums">{formatPence(order.totalPence)}</span>
       </div>
-      {/* A bank transfer is stamped SENT at once and goes on to its own page, which says how to pay. */}
-      {order.payment.method === "bank_transfer" ? <div className="mb-4" /> : <p className="mt-1 mb-4 type-hint text-ink-soft">{t("payToSend")}</p>}
+      {/* A bank transfer is stamped SENT at once and goes on to its own page, which says how to pay. So is an order paid at the shop. */}
+      {toPay ? <p className="mt-1 mb-4 type-hint text-ink-soft">{t("payToSend")}</p> : <div className="mb-4" />}
       {/* Paid: the way to pay steps back, and the stamp has the bill. */}
-      {/* A bank transfer is paid outside Dan: no card step, and the order's own page has the bank details. */}
-      {order.payment.method === "bank_transfer" ? null : (
+      {/* Only a card order still to be paid has a way to pay here: a bank transfer's details are on the order's own page. */}
+      {!toPay ? null : (
         <div className={`transition-opacity duration-300 ${stamped ? "pointer-events-none opacity-15" : ""}`} inert={stamped || undefined}>
           <PayStep shop={shop} order={order} token={token} onPaid={() => void loadOrder(token).catch(() => undefined)} />
         </div>

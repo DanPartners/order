@@ -1,34 +1,71 @@
 import { expect, test, type Page } from "@playwright/test";
+import { cloud } from "./cloud-shop";
 
 /**
- * The demo shops built into the site, in a real browser: Takoyaki Party at
- * `/demo` (DAN-100) and Pearl Party, the bubble tea shop, at `/pearl-party`
- * (DAN-104), from the menu to Ready on the paper bill (DAN-101). They need no
- * cloud: point DAN_E2E_DEMO_URL at a copy of this site on its shared
- * ordering host, where the shop is the first part of the path (for example
- * `NEXT_PUBLIC_DAN_ORDER_HOST=localhost:3001 npm run dev`, then
- * DAN_E2E_DEMO_URL=http://localhost:3001). Nothing may leave the site.
+ * The demo shops, from the cloud like any shop (DAN-110): Takoyaki Party at
+ * `/demo`, Pearl Party at `/pearl-party` and Golden Dragon at
+ * `/golden-dragon`, the demos a Dan cloud makes when it starts (DAN-105). The
+ * site knows a shop is a demo only from the cloud's answer. Orders are real
+ * orders in the demo, followed live, and the cloud moves them on by itself
+ * with no dashboard open: preparing 10 seconds after they are placed, ready
+ * at 30 (the cloud's src/sync.rs, checked every 5 seconds). A card is never
+ * charged: the pretend wallet comes up before the order is sent, and Stripe
+ * is never loaded.
+ *
+ * What has to run: MongoDB and a Dan cloud on :2290 with its ordering site
+ * at http://localhost:3001 (DAN_ORDER_SITE), started on a database where the
+ * demos were made fresh; and this site on :3001 against that cloud
+ * (playwright.config.ts). The stand-in Stripe is not needed. See the README,
+ * Tests.
+ *
+ *   DAN_E2E_CLOUD=http://localhost:2290 npx playwright test e2e/demo.spec.ts
  */
-const base = process.env.DAN_E2E_DEMO_URL?.replace(/\/+$/, "");
-
 test.describe("the demo shops", () => {
-  test.skip(!base, "Set DAN_E2E_DEMO_URL to a copy of the site on its shared ordering host.");
+  test.skip(!cloud, "Set DAN_E2E_CLOUD to a local Dan cloud that has made its demo shops.");
+  // The cloud moves an order to ready about 30 seconds after it is placed.
+  test.setTimeout(120_000);
 
-  /** A demo shop's menu, with nothing kept from before. */
-  async function fresh(page: Page, shop: "demo" | "pearl-party", name: string) {
-    await page.goto(`${base}/${shop}`);
+  const cloudOrigin = () => new URL(cloud).origin;
+
+  /** A phone number of the test's own: the cloud takes 3 orders a phone in 10 minutes. */
+  const phone = () => `07700 9${String(Math.floor(Math.random() * 100_000)).padStart(5, "0")}`;
+
+  /**
+   * A demo shop's menu, with nothing kept from before. The page calls the cloud
+   * as a caller of its own: the cloud takes 5 orders from one address in 10
+   * minutes, and a local cloud reads the address from X-Forwarded-For.
+   */
+  async function fresh(page: Page, shop: "demo" | "pearl-party" | "golden-dragon", name: string) {
+    const caller = `10.110.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+    await page.route(`${cloudOrigin()}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": caller } }));
+    await page.goto(`/${shop}`);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
     await expect(page.getByTestId("shop-hero")).toContainText(name);
+    await expect(page.getByTestId("demo-ribbon")).toBeVisible();
   }
 
-  /** Every request that leaves the site. */
-  function watchOutside(page: Page): string[] {
+  /**
+   * Every request that goes anywhere but the site and the cloud, and every one
+   * to Stripe. A demo never loads Stripe.js, so neither list may have anything.
+   */
+  function watchRequests(page: Page, site: string) {
     const outside: string[] = [];
+    const stripe: string[] = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).origin !== new URL(base!).origin) outside.push(request.url());
+      const url = new URL(request.url());
+      if (url.hostname === "stripe.com" || url.hostname.endsWith(".stripe.com") || url.hostname.endsWith("stripe.network")) stripe.push(request.url());
+      if (url.protocol.startsWith("http") && url.origin !== site && url.origin !== cloudOrigin()) outside.push(request.url());
     });
-    return outside;
+    return { outside, stripe };
+  }
+
+  /** Nothing went to Stripe, nothing left for anywhere else, and the page has no Stripe in it. */
+  async function noStripe(page: Page, seen: { outside: string[]; stripe: string[] }) {
+    expect(seen.stripe).toEqual([]);
+    expect(seen.outside).toEqual([]);
+    expect(await page.evaluate(() => "Stripe" in window)).toBe(false);
+    await expect(page.locator('script[src*="stripe"]')).toHaveCount(0);
   }
 
   /** The bill: on a phone it peeks, and a tap brings it up; beside the menu it is up already. */
@@ -37,26 +74,47 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("checkout-step")).toBeVisible();
   }
 
-  async function confirmAndDetails(page: Page, name: string, phone: string) {
-    await page.getByTestId("checkout-next").click();
-    await page.getByTestId("allergen-confirm").check();
-    await page.getByTestId("checkout-next").click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByLabel("Phone number").fill(phone);
-    await page.getByTestId("checkout-next").click();
+  /** On through the bill's steps to paying: the allergen check ticked and the details given on the way. */
+  async function onToPay(page: Page, name: string, phone: string) {
+    const shown = page.getByTestId("checkout-step");
+    for (let pressed = 0; pressed < 8; pressed++) {
+      const step = await shown.getAttribute("data-step");
+      if (step === "pay") break;
+      if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
+      if (step === "details") {
+        await page.getByLabel("Name").fill(name);
+        await page.getByLabel("Phone number").fill(phone);
+      }
+      await page.getByTestId("checkout-next").click();
+      await expect(shown).not.toHaveAttribute("data-step", step ?? "");
+    }
+    await expect(shown).toHaveAttribute("data-step", "pay");
   }
 
-  test("orders on the bill, pays with the wallet, and follows the ticket to Ready", async ({ page }) => {
-    const outside = watchOutside(page);
+  /** Sends a card order on a demo: the pretend wallet comes up first, and the order goes once it is confirmed. */
+  async function payWithWallet(page: Page) {
+    await page.getByTestId("pay-card").check();
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("wallet-sheet")).toBeVisible();
+    await page.getByTestId("wallet-confirm").click();
+    await expect(stamped(page)).toHaveAttribute("data-kind", "paid");
+  }
+
+  /** The bill's stamp, or the order page's once the bill has gone up: with reduced motion that is 300ms later. */
+  const stamped = (page: Page) => page.getByTestId("bill-stamp").or(page.getByTestId("order-placed")).first();
+
+  test("Takoyaki Party: the wallet before sending, paid at once, and the cloud moves the order to Ready", async ({ page, baseURL }) => {
+    const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "demo", "Takoyaki Party");
-    await expect(page.getByTestId("demo-ribbon")).toBeVisible();
     await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
-    await expect(page.getByTestId("photo-1")).toHaveAttribute("src", "/_demo/takoyaki-party/takoyaki-1-thumb.webp");
+    // The photos are the demo's own, served by the cloud like any shop's.
+    const photo = new RegExp(`^${cloudOrigin()}/shops/demo/images/[0-9a-f]{64}/thumb\\.jpg$`);
+    await expect(page.getByTestId("photo-1")).toHaveAttribute("src", photo);
 
     // 8 pieces of the classic, two of them: £8.50 each.
     await page.getByTestId("choose-1").click();
     const sheet = page.getByTestId("dish-chooser");
-    await expect(sheet.getByRole("img", { name: "Original Osaka" })).toHaveAttribute("src", "/_demo/takoyaki-party/takoyaki-1.webp");
+    await expect(sheet.getByRole("img", { name: "Original Osaka" })).toHaveAttribute("src", /\/shops\/demo\/images\/[0-9a-f]{64}\/large\.jpg$/);
     await sheet.getByTestId("choice-eight").check();
     await expect(sheet.getByTestId("chooser-price")).toHaveText("£8.50");
     await sheet.getByRole("button", { name: "Add", exact: true }).click();
@@ -64,42 +122,45 @@ test.describe("the demo shops", () => {
     await sheet.getByTestId("chooser-add").click();
     await expect(sheet).toBeHidden();
     await expect(page.getByTestId("in-order-1")).toHaveText("2 in your order");
-    await expect(page.getByTestId("basket-bar")).toContainText("2 items");
 
     await openBill(page);
     await expect(page.getByTestId("checkout-total")).toHaveText("£17.00");
     await expect(page.getByTestId("checkout-line")).toHaveCount(1);
-    await confirmAndDetails(page, "Mei", "07700 900123");
+    await onToPay(page, "Mei", phone());
     await page.getByTestId("pay-card").check();
+    await expect(page.getByTestId("checkout-step")).toContainText("nothing is charged");
+
+    // Cancelled in the wallet: nothing is sent, and the bill is still there to pay.
     await page.getByTestId("send-order").click();
-
-    // Paid on the bill, with the wallet's stand-in: no card fields, and Stripe is never loaded.
-    await expect(page.getByTestId("bill-paying")).toBeVisible();
-    await expect(page.getByTestId("card-payment").locator("input")).toHaveCount(0);
-    await page.getByTestId("pay-button").click();
     await expect(page.getByTestId("wallet-sheet")).toBeVisible();
-    await page.getByTestId("wallet-confirm").click();
-    await expect(page.getByTestId("bill-stamp")).toHaveAttribute("data-kind", "paid");
+    await page.getByTestId("wallet-sheet").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("wallet-sheet")).toBeHidden();
+    await expect(page.getByTestId("bill-stamp")).toHaveCount(0);
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
+    await expect(page).not.toHaveURL(/\/order\//);
 
-    // The bill goes up, and the order's page has it as a ticket at its station.
+    // Confirmed: sent, and paid at once.
+    await payWithWallet(page);
     const status = page.getByTestId("order-status");
     await expect(status).toBeVisible({ timeout: 10_000 });
     await expect(page).toHaveURL(/\/demo\/order\/[0-9a-f]{32}$/);
-    await expect(page.getByTestId("order-number")).toHaveText("#1");
+    await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
+    const number = await page.getByTestId("order-number").textContent();
     await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
-    await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 10_000 });
+    await expect(page.getByTestId("demo-note")).toContainText("moves on by itself");
+
+    // Followed live as the cloud moves it on.
+    await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 25_000 });
     await expect(page.getByTestId("order-stations")).toHaveAttribute("data-station", "1");
-    await expect(page.getByTestId("order-wait")).toContainText("min");
-    await page.getByTestId("demo-skip").click();
-    await expect(status).toHaveAttribute("data-status", "ready");
+    await expect(status).toHaveAttribute("data-status", "ready", { timeout: 45_000 });
     await expect(page.getByTestId("order-stations")).toHaveAttribute("data-station", "2");
-    await expect(page.getByTestId("order-ready")).toContainText("#1");
-    await expect(page).toHaveTitle(/Ready · #1/);
+    await expect(page.getByTestId("order-ready")).toContainText(number!);
+    await expect(page).toHaveTitle(new RegExp(`Ready · ${number}`));
 
     // The menu finds the order again.
     await page.getByRole("link", { name: /Takoyaki Party/ }).click();
     await expect(page.getByTestId("your-order")).toHaveAttribute("data-status", "ready");
-    expect(outside).toEqual([]);
+    await noStripe(page, seen);
   });
 
   test("pays at the shop: stamped SENT, numbered at once, and starts again from the ribbon", async ({ page }) => {
@@ -107,17 +168,19 @@ test.describe("the demo shops", () => {
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);
-    await confirmAndDetails(page, "Sam", "07700 900456");
+    await onToPay(page, "Sam", phone());
     await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("send-order").click();
-    await expect(page.getByTestId("bill-stamp")).toHaveAttribute("data-kind", "sent");
+    await expect(page.getByTestId("wallet-sheet")).toHaveCount(0);
+    await expect(stamped(page)).toHaveAttribute("data-kind", "sent");
     await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "sent", { timeout: 10_000 });
-    await expect(page.getByTestId("order-number")).toHaveText("#1");
+    await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
     await expect(page.getByTestId("order-payment")).toContainText("Pay at the shop");
 
     await page.getByTestId("demo-start-again").click();
     await expect(page.getByTestId("shop-hero")).toBeVisible();
     await expect(page.getByTestId("your-order")).toHaveCount(0);
+    await expect(page.getByTestId("basket-bar")).toHaveCount(0);
   });
 
   test("on a phone the bill peeks, comes up with a tap, and goes down with the back button", async ({ page, viewport }) => {
@@ -137,17 +200,16 @@ test.describe("the demo shops", () => {
     await expect(bill).toHaveAttribute("data-bill-state", "away");
   });
 
-  test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order and numbers", async ({ page }) => {
-    const outside = watchOutside(page);
+  test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order", async ({ page, baseURL }) => {
+    const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "pearl-party", "Pearl Party");
-    await expect(page.getByTestId("demo-ribbon")).toBeVisible();
-    await expect(page.getByTestId("photo-1")).toHaveAttribute("src", "/_demo/pearl-party/drink-1-thumb.webp");
+    await expect(page.getByTestId("photo-1")).toHaveAttribute("src", new RegExp(`^${cloudOrigin()}/shops/pearl-party/images/[0-9a-f]{64}/thumb\\.jpg$`));
     await expect(page.getByTestId("allergens-8")).toContainText("Milk");
 
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
     await page.getByTestId("choose-3").click();
     const sheet = page.getByTestId("dish-chooser");
-    await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toHaveAttribute("src", "/_demo/pearl-party/drink-3.webp");
+    await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
     // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.
     const buttonPrice = sheet.getByTestId("chooser-add-price");
     await expect(buttonPrice).toHaveText("£4.90");
@@ -177,25 +239,34 @@ test.describe("the demo shops", () => {
     const lines = page.getByTestId("checkout-line");
     await expect(lines).toHaveCount(2);
     for (const named of ["Large", "50% sugar", "Less ice", "Pearls", "Egg pudding"]) await expect(lines.first()).toContainText(named);
-    await confirmAndDetails(page, "Mei", "07700 900123");
-    await page.getByTestId("pay-card").check();
-    await page.getByTestId("send-order").click();
-    await page.getByTestId("pay-button").click();
-    await page.getByTestId("wallet-confirm").click();
-    await expect(page.getByTestId("bill-stamp")).toHaveAttribute("data-kind", "paid");
+    await onToPay(page, "Mei", phone());
+    await payWithWallet(page);
 
     const status = page.getByTestId("order-status");
     await expect(status).toBeVisible({ timeout: 10_000 });
     await expect(page).toHaveURL(/\/pearl-party\/order\/[0-9a-f]{32}$/);
-    await expect(page.getByTestId("order-number")).toHaveText("#1");
-    await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 10_000 });
-    await page.getByTestId("demo-skip").click();
-    await expect(status).toHaveAttribute("data-status", "ready");
+    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+    await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 25_000 });
 
     // Takoyaki Party, in the same browser, knows nothing of Pearl Party's order.
-    await page.goto(`${base}/demo`);
+    await page.goto("/demo");
     await expect(page.getByTestId("shop-hero")).toContainText("Takoyaki Party");
     await expect(page.getByTestId("your-order")).toHaveCount(0);
-    expect(outside).toEqual([]);
+    await noStripe(page, seen);
+  });
+
+  test("Golden Dragon: a demo that takes payment in person only", async ({ page }) => {
+    await fresh(page, "golden-dragon", "Golden Dragon");
+    await page.getByRole("button", { name: /^Add: / }).first().click();
+    await openBill(page);
+    await onToPay(page, "Ana", phone());
+    await expect(page.getByTestId("pay-at_shop")).toBeVisible();
+    await expect(page.getByTestId("pay-card")).toHaveCount(0);
+  });
+
+  test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {
+    await page.goto("/?table=5");
+    await expect(page).toHaveURL(/\/demo$/);
+    await expect(page.getByTestId("shop-hero")).toContainText("Takoyaki Party");
   });
 });

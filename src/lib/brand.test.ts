@@ -10,11 +10,12 @@ describe("the shop's colour and logo (DAN-92), in the site's own look (DAN-100)"
     expect(theme).toEqual({ preset: "custom", custom: { paper: "#f8f4ee", ink: "#1f1a16", accent: "#1f6f4a", chrome: "paper" }, typeface: "plex" });
   });
 
-  it("takes only a hex colour and only a logo the cloud wrote, or the demo's own", () => {
+  it("takes only a hex colour and only a logo the cloud wrote, a demo shop's too", () => {
     expect(brandTheme({ colour: "red;}body{", logo: null }).custom.accent).toBe("#b83a2e");
     const hash = "a".repeat(64);
     expect(brandLogo({ colour: null, logo: `images/${hash}` })).toBe(`images/${hash}`);
-    expect(brandLogo({ colour: null, logo: "demo/logo" })).toBe("demo/logo");
+    // The demo shops built into the site drew their own (DAN-100); since DAN-110 their logos are the cloud's.
+    expect(brandLogo({ colour: null, logo: "demo/logo" })).toBeNull();
     expect(brandLogo({ colour: null, logo: "https://evil.example/x.png" })).toBeNull();
     expect(brandLogo({ colour: null, logo: "demo/../x" })).toBeNull();
     expect(brandLogo(undefined)).toBeNull();

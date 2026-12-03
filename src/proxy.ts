@@ -60,7 +60,8 @@ function withoutTable(search: string): string {
  * - `/` with `?table=` is the website's old demo QR code: it goes to `/demo` without
  *   the table, since the demo takes collection orders only. Any other part of the query is kept.
  * - `/` alone goes to the Dan website.
- * - `_next`, `_demo` (the demo shop's own pictures, DAN-100) and anything with a dot (a file) is never a shop.
+ * - `_next`, `_demo` and anything with a dot (a file) is never a shop. `_demo` holds
+ *   only the pictures the Dan website's home page shows (DAN-110): the demo shops' own come from the cloud.
  * - Any other first segment that is not a valid address name, or a rewrite into `_next`, is not found.
  */
 export function routeFor(

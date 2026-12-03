@@ -22,11 +22,8 @@ export function brandTheme(brand: Brand | null | undefined): ThemeChoice {
   return { preset: "custom", custom: { paper: SITE.paper, ink: SITE.ink, accent, chrome: "paper" }, typeface: DEFAULT_TYPEFACE };
 }
 
-/**
- * A logo path the cloud wrote, or the demo shop's own (DAN-100), or null:
- * anything else is not shown. A demo path draws only in the demo.
- */
+/** A logo path the cloud wrote, or null: anything else is not shown. A demo shop's logo is the cloud's too (DAN-110). */
 export function brandLogo(brand: Brand | null | undefined): string | null {
   const logo = brand?.logo;
-  return logo && (/^images\/[0-9a-f]{64}$/.test(logo) || /^demo\/[a-z0-9-]{1,40}$/.test(logo)) ? logo : null;
+  return logo && /^images\/[0-9a-f]{64}$/.test(logo) ? logo : null;
 }

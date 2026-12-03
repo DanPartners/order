@@ -1,8 +1,5 @@
 import { ApiError } from "./api-error";
 import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./constraints";
-import { demoPhoto } from "./demo/photos";
-import { demoBackend } from "./demo/runtime";
-import { demoShopAt, loadDemoShop } from "./demo/shops";
 import { placeOf } from "./site";
 import { brandTheme } from "./brand";
 import { normalizeTheme } from "./theme";
@@ -54,22 +51,6 @@ export function graphqlUrl(base: string, shop: string): string {
 }
 
 type Options = { fetchImpl?: typeof fetch; base?: string | null; shop?: string | null };
-
-/**
- * Whether this visit is one of the demo shops built into this site, by its
- * address name (DAN-100, DAN-104): Takoyaki Party at `demo`, Pearl Party at
- * `pearl-party`. Their answers come from this browser, and nothing is sent to
- * the cloud or to Stripe.
- */
-export function isDemo(shop: string | null | undefined = shopName()): boolean {
-  return demoShopAt(shop) !== null;
-}
-
-/** The demo shop's address name when a call is for one, or null for a real shop. */
-const demoHere = (options?: Options): string | null => {
-  const shop = options?.shop === undefined ? shopName() : options.shop;
-  return isDemo(shop) ? shop : null;
-};
 
 type Body<T> = { data?: T | null; errors?: { message?: string; extensions?: { code?: unknown } }[] };
 
@@ -158,14 +139,16 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * A cloud from before a field answers with an error for it: the request is
  * made again without it. One from before payment per way of ordering (DAN-63)
  * is asked without it: every way then takes what the shop takes at all.
+ *
+ * A demo shop (DAN-105, DAN-110) is a shop like any other, at its own address
+ * name; the cloud's answer says it is one (`shop.demo`). No address name is
+ * special here.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
-  const demo = demoShopAt(demoHere(options));
-  if (demo) return loadDemoShop(demo);
-  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withPreset = false, withBrand = false) =>
+  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withPreset = false, withBrand = false, withDemo = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
-      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", withOpen ? "ordering { acceptingOrders open" : "ordering { acceptingOrders")}${withPreset ? " boardPreset" : ""}${withBrand ? " brand { colour logo }" : ""} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", withOpen ? "ordering { acceptingOrders open" : "ordering { acceptingOrders")}${withPreset ? " boardPreset" : ""}${withBrand ? " brand { colour logo }" : ""}${withDemo ? " demo" : ""} }
       catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } } }
@@ -177,6 +160,15 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
+  try {
+    data = await ask(true, true, true, true, true, true, true);
+    current = true;
+    constrained = true;
+    return shaped(data);
+  } catch (error) {
+    // A cloud from before demo shops (DAN-105): every shop is a real one.
+    if (!unknownField(error)) throw error;
+  }
   try {
     data = await ask(true, true, true, true, true, true);
     current = true;
@@ -247,7 +239,7 @@ function withLevel(addon: Omit<Addon, "level" | "targets"> & Partial<Pick<Addon,
 function shaped(data: Loaded): { shop: Shop; menu: Menu; groups: ConstraintGroup[] } {
   return {
     // The shop's colour paints its pages in Dan's look (DAN-92); a cloud from before has its theme.
-    shop: { ...data.shop, theme: data.shop.brand !== undefined ? brandTheme(data.shop.brand) : normalizeTheme(data.shop.theme) },
+    shop: { ...data.shop, demo: data.shop.demo === true, theme: data.shop.brand !== undefined ? brandTheme(data.shop.brand) : normalizeTheme(data.shop.theme) },
     menu: { ...data.catalog, addons: (data.addons ?? []).map(withLevel) },
     // A cloud from before groups has the allergens alone, asked on every order.
     groups: normalizeGroups(data.constraintGroups),
@@ -260,8 +252,6 @@ function shaped(data: Loaded): { shop: Shop; menu: Menu; groups: ConstraintGroup
  * add-ons ticked; left out, the ones ticked to begin with.
  */
 export async function quote(input: { lines: OrderLineInput[]; addons?: string[] }, options?: Options): Promise<Quote> {
-  const demo = demoHere(options);
-  if (demo) return demoBackend(demo).quote(input);
   const data = await call<{ quote: Quote }>(
     `query Quote($input: QuoteInput!) { quote(input: $input) { totalPence addons { ${APPLIED} } lines { number nameEn nameZh qty unitPricePence totalPence options { choiceId nameEn nameZh pricePence } addons { ${APPLIED} } } } }`,
     { input },
@@ -271,8 +261,6 @@ export async function quote(input: { lines: OrderLineInput[]; addons?: string[] 
 }
 
 export async function placeOrder(input: PlaceOrderInput, options?: Options) {
-  const demo = demoHere(options);
-  if (demo) return demoBackend(demo).placeOrder(input);
   const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
     // Without the wait: the order's own page asks for it.
     `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)} } } }`,
@@ -287,7 +275,6 @@ export async function deliveryQuote(
   input: { address: string; postcode: string; phone: string; lines: OrderLineInput[]; addons?: string[] },
   options?: Options,
 ): Promise<DeliveryQuote> {
-  if (demoHere(options)) throw new ApiError("delivery_off", "A demo shop does not deliver.");
   const data = await call<{ deliveryQuote: DeliveryQuote }>(
     "mutation Quote($input: DeliveryQuoteInput!) { deliveryQuote(input: $input) { token feePence expiresAt } }",
     { input },
@@ -297,8 +284,6 @@ export async function deliveryQuote(
 }
 
 export async function loadOrder(token: string, options?: Options): Promise<PublicOrder> {
-  const demo = demoHere(options);
-  if (demo) return demoBackend(demo).order(token);
   const ask = (withWait: boolean) => call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields(withWait)} } }`, { token }, options);
   if (!waits) return (await ask(false)).order;
   try {
@@ -318,8 +303,6 @@ export async function loadOrder(token: string, options?: Options): Promise<Publi
  * `email_unavailable` or `not_ready`.
  */
 export async function emailBill(token: string, email: string, locale: string, options?: Options): Promise<void> {
-  // The demo sends no email: it offers none (`emailBills` is off).
-  if (demoHere(options)) throw new ApiError("email_unavailable", "A demo shop sends no email.");
   await call<{ emailBill: boolean }>("mutation EmailBill($token: String!, $email: String!, $locale: String) { emailBill(token: $token, email: $email, locale: $locale) }", { token, email, locale }, options);
 }
 
@@ -335,9 +318,6 @@ export function photoUrl(
   base: string | null = apiBase(),
   shop: string | null = shopName(),
 ): string | null {
-  // A demo shop's pictures are this site's own.
-  const demo = demoShopAt(shop);
-  if (demo) return demoPhoto(demo, photo, size);
   if (!photo || !base || !shop || !/^images\/[0-9a-f]{64}$/.test(photo)) return null;
   return `${base}/shops/${encodeURIComponent(shop)}/${photo}/${size}.jpg`;
 }

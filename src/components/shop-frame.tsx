@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { errorKey } from "@/lib/i18n";
@@ -9,16 +9,13 @@ import { useSitePath } from "@/lib/use-site-path";
 import { adoptTableFromAddress, setTable, useTable } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { offerFor } from "@/lib/ordering";
-import { isDemo, photoUrl } from "@/lib/api";
+import { photoUrl } from "@/lib/api";
 import { brandLogo } from "@/lib/brand";
 import type { Menu, Shop } from "@/lib/types";
 import { DemoRibbon } from "./demo";
 import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
 import { Button, LinkButton, Notice, Toggle } from "./ui";
-
-/** The shop a page is for does not change while it is open. */
-const noChanges = () => () => undefined;
 
 /**
  * The page around every screen (DAN-100): a bar that stays at the top with
@@ -42,8 +39,8 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
           ? t(offer.ways.includes("collection") ? "collectionOrDelivery" : "deliveryOnly")
           : t("collectionOnly");
   const open = Boolean(offer?.open);
-  // Known in the browser only: the address says which shop this is.
-  const demo = useSyncExternalStore(noChanges, () => isDemo(), () => false);
+  // A demo shop (DAN-110): the cloud's answer says so.
+  const demo = state.status === "ready" && state.shop.demo === true;
 
   // A table's QR link (`/?table=3`) says where the customer is sitting.
   useEffect(() => adoptTableFromAddress(window.location.search), []);
@@ -189,7 +186,7 @@ export function ShopLogo({ shop, size = "size-10" }: { shop: Shop; size?: string
     );
   }
   return (
-    // The cloud's own photo address, already sized; or the demo's own picture.
+    // The cloud's own photo address, already sized.
     // eslint-disable-next-line @next/next/no-img-element
     <img src={src} alt="" className={`${size} shrink-0 rounded-xl border border-rule bg-white object-contain shadow-card`} onError={() => setFailed(src)} data-testid="shop-logo" />
   );

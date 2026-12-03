@@ -47,6 +47,12 @@ export type Shop = {
    * older cloud: the first preset.
    */
   boardPreset?: "standard" | "own_till";
+  /**
+   * A demo shop (DAN-105, DAN-110): anyone can order, a card payment is
+   * pretend (paid at once, Stripe never loaded) and orders go after two
+   * hours. Missing from an older cloud: no.
+   */
+  demo?: boolean;
 };
 
 /** What the owner switched on, and could work. */
@@ -197,8 +203,8 @@ export type PublicOrder = {
   /** A cancelled card order: "refunded", or "failed" (the shop refunds it). */
   refund?: string | null;
   /**
-   * About when it will be ready, while it is being made: the demo shop's
-   * (DAN-100), or a real shop's when its owner shows the wait (DAN-58).
+   * About when it will be ready, while it is being made: when the shop's
+   * owner shows the wait (DAN-58).
    * Null when the shop does not show one, and once it is ready.
    */
   wait?: OrderWait | null;

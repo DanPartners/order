@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isDemo, photoUrl } from "@/lib/api";
+import { photoUrl } from "@/lib/api";
 import { add, countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
 import { flyToBasket } from "@/lib/fly";
@@ -101,26 +101,15 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
 /**
  * The shop at the top of its menu (DAN-100): its name large on its own
  * colour, whether it is open, and what to expect. Soft shapes drift behind
- * it; the demo shop has its own photograph.
+ * it.
  */
 function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] }) {
   const { t, locale } = useI18n();
-  const photo = isDemo() ? photoUrl("demo/hero", "large") : null;
-  const [photoFailed, setPhotoFailed] = useState(false);
   const lede = ways.includes("eat_in") ? t("heroTable") : ways.includes("delivery") ? t("heroDelivery") : t("heroCollect");
   const where = [shop.address, shop.city].filter(Boolean).join(", ");
   return (
     <section className="relative isolate overflow-hidden rounded-sheet bg-accent text-on-accent shadow-glow" aria-labelledby="shop-title" data-testid="shop-hero">
-      {photo && !photoFailed ? (
-        <>
-          {/* The demo's own picture, served by this site. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo} alt="" className="absolute inset-0 -z-20 size-full object-cover" onError={() => setPhotoFailed(true)} />
-          <span aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-black/75 via-black/45 to-black/5" />
-        </>
-      ) : (
-        <HeroShapes />
-      )}
+      <HeroShapes />
       <div className="relative px-5 pt-6 pb-6 sm:px-8 sm:pt-10 sm:pb-9">
         <p className="arrive inline-flex items-center gap-2 rounded-full bg-black/20 px-3 py-1 text-sm font-medium backdrop-blur-md">
           <span className={open ? "live-dot text-[#86efac]" : "inline-block size-2 rounded-full bg-white/60"} aria-hidden />
@@ -434,7 +423,7 @@ function Dish({
         <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
         <div className="pointer-events-none relative aspect-[4/3] overflow-hidden bg-accent-tint">
           {photo ? (
-            // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already, or the demo's own
+            // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
             <img src={photo} alt="" loading="lazy" decoding="async" className={`lift-photo size-full object-cover ${item.soldOut ? "grayscale" : ""}`} onError={() => setFailed(true)} data-testid={`photo-${item.number}`} />
           ) : (
             <span className="grid size-full place-items-center font-display text-5xl font-extrabold text-accent/35">{item.number}</span>

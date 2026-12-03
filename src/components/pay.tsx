@@ -1,33 +1,32 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { isDemo } from "@/lib/api";
 import { sitePath } from "@/lib/site";
-import { demoBackend } from "@/lib/demo/runtime";
 import { formatPence, primaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
-import { Button, Hint, Notice, TickIcon } from "./ui";
+import { Hint, Notice, TickIcon } from "./ui";
 
 /**
  * Stripe's card form, loaded only when a card is to be paid: importing it
- * loads Stripe.js, which an order paid in person, and the demo shop, never
- * need (DAN-100).
+ * loads Stripe.js, which an order paid in person, and a demo shop, never
+ * need (DAN-110).
  */
 const CardPayment = lazy(() => import("./card-payment").then((module) => ({ default: module.CardPayment })));
 
 /**
  * Paying for a placed card order (DAN-101), on the bill or on the order's
- * own page: Stripe's form for a real shop, the wallet's stand-in for the demo
- * shop. Whether it went through comes back on the order's live channel;
- * `onPaid` lets the page ask the shop to check with Stripe at once.
+ * own page: Stripe's form. Whether it went through comes back on the order's
+ * live channel; `onPaid` lets the page ask the shop to check with Stripe at
+ * once. A demo shop's card order is paid before it is sent, with the
+ * wallet's stand-in (`WalletSheet`), so it never comes here; if one did,
+ * Stripe is still not loaded for it.
  */
 export function PayStep({ shop, order, token, onPaid }: { shop: Shop; order: PublicOrder; token: string; onPaid?: () => void }) {
   const { t } = useI18n();
-  if (isDemo()) return <DemoWallet shop={shop} token={token} amountPence={order.totalPence} />;
-  if (shop.stripePublishableKey && order.clientSecret) {
+  if (!shop.demo && shop.stripePublishableKey && order.clientSecret) {
     return (
       <Suspense fallback={<Hint className="text-center">{t("paymentLoading")}</Hint>}>
         <CardPayment
@@ -57,43 +56,23 @@ function WalletGlyph({ className = "size-5" }: { className?: string }) {
 }
 
 /**
- * The demo's Pay button: it opens a stand-in for the phone's own payment
- * sheet, as Apple Pay or Google Pay would on a real shop (DAN-101). It
- * carries no Apple or Google name or mark, asks for no card details and
- * charges nothing.
+ * A demo shop's stand-in for the phone's own wallet sheet (DAN-101, DAN-110),
+ * as Apple Pay or Google Pay would show on a real shop: it carries no Apple
+ * or Google name or mark, asks for no card details and charges nothing. It
+ * opens when a demo's card order is about to be sent, and `onPaid` sends it.
+ * It rises over everything, says who is paid, how much and with which card,
+ * and is confirmed with a look (a face, a finger). In plain greys, as a
+ * phone's own sheet is, so the shop's colours do not pretend to be the phone.
  */
-function DemoWallet({ shop, token, amountPence }: { shop: Shop; token: string; amountPence: number }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const cancel = useCallback(() => setOpen(false), []);
-  const paid = useCallback(() => {
-    demoBackend().pay(token);
-    setOpen(false);
-  }, [token]);
-  return (
-    <div data-testid="card-payment" data-demo>
-      <Button variant="ink" className="min-h-14 w-full text-lg" onClick={() => setOpen(true)} data-testid="pay-button">
-        <WalletGlyph />
-        {t("payAmount").replace("{amount}", formatPence(amountPence))}
-      </Button>
-      <p className="mt-2 text-center type-hint text-ink-soft">{t("demoCardNote")}</p>
-      {open ? (
-        <WalletSheet shop={shop} amountPence={amountPence} onCancel={cancel} onPaid={paid} />
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * The stand-in wallet sheet: it rises over everything, says who is paid, how
- * much and with which card, and is confirmed with a look (a face, a finger).
- * In plain greys, as a phone's own sheet is, so the shop's colours do not
- * pretend to be the phone.
- */
-function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Shop; amountPence: number; onCancel: () => void; onPaid: () => void }) {
+export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Shop; amountPence: number; onCancel: () => void; onPaid: () => void }) {
   const { t, locale } = useI18n();
   const [phase, setPhase] = useState<"ready" | "looking" | "done">("ready");
   const confirm = useRef<HTMLButtonElement>(null);
+  // The latest `onPaid`: the page around it may draw again while the sheet is looking, and the look is not started over.
+  const paid = useRef(onPaid);
+  useEffect(() => {
+    paid.current = onPaid;
+  }, [onPaid]);
 
   useEffect(() => {
     confirm.current?.focus();
@@ -107,9 +86,9 @@ function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Shop; amou
   useEffect(() => {
     if (phase === "ready") return;
     const still = prefersStill();
-    const timer = window.setTimeout(() => (phase === "looking" ? setPhase("done") : onPaid()), still ? 150 : phase === "looking" ? 1100 : 650);
+    const timer = window.setTimeout(() => (phase === "looking" ? setPhase("done") : paid.current()), still ? 150 : phase === "looking" ? 1100 : 650);
     return () => window.clearTimeout(timer);
-  }, [phase, onPaid]);
+  }, [phase]);
 
   const rows: [string, string, boolean][] = [
     [t("walletCard"), `${t("walletCardName")} •••• 4242`, false],
