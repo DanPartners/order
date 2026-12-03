@@ -59,8 +59,8 @@ describe("the shared ordering host", () => {
     expect(route("/_next/data/x.json")).toEqual({ kind: "pass" });
     expect(route("/robots.txt")).toEqual({ kind: "pass" });
     expect(route("/icon.svg")).toEqual({ kind: "pass" });
-    // The pictures the Dan website's home page shows (DAN-110): `_demo` can never be a shop's name.
-    expect(route("/_demo/logo.svg")).toEqual({ kind: "pass" });
+    // The demo shops' pictures are the cloud's (DAN-110), and the Dan website takes its own from there too (DAN-115).
+    expect(route("/_demo/logo.svg")).toEqual({ kind: "rewrite", pathname: "/_unknown" });
     for (const bad of ["/Bad", "/under_score", "/-x", "/Bad%20x"]) expect(route(bad)).toEqual({ kind: "rewrite", pathname: "/_unknown" });
     expect(route("/goldendragon/_next/static/x.js")).toEqual({ kind: "rewrite", pathname: "/_unknown" });
   });

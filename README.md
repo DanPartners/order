@@ -192,7 +192,7 @@ What a demo does differently here:
 - **Orders are real orders in the demo**, numbered by it and followed live like any order. The demo's dashboard moves them along (anyone can open it, as a visitor); with none open, the cloud moves each on by itself, to being prepared after about 10 seconds, ready after about 30 and collected after about a minute. The order page says so, with Start again. The cloud deletes a demo's orders after two hours.
 - Orders kept by the demos that were built into this site before DAN-110 (`dan.demo.v1:<name>` in the browser) are forgotten the first time a demo shop is opened.
 - The website's old demo QR code (`order.dan.partners/?table=5`) opens Takoyaki Party for collection.
-- **`public/_demo/`** keeps only the 22 pictures the Dan website's home page shows (the demos' card thumbs and both logos), served at `order.dan.partners/_demo/` (the proxy lets `_demo` through, as it can never be a shop's name). Nothing on this site uses them. They go once the website takes its pictures from the cloud (DAN-115).
+- The Dan website's home page takes the demos' photos and logos from the cloud too (DAN-115): this site serves no pictures of its own for them.
 
 ## Motion
 
