@@ -7,7 +7,7 @@ import { amountLabel, formatPence, primaryName, secondaryName, signedPence } fro
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
 import { useTable } from "@/lib/table";
-import { deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
+import { canSkipDetails, deliveryFeeFor, offerFor, payWaysFor, payWaysOffered, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, PublicOrder, Quote, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { notePlaced } from "@/lib/placed";
@@ -103,15 +103,22 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
+  // Skipped (DAN-117): no name or phone go with the order, so it is paid when it is placed.
+  const [skippedDetails, setSkippedDetails] = useState(false);
   const ordering = shop.ordering;
   const offer = offerFor(ordering, table);
   const [chosenWay, setWay] = useState<Way | null>(null);
   const way: Way | null = offer.open && offer.reason !== "table_off" ? (chosenWay && offer.ways.includes(chosenWay) ? chosenWay : offer.ways[0]) : null;
   const payWays = way ? payWaysFor(ordering, way) : [];
+  // A customer may skip their details where the order can be paid when placed, never on a delivery (RK, 3 Dec 2026, DAN-117).
+  // Skipped, only those ways to pay are offered; the cloud refuses the rest (`details_needed`).
+  const maySkip = canSkipDetails(way, payWays);
+  const skipping = skippedDetails && maySkip;
+  const offeredPay = payWaysOffered(payWays, skipping);
   const [chosenPay, setPayWith] = useState<PayWith | null>(null);
   // A demo shop's card order: the wallet's stand-in is open, to pay before it is sent (DAN-110).
   const [wallet, setWallet] = useState(false);
-  const payWith: PayWith | null = chosenPay && payWays.includes(chosenPay) ? chosenPay : (payWays[0] ?? null);
+  const payWith: PayWith | null = chosenPay && offeredPay.includes(chosenPay) ? chosenPay : (offeredPay[0] ?? null);
   const [address, setAddress] = useState("");
   const [postcode, setPostcode] = useState("");
   // The groups ticked, by id. A tick stays if its group goes from the order and comes back.
@@ -162,9 +169,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     if (quoted && !currentQuote) found.push("quote");
   }
   for (const id of unticked) found.push(`confirm:${id}`);
-  if (!name.trim()) found.push("name");
+  // Who is ordering: needed unless the customer skipped it (DAN-117).
+  const detailProblems: Problem[] = [];
+  if (!name.trim()) detailProblems.push("name");
   const digits = phone.replace(/\D/g, "");
-  if (digits.length < 7 || digits.length > 15) found.push("phone");
+  if (digits.length < 7 || digits.length > 15) detailProblems.push("phone");
+  if (!skipping) found.push(...detailProblems);
   // The step shown: the one the address names, unless a step before it still has something to do. An address
   // that names something else (the link that skips to the page's content) leaves the step where it is.
   const inAddress = stepNamed(steps, named)?.id ?? null;
@@ -244,11 +254,22 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     }
   }
 
-  /** "Continue": on to the next step, once this one has what it asks for (DAN-76). */
+  /** "Continue": on to the next step, once this one has what it asks for (DAN-76). On your details it is giving them: a skip ends (DAN-117). */
   function advance() {
-    const here = found.filter((problem) => stepOfProblem(steps, problem).id === shown);
+    const giving = current.kind === "details";
+    if (giving) setSkippedDetails(false);
+    const here = (giving && skipping ? [...found, ...detailProblems] : found).filter((problem) => stepOfProblem(steps, problem).id === shown);
     setFlagged(here);
     if (here.length) return showProblem(form.current);
+    setRefused(null);
+    const next = nextStep(steps, shown);
+    if (next) goToStep(next.id);
+  }
+
+  /** "Skip and pay online" (DAN-117): no name or phone, and on to pay, by a way settled when the order is placed. */
+  function skipDetails() {
+    setSkippedDetails(true);
+    setFlagged([]);
     setRefused(null);
     const next = nextStep(steps, shown);
     if (next) goToStep(next.id);
@@ -273,8 +294,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     setRefused(null);
     try {
       const placed = await placeOrder({
-        customerName: name.trim(),
-        phone: phone.trim(),
+        // Skipped (DAN-117): neither goes, and the cloud takes it only paid when placed.
+        customerName: skipping ? "" : name.trim(),
+        phone: skipping ? "" : phone.trim(),
         notes: notes.trim(),
         lines: wanted,
         ...(billAddons.length > 0 ? { addons: billIds } : {}),
@@ -662,15 +684,31 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
             </div>
           ) : null}
+          {current.kind === "details" && maySkip ? (
+            <p className="mt-4 text-center">
+              <LinkButton disabled={busy} onClick={skipDetails} data-testid="skip-details">
+                {t("skipDetails")}
+              </LinkButton>
+            </p>
+          ) : null}
 
           {last ? (
             <>
+              {/* Skipped details (DAN-117): what is left out, and the way back to every way to pay. */}
+              {skipping && offeredPay.length < payWays.length ? (
+                <Notice className="mt-5" data-testid="skipped-details">
+                  {t("skippedDetailsNote")}{" "}
+                  <LinkButton className="min-h-0 text-ink" disabled={busy} onClick={() => goToStep(steps.find((step) => step.kind === "details")?.id ?? "details")} data-testid="add-details">
+                    {t("addDetails")}
+                  </LinkButton>
+                </Notice>
+              ) : null}
               <fieldset className="mt-5 space-y-2.5">
                 <legend className="sr-only">{t("payWith")}</legend>
-                {payWays.includes("card") ? (
+                {offeredPay.includes("card") ? (
                   <PayOption value="card" current={payWith} onChange={setPayWith} icon="card" title={t("payCard")} hint={shop.demo ? t("demoCardNote") : t("payCardHint")} />
                 ) : null}
-                {payWays.includes("at_shop") ? (
+                {offeredPay.includes("at_shop") ? (
                   <PayOption
                     value="at_shop"
                     current={payWith}
@@ -680,7 +718,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
                     hint={way === "delivery" ? t("payCashOnDeliveryHint") : way === "eat_in" ? t("payAtCounterHint") : t("payAtShopHint")}
                   />
                 ) : null}
-                {payWays.includes("bank_transfer") ? (
+                {offeredPay.includes("bank_transfer") ? (
                   <PayOption value="bank_transfer" current={payWith} onChange={setPayWith} icon="bank" title={t("payBank")} hint={t("payBankHint")} />
                 ) : null}
               </fieldset>

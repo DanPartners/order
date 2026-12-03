@@ -268,6 +268,57 @@ test.describe("the demo shops", () => {
     await onToPay(page, "Ana", phone());
     await expect(page.getByTestId("pay-at_shop")).toBeVisible();
     await expect(page.getByTestId("pay-card")).toHaveCount(0);
+    // Nothing to pay when the order is placed, so no skipping the details (DAN-117).
+    await page.getByTestId("checkout-back").click();
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "details");
+    await expect(page.getByTestId("skip-details")).toHaveCount(0);
+  });
+
+  test("skipping your details: paid online only, and giving them brings paying at the shop back (DAN-117)", async ({ page }) => {
+    await fresh(page, "demo", "Takoyaki Party");
+    await page.getByTestId("choose-3").click();
+    await page.getByTestId("chooser-add").click();
+    await openBill(page);
+    // On to your details.
+    const shown = page.getByTestId("checkout-step");
+    for (let pressed = 0; pressed < 6 && (await shown.getAttribute("data-step")) !== "details"; pressed++) {
+      const step = await shown.getAttribute("data-step");
+      if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
+      await page.getByTestId("checkout-next").click();
+      await expect(shown).not.toHaveAttribute("data-step", step ?? "");
+    }
+    await expect(shown).toHaveAttribute("data-step", "details");
+
+    // Skipped: on to pay, by card only, and told why.
+    await page.getByTestId("skip-details").click();
+    await expect(shown).toHaveAttribute("data-step", "pay");
+    await expect(page.getByTestId("skipped-details")).toContainText("You skipped your details, so pay online now.");
+    await expect(page.getByTestId("pay-card")).toBeVisible();
+    await expect(page.getByTestId("pay-at_shop")).toHaveCount(0);
+
+    // Back to add them: Continue with nothing typed asks for them; given, paying at the shop is back.
+    await page.getByTestId("add-details").click();
+    await expect(shown).toHaveAttribute("data-step", "details");
+    await page.getByTestId("checkout-next").click();
+    await expect(page.getByText("Enter your name.")).toBeVisible();
+    await expect(shown).toHaveAttribute("data-step", "details");
+    await page.getByLabel("Name").fill("Kim");
+    await page.getByLabel("Phone number").fill(phone());
+    await page.getByTestId("checkout-next").click();
+    await expect(shown).toHaveAttribute("data-step", "pay");
+    await expect(page.getByTestId("pay-at_shop")).toBeVisible();
+    await expect(page.getByTestId("skipped-details")).toHaveCount(0);
+
+    // Skipped again and paid with the wallet: sent with no name or phone, and paid.
+    await page.getByTestId("checkout-back").click();
+    await page.getByTestId("skip-details").click();
+    await expect(page.getByTestId("pay-at_shop")).toHaveCount(0);
+    const sent = page.waitForRequest((request) => request.url().includes("/graphql") && (request.postData() ?? "").includes("placeOrder"));
+    await payWithWallet(page);
+    const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string } } }).variables.input;
+    expect(input).toMatchObject({ customerName: "", phone: "", payWith: "card" });
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
   });
 
   test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {

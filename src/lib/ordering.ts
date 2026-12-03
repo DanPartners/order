@@ -32,6 +32,29 @@ export function offerFor(ordering: Ordering, table: string | null): Offer {
 export type PayWay = "card" | "at_shop" | "bank_transfer";
 
 /**
+ * Ways to pay settled when the order is placed, never after collection
+ * (RK, 3 Dec 2026, DAN-117): card online, or a bank transfer, which reaches
+ * the shop's board only once the shop has the money. What a customer who
+ * skipped their details may use.
+ */
+export const PAID_WHEN_PLACED: readonly PayWay[] = ["card", "bank_transfer"];
+
+/**
+ * Whether a customer may skip their details (name and phone, DAN-117): never
+ * on a delivery (the driver may need to call), and only where this way of
+ * ordering takes a way to pay settled when the order is placed. The cloud
+ * refuses anything else (`details_needed`).
+ */
+export function canSkipDetails(way: Way | null, payWays: readonly PayWay[]): boolean {
+  return way !== null && way !== "delivery" && payWays.some((pay) => PAID_WHEN_PLACED.includes(pay));
+}
+
+/** The ways to pay offered: after a skip, only those settled when the order is placed. */
+export function payWaysOffered(payWays: PayWay[], skipped: boolean): PayWay[] {
+  return skipped ? payWays.filter((pay) => PAID_WHEN_PLACED.includes(pay)) : payWays;
+}
+
+/**
  * The ways to pay for this kind of order. Each way of ordering has its own
  * (DAN-63): the shop says what each takes now, and refuses anything else. A
  * cloud from before says only what the shop takes at all, with cash only to

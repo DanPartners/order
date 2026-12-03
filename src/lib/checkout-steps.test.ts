@@ -144,6 +144,7 @@ describe("where a refusal from the shop sends the customer", () => {
 
   it("is your details for a phone number that cannot be called", () => {
     expect(stepForError("phone", full).id).toBe("details");
+    expect(stepForError("details_needed", full).id).toBe("details");
   });
 
   it("is the payment for the terms of payment", () => {

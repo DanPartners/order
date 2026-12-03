@@ -58,6 +58,10 @@ const en = {
   stepOf: "Step {n} of {count}",
   needName: "Enter your name.",
   needPhone: "Enter a phone number the shop can call.",
+  skipDetails: "Skip and pay online",
+  skippedDetailsNote: "You skipped your details, so pay online now. Go back to add them and pay another way.",
+  addDetails: "Add your details",
+  errDetailsNeeded: "Enter your name and phone to pay this way.",
   needConfirm: "Tick the allergen check to send the order.",
   needConfirmGroup: "Tick this box to send the order.",
   errConfirmChanged: "What this shop asks you to confirm has changed. Check each box and send the order again.",
@@ -329,6 +333,10 @@ const zhHant: { [K in CopyKey]: string } = {
   stepOf: "第 {n} 步，共 {count} 步",
   needName: "請輸入姓名。",
   needPhone: "請輸入店舖可以致電的號碼。",
+  skipDetails: "略過並於網上付款",
+  skippedDetailsNote: "你略過了個人資料，所以要現在於網上付款。返回填寫資料，即可選擇其他付款方式。",
+  addDetails: "填寫個人資料",
+  errDetailsNeeded: "以這種方式付款需要填寫姓名和電話。",
   needConfirm: "請先剔選致敏原確認，才可送出訂單。",
   needConfirmGroup: "請先剔選此方格，才可送出訂單。",
   errConfirmChanged: "店舖要你確認的事項已更改。請查看每個方格，再送出訂單。",
@@ -592,6 +600,7 @@ export function errorKey(code: string): CopyKey {
     uber_account: "errUberUnavailable",
     uber_shop_details: "errUberUnavailable",
     phone: "errPhoneUk",
+    details_needed: "errDetailsNeeded",
   };
   return map[code] ?? "errGeneric";
 }

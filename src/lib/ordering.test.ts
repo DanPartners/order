@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight } from "./ordering";
+import { canSkipDetails, deliveryFeeFor, offerFor, payWaysFor, payWaysOffered, postcodeLooksRight } from "./ordering";
 import type { Ordering } from "./types";
 
 const basic: Ordering = {
@@ -84,5 +84,26 @@ describe("the delivery fee shown at checkout", () => {
   it("is free for food over the shop's amount, quoted or not", () => {
     expect(deliveryFeeFor(uber, null, 3000)).toBe(0);
     expect(deliveryFeeFor(uber, 549, 3120)).toBe(0);
+  });
+});
+
+describe("skipping your details (DAN-117)", () => {
+  it("is for collection and table orders that can be paid when placed: by card or bank transfer", () => {
+    expect(canSkipDetails("collection", ["card", "at_shop"])).toBe(true);
+    expect(canSkipDetails("eat_in", ["at_shop", "card"])).toBe(true);
+    expect(canSkipDetails("collection", ["at_shop", "bank_transfer"])).toBe(true);
+  });
+
+  it("is never for a delivery, a shop taking payment in person only, or no way yet", () => {
+    expect(canSkipDetails("delivery", ["card", "bank_transfer"])).toBe(false);
+    expect(canSkipDetails("collection", ["at_shop"])).toBe(false);
+    expect(canSkipDetails("eat_in", [])).toBe(false);
+    expect(canSkipDetails(null, ["card"])).toBe(false);
+  });
+
+  it("leaves only the ways paid when placed, and every way otherwise", () => {
+    expect(payWaysOffered(["card", "at_shop", "bank_transfer"], true)).toEqual(["card", "bank_transfer"]);
+    expect(payWaysOffered(["at_shop", "card"], true)).toEqual(["card"]);
+    expect(payWaysOffered(["card", "at_shop", "bank_transfer"], false)).toEqual(["card", "at_shop", "bank_transfer"]);
   });
 });
