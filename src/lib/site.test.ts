@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shopName } from "./api";
-import { orderHost, pathShop, placeOf, prefixOf, shopKey, sitePath, withPrefix } from "./site";
+import { addressNameOf, dashboardBase, demoDashboardUrl, orderHost, pathShop, placeOf, prefixOf, shopKey, sitePath, withPrefix } from "./site";
 
 const shared = "order.dan.partners";
 
@@ -131,5 +131,31 @@ describe("one browser, two shops", () => {
     (await import("./table")).adoptTableFromAddress("?table=9");
     expect(session.get("dan.customer.table:goldendragon")).toBe("9");
     expect(session.get("dan.customer.table:lotus")).toBe("Patio 2");
+  });
+});
+
+describe("a demo order's way to the shop's dashboard (DAN-111)", () => {
+  it("names the shop by its address name: in the path, as configured, or as <name>.dan.partners", () => {
+    expect(addressNameOf({ path: true, shop: "demo" }, shared)).toBe("demo");
+    expect(addressNameOf({ path: false, shop: "pearl-party" }, shared)).toBe("pearl-party");
+    expect(addressNameOf({ path: false, shop: "pearl-party.dan.partners" }, shared)).toBe("pearl-party");
+    expect(addressNameOf(placeOf({ configured: "", host: "Demo.Dan.Partners", pathname: "/order/abc", shared }), shared)).toBe("demo");
+    expect(addressNameOf({ path: false, shop: "demo.dan.partners" }, "order.dan.partners:3001")).toBe("demo");
+  });
+
+  it("has none on a shop's own domain, with no shop, or with no domain to compare", () => {
+    expect(addressNameOf({ path: false, shop: "takoyaki.example.com" }, shared)).toBeNull();
+    expect(addressNameOf({ path: false, shop: "a.b.dan.partners" }, shared)).toBeNull();
+    expect(addressNameOf({ path: false, shop: "dan.partners" }, shared)).toBeNull();
+    expect(addressNameOf({ path: true, shop: null }, shared)).toBeNull();
+    expect(addressNameOf({ path: false, shop: "demo.localhost" }, "localhost:3001")).toBeNull();
+  });
+
+  it("opens the demo's board on the dashboard, online.dan.partners unless configured", () => {
+    expect(dashboardBase(undefined)).toBe("https://online.dan.partners");
+    expect(dashboardBase("  ")).toBe("https://online.dan.partners");
+    expect(dashboardBase("http://localhost:3000/")).toBe("http://localhost:3000");
+    expect(demoDashboardUrl("pearl-party", "https://online.dan.partners")).toBe("https://online.dan.partners/shop/orders?demo=pearl-party");
+    expect(demoDashboardUrl("demo", "http://localhost:3000")).toBe("http://localhost:3000/shop/orders?demo=demo");
   });
 });

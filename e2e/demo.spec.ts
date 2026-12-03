@@ -148,6 +148,12 @@ test.describe("the demo shops", () => {
     const number = await page.getByTestId("order-number").textContent();
     await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
     await expect(page.getByTestId("demo-note")).toContainText("moves on by itself");
+    // Seen from the shop's side: the demo's board on its dashboard, as its visitor, in a new tab (DAN-111).
+    const dashboard = page.getByTestId("demo-dashboard");
+    await expect(dashboard).toHaveAccessibleName("Open the shop's dashboard (opens in a new tab)");
+    await expect(dashboard).toHaveAttribute("href", /^https?:\/\/[^/]+\/shop\/orders\?demo=demo$/);
+    await expect(dashboard).toHaveAttribute("target", "_blank");
+    await expect(dashboard).toHaveAttribute("rel", "noopener noreferrer");
 
     // Followed live as the cloud moves it on.
     await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 25_000 });
