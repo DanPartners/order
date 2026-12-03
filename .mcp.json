@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "dan-admin": {
+      "type": "http",
+      "url": "https://cloud.dan.partners/mcp",
+      "headers": {
+        "X-Dan-Admin-Key": "${DAN_ADMIN_KEY:-added-by-the-cloud-session-proxy}"
+      }
+    }
+  }
+}
