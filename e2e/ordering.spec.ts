@@ -186,11 +186,19 @@ test("a card order is paid on the bill and reaches the shop once Stripe says so"
   await expect(page.getByTestId("bill-paying")).toBeVisible();
   // Stripe's two parts are both stand-ins here: Apple Pay and Google Pay's buttons (DAN-101), with no wallet on this browser, and the card form.
   await expect(page.getByTestId("stub-card-form").last()).toBeVisible();
-  await page.getByTestId("pay-button").click();
+  // The bill has one Pay button, at its foot (DAN-114): the amount, a spinner while Stripe has the payment, then "Paid".
+  const pay = page.getByTestId("pay-button");
+  await expect(pay).toHaveCount(1);
+  await expect(pay).toHaveAttribute("data-state", "idle");
+  await expect(pay).toContainText(/Pay £\d/);
+  await pay.click();
+  await expect(pay).toHaveAttribute("data-state", "busy");
 
   // Stripe confirms: its signed notice reaches the cloud, and the order goes to the shop.
   await cardPaid(request, shop);
   await expect(page.getByTestId("bill-stamp")).toHaveAttribute("data-kind", "paid", { timeout: 15_000 });
+  await expect(pay).toHaveAttribute("data-state", "done");
+  await expect(pay).toContainText("Paid");
   const status = page.getByTestId("order-status");
   await expect(status).toBeVisible({ timeout: 10_000 });
   await expect(status).toHaveAttribute("data-status", "new");

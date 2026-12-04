@@ -5,7 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "@/lib/apply-theme";
 import { useI18n } from "@/lib/i18n";
 import type { ThemeChoice } from "@/lib/theme";
+import { States } from "@/stageshow/kit/motion/States";
+import { Spinner } from "@/stageshow/kit/parts/Spinner";
 import { Button, Hint, Notice } from "./ui";
+
+/** How the card form stands, for a Pay button kept outside it: whether Stripe's form is ready, and whether a payment is going through. */
+export type CardState = { ready: boolean; paying: boolean };
 
 /**
  * Stripe's own payment form, in the shop's colours. Card details go from here
@@ -23,6 +28,11 @@ import { Button, Hint, Notice } from "./ui";
  * With Stripe Connect the payment belongs to the shop's own Stripe account
  * (`stripeAccount`), opened through Dan's platform key. `returnUrl`: where a
  * payment that has to leave the page (a bank's check) comes back to.
+ *
+ * The Pay button is the form's own on the order's page. On the bill it is the
+ * bill's one button, at its foot (DAN-114): the bill gives `formId` and
+ * presses its button for this form, and `onState` tells it when the form is
+ * ready and when a payment is going through.
  */
 export function CardPayment({
   publishableKey,
@@ -31,6 +41,8 @@ export function CardPayment({
   theme,
   returnUrl,
   onPaid,
+  formId,
+  onState,
 }: {
   publishableKey: string;
   stripeAccount?: string | null;
@@ -38,6 +50,8 @@ export function CardPayment({
   theme: ThemeChoice;
   returnUrl?: string;
   onPaid: () => void;
+  formId?: string;
+  onState?: (state: CardState) => void;
 }) {
   const { t, locale } = useI18n();
   const mountRef = useRef<HTMLDivElement>(null);
@@ -94,6 +108,15 @@ export function CardPayment({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publishableKey, stripeAccount, clientSecret, theme, locale, returnUrl]);
 
+  // The latest `onState`: the bill may draw again, and that is no reason to tell it again.
+  const tell = useRef(onState);
+  useEffect(() => {
+    tell.current = onState;
+  }, [onState]);
+  useEffect(() => {
+    tell.current?.({ ready, paying });
+  }, [ready, paying]);
+
   async function pay() {
     const current = stripeRef.current;
     if (!current) return;
@@ -113,7 +136,16 @@ export function CardPayment({
   }
 
   return (
-    <section className="space-y-stack" data-testid="card-payment">
+    <form
+      id={formId}
+      className="space-y-stack"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready && !paying) void pay();
+      }}
+      data-testid="card-payment"
+    >
       {/* Hidden until Stripe says the phone has a wallet, so nothing jumps when it has none. */}
       <div ref={expressRef} className={wallets ? "" : "pointer-events-none absolute h-0 overflow-hidden opacity-0"} data-testid="wallet-buttons" aria-hidden={!wallets || undefined} />
       {wallets ? (
@@ -122,9 +154,11 @@ export function CardPayment({
       <div ref={mountRef} />
       {!ready ? <Hint>{t("paymentLoading")}</Hint> : null}
       {failed ? <Notice tone="alert">{failed}</Notice> : null}
-      <Button variant="accent" className="min-h-14 w-full text-lg" disabled={!ready || paying} onClick={() => void pay()} data-testid="pay-button">
-        {paying ? t("paying") : t("payNow")}
-      </Button>
-    </section>
+      {formId ? null : (
+        <Button type="submit" variant="accent" className="bill-button min-h-14 w-full text-lg" disabled={!ready} aria-busy={paying || undefined} data-state={paying ? "busy" : "idle"} data-testid="pay-button">
+          <States value={paying ? "busy" : "idle"} states={{ idle: t("payNow"), busy: <Spinner size={22} /> }} />
+        </Button>
+      )}
+    </form>
   );
 }

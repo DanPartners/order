@@ -164,11 +164,11 @@ test("a shop with options but no add-ons: the basket and the bill are worked out
   await page.getByTestId("choose-81").click();
   await chooser.getByTestId("chooser-add").click();
   await expect(page.getByTestId("in-order-81")).toHaveText("2 in your order");
-  // 11.80 + 5.40 + 3.90.
-  await expect(page.getByTestId("basket-total")).toHaveText("£21.10");
   await page.getByTestId("basket-bar").click();
   await expect(page.getByTestId("checkout-line")).toHaveCount(3);
   await expect(page.getByTestId("line-choices")).toHaveText(["Large", "Regular"]);
+  // 11.80 + 5.40 + 3.90. The total is said once, at the bill's foot (DAN-114).
   await expect(page.getByTestId("checkout-total")).toHaveText("£21.10");
+  await expect(page.getByTestId("basket-total")).toHaveCount(0);
   await expect(page.getByTestId("checkout-addons")).toHaveCount(0);
 });

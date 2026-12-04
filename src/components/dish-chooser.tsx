@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { flyToBasket } from "@/lib/fly";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
@@ -45,7 +44,6 @@ export function DishChooser({
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   const dialog = useRef<HTMLDialogElement>(null);
-  const addButton = useRef<HTMLButtonElement>(null);
   const [options, setOptions] = useState<string[]>(() => firstChoices(item));
   // The ones the shop ticks to begin with. A required one is not the customer's to tick.
   const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
@@ -120,7 +118,6 @@ export function DishChooser({
           event.preventDefault();
           if (!canAdd) return leave();
           onAdd({ options, addons, qty });
-          flyToBasket(addButton.current, { image: photoUrl(item.photo, "thumb"), label: String(item.number) });
           leave();
         }}
       >
@@ -273,7 +270,7 @@ export function DishChooser({
                   <PlusIcon />
                 </IconButton>
               </span>
-              <Button ref={addButton} type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
+              <Button type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
                 {/* On a narrow phone the short word, so the price is never cut off. */}
                 <span className="min-[360px]:hidden">{t("add")}</span>
                 <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>

@@ -402,6 +402,25 @@ textarea {
   display: block;
 }
 
+/* The kit's States across the whole of its row, each state a block as wide as the row: the bill's head, its line of
+   what was added, the wallet's foot. */
+.fill.ss-states {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+}
+
+.fill > .ss-states__item {
+  display: block;
+  min-width: 0;
+}
+
+/* A state that is not showing takes no press: the one that is may be a button under it. */
+.ss-states__item:not([data-on]) {
+  pointer-events: none;
+}
+
 @keyframes dan-arrive {
   from {
     opacity: 0;
@@ -414,17 +433,6 @@ textarea {
     opacity: 0;
     transform: translateY(12px);
   }
-}
-
-/* A step of the order's progress: its line fills from the left when reached. */
-.step-fill {
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.45s var(--ease-travel);
-}
-
-.step-fill[data-on] {
-  transform: scaleX(1);
 }
 
 /* Anything pressed answers under the finger, and its colours fade, not flip. */
@@ -611,13 +619,33 @@ dialog:not(.sheet)[open]::backdrop {
   background: currentColor;
 }
 
-/* A checkout step arrives from the side it is in: the next from the right, the one before from the left. */
+/* A checkout step arrives from the side it is in: the next from the right, the one before from the left. It waits a
+   moment for the step before it, which stays where it stood and is gone as this one comes (DAN-114): the bill is never
+   blank between two steps, and never shows two at once. */
 .step-forward {
-  animation: dan-from-right 0.4s var(--ease-arrive) backwards;
+  animation: dan-from-right 0.36s var(--ease-arrive) 0.09s backwards;
 }
 
 .step-back {
-  animation: dan-from-left 0.4s var(--ease-arrive) backwards;
+  animation: dan-from-left 0.36s var(--ease-arrive) 0.09s backwards;
+}
+
+.step-ghost {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  animation: dan-ghost 0.16s ease forwards;
+}
+
+.step-ghost * {
+  animation: none !important;
+  transition: none !important;
+}
+
+@keyframes dan-ghost {
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes dan-from-right {
@@ -720,6 +748,36 @@ dialog:not(.sheet)[open]::backdrop {
   transition: transform 0.75s cubic-bezier(0.55, 0, 0.65, 0.2);
 }
 
+/* Peeking, the bill shows its head and nothing of what is under it: the first row of the checkout is not sliced by the
+   screen's edge. It is there again as the bill comes up. */
+.bill-body {
+  transition: opacity 0.2s ease;
+}
+
+.bill-sheet[data-state="peek"] .bill-body,
+.bill-sheet[data-state="away"] .bill-body {
+  opacity: 0;
+}
+
+/* The bill's one button (DAN-114): its words, a spinner while the order is on its way, then what happened, on green.
+   Turning or done it takes no press and keeps its colour. */
+.bill-button {
+  transition:
+    transform 0.16s var(--ease-arrive),
+    background-color 0.3s ease,
+    opacity 0.2s ease;
+}
+
+.bill-button[data-state="busy"],
+.bill-button[data-state="done"] {
+  pointer-events: none;
+}
+
+.bill-button[data-state="done"] {
+  background-color: var(--color-ok);
+  color: #fff;
+}
+
 /* Behind the bill when it is up: the menu dims. */
 .bill-dim {
   opacity: 0;
@@ -795,6 +853,22 @@ dialog:not(.sheet)[open]::backdrop {
 
 .wallet-dim {
   animation: dan-dim 0.25s ease backwards;
+}
+
+/* It leaves the way it came, and its dim with it. */
+[data-leaving] > .wallet-sheet {
+  animation: dan-wallet-down 0.28s var(--ease-travel) forwards;
+}
+
+/* All of it: on a wide screen it floats a little above the foot of the screen. */
+@keyframes dan-wallet-down {
+  to {
+    transform: translateY(calc(100% + 2rem));
+  }
+}
+
+[data-leaving] > .wallet-dim {
+  animation: dan-dim-out 0.28s ease forwards;
 }
 
 /* The ticket on the order's stations: it drops in from the top when the bill has just gone up. */

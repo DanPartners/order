@@ -5,7 +5,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { add, countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { flyToBasket } from "@/lib/fly";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
@@ -331,11 +330,8 @@ function Dish({
   const from = groups.some((group) => group.kind === "one" && group.choices.some((choice) => choice.pricePence > 0));
   const price = from ? t("priceFrom").replace("{price}", formatPence(item.pricePence)) : formatPence(item.pricePence);
   const listsAllergens = item.allergens.length > 0 || groups.some((group) => group.choices.some((choice) => choice.allergens.length > 0));
-  const addOne = (target: Element | null) => {
-    writeLocal({ basket: add(basket, plain(item.number), 1) });
-    // The item passes to the bill: its picture, or its number.
-    flyToBasket(target, { image: photo, label: String(item.number) });
-  };
+  // The bill prints what was added (DAN-114): nothing flies to it.
+  const addOne = () => writeLocal({ basket: add(basket, plain(item.number), 1) });
 
   const soldOut = item.soldOut ? <span className="rounded-full bg-card px-2.5 py-0.5 type-tag whitespace-nowrap text-ink">{t("soldOut")}</span> : null;
   const plus =
@@ -345,7 +341,7 @@ function Dish({
         aria-label={`${t(asks ? "choose" : "add")}: ${label}`}
         disabled={!asks && qty >= MAX_QTY}
         className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
-        onClick={asks ? onChoose : (event) => addOne(event.currentTarget)}
+        onClick={asks ? onChoose : addOne}
         data-testid={asks ? `choose-${item.number}` : undefined}
       >
         <PlusIcon className="size-5" />

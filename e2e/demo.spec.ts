@@ -134,11 +134,14 @@ test.describe("the demo shops", () => {
     await page.getByTestId("pay-card").check();
     await expect(page.getByTestId("checkout-step")).toContainText("nothing is charged");
 
-    // Cancelled in the wallet: nothing is sent, and the bill is still there to pay.
+    // The bill's one button says what it does and for how much (DAN-114).
+    await expect(page.getByTestId("send-order")).toContainText("Pay £17.00");
+    // Cancelled in the wallet: it goes back down, nothing is sent, and the bill is still there to pay.
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toBeVisible();
     await page.getByTestId("wallet-sheet").getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByTestId("wallet-sheet")).toBeHidden();
+    await expect(page.getByTestId("wallet-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("send-order")).toHaveAttribute("data-state", "idle");
     await expect(page.getByTestId("bill-stamp")).toHaveCount(0);
     await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
     await expect(page).not.toHaveURL(/\/order\//);
