@@ -169,6 +169,7 @@ test("a shop with options but no add-ons: the basket and the bill are worked out
   await expect(page.getByTestId("line-choices")).toHaveText(["Large", "Regular"]);
   // 11.80 + 5.40 + 3.90. The total is said once, at the bill's foot (DAN-114).
   await expect(page.getByTestId("checkout-total")).toHaveText("£21.10");
-  await expect(page.getByTestId("basket-total")).toHaveCount(0);
+  // On a phone the peeking head stays in the page while the bill is up, out of sight and out of the reading order.
+  await expect(page.locator('[data-testid="basket-total"]:not([aria-hidden="true"] *)')).toHaveCount(0);
   await expect(page.getByTestId("checkout-addons")).toHaveCount(0);
 });
