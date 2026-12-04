@@ -388,7 +388,7 @@ textarea {
 
 /* Cards that arrive one after another: each sets --i, its place in the row. */
 .rise {
-  animation: dan-rise 0.5s var(--ease-arrive) backwards;
+  animation: dan-rise 0.4s var(--ease-arrive) backwards;
   animation-delay: calc(min(var(--i, 0), 12) * 45ms);
 }
 
@@ -412,7 +412,7 @@ textarea {
 @keyframes dan-rise {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.98);
+    transform: translateY(12px);
   }
 }
 
@@ -467,11 +467,24 @@ textarea {
 /* The menu's tabs: the one for the section in view has a pill that slides to it. */
 .tab-pill {
   transition:
-    transform 0.35s var(--ease-travel),
-    width 0.35s var(--ease-travel);
+    transform 0.22s var(--ease-travel),
+    width 0.22s var(--ease-travel);
 }
 
-/* A sheet over the page: from the bottom on a phone, in the middle on a wider screen; the page dims behind it. */
+/* A switch of a few choices (the language): its highlight slides to the one chosen. */
+.segment-mark {
+  transition:
+    transform 0.2s var(--ease-travel),
+    width 0.2s var(--ease-travel);
+}
+
+/*
+ * A sheet over the page: from the bottom on a phone, in the middle on a wider
+ * screen; the page dims behind it. It is solid, so it moves and does not fade
+ * through, and it leaves by the edge it came from (DAN-114): the sheet sets
+ * `data-closing`, this plays, and then the dialog closes. It takes no taps on
+ * its way out.
+ */
 dialog.sheet {
   margin: auto auto 0;
   width: 100%;
@@ -490,6 +503,11 @@ dialog.sheet[open] {
   animation: dan-sheet-up 0.42s var(--ease-arrive) backwards;
 }
 
+dialog.sheet[data-closing] {
+  pointer-events: none;
+  animation: dan-sheet-down 0.28s var(--ease-travel) forwards;
+}
+
 @media (width >= 40rem) {
   dialog.sheet {
     margin: auto;
@@ -498,7 +516,11 @@ dialog.sheet[open] {
   }
 
   dialog.sheet[open] {
-    animation: dan-sheet-in 0.32s var(--ease-arrive) backwards;
+    animation: dan-sheet-in 0.28s var(--ease-arrive) backwards;
+  }
+
+  dialog.sheet[data-closing] {
+    animation: dan-sheet-out 0.2s var(--ease-travel) forwards;
   }
 }
 
@@ -507,21 +529,53 @@ dialog.sheet::backdrop {
   animation: dan-dim 0.25s ease backwards;
 }
 
+dialog.sheet[data-closing]::backdrop {
+  animation: dan-dim-out 0.28s ease forwards;
+}
+
 @keyframes dan-sheet-up {
   from {
     transform: translateY(100%);
   }
 }
 
+@keyframes dan-sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* In the middle of the screen it rises a little into place, opaque almost at once, and sinks away the same. */
 @keyframes dan-sheet-in {
   from {
     opacity: 0;
-    transform: translateY(16px) scale(0.97);
+    transform: translateY(0.75rem);
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes dan-sheet-out {
+  50% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(0.5rem);
   }
 }
 
 @keyframes dan-dim {
   from {
+    opacity: 0;
+  }
+}
+
+@keyframes dan-dim-out {
+  to {
     opacity: 0;
   }
 }

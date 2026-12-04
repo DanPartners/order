@@ -107,7 +107,14 @@ test("a sold-out item cannot be added", async ({ page, request }) => {
   const dish = page.getByTestId("dish-2");
   await expect(dish).toContainText("Sold out");
   await expect(dish.getByRole("button", { name: /^Add/ })).toHaveCount(0);
-  await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
+  // It can still be looked at: its sheet says what it is, and offers no way to add it.
+  await dish.getByRole("button").first().click();
+  const sheet = page.getByTestId("dish-chooser");
+  await expect(sheet.getByTestId("chooser-allergens")).toBeVisible();
+  await expect(sheet.getByTestId("chooser-add")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close" }).first().click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("allergens-1")).toHaveText("Allergens");
   await call(request, "mutation($id: ID!) { updateItem(id: $id, patch: { soldOut: false }) { id } }", { id });
 });
 

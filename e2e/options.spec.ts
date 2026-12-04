@@ -52,20 +52,21 @@ test("a customer chooses how an item is taken, ticks add-ons, and pays the bill 
   });
   await freshMenu(page, shop);
 
-  // The rice says it has a choice to make, and asks before it is added.
+  // The rice has a choice to make: its plus opens its sheet, which asks before it is added.
   await page.getByRole("button", { name: /Rice/ }).first().click();
-  await expect(page.getByTestId("options-81")).toHaveText("Choose: Size · Extras");
   await page.getByTestId("choose-81").click();
   const chooser = page.getByTestId("dish-chooser");
   await expect(chooser).toBeVisible();
+  await expect(chooser.getByTestId("group-size")).toContainText("Size");
+  await expect(chooser.getByTestId("group-extras")).toContainText("Extras");
   await expect(chooser.getByTestId("choice-regular")).toBeChecked();
-  await expect(chooser.getByTestId("chooser-price")).toHaveText("£3.90");
+  await expect(chooser.getByTestId("chooser-add-price")).toHaveText("£3.90");
   await chooser.getByTestId("choice-large").check();
   await expect(chooser.getByTestId("choice-regular")).not.toBeChecked();
   // A choice says the allergens it brings before it is chosen.
   await expect(chooser.getByTestId("choice-allergens-cheese")).toHaveText("Allergens: Milk");
   await chooser.getByTestId("choice-cheese").check();
-  await expect(chooser.getByTestId("chooser-price")).toHaveText("£6.20");
+  await expect(chooser.getByTestId("chooser-add-price")).toHaveText("£6.20");
   await chooser.getByTestId("addon-sauce").check();
   await chooser.getByRole("button", { name: "Add", exact: true }).click();
   await expect(chooser.getByTestId("chooser-qty")).toHaveText("2");

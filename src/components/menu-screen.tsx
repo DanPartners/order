@@ -1,12 +1,13 @@
 "use client";
 
+import { Info } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { add, countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
 import { flyToBasket } from "@/lib/fly";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
-import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
 import { offerFor } from "@/lib/ordering";
 import { useConstraintGroups } from "@/lib/use-shop";
@@ -17,7 +18,7 @@ import { BillSheet, useBillOpen } from "./bill-sheet";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
-import { IconButton, MinusIcon, PlusIcon } from "./ui";
+import { PlusIcon } from "./ui";
 import { YourOrder } from "./your-order";
 
 /** The bill beside the menu, on a screen wide enough for both. */
@@ -100,8 +101,9 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
 
 /**
  * The shop at the top of its menu (DAN-100): its name large on its own
- * colour, whether it is open, and what to expect. Soft shapes sit behind
- * it.
+ * colour, that it is open, and what to expect. Soft shapes sit behind it.
+ * A shop not taking orders says so once, above this panel (DAN-114): the
+ * panel then keeps to the shop's name and where it is, and invites no order.
  */
 function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] }) {
   const { t, locale } = useI18n();
@@ -111,11 +113,13 @@ function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] 
     <section className="relative isolate overflow-hidden rounded-sheet bg-accent text-on-accent" aria-labelledby="shop-title" data-testid="shop-hero">
       <HeroShapes />
       <div className="relative px-5 pt-6 pb-6 sm:px-8 sm:pt-10 sm:pb-9">
-        <p className="arrive inline-flex items-center gap-2 rounded-full bg-black/20 px-3 py-1 text-sm font-medium">
-          <span className={open ? "live-dot text-[#86efac]" : "inline-block size-2 rounded-full bg-white/60"} aria-hidden />
-          {open ? t("openNow") : t("closedForNow")}
-        </p>
-        <h1 id="shop-title" className="arrive mt-4 max-w-[14ch] font-display text-[2.6rem] leading-[0.95] font-extrabold tracking-[-0.03em] sm:text-6xl" style={{ animationDelay: "60ms" }}>
+        {open ? (
+          <p className="arrive mb-4 inline-flex items-center gap-2 rounded-full bg-black/20 px-3 py-1 text-sm font-medium" data-testid="open-now">
+            <span className="live-dot text-[#86efac]" aria-hidden />
+            {t("openNow")}
+          </p>
+        ) : null}
+        <h1 id="shop-title" className="arrive max-w-[14ch] font-display text-[2.6rem] leading-[0.95] font-extrabold tracking-[-0.03em] sm:text-6xl" style={{ animationDelay: "60ms" }}>
           {primaryName(shop.name, shop.nameZh, locale)}
         </h1>
         {secondaryName(shop.name, shop.nameZh, locale) ? (
@@ -123,9 +127,11 @@ function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] 
             {secondaryName(shop.name, shop.nameZh, locale)}
           </p>
         ) : null}
-        <p className="arrive mt-3 max-w-md text-[0.98rem] leading-relaxed opacity-95" style={{ animationDelay: "140ms" }}>
-          {lede}
-        </p>
+        {open ? (
+          <p className="arrive mt-3 max-w-md text-[0.98rem] leading-relaxed opacity-95" style={{ animationDelay: "140ms" }}>
+            {lede}
+          </p>
+        ) : null}
         {where || shop.phone ? (
           <p className="arrive mt-4 flex flex-wrap items-center gap-2 text-sm" style={{ animationDelay: "180ms" }}>
             {where ? <span className="rounded-full bg-black/15 px-3 py-1">{where}</span> : null}
@@ -225,7 +231,7 @@ function CategoryTabs({ categories }: { categories: Category[] }) {
               quietUntil.current = Date.now() + 900;
               document.getElementById(`category-${category.id}`)?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth", block: "start" });
             }}
-            className={`press relative z-10 min-h-control shrink-0 cursor-pointer rounded-full px-4 whitespace-nowrap transition-colors duration-300 ${category.id === active ? "text-paper" : "text-ink-soft hover:text-ink"}`}
+            className={`press relative z-10 min-h-control shrink-0 cursor-pointer rounded-full px-4 whitespace-nowrap transition-colors duration-200 ${category.id === active ? "text-paper" : "text-ink-soft hover:text-ink"}`}
           >
             <span className="font-display">{primaryName(category.nameEn, category.nameZh, locale)}</span>
             {secondaryName(category.nameEn, category.nameZh, locale) ? <span className="ml-1.5 font-zh text-sm opacity-80">{secondaryName(category.nameEn, category.nameZh, locale)}</span> : null}
@@ -260,9 +266,10 @@ function MenuSection({
   return (
     <section id={`category-${category.id}`} data-category={category.id} className="menu-section" aria-labelledby={`category-title-${category.id}`}>
       <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h3 id={`category-title-${category.id}`} className="type-section">
-          {primaryName(category.nameEn, category.nameZh, locale)}
-          {secondaryName(category.nameEn, category.nameZh, locale) ? <span className="ml-2 font-zh text-base font-normal text-ink-soft">{secondaryName(category.nameEn, category.nameZh, locale)}</span> : null}
+        {/* The second name keeps to one piece: on a narrow phone it goes under the first, and is never broken mid-word. */}
+        <h3 id={`category-title-${category.id}`} className="flex min-w-0 flex-wrap items-baseline gap-x-2 type-section">
+          <span>{primaryName(category.nameEn, category.nameZh, locale)}</span>
+          {secondaryName(category.nameEn, category.nameZh, locale) ? <span className="font-zh text-base font-normal whitespace-nowrap text-ink-soft">{secondaryName(category.nameEn, category.nameZh, locale)}</span> : null}
         </h3>
         <span className="shrink-0 type-hint text-ink-soft">{t("categoryCount").replace("{n}", String(items.length))}</span>
       </div>
@@ -272,7 +279,6 @@ function MenuSection({
             key={item.id}
             index={index}
             item={item}
-            menu={menu}
             layout={pictured ? "card" : "row"}
             qty={countOf(basket, item.number)}
             canOrder={canOrder}
@@ -285,10 +291,18 @@ function MenuSection({
   );
 }
 
+/**
+ * One item on the menu, as on the website's demo (DAN-114): its picture, its
+ * number, its name and price, and a plus. How it is taken, what a set
+ * includes and the allergens it lists are on its sheet, which a tap on the
+ * card opens; an item that lists any allergen, or has a choice that brings
+ * one, carries a small "Allergens" mark. The plus adds a plain item, one a
+ * tap; an item with choices opens its sheet. How many are on the bill is
+ * said on the card, and taken off on the bill.
+ */
 function Dish({
   index,
   item,
-  menu,
   layout,
   qty,
   canOrder,
@@ -297,7 +311,6 @@ function Dish({
 }: {
   index: number;
   item: MenuItem;
-  menu: Menu;
   layout: "card" | "row";
   qty: number;
   canOrder: boolean;
@@ -311,84 +324,50 @@ function Dish({
   const groups = item.options ?? [];
   // An item with options, or an extra of its own or its category's the customer may tick: it is chosen before it is added.
   const asks = groups.length > 0 || dishAddons.some((addon) => !addon.required);
-  const parts = item.includes
-    .map((include) => menu.items.find((entry) => entry.number === include.number))
-    .filter((part): part is MenuItem => Boolean(part));
   const name = primaryName(item.nameEn, item.nameZh, locale);
   const label = `${item.number} ${name}`;
   const photo = failed ? null : photoUrl(item.photo, "thumb");
   // An option that costs more makes the price a starting price.
   const from = groups.some((group) => group.kind === "one" && group.choices.some((choice) => choice.pricePence > 0));
   const price = from ? t("priceFrom").replace("{price}", formatPence(item.pricePence)) : formatPence(item.pricePence);
-  const step = (by: number, target: Element | null) => {
-    writeLocal({ basket: add(basket, plain(item.number), by) });
+  const listsAllergens = item.allergens.length > 0 || groups.some((group) => group.choices.some((choice) => choice.allergens.length > 0));
+  const addOne = (target: Element | null) => {
+    writeLocal({ basket: add(basket, plain(item.number), 1) });
     // The item passes to the bill: its picture, or its number.
-    if (by > 0) flyToBasket(target, { image: photo, label: String(item.number) });
+    flyToBasket(target, { image: photo, label: String(item.number) });
   };
 
-  const control = item.soldOut ? (
-    <span className="rounded-full bg-paper-deep px-3 py-1.5 type-tag text-ink-soft">{t("soldOut")}</span>
-  ) : !canOrder ? null : asks ? (
-    <span className="flex flex-col items-end gap-1">
+  const soldOut = item.soldOut ? <span className="rounded-full bg-card px-2.5 py-0.5 type-tag whitespace-nowrap text-ink">{t("soldOut")}</span> : null;
+  const plus =
+    item.soldOut || !canOrder ? null : (
       <button
         type="button"
-        aria-label={`${t("choose")}: ${label}`}
-        className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep"
-        onClick={onChoose}
-        data-testid={`choose-${item.number}`}
+        aria-label={`${t(asks ? "choose" : "add")}: ${label}`}
+        disabled={!asks && qty >= MAX_QTY}
+        className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
+        onClick={asks ? onChoose : (event) => addOne(event.currentTarget)}
+        data-testid={asks ? `choose-${item.number}` : undefined}
       >
         <PlusIcon className="size-5" />
       </button>
-    </span>
-  ) : qty > 0 ? (
-    <span className="arrive flex items-center gap-1 rounded-full border border-rule bg-card p-0.5">
-      <IconButton label={`${t("remove")}: ${label}`} className="size-9 border-0 bg-paper-deep/60" onClick={() => step(-1, null)}>
-        <MinusIcon />
-      </IconButton>
-      <span className="w-6 text-center font-display">
-        <Figure value={String(qty)} live />
-      </span>
-      <IconButton label={`${t("add")}: ${label}`} disabled={qty >= MAX_QTY} className="size-9 border-0 bg-accent text-on-accent" onClick={(event) => step(1, event.currentTarget)}>
-        <PlusIcon />
-      </IconButton>
-    </span>
-  ) : (
-    <button
-      type="button"
-      aria-label={`${t("add")}: ${label}`}
-      className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep"
-      onClick={(event) => step(1, event.currentTarget)}
-    >
-      <PlusIcon className="size-5" />
-    </button>
-  );
+    );
 
-  const details = (
-    <>
-      {groups.length > 0 ? (
-        <p className="mt-1 type-hint text-ink-soft" data-testid={`options-${item.number}`}>
-          {t("optionsHint")}: {groups.map((group) => primaryName(group.nameEn, group.nameZh, locale)).join(" · ")}
-        </p>
-      ) : null}
-      {parts.length ? (
-        <p className="mt-1 type-hint text-ink-soft">
-          {t("setIncludes")}: {parts.map((part) => primaryName(part.nameEn, part.nameZh, locale)).join(", ")}
-        </p>
-      ) : null}
-      <p className="mt-1.5 text-[0.7rem] leading-snug tracking-wide text-ink-soft uppercase" data-testid={`allergens-${item.number}`}>
-        {item.allergens.length ? `${t("allergens")}: ${item.allergens.map((a) => t(ALLERGEN_KEY[a])).join(" · ")}` : t("noAllergens")}
-      </p>
-      {/* What it carries from the shop's own groups (DAN-69): an age limit, say. Said here, and confirmed at checkout. */}
-      {ownLabels(carried(item), constraintGroups, locale).map((group) => (
-        <p key={group.id} className="mt-1 text-[0.7rem] tracking-wide text-accent-ink uppercase" data-testid={`constraints-${item.number}`}>
-          {group.name}: {group.names.join(" · ")}
-        </p>
-      ))}
-    </>
-  );
+  const mark = listsAllergens ? (
+    <span className="flex items-center gap-1 text-[0.7rem] leading-4 font-medium tracking-wide text-ink-soft uppercase" data-testid={`allergens-${item.number}`}>
+      <Info className="size-3 shrink-0" strokeWidth={2.25} aria-hidden />
+      {t("allergens")}
+    </span>
+  ) : null;
+
+  // What it carries from the shop's own groups (DAN-69): an age limit, say. Said here, and confirmed at checkout.
+  const carries = ownLabels(carried(item), constraintGroups, locale).map((group) => (
+    <p key={group.id} className="mt-1 text-[0.7rem] tracking-wide text-accent-ink uppercase" data-testid={`constraints-${item.number}`}>
+      {group.name}: {group.names.join(" · ")}
+    </p>
+  ));
 
   const inOrder =
-    asks && qty > 0 ? (
+    qty > 0 ? (
       <span className="arrive inline-flex items-center gap-1 rounded-full bg-accent-tint px-2 py-0.5 text-xs font-semibold text-accent-ink">
         <Figure value={`${qty} ${t("inOrder")}`} live testId={`in-order-${item.number}`} />
       </span>
@@ -397,20 +376,20 @@ function Dish({
   if (layout === "row") {
     return (
       <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
-        <article className={`lift relative flex h-full gap-3 rounded-card border border-rule bg-card p-4 ${item.soldOut ? "opacity-60" : ""}`}>
+        <article className="lift relative flex h-full gap-3 rounded-card border border-rule bg-card p-4">
           <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
-          <span className="pointer-events-none relative w-8 shrink-0 font-display text-lg text-accent-ink tabular-nums">{item.number}</span>
+          <span className={`pointer-events-none relative w-8 shrink-0 font-display text-lg tabular-nums ${item.soldOut ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
-            <p className={`type-sub leading-snug ${item.soldOut ? "line-through" : ""}`}>{name}</p>
+            <p className="type-sub leading-snug">{name}</p>
             {secondaryName(item.nameEn, item.nameZh, locale) ? <p className="font-zh text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p> : null}
             {item.descriptionEn ? <p className="clamp-2 mt-1 type-hint text-ink-soft">{item.descriptionEn}</p> : null}
-            {details}
+            {mark ? <p className="mt-1.5">{mark}</p> : null}
+            {carries}
             {inOrder ? <p className="mt-2">{inOrder}</p> : null}
           </div>
-          {/* As wide as the plus and minus whether or not they are showing, so adding an item never re-wraps its name. */}
-          <div className="relative z-10 flex min-w-[7.5rem] shrink-0 flex-col items-end justify-between gap-3">
-            <span className="font-display text-lg whitespace-nowrap">{price}</span>
-            {control}
+          <div className="relative z-10 flex shrink-0 flex-col items-end justify-between gap-3">
+            <span className={`font-display text-lg whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`}>{price}</span>
+            {item.soldOut ? <span className="rounded-full bg-tint-2 px-2.5 py-0.5 type-tag whitespace-nowrap text-ink">{t("soldOut")}</span> : plus}
           </div>
         </article>
       </li>
@@ -419,7 +398,7 @@ function Dish({
 
   return (
     <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
-      <article className={`lift relative flex h-full flex-col overflow-hidden rounded-card border border-rule bg-card ${item.soldOut ? "opacity-70" : ""}`}>
+      <article className="lift relative flex h-full flex-col overflow-hidden rounded-card border border-rule bg-card">
         <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
         <div className="pointer-events-none relative aspect-[4/3] overflow-hidden bg-accent-tint">
           {photo ? (
@@ -429,15 +408,19 @@ function Dish({
             <span className="grid size-full place-items-center font-display text-5xl font-extrabold text-accent/35">{item.number}</span>
           )}
           <span className="absolute top-2 left-2 rounded-full bg-card px-2 py-0.5 font-display text-xs text-accent-ink">{item.number}</span>
-          {inOrder ? <span className="absolute top-2 right-2">{inOrder}</span> : null}
+          {/* Sold out is said on the picture, where the count would be: in the row below it would squeeze the price. */}
+          {soldOut || inOrder ? <span className="absolute top-2 right-2">{soldOut ?? inOrder}</span> : null}
         </div>
         <div className="pointer-events-none relative flex flex-1 flex-col p-3">
-          <p className={`font-display text-[1.02rem] leading-tight ${item.soldOut ? "line-through" : ""}`}>{name}</p>
+          <p className="font-display text-[1.02rem] leading-tight">{name}</p>
           {secondaryName(item.nameEn, item.nameZh, locale) ? <p className="mt-0.5 font-zh text-sm text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p> : null}
-          {details}
+          {carries}
           <div className="mt-auto flex items-end justify-between gap-2 pt-3">
-            <span className="font-display text-[1.05rem] whitespace-nowrap">{price}</span>
-            <span className="pointer-events-auto relative z-10">{control}</span>
+            <span className="min-w-0">
+              {mark}
+              <span className={`mt-0.5 block font-display text-[1.05rem] whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`}>{price}</span>
+            </span>
+            <span className="pointer-events-auto relative z-10">{plus}</span>
           </div>
         </div>
       </article>

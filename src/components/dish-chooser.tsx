@@ -8,6 +8,7 @@ import { flyToBasket } from "@/lib/fly";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
+import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { Button, CloseIcon, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
@@ -20,9 +21,9 @@ import { Button, CloseIcon, IconButton, MinusIcon, Notice, PlusIcon } from "./ui
  * required extra is shown as included: the shop always applies it.
  *
  * It rises from the bottom on a phone and sits in the middle on a wider
- * screen. The price on the button is the item with its choices, times how
- * many; what extras come to, and the bill, are the shop's to work out at the
- * checkout.
+ * screen, and leaves the way it came (DAN-114). The price is said once, on
+ * the button: the item with its choices, times how many. What extras come
+ * to, and the bill, are the shop's to work out at the checkout.
  */
 export function DishChooser({
   item,
@@ -63,6 +64,26 @@ export function DishChooser({
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
+  /** Closes the sheet the way it came: it slides away, and then the dialog closes, which tells the menu. */
+  const leave = () => {
+    const el = dialog.current;
+    if (!el || !el.open || el.dataset.closing) return;
+    if (prefersStill()) return el.close();
+    el.dataset.closing = "true";
+    let timer = 0;
+    const done = () => {
+      window.clearTimeout(timer);
+      el.removeEventListener("animationend", ended);
+      if (el.open) el.close();
+    };
+    const ended = (event: AnimationEvent) => {
+      if (event.target === el) done();
+    };
+    el.addEventListener("animationend", ended);
+    // Should the animation not run, it still closes.
+    timer = window.setTimeout(done, 400);
+  };
+
   const pick = (groupId: string, choiceId: string, one: boolean) => {
     const group = groups.find((entry) => entry.id === groupId);
     if (!group) return;
@@ -82,8 +103,13 @@ export function DishChooser({
       className="sheet"
       aria-label={`${item.number} ${name}`}
       onClose={onClose}
+      onCancel={(event) => {
+        // Escape, or the phone's back gesture: the same way out as the close button.
+        event.preventDefault();
+        leave();
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) dialog.current?.close();
+        if (event.target === event.currentTarget) leave();
       }}
       data-testid="dish-chooser"
     >
@@ -92,10 +118,10 @@ export function DishChooser({
         className="flex max-h-[calc(100dvh-2.5rem)] flex-col"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canAdd) return dialog.current?.close();
+          if (!canAdd) return leave();
           onAdd({ options, addons, qty });
           flyToBasket(addButton.current, { image: photoUrl(item.photo, "thumb"), label: String(item.number) });
-          dialog.current?.close();
+          leave();
         }}
       >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -114,12 +140,12 @@ export function DishChooser({
                 {item.number}
               </span>
             )}
-            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 sm:hidden" />
+            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-card sm:hidden" />
             <button
               type="button"
               aria-label={t("close")}
               className="press absolute top-3 right-3 grid size-control cursor-pointer place-items-center rounded-full bg-card text-ink shadow-knob"
-              onClick={() => dialog.current?.close()}
+              onClick={leave}
             >
               <CloseIcon />
             </button>
@@ -141,7 +167,7 @@ export function DishChooser({
               ) : null}
             </div>
 
-            <div>
+            <div data-testid="chooser-allergens">
               <p className="type-label text-ink-soft">{t("allergens")}</p>
               {item.allergens.length ? (
                 <ul className="mt-1.5 flex flex-wrap gap-1.5">
@@ -235,36 +261,31 @@ export function DishChooser({
 
         <div className="border-t border-rule bg-paper px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
           {canAdd ? (
-            <>
-              <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1 rounded-full border border-rule bg-card p-1">
-                  <IconButton label={t("remove")} className="size-10 border-0 bg-paper-deep/60" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
-                    <MinusIcon />
-                  </IconButton>
-                  <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
-                    {qty}
-                  </span>
-                  <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="size-10 border-0 bg-paper-deep/60" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
-                    <PlusIcon />
-                  </IconButton>
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1 rounded-full border border-rule bg-card p-1">
+                <IconButton label={t("remove")} className="size-10 border-0 bg-paper-deep/60" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
+                  <MinusIcon />
+                </IconButton>
+                <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
+                  {qty}
                 </span>
-                <Button ref={addButton} type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
-                  {/* On a narrow phone the short word, so the price is never cut off. */}
-                  <span className="min-[360px]:hidden">{t("add")}</span>
-                  <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
-                  <span className="tabular-nums" data-testid="chooser-add-price">
-                    {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
-                  </span>
-                </Button>
-              </div>
-              <p className="mt-2 text-center type-hint text-ink-soft">
-                <span data-testid="chooser-price">{formatPence(unit)}</span> {t("each")}
-              </p>
-            </>
+                <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="size-10 border-0 bg-paper-deep/60" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
+                  <PlusIcon />
+                </IconButton>
+              </span>
+              <Button ref={addButton} type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
+                {/* On a narrow phone the short word, so the price is never cut off. */}
+                <span className="min-[360px]:hidden">{t("add")}</span>
+                <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
+                <span className="tabular-nums" data-testid="chooser-add-price">
+                  {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
+                </span>
+              </Button>
+            </div>
           ) : (
             <div className="flex items-center gap-3">
               <Notice className="flex-1">{item.soldOut ? t("soldOut") : t("orderingClosed")}</Notice>
-              <Button type="button" variant="line" onClick={() => dialog.current?.close()}>
+              <Button type="button" variant="line" onClick={leave}>
                 {t("close")}
               </Button>
             </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 
 export function Kicker({ children, className = "" }: { children: React.ReactNode; className?: string }) {
@@ -41,16 +42,17 @@ export function Hint({ id, className = "", children }: { id?: string; className?
 
 /**
  * A message in the page's flow, for errors and notes. Plain is a quiet note;
- * `alert` is something wrong (it is read out at once), `strong` is what must
- * not be missed, and `ok` is something that went well.
+ * `alert` is something wrong (it is read out at once), `warn` is a state to
+ * know before going on (the shop is closed), `strong` is what must not be
+ * missed, and `ok` is something that went well.
  */
 export function Notice({
   tone = "plain",
   className = "",
   children,
   ...props
-}: React.HTMLAttributes<HTMLParagraphElement> & { tone?: "plain" | "alert" | "strong" | "ok" }) {
-  const style = { plain: "notice border-l-rule text-ink-soft", alert: "notice border-l-bad text-bad-ink", strong: "notice-strong", ok: "notice border-l-ok" }[tone];
+}: React.HTMLAttributes<HTMLParagraphElement> & { tone?: "plain" | "alert" | "warn" | "strong" | "ok" }) {
+  const style = { plain: "notice border-l-rule text-ink-soft", alert: "notice border-l-bad text-bad-ink", warn: "notice border-l-warn text-ink", strong: "notice-strong", ok: "notice border-l-ok" }[tone];
   return (
     <p role={tone === "alert" ? "alert" : tone === "plain" ? undefined : "status"} {...props} className={`${style} type-hint ${className}`}>
       {children}
@@ -58,8 +60,55 @@ export function Notice({
   );
 }
 
-/** One choice of several, or something switched on: pressed sits on the surface, with a small shadow, on the track. */
-export function Toggle({
+/**
+ * A choice of a few, side by side: the language (DAN-114, after the website's
+ * hero demo and the dashboard's switch). A track in the 6.5% tint, 2px from
+ * its segments; the chosen one sits on the surface with a ring and a small
+ * shadow, and that highlight slides to a new choice. The segments are
+ * `Segment`s; the one pressed is the one chosen.
+ */
+export function Segmented({ label, className = "", children, ...props }: React.HTMLAttributes<HTMLDivElement> & { label: string }) {
+  const track = useRef<HTMLDivElement>(null);
+  const mark = useRef<HTMLSpanElement>(null);
+  // Every render: the chosen segment may have changed, or its words.
+  useLayoutEffect(() => {
+    const box = track.current;
+    const knob = mark.current;
+    if (!box || !knob) return;
+    const place = () => {
+      const chosen = box.querySelector<HTMLElement>(':scope > [aria-pressed="true"]');
+      if (!chosen) {
+        knob.style.opacity = "0";
+        return;
+      }
+      // The first placing is where it is, with no slide in from the edge.
+      const first = knob.dataset.placed !== "true";
+      if (first) knob.style.transition = "none";
+      knob.style.width = `${chosen.offsetWidth}px`;
+      knob.style.height = `${chosen.offsetHeight}px`;
+      knob.style.transform = `translate(${chosen.offsetLeft}px, ${chosen.offsetTop}px)`;
+      knob.style.opacity = "1";
+      if (first) {
+        void knob.offsetWidth;
+        knob.style.transition = "";
+        knob.dataset.placed = "true";
+      }
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(box);
+    return () => resized.disconnect();
+  });
+  return (
+    <div ref={track} role="group" aria-label={label} {...props} className={`relative inline-flex rounded-full bg-tint-2 p-0.5 ${className}`}>
+      <span ref={mark} aria-hidden className="segment-mark pointer-events-none absolute top-0 left-0 rounded-full bg-card opacity-0 shadow-knob" />
+      {children}
+    </div>
+  );
+}
+
+/** One segment of a `Segmented` switch. It is drawn 36px tall and takes a tap 44px tall. */
+export function Segment({
   pressed,
   className = "",
   ...props
@@ -69,7 +118,7 @@ export function Toggle({
       type="button"
       aria-pressed={pressed}
       {...props}
-      className={`press min-h-control cursor-pointer rounded-full px-3.5 font-display ${pressed ? "bg-card text-ink shadow-knob" : "text-ink-soft hover:text-ink"} ${className}`}
+      className={`press relative z-10 min-h-9 cursor-pointer rounded-full px-3.5 font-display text-sm after:absolute after:inset-x-0 after:-inset-y-1 ${pressed ? "text-ink" : "text-ink-soft hover:text-ink"} ${className}`}
     />
   );
 }

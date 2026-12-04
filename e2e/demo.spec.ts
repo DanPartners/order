@@ -106,7 +106,8 @@ test.describe("the demo shops", () => {
   test("Takoyaki Party: the wallet before sending, paid at once, and the cloud moves the order to Ready", async ({ page, baseURL }) => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "demo", "Takoyaki Party");
-    await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
+    // The card carries a mark; what the allergens are is on the item's sheet (DAN-114).
+    await expect(page.getByTestId("allergens-1")).toHaveText("Allergens");
     // The photos are the demo's own, served by the cloud like any shop's.
     const photo = new RegExp(`^${cloudOrigin()}/shops/demo/images/[0-9a-f]{64}/thumb\\.jpg$`);
     await expect(page.getByTestId("photo-1")).toHaveAttribute("src", photo);
@@ -115,10 +116,13 @@ test.describe("the demo shops", () => {
     await page.getByTestId("choose-1").click();
     const sheet = page.getByTestId("dish-chooser");
     await expect(sheet.getByRole("img", { name: "Original Osaka" })).toHaveAttribute("src", /\/shops\/demo\/images\/[0-9a-f]{64}\/large\.jpg$/);
+    await expect(sheet.getByTestId("chooser-allergens")).toContainText("Gluten");
     await sheet.getByTestId("choice-eight").check();
-    await expect(sheet.getByTestId("chooser-price")).toHaveText("£8.50");
+    // The price is said once, on the button: for one, then for two.
+    await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£8.50");
     await sheet.getByRole("button", { name: "Add", exact: true }).click();
     await expect(sheet.getByTestId("chooser-qty")).toHaveText("2");
+    await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£17.00");
     await sheet.getByTestId("chooser-add").click();
     await expect(sheet).toBeHidden();
     await expect(page.getByTestId("in-order-1")).toHaveText("2 in your order");
@@ -227,12 +231,13 @@ test.describe("the demo shops", () => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "pearl-party", "Pearl Party");
     await expect(page.getByTestId("photo-1")).toHaveAttribute("src", new RegExp(`^${cloudOrigin()}/shops/pearl-party/images/[0-9a-f]{64}/thumb\\.jpg$`));
-    await expect(page.getByTestId("allergens-8")).toContainText("Milk");
+    await expect(page.getByTestId("allergens-8")).toHaveText("Allergens");
 
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
     await page.getByTestId("choose-3").click();
     const sheet = page.getByTestId("dish-chooser");
     await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
+    await expect(sheet.getByTestId("chooser-allergens")).toContainText("Milk");
     // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.
     const buttonPrice = sheet.getByTestId("chooser-add-price");
     await expect(buttonPrice).toHaveText("£4.90");
@@ -246,7 +251,7 @@ test.describe("the demo shops", () => {
     await sheet.getByTestId("choice-pearls").check();
     await sheet.getByTestId("choice-pudding").check();
     await expect(sheet.getByTestId("choice-allergens-pudding")).toContainText("Eggs");
-    await expect(sheet.getByTestId("chooser-price")).toHaveText("£7.00");
+    await expect(buttonPrice).toHaveText("£7.00");
     await sheet.getByTestId("chooser-add").click();
     await expect(sheet).toBeHidden();
 

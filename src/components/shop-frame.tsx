@@ -15,7 +15,8 @@ import type { Menu, Shop } from "@/lib/types";
 import { DemoRibbon } from "./demo";
 import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
-import { Button, LinkButton, Notice, Toggle } from "./ui";
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
 
 /**
  * The page around every screen (DAN-100): a bar that stays at the top with
@@ -55,7 +56,10 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-card focus:px-4 focus:py-2 focus:shadow-float">
         {t("skip")}
       </a>
-      {demo ? <DemoRibbon /> : null}
+      {/* Whether it is a demo is known once the shop has loaded: the strip opens its own space then, and the page moves down with it. */}
+      <Collapse open={demo} solid className="grid-cols-1">
+        {demo ? <DemoRibbon /> : null}
+      </Collapse>
       <header className="sticky top-0 z-30 border-b border-rule bg-paper" style={{ viewTransitionName: "site-bar" }}>
         <div className="mx-auto flex h-16 max-w-shop items-center justify-between gap-3 px-4">
           <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
@@ -82,14 +86,14 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
               </span>
             )}
           </Link>
-          <div className="flex shrink-0 rounded-full bg-tint-2 p-0.5" role="group" aria-label="Language">
-            <Toggle pressed={locale === "en"} className="min-h-9 text-sm" onClick={() => setLocale("en")}>
+          <Segmented label="Language" className="shrink-0">
+            <Segment pressed={locale === "en"} onClick={() => setLocale("en")}>
               EN
-            </Toggle>
-            <Toggle pressed={locale === "zh-Hant"} className="min-h-9 text-sm" onClick={() => setLocale("zh-Hant")}>
+            </Segment>
+            <Segment pressed={locale === "zh-Hant"} onClick={() => setLocale("zh-Hant")}>
               <span className="font-zh font-medium">中文</span>
-            </Toggle>
-          </div>
+            </Segment>
+          </Segmented>
         </div>
       </header>
 
@@ -105,14 +109,15 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
             ) : null}
           </div>
         ) : null}
-        {offer && !offer.open ? (
+        {/* Why nothing can be ordered, said here once, on the menu (DAN-114): the bar above carries the short word on every page, and the shop's own panel does not repeat it. A state, not an error, so not in red. */}
+        {home && offer && !offer.open ? (
           <div className="mb-4" data-testid="not-ordering" data-reason={offer.reason}>
-            <Notice tone="alert">{t(offer.reason === "paused" ? "shopClosedNow" : offer.reason === "table_off" ? "tableOff" : offer.reason === "table_only" ? "tableOnly" : "notTakingOrders")}</Notice>
+            <Notice tone="warn">{t(offer.reason === "paused" ? "shopClosedNow" : offer.reason === "table_off" ? "tableOff" : offer.reason === "table_only" ? "tableOnly" : "notTakingOrders")}</Notice>
           </div>
         ) : null}
         {offer?.open && offer.reason === "table_off" ? (
-          <div className="mb-4 flex flex-wrap items-center gap-3" data-testid="table-off">
-            <Notice className="flex-1">
+          <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-off">
+            <Notice tone="warn" className="sm:flex-1">
               {t("tableOff")} {t("tableOffCollection")}
             </Notice>
             <Button variant="line" onClick={() => setTable(null)}>
