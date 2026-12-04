@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 
 export function Kicker({ children, className = "" }: { children: React.ReactNode; className?: string }) {
@@ -49,7 +50,7 @@ export function Notice({
   children,
   ...props
 }: React.HTMLAttributes<HTMLParagraphElement> & { tone?: "plain" | "alert" | "strong" | "ok" }) {
-  const style = { plain: "notice border-l-rule text-ink-soft", alert: "notice text-accent-ink", strong: "notice-strong", ok: "notice border-l-ok" }[tone];
+  const style = { plain: "notice border-l-rule text-ink-soft", alert: "notice border-l-bad text-bad-ink", strong: "notice-strong", ok: "notice border-l-ok" }[tone];
   return (
     <p role={tone === "alert" ? "alert" : tone === "plain" ? undefined : "status"} {...props} className={`${style} type-hint ${className}`}>
       {children}
@@ -57,7 +58,7 @@ export function Notice({
   );
 }
 
-/** One choice of several, or something switched on: pressed sits raised on the track. */
+/** One choice of several, or something switched on: pressed sits on the surface, with a small shadow, on the track. */
 export function Toggle({
   pressed,
   className = "",
@@ -68,7 +69,7 @@ export function Toggle({
       type="button"
       aria-pressed={pressed}
       {...props}
-      className={`press min-h-control cursor-pointer rounded-full px-3.5 font-display ${pressed ? "bg-card text-ink shadow-card" : "text-ink-soft hover:text-ink"} ${className}`}
+      className={`press min-h-control cursor-pointer rounded-full px-3.5 font-display ${pressed ? "bg-card text-ink shadow-knob" : "text-ink-soft hover:text-ink"} ${className}`}
     />
   );
 }
@@ -85,20 +86,24 @@ export function IconButton({
       type="button"
       aria-label={label}
       {...props}
-      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full border border-rule bg-card text-ink hover:border-ink/30 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full border border-rule bg-card text-ink hover:border-ink/25 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
     >
       {children}
     </button>
   );
 }
 
-/** A button that reads as a link: a way back, or something offered quietly. In the colour of this site's links. */
+/**
+ * A second action: a way back, or something offered quietly. Words only, in
+ * ink, with a tint under the pointer (DAN-114). Its words line up with the
+ * text around it: the tint reaches past them.
+ */
 export function LinkButton({ className = "", ...props }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
   return (
     <button
       type="button"
       {...props}
-      className={`press min-h-control cursor-pointer font-medium text-accent-ink underline decoration-1 underline-offset-4 hover:decoration-2 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`press -mx-3 inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-full px-3 font-medium text-ink hover:bg-tint-1 active:bg-tint-2 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
     />
   );
 }
@@ -108,16 +113,17 @@ export function Button({
   className = "",
   ...props
 }: React.ComponentProps<"button"> & { variant?: "ink" | "accent" | "line" | "ghost" }) {
+  // A filled button keeps its colour under the pointer, one step darker, never grey (DAN-114).
   const styles = {
-    ink: "bg-ink text-paper hover:opacity-90",
-    accent: "bg-accent text-on-accent shadow-glow hover:bg-accent-deep",
-    line: "border-[1.5px] border-rule bg-card text-ink hover:border-ink/35",
-    ghost: "text-ink hover:bg-paper-deep/60",
+    ink: "bg-ink text-paper hover:bg-ink-deep",
+    accent: "bg-accent text-on-accent hover:bg-accent-deep",
+    line: "border border-rule bg-card text-ink hover:bg-card-tint",
+    ghost: "text-ink hover:bg-tint-1 active:bg-tint-2",
   }[variant];
   return (
     <button
       {...props}
-      className={`press inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-center font-display text-[1.0625rem] leading-none disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none ${styles} ${className}`}
+      className={`press inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-center font-display text-[1.0625rem] leading-none disabled:cursor-not-allowed disabled:opacity-40 ${styles} ${className}`}
     />
   );
 }
@@ -143,7 +149,7 @@ export function Field({
       {/* The error opens its own line; the hint stays where it is under it. */}
       <Collapse open={Boolean(error)}>
         {error ? (
-          <p id={`${id}-error`} className="pt-1.5 type-hint font-medium text-accent-ink" role="alert">
+          <p id={`${id}-error`} className="pt-1.5 type-hint font-medium text-bad-ink" role="alert">
             {error}
           </p>
         ) : null}
@@ -157,37 +163,37 @@ export function Field({
   );
 }
 
-/** The plus and minus signs, drawn, so they sit centred in any typeface. */
+/**
+ * The icons: one set (lucide), one stroke, sized by the class (16 to 20px).
+ * None is drawn by hand (DAN-114).
+ */
+const STROKE = 2.25;
+
 export function PlusIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className={className} aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
-      <path d="M8 3v10M3 8h10" />
-    </svg>
-  );
+  return <Plus className={className} strokeWidth={STROKE} aria-hidden />;
 }
 
 export function MinusIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className={className} aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
-      <path d="M3 8h10" />
-    </svg>
-  );
+  return <Minus className={className} strokeWidth={STROKE} aria-hidden />;
 }
 
 /** A tick, for a choice that is taken. */
 export function TickIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className={className} aria-hidden fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3.5 8.5l3 3 6-7" />
-    </svg>
-  );
+  return <Check className={className} strokeWidth={STROKE} aria-hidden />;
 }
 
 /** An arrow for the way on, or back (pointing left). */
 export function ArrowIcon({ back = false, className = "size-4" }: { back?: boolean; className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className={`${className} ${back ? "rotate-180" : ""}`} aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 8h10M9 4l4 4-4 4" />
-    </svg>
-  );
+  const Icon = back ? ArrowLeft : ArrowRight;
+  return <Icon className={className} strokeWidth={STROKE} aria-hidden />;
+}
+
+/** A cross, for closing a sheet. */
+export function CloseIcon({ className = "size-5" }: { className?: string }) {
+  return <X className={className} strokeWidth={STROKE} aria-hidden />;
+}
+
+/** A chevron down, for putting a sheet away. */
+export function DownIcon({ className = "size-5" }: { className?: string }) {
+  return <ChevronDown className={className} strokeWidth={STROKE} aria-hidden />;
 }

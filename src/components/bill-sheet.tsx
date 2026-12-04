@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { loadOrder } from "@/lib/api";
 import { count, lines, total } from "@/lib/basket";
 import { followOrder } from "@/lib/follow";
-import { LANDED } from "@/lib/fly";
 import { formatPence, primaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { sitePath } from "@/lib/site";
@@ -16,6 +15,7 @@ import { prefersStill } from "@/lib/use-media";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { Checkout } from "./checkout";
 import { PayStep } from "./pay";
+import { DownIcon } from "./ui";
 
 /**
  * The paper bill (RK, 2 Dec 2026, DAN-101). The basket is a bill: on a phone
@@ -144,18 +144,6 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     return () => window.clearTimeout(timer);
   }, [ticker]);
 
-  // The bill gives a little when something lands on it.
-  useEffect(() => {
-    const element = handle.current;
-    if (!element) return;
-    const landed = () => {
-      if (prefersStill()) return;
-      element.animate([{ transform: "translateY(0)" }, { transform: "translateY(-6px)", offset: 0.35 }, { transform: "translateY(0)" }], { duration: 420, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
-    };
-    element.addEventListener(LANDED, landed);
-    return () => element.removeEventListener(LANDED, landed);
-  });
-
   // Drag the bill up to open it, down to close it; a tap opens it.
   const drag = useRef<{ startY: number; startT: number; from: number; moved: boolean } | null>(null);
   const dragged = useRef(false);
@@ -237,7 +225,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   if (wide) {
     return (
       <aside className="sticky top-20" aria-label={t("yourBill")}>
-        <div className="bill-panel" data-state={gone ? "sent" : "open"} style={{ filter: "drop-shadow(0 12px 22px rgb(31 26 22 / 14%))" }} data-testid="bill" data-bill-state={gone ? "sent" : placed ? "paying" : "open"}>
+        <div className="bill-panel" data-state={gone ? "sent" : "open"} style={{ filter: "var(--slip-shadow)" }} data-testid="bill" data-bill-state={gone ? "sent" : placed ? "paying" : "open"}>
           <div className="torn-both relative flex max-h-[calc(100dvh-6.5rem)] flex-col bg-slip text-slip-ink">
             <div ref={handle} className="px-5 pb-2" data-basket-target data-testid={items > 0 && !placed ? "basket-bar" : undefined}>
               {summary}
@@ -280,10 +268,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
               <div className="flex items-center justify-between gap-3">
                 <p className="font-display text-lg">{t("yourBill")}</p>
                 {stamp ? null : (
-                  <button type="button" aria-label={t("closeBill")} className="press grid size-10 cursor-pointer place-items-center rounded-full bg-paper-deep/60" onClick={closeBill} data-testid="bill-close">
-                    <svg viewBox="0 0 16 16" className="size-4" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
-                      <path d="M4 6l4 4 4-4" />
-                    </svg>
+                  <button type="button" aria-label={t("closeBill")} className="press grid size-control cursor-pointer place-items-center rounded-full bg-tint-2 hover:bg-tint-3" onClick={closeBill} data-testid="bill-close">
+                    <DownIcon />
                   </button>
                 )}
               </div>

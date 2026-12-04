@@ -10,7 +10,7 @@ import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
-import { Button, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
+import { Button, CloseIcon, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /**
  * An item, up close (DAN-100): its picture large, what it is and what it
@@ -74,7 +74,7 @@ export function DishChooser({
   const name = primaryName(item.nameEn, item.nameZh, locale);
   const photo = photoFailed ? null : photoUrl(item.photo, "large");
   const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
-  const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border-[1.5px] border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
+  const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
 
   return (
     <dialog
@@ -107,23 +107,21 @@ export function DishChooser({
                 {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
                 <img src={photo} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-80 blur-2xl" />
                 {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already */}
-                <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover shadow-lift sm:rounded-none" onError={() => setPhotoFailed(true)} />
+                <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover sm:rounded-none" onError={() => setPhotoFailed(true)} />
               </>
             ) : (
               <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-6xl font-extrabold text-on-accent/40">
                 {item.number}
               </span>
             )}
-            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 shadow sm:hidden" />
+            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 sm:hidden" />
             <button
               type="button"
               aria-label={t("close")}
-              className="press absolute top-3 right-3 grid size-10 cursor-pointer place-items-center rounded-full bg-card/90 text-ink shadow-card backdrop-blur"
+              className="press absolute top-3 right-3 grid size-control cursor-pointer place-items-center rounded-full bg-card text-ink shadow-knob"
               onClick={() => dialog.current?.close()}
             >
-              <svg viewBox="0 0 16 16" className="size-4" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
+              <CloseIcon />
             </button>
           </div>
 
@@ -235,11 +233,11 @@ export function DishChooser({
           </div>
         </div>
 
-        <div className="border-t border-rule bg-paper/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
+        <div className="border-t border-rule bg-paper px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
           {canAdd ? (
             <>
               <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1 rounded-full bg-card p-1 shadow-card">
+                <span className="flex items-center gap-1 rounded-full border border-rule bg-card p-1">
                   <IconButton label={t("remove")} className="size-10 border-0 bg-paper-deep/60" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
                     <MinusIcon />
                   </IconButton>

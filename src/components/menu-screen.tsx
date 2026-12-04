@@ -49,7 +49,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
     return (
       <>
         <Hero shop={shop} open={offer.open} ways={offer.ways} />
-        <div className="mt-6 rounded-card bg-card px-6 py-12 text-center shadow-card" data-testid="menu-empty">
+        <div className="mt-6 rounded-card border border-rule bg-card px-6 py-12 text-center" data-testid="menu-empty">
           <h2 className="type-page">{t("menuEmptyTitle")}</h2>
           <p className="mt-2 type-lede text-ink-soft">{t("menuEmptyLede")}</p>
         </div>
@@ -100,7 +100,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
 
 /**
  * The shop at the top of its menu (DAN-100): its name large on its own
- * colour, whether it is open, and what to expect. Soft shapes drift behind
+ * colour, whether it is open, and what to expect. Soft shapes sit behind
  * it.
  */
 function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] }) {
@@ -108,10 +108,10 @@ function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] 
   const lede = ways.includes("eat_in") ? t("heroTable") : ways.includes("delivery") ? t("heroDelivery") : t("heroCollect");
   const where = [shop.address, shop.city].filter(Boolean).join(", ");
   return (
-    <section className="relative isolate overflow-hidden rounded-sheet bg-accent text-on-accent shadow-glow" aria-labelledby="shop-title" data-testid="shop-hero">
+    <section className="relative isolate overflow-hidden rounded-sheet bg-accent text-on-accent" aria-labelledby="shop-title" data-testid="shop-hero">
       <HeroShapes />
       <div className="relative px-5 pt-6 pb-6 sm:px-8 sm:pt-10 sm:pb-9">
-        <p className="arrive inline-flex items-center gap-2 rounded-full bg-black/20 px-3 py-1 text-sm font-medium backdrop-blur-md">
+        <p className="arrive inline-flex items-center gap-2 rounded-full bg-black/20 px-3 py-1 text-sm font-medium">
           <span className={open ? "live-dot text-[#86efac]" : "inline-block size-2 rounded-full bg-white/60"} aria-hidden />
           {open ? t("openNow") : t("closedForNow")}
         </p>
@@ -128,9 +128,9 @@ function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] 
         </p>
         {where || shop.phone ? (
           <p className="arrive mt-4 flex flex-wrap items-center gap-2 text-sm" style={{ animationDelay: "180ms" }}>
-            {where ? <span className="rounded-full bg-black/15 px-3 py-1 backdrop-blur-md">{where}</span> : null}
+            {where ? <span className="rounded-full bg-black/15 px-3 py-1">{where}</span> : null}
             {shop.phone ? (
-              <a className="press rounded-full bg-white/15 px-3 py-1 font-medium underline-offset-4 backdrop-blur-md hover:underline" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
+              <a className="press rounded-full bg-white/15 px-3 py-1 font-medium underline-offset-4 hover:underline" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
                 {shop.phone}
               </a>
             ) : null}
@@ -141,15 +141,15 @@ function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] 
   );
 }
 
-/** Rounds of the shop's own colour, lighter and darker, drifting slowly. Decoration only. */
+/** Rounds of the shop's own colour, lighter and darker. They hold still (DAN-114). Decoration only. */
 function HeroShapes() {
   return (
     <span aria-hidden className="absolute inset-0 -z-10">
       <span className="absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-black/25" />
-      <span className="drift absolute -top-16 -right-12 size-64 rounded-full bg-white/12" style={{ "--dx": "-14px", "--dy": "18px" } as React.CSSProperties} />
-      <span className="drift absolute top-10 right-24 size-20 rounded-full bg-white/18" style={{ "--dx": "12px", "--dy": "-10px", animationDelay: "-3s" } as React.CSSProperties} />
-      <span className="drift absolute -bottom-24 right-6 size-72 rounded-full bg-black/15" style={{ "--dx": "16px", "--dy": "-12px", animationDelay: "-5s" } as React.CSSProperties} />
-      <span className="drift absolute bottom-8 right-40 size-9 rounded-full bg-white/25" style={{ "--dx": "-8px", "--dy": "-16px", animationDelay: "-1.5s" } as React.CSSProperties} />
+      <span className="absolute -top-16 -right-12 size-64 rounded-full bg-white/12" />
+      <span className="absolute top-10 right-24 size-20 rounded-full bg-white/18" />
+      <span className="absolute -bottom-24 right-6 size-72 rounded-full bg-black/15" />
+      <span className="absolute bottom-8 right-40 size-9 rounded-full bg-white/25" />
       <span className="absolute -top-24 -left-24 size-72 rounded-full border-[28px] border-white/8" />
     </span>
   );
@@ -211,9 +211,9 @@ function CategoryTabs({ categories }: { categories: Category[] }) {
 
   if (categories.length < 2) return <div className="h-4" aria-hidden />;
   return (
-    <nav className="sticky top-16 z-20 -mx-4 mb-4 bg-paper/85 px-4 py-2.5 backdrop-blur-xl lg:mx-0 lg:px-0" aria-label={t("menu")}>
+    <nav className="sticky top-16 z-20 -mx-4 mb-4 bg-paper px-4 py-2.5 lg:mx-0 lg:px-0" aria-label={t("menu")}>
       <div ref={row} className="no-scrollbar relative flex gap-1.5 overflow-x-auto">
-        {pill ? <span aria-hidden className="tab-pill absolute top-0 left-0 h-full rounded-full bg-ink shadow-card" style={{ width: pill.width, transform: `translateX(${pill.x}px)` }} /> : null}
+        {pill ? <span aria-hidden className="tab-pill absolute top-0 left-0 h-full rounded-full bg-ink" style={{ width: pill.width, transform: `translateX(${pill.x}px)` }} /> : null}
         {categories.map((category) => (
           <button
             key={category.id}
@@ -333,7 +333,7 @@ function Dish({
       <button
         type="button"
         aria-label={`${t("choose")}: ${label}`}
-        className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent shadow-glow hover:bg-accent-deep"
+        className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep"
         onClick={onChoose}
         data-testid={`choose-${item.number}`}
       >
@@ -341,7 +341,7 @@ function Dish({
       </button>
     </span>
   ) : qty > 0 ? (
-    <span className="arrive flex items-center gap-1 rounded-full bg-card p-0.5 shadow-card">
+    <span className="arrive flex items-center gap-1 rounded-full border border-rule bg-card p-0.5">
       <IconButton label={`${t("remove")}: ${label}`} className="size-9 border-0 bg-paper-deep/60" onClick={() => step(-1, null)}>
         <MinusIcon />
       </IconButton>
@@ -356,7 +356,7 @@ function Dish({
     <button
       type="button"
       aria-label={`${t("add")}: ${label}`}
-      className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent shadow-glow hover:bg-accent-deep"
+      className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep"
       onClick={(event) => step(1, event.currentTarget)}
     >
       <PlusIcon className="size-5" />
@@ -397,7 +397,7 @@ function Dish({
   if (layout === "row") {
     return (
       <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
-        <article className={`lift relative flex h-full gap-3 rounded-card bg-card p-4 shadow-card ${item.soldOut ? "opacity-60" : ""}`}>
+        <article className={`lift relative flex h-full gap-3 rounded-card border border-rule bg-card p-4 ${item.soldOut ? "opacity-60" : ""}`}>
           <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
           <span className="pointer-events-none relative w-8 shrink-0 font-display text-lg text-accent-ink tabular-nums">{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
@@ -419,16 +419,16 @@ function Dish({
 
   return (
     <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
-      <article className={`lift relative flex h-full flex-col overflow-hidden rounded-card bg-card shadow-card ${item.soldOut ? "opacity-70" : ""}`}>
+      <article className={`lift relative flex h-full flex-col overflow-hidden rounded-card border border-rule bg-card ${item.soldOut ? "opacity-70" : ""}`}>
         <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
         <div className="pointer-events-none relative aspect-[4/3] overflow-hidden bg-accent-tint">
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
-            <img src={photo} alt="" loading="lazy" decoding="async" className={`lift-photo size-full object-cover ${item.soldOut ? "grayscale" : ""}`} onError={() => setFailed(true)} data-testid={`photo-${item.number}`} />
+            <img src={photo} alt="" loading="lazy" decoding="async" className={`size-full object-cover ${item.soldOut ? "grayscale" : ""}`} onError={() => setFailed(true)} data-testid={`photo-${item.number}`} />
           ) : (
             <span className="grid size-full place-items-center font-display text-5xl font-extrabold text-accent/35">{item.number}</span>
           )}
-          <span className="absolute top-2 left-2 rounded-full bg-card/90 px-2 py-0.5 font-display text-xs text-accent-ink shadow-card backdrop-blur">{item.number}</span>
+          <span className="absolute top-2 left-2 rounded-full bg-card px-2 py-0.5 font-display text-xs text-accent-ink">{item.number}</span>
           {inOrder ? <span className="absolute top-2 right-2">{inOrder}</span> : null}
         </div>
         <div className="pointer-events-none relative flex flex-1 flex-col p-3">

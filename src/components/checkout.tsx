@@ -1,5 +1,6 @@
 "use client";
 
+import { CreditCard, Landmark, ShoppingBag, Truck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ApiError, deliveryQuote, knowsConstraints, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
 import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
@@ -607,7 +608,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               {/* Opens its own height when delivery is picked, and closes when it is not; closed, nothing of it is there to reach. */}
               <Collapse open={way === "delivery"} inert={way !== "delivery"}>
                 {way === "delivery" ? (
-                  <div className="mt-5 space-y-stack rounded-card bg-card p-4 shadow-card" data-testid="delivery-address">
+                  <div className="mt-5 space-y-stack rounded-card border border-rule bg-card p-4" data-testid="delivery-address">
                     <Field id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
                     <Field id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
                     {quoted ? (
@@ -645,7 +646,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
 
           {/* One page, one box and one tick for each group asked. */}
           {checking ? (
-            <div className="mt-5 rounded-card bg-card p-5 shadow-card" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
+            <div className="mt-5 rounded-card border border-rule bg-card p-5" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
               {names.length ? (
                 <ul className="flex flex-wrap gap-2">
                   {names.map((entry) => (
@@ -657,7 +658,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               ) : isAllergens ? (
                 <p className="text-ink-soft">{t("allergenCheckNone")}</p>
               ) : null}
-              <label className={`flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] border-rule p-3.5 transition-colors has-checked:border-accent has-checked:bg-accent-tint ${names.length || isAllergens ? "mt-4" : ""}`}>
+              <label className={`flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border border-rule p-3.5 transition-colors has-checked:border-accent has-checked:bg-accent-tint ${names.length || isAllergens ? "mt-4" : ""}`}>
                 <input
                   type="checkbox"
                   className="mt-0.5 size-5 shrink-0"
@@ -669,7 +670,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               </label>
               <Collapse open={missing}>
                 {missing ? (
-                  <p className="pt-2 type-hint font-medium text-accent-ink" role="alert">
+                  <p className="pt-2 type-hint font-medium text-bad-ink" role="alert">
                     {isAllergens ? t("needConfirm") : t("needConfirmGroup")}
                   </p>
                 ) : null}
@@ -678,7 +679,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
           ) : null}
 
           {current.kind === "details" ? (
-            <div className="mt-5 space-y-stack rounded-card bg-card p-5 shadow-card">
+            <div className="mt-5 space-y-stack rounded-card border border-rule bg-card p-5">
               <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
               <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
               <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
@@ -760,39 +761,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
 
 type ChoiceIcon = "card" | "collect" | "bank" | "delivery";
 
-/** A small drawing for each way to pay or to get the order. */
+const CHOICE_ICONS = { card: CreditCard, collect: ShoppingBag, bank: Landmark, delivery: Truck } as const;
+
+/** An icon for each way to pay or to get the order, from the one set (DAN-114). */
 function ChoiceGlyph({ icon }: { icon: ChoiceIcon }) {
-  const paths: Record<ChoiceIcon, React.ReactNode> = {
-    card: (
-      <>
-        <rect x="3" y="6" width="18" height="13" rx="2.5" />
-        <path d="M3 10.5h18M7 15h4" />
-      </>
-    ),
-    collect: (
-      <>
-        <path d="M5 9h14l-1.2 10.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3L5 9Z" />
-        <path d="M9 9V7a3 3 0 0 1 6 0v2" />
-      </>
-    ),
-    bank: (
-      <>
-        <path d="M4 10h16M12 4l8 4H4l8-4ZM6 10v7M10 10v7M14 10v7M18 10v7M4 20h16" />
-      </>
-    ),
-    delivery: (
-      <>
-        <path d="M3 7h11v9H3zM14 10h4l3 3v3h-7" />
-        <circle cx="7" cy="17.5" r="1.8" />
-        <circle cx="17" cy="17.5" r="1.8" />
-      </>
-    ),
-  };
+  const Icon = CHOICE_ICONS[icon];
   return (
     <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-tint text-accent-ink">
-      <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        {paths[icon]}
-      </svg>
+      <Icon className="size-5" strokeWidth={2} />
     </span>
   );
 }
@@ -815,11 +791,11 @@ function PayOption({
   return <Choice name="pay" testId={`pay-${value}`} checked={current === value} onChange={() => onChange(value)} icon={icon} title={title} hint={hint} />;
 }
 
-/** One of several, as a card: its drawing, its name and what it means, and a mark when it is the one chosen. */
+/** One of several, as a card: its icon, its name and what it means. The chosen one has a line and a 1px ring in the shop's colour, not a fill (DAN-114). */
 function Choice({ name, testId, checked, onChange, icon, title, hint }: { name: string; testId: string; checked: boolean; onChange: () => void; icon: ChoiceIcon; title: string; hint: string }) {
   return (
     <label
-      className={`press flex min-h-16 cursor-pointer items-center gap-3.5 rounded-card border-[1.5px] bg-card p-3.5 shadow-card ${checked ? "border-accent bg-accent-wash ring-4 ring-accent/12" : "border-transparent hover:border-rule"}`}
+      className={`press flex min-h-16 cursor-pointer items-center gap-3.5 rounded-card border bg-card p-3.5 ${checked ? "border-accent ring-1 ring-accent" : "border-rule hover:border-ink/25"}`}
     >
       <ChoiceGlyph icon={icon} />
       <span className="min-w-0 flex-1">

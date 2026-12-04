@@ -1,5 +1,6 @@
 "use client";
 
+import { ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 import { useI18n } from "@/lib/i18n";
@@ -79,15 +80,6 @@ function useDemoDashboard(): string | null {
   );
 }
 
-/** A box with an arrow out of it: the link opens a new tab. */
-function NewTabIcon() {
-  return (
-    <svg viewBox="0 0 16 16" className="size-4 shrink-0" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5V13h-8.5V4.5H6.5" />
-    </svg>
-  );
-}
-
 /**
  * On a demo order's page, while it is on its way: who moves it along, a way
  * to see it as the shop does (the demo's board, in a new tab, DAN-111), and
@@ -98,7 +90,7 @@ export function DemoNote() {
   const again = useStartAgain();
   const dashboard = useDemoDashboard();
   return (
-    <div className="flex flex-col gap-3 rounded-card border border-dashed border-rule bg-card/60 px-4 py-3" data-testid="demo-note">
+    <div className="flex flex-col gap-3 rounded-card border border-dashed border-rule bg-card px-4 py-3" data-testid="demo-note">
       <p className="flex items-start gap-2 type-hint text-ink-soft">
         <span className="mt-px shrink-0 rounded-full bg-ink px-2 py-0.5 text-[0.7rem] font-bold tracking-wide text-paper uppercase">{t("demoTitle")}</span>
         <span>{t(dashboard ? "demoSeeAsShop" : "demoMoves")}</span>
@@ -109,15 +101,15 @@ export function DemoNote() {
             href={dashboard}
             target="_blank"
             rel="noopener noreferrer"
-            className="press inline-flex min-h-10 items-center justify-center gap-2 rounded-full border-[1.5px] border-rule bg-card px-4 text-center font-display text-sm leading-none text-ink hover:border-ink/35"
+            className="press inline-flex min-h-control items-center justify-center gap-2 rounded-full border border-rule bg-card px-4 text-center font-display text-sm leading-none text-ink hover:bg-card-tint"
             data-testid="demo-dashboard"
           >
             {t("demoOpenDashboard")}
-            <NewTabIcon />
+            <ExternalLink className="size-4 shrink-0" strokeWidth={2.25} aria-hidden />
             <span className="sr-only">{` (${t("demoNewTab")})`}</span>
           </a>
         ) : null}
-        <Button variant="ghost" className="min-h-10 px-3 text-sm" onClick={again}>
+        <Button variant="ghost" className="min-h-control px-3 text-sm" onClick={again}>
           {t("demoStartAgain")}
         </Button>
       </div>

@@ -64,7 +64,7 @@ export function YourOrder() {
       href={path(`/order/${token}`)}
       prefetch={false}
       transitionTypes={FORWARD}
-      className={`press arrive flex min-h-control items-center justify-between gap-3 rounded-card px-4 py-3 shadow-card ${ready ? "ready-glow bg-ok text-white" : "bg-card"}`}
+      className={`press arrive flex min-h-control items-center justify-between gap-3 rounded-card border px-4 py-3 ${ready ? "border-transparent bg-ok text-white" : "border-rule bg-card"}`}
       data-testid="your-order"
       data-status={order.status}
     >

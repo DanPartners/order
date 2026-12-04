@@ -11,10 +11,11 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@stripe/stripe-js": "10.2.1",
+    "lucide-react": "^1.87.0",
     "next": "16.4.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "@stripe/stripe-js": "10.2.1"
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

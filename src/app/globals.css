@@ -4,8 +4,9 @@
  * The ordering site's own look (RK, 2 Dec 2026, DAN-100). It keeps the
  * dashboard's colour roles and token names, so a shop's colour still flows
  * through the same contrast rules (src/lib/theme.ts, the dashboard's file),
- * but its typefaces, shapes, depth and motion are its own: warm paper, white
- * cards, the shop's colour leading, and things that move as they change.
+ * but its typefaces and shapes are its own: warm paper, white cards and the
+ * shop's colour leading. Its depth and motion follow the UI and Motion
+ * Standard (DAN-114), as the dashboard's do.
  *
  * Colour.
  *
@@ -31,6 +32,9 @@
   --color-card: var(--dan-paper-raised);
   --color-accent-wash: color-mix(in oklab, var(--dan-accent) 7%, var(--dan-paper));
   --color-accent-tint: color-mix(in oklab, var(--dan-accent) 14%, var(--dan-paper-raised));
+  /* A card under the pointer, and an ink button under it: one step on, never grey (DAN-114). */
+  --color-card-tint: color-mix(in srgb, var(--dan-ink) 4%, var(--dan-paper-raised));
+  --color-ink-deep: color-mix(in srgb, var(--dan-ink) 62%, #000);
 
   /* Not themed. The seal is the brand mark; the slip is paper out of a printer. */
   --color-seal: #b83a2e;
@@ -57,6 +61,17 @@
   --color-ok: #2f7d4f;
   --color-warn: #c98a1b;
   --color-bad: #d7372a;
+  /* The red as words: something went wrong. Never the shop's colour, which may be any (DAN-114). */
+  --color-bad-ink: #c02b1f;
+
+  /* Ink tints (DAN-114): a hover, a chosen pill, a switch's track, a quiet pill. */
+  --color-tint-1: color-mix(in srgb, var(--dan-ink) 4%, transparent);
+  --color-tint-2: color-mix(in srgb, var(--dan-ink) 6.5%, transparent);
+  --color-tint-3: color-mix(in srgb, var(--dan-ink) 9%, transparent);
+  --color-tint-4: color-mix(in srgb, var(--dan-ink) 12%, transparent);
+  --color-tint-5: color-mix(in srgb, var(--dan-ink) 17%, transparent);
+  /* The fainter line: between the rows of one card. */
+  --color-rule-faint: color-mix(in srgb, var(--dan-ink) 6%, transparent);
 
   /*
    * Sizes (DAN-85). The same names as the dashboard's; the values that are
@@ -83,14 +98,18 @@
   /* A short word in capitals that says a state: PREPARING, DEMO, DRAFT. */
   --tracking-tag: 0.12em;
 
-  /* Shapes and depth (DAN-100): soft corners, and cards that lift off the paper. */
+  /* Shapes (DAN-100): soft corners. */
   --radius-field: 0.875rem;
   --radius-card: 1.25rem;
   --radius-sheet: 1.75rem;
-  --shadow-card: 0 1px 2px rgb(31 26 22 / 6%), 0 10px 28px -16px rgb(31 26 22 / 22%);
-  --shadow-lift: 0 2px 6px rgb(31 26 22 / 8%), 0 22px 44px -18px rgb(31 26 22 / 32%);
-  --shadow-float: 0 12px 40px -12px rgb(31 26 22 / 40%);
-  --shadow-glow: 0 12px 32px -12px color-mix(in oklab, var(--dan-accent) 70%, transparent);
+  /*
+   * Depth (DAN-114). A card sits flat on the paper, on a 1px line. What floats
+   * over the page (a sheet, the wallet) has the one floating shadow. Paper (the
+   * bill) has the slip's shadow, which follows its torn edge: --slip-shadow
+   * below. The chosen segment of a switch has a small one.
+   */
+  --shadow-float: 0 0 0 1px rgb(27 25 22 / 0.05), 0 16px 32px -12px rgb(74 52 28 / 0.3), 0 4px 10px -4px rgb(27 25 22 / 0.12);
+  --shadow-knob: 0 0 0 1px rgb(27 25 22 / 0.08), 0 1px 2px rgb(27 25 22 / 0.12);
 }
 
 /*
@@ -198,7 +217,7 @@
 @utility field {
   min-height: var(--spacing-control);
   width: 100%;
-  border: 1.5px solid var(--color-rule);
+  border: 1px solid var(--color-rule);
   border-radius: var(--radius-field);
   background-color: var(--color-card);
   padding-inline: 0.875rem;
@@ -212,7 +231,10 @@
     box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-accent) 18%, transparent);
   }
   &[aria-invalid="true"] {
-    border-color: var(--color-accent-ink);
+    border-color: var(--color-bad);
+  }
+  &[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-bad) 18%, transparent);
   }
 }
 
@@ -226,7 +248,7 @@
   --dan-accent-deep: #902d24;
   --dan-accent-ink: #b83a2e;
   --dan-on-accent: #ffffff;
-  --dan-rule: #1b191629;
+  --dan-rule: #1b19161a;
 
   --dan-chrome-paper: #f5eedc;
   --dan-chrome-paper-raised: #faf7ee;
@@ -237,7 +259,7 @@
   --dan-chrome-accent-deep: #902d24;
   --dan-chrome-accent-ink: #b83a2e;
   --dan-chrome-on-accent: #ffffff;
-  --dan-chrome-rule: #1b191629;
+  --dan-chrome-rule: #1b19161a;
 
   color-scheme: light;
 }
@@ -318,8 +340,14 @@ textarea {
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
 }
 
+/* Paper drops the slip's shadow (DAN-114), the same on every slip; a bill that rises from the foot of the screen casts it upwards. */
+:root {
+  --slip-shadow: drop-shadow(0 1px 0 rgb(27 25 22 / 0.16)) drop-shadow(0 5px 9px rgb(74 52 28 / 0.09));
+  --slip-shadow-up: drop-shadow(0 -1px 0 rgb(27 25 22 / 0.16)) drop-shadow(0 -5px 9px rgb(74 52 28 / 0.09));
+}
+
 .torn-wrap {
-  filter: drop-shadow(0 1px 0 var(--dan-rule)) drop-shadow(0 10px 18px rgb(31 26 22 / 10%));
+  filter: var(--slip-shadow);
 }
 
 /* Lines of text cut to a number of lines, with an ellipsis. */
@@ -340,15 +368,16 @@ textarea {
 }
 
 /*
- * Motion (DAN-57, made bolder for the site's own look, DAN-100). Two curves
- * by job: travel and resizing, and arrival from nowhere, plus a spring for
- * things that land. With reduced motion every change is simply there (the
- * rule at the end).
+ * Motion (DAN-57, DAN-100; brought to the UI and Motion Standard in DAN-114).
+ * Two curves by job: travel, for something going from one place to another,
+ * and arrival, for something appearing; a third opens a space. Nothing
+ * overshoots, bounces or loops for show. With reduced motion every change is
+ * simply there (the rule at the end).
  */
 :root {
   --ease-travel: cubic-bezier(0.45, 0, 0.1, 1);
-  --ease-arrive: cubic-bezier(0.3, 0.75, 0.1, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-arrive: cubic-bezier(0.25, 0.8, 0.25, 1);
+  --ease-open: cubic-bezier(0.45, 0, 0.2, 1);
 }
 
 /* Arrives from just below, once: a new status sentence, the order's number, a
@@ -363,10 +392,14 @@ textarea {
   animation-delay: calc(min(var(--i, 0), 12) * 45ms);
 }
 
-/* The old words leave first, quickly, so two are never seen together. */
-.swap-out {
-  opacity: 0;
-  transition: opacity 0.12s ease;
+/* A sentence in the kit's States (the order's status): it may wrap, so the stack is as wide as its line and each sentence is a block. */
+.words.ss-states {
+  display: grid;
+  width: 100%;
+}
+
+.words > .ss-states__item {
+  display: block;
 }
 
 @keyframes dan-arrive {
@@ -409,55 +442,15 @@ textarea {
   transform: scale(0.96);
 }
 
-/* A card that lifts towards the pointer, where there is one. */
+/* A card answers the pointer, where there is one: its line darkens. It does not move or grow (DAN-114). */
 @media (hover: hover) {
   .lift {
-    transition:
-      transform 0.25s var(--ease-arrive),
-      box-shadow 0.25s ease;
+    transition: border-color 0.15s ease;
   }
 
   .lift:hover {
-    transform: translateY(-3px);
-    box-shadow: var(--shadow-lift);
+    border-color: color-mix(in srgb, var(--dan-ink) 24%, transparent);
   }
-
-  .lift:hover .lift-photo {
-    transform: scale(1.05);
-  }
-}
-
-.lift-photo {
-  transition: transform 0.6s var(--ease-arrive);
-}
-
-/* A figure that has just changed lands with a small bounce: a basket's count. */
-.pop {
-  animation: dan-pop 0.42s var(--ease-spring);
-}
-
-@keyframes dan-pop {
-  40% {
-    transform: scale(1.28);
-  }
-}
-
-/* The way to the checkout: up from the bottom edge when the order has
-   something in it, back down when it is empty. Away, it is hidden outright. */
-.basket-bar {
-  transform: translateY(140%);
-  visibility: hidden;
-  transition:
-    transform 0.25s var(--ease-travel),
-    visibility 0s linear 0.25s;
-}
-
-.basket-bar[data-open] {
-  transform: none;
-  visibility: visible;
-  transition:
-    transform 0.45s var(--ease-spring),
-    visibility 0s;
 }
 
 /* A bar fixed along the bottom (the basket, the checkout's total and send):
@@ -510,8 +503,7 @@ dialog.sheet[open] {
 }
 
 dialog.sheet::backdrop {
-  background: rgb(20 14 10 / 52%);
-  backdrop-filter: blur(3px);
+  background: rgb(20 14 10 / 45%);
   animation: dan-dim 0.25s ease backwards;
 }
 
@@ -555,42 +547,14 @@ dialog:not(.sheet)[open]::backdrop {
   }
 }
 
-/* Something live: a dot with a ring that leaves it, over and over. */
+/* Something live: a dot in the colour of its state. It holds still (DAN-114). */
 .live-dot {
-  position: relative;
   display: inline-block;
   width: 0.5rem;
   height: 0.5rem;
+  flex: none;
   border-radius: 9999px;
   background: currentColor;
-}
-
-.live-dot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: currentColor;
-  animation: dan-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
-}
-
-@keyframes dan-ping {
-  75%,
-  100% {
-    transform: scale(2.6);
-    opacity: 0;
-  }
-}
-
-/* The shop's header: soft shapes that drift, behind the name. */
-.drift {
-  animation: dan-drift 9s ease-in-out infinite alternate;
-}
-
-@keyframes dan-drift {
-  to {
-    transform: translate(var(--dx, 10px), var(--dy, -14px)) rotate(var(--dr, 8deg));
-  }
 }
 
 /* A checkout step arrives from the side it is in: the next from the right, the one before from the left. */
@@ -626,62 +590,6 @@ dialog:not(.sheet)[open]::backdrop {
 @keyframes dan-draw {
   from {
     stroke-dashoffset: 1;
-  }
-}
-
-/* Confetti for a moment that deserves it: each piece sets its own --x, --r, --d and --c. */
-.confetti {
-  position: absolute;
-  top: -1rem;
-  left: var(--x);
-  width: 0.55rem;
-  height: 0.9rem;
-  border-radius: 2px;
-  background: var(--c);
-  opacity: 0;
-  animation: dan-confetti var(--t, 2.4s) cubic-bezier(0.2, 0.6, 0.4, 1) var(--d, 0s) forwards;
-}
-
-@keyframes dan-confetti {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) rotate(0);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--drift, 0), 105vh) rotate(var(--r, 540deg));
-  }
-}
-
-/* Being prepared: steam that rises from the bowl, again and again. */
-.steam {
-  animation: dan-steam 2.4s ease-in-out infinite;
-  animation-delay: var(--d, 0s);
-  transform-origin: bottom center;
-}
-
-@keyframes dan-steam {
-  0% {
-    opacity: 0;
-    transform: translateY(6px) scaleY(0.8);
-  }
-  40% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-12px) scaleY(1.15);
-  }
-}
-
-/* Ready: the panel breathes, so it is seen from the corner of an eye. */
-.ready-glow {
-  animation: dan-glow 2.2s ease-in-out infinite;
-}
-
-@keyframes dan-glow {
-  50% {
-    box-shadow: 0 0 0 10px color-mix(in oklab, var(--dan-accent) 18%, transparent);
   }
 }
 
@@ -724,7 +632,7 @@ dialog:not(.sheet)[open]::backdrop {
   height: min(90dvh, 54rem);
   transform: translateY(110%);
   visibility: hidden;
-  filter: drop-shadow(0 -6px 18px rgb(31 26 22 / 18%));
+  filter: var(--slip-shadow-up);
   transition:
     transform 0.32s var(--ease-travel),
     visibility 0s linear 0.32s;
@@ -734,7 +642,7 @@ dialog:not(.sheet)[open]::backdrop {
   transform: translateY(calc(100% - var(--peek)));
   visibility: visible;
   transition:
-    transform 0.5s var(--ease-spring),
+    transform 0.45s var(--ease-arrive),
     visibility 0s;
 }
 
@@ -814,18 +722,15 @@ dialog:not(.sheet)[open]::backdrop {
   mix-blend-mode: multiply;
   opacity: 0.88;
   transform: translate(-50%, -50%) rotate(-14deg);
-  animation: dan-stamp 0.5s cubic-bezier(0.2, 1.3, 0.4, 1) backwards;
+  animation: dan-stamp 0.4s var(--ease-arrive) backwards;
   pointer-events: none;
 }
 
+/* It comes down onto the paper and stops: no bounce (DAN-114). */
 @keyframes dan-stamp {
-  0% {
+  from {
     opacity: 0;
-    transform: translate(-50%, -50%) rotate(-14deg) scale(2.6);
-  }
-  55% {
-    opacity: 0.95;
-    transform: translate(-50%, -50%) rotate(-14deg) scale(0.9);
+    transform: translate(-50%, -50%) rotate(-14deg) scale(1.35);
   }
 }
 
@@ -838,21 +743,9 @@ dialog:not(.sheet)[open]::backdrop {
   animation: dan-dim 0.25s ease backwards;
 }
 
-/* Looking at the face: a frame that breathes, then a tick. */
-.face-scan {
-  animation: dan-scan 1s ease-in-out infinite;
-}
-
-@keyframes dan-scan {
-  50% {
-    transform: scale(0.88);
-    opacity: 0.6;
-  }
-}
-
 /* The ticket on the order's stations: it drops in from the top when the bill has just gone up. */
 .ticket-drop {
-  animation: dan-ticket-drop 0.8s cubic-bezier(0.2, 1.2, 0.4, 1) backwards;
+  animation: dan-ticket-drop 0.8s var(--ease-arrive) backwards;
 }
 
 @keyframes dan-ticket-drop {
@@ -877,12 +770,18 @@ dialog:not(.sheet)[open]::backdrop {
   transition: left 0.8s var(--ease-travel);
 }
 
-/* The website kit's label fade (its Roll, variant "fade"), which the kit keeps in a file this site does not carry. */
+/* The website kit's label fade (its Roll, variant "fade") and its spinner's turn, which the kit keeps in a file this site does not carry. */
 @keyframes ss-fade-in {
   from {
     opacity: 0;
     filter: blur(2px);
     transform: translateY(3px);
+  }
+}
+
+@keyframes ss-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 

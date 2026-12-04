@@ -1,5 +1,6 @@
 "use client";
 
+import { ScanFace, Wallet } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { sitePath } from "@/lib/site";
@@ -42,17 +43,6 @@ export function PayStep({ shop, order, token, onPaid }: { shop: Shop; order: Pub
     );
   }
   return <Notice tone="alert">{t("errCardUnavailable")}</Notice>;
-}
-
-/** A wallet: two cards, one in front of the other. Not any company's mark. */
-function WalletGlyph({ className = "size-5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-      <rect x="3" y="7" width="18" height="12" rx="2.5" />
-      <path d="M6 7V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1" />
-      <path d="M15 13h3" strokeLinecap="round" />
-    </svg>
-  );
 }
 
 /**
@@ -101,7 +91,7 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
       <div className="wallet-sheet absolute inset-x-0 bottom-0 mx-auto max-w-[30rem] rounded-t-[1.75rem] bg-[#f2f2f7] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] text-[#1c1c1e] shadow-float sm:bottom-6 sm:rounded-[1.75rem]">
         <div className="flex items-center justify-between">
           <p className="flex items-center gap-2 text-lg font-semibold">
-            <WalletGlyph className="size-6" />
+            <Wallet className="size-6" strokeWidth={2} aria-hidden />
             {t("walletTitle")}
             <span className="rounded-full bg-black px-2 py-0.5 text-[0.65rem] font-bold tracking-wide text-white uppercase">{t("demoTitle")}</span>
           </p>
@@ -130,13 +120,11 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
             </button>
           ) : (
             <p className="flex flex-col items-center gap-2 text-center" role="status">
-              <span className={`grid size-16 place-items-center rounded-[1.25rem] border-[3px] ${phase === "done" ? "border-ok bg-ok text-white" : "face-scan border-[#0a63d6] text-[#0a63d6]"}`} aria-hidden>
+              <span className={`grid size-16 place-items-center rounded-[1.25rem] border-[3px] ${phase === "done" ? "border-ok bg-ok text-white" : "border-[#0a63d6] text-[#0a63d6]"}`} aria-hidden>
                 {phase === "done" ? (
                   <TickIcon className="size-8" />
                 ) : (
-                  <svg viewBox="0 0 24 24" className="size-8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                    <path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 16c1.5 1.2 3.5 1.2 5 0" />
-                  </svg>
+                  <ScanFace className="size-8" strokeWidth={2} />
                 )}
               </span>
               <span className="font-medium">{phase === "done" ? t("walletDone") : t("walletLook")}</span>

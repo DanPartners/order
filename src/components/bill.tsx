@@ -75,7 +75,7 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
       </div>
 
       {model.payment ? (
-        <div className="rounded-card bg-card p-4 shadow-card" data-testid="bill-payment">
+        <div className="rounded-card border border-rule bg-card p-4" data-testid="bill-payment">
           <h2 className="type-label text-ink-soft">{model.payment.title}</h2>
           <p className="mt-1">{model.payment.method}</p>
           <p className="flex items-baseline justify-between text-ink-soft">
@@ -153,7 +153,7 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
       </div>
       <Collapse open={saveFailed}>
         {saveFailed ? (
-          <p className="pt-2 type-hint text-accent-ink" role="alert">
+          <p className="pt-2 type-hint text-bad-ink" role="alert">
             {t("billErrSave")}
           </p>
         ) : null}
