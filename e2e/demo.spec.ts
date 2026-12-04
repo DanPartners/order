@@ -97,11 +97,12 @@ test.describe("the demo shops", () => {
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toBeVisible();
     await page.getByTestId("wallet-confirm").click();
-    await expect(stamped(page)).toHaveAttribute("data-kind", "paid");
+    await expect(stamped(page, "paid")).toBeVisible();
   }
 
-  /** The bill's stamp, or the order page's once the bill has gone up: with reduced motion that is 300ms later. */
-  const stamped = (page: Page) => page.getByTestId("bill-stamp").or(page.getByTestId("order-placed")).first();
+  /** The order went through: the bill's stamp says how, and once the bill has lifted off it, the order's own page does (paid, or still to pay). */
+  const stamped = (page: Page, kind: "paid" | "sent") =>
+    page.locator(`[data-testid="bill-stamp"][data-kind="${kind}"], [data-testid="order-status"][data-payment="${kind === "paid" ? "paid" : "due"}"]`).first();
 
   test("Takoyaki Party: the wallet before sending, paid at once, and the cloud moves the order to Ready", async ({ page, baseURL }) => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
@@ -153,7 +154,7 @@ test.describe("the demo shops", () => {
     await expect(page).toHaveURL(/\/demo\/order\/[0-9a-f]{32}$/);
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
     const number = await page.getByTestId("order-number").textContent();
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
     await expect(page.getByTestId("demo-note")).toContainText("moves on by itself");
     // Seen from the shop's side: the demo's board on its dashboard, as its visitor, in a new tab (DAN-111).
     const dashboard = page.getByTestId("demo-dashboard");
@@ -187,8 +188,8 @@ test.describe("the demo shops", () => {
     await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toHaveCount(0);
-    await expect(stamped(page)).toHaveAttribute("data-kind", "sent");
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "sent", { timeout: 10_000 });
+    await expect(stamped(page, "sent")).toBeVisible();
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "due", { timeout: 10_000 });
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
 
     // Sent, and what to do now: go to the counter. Nothing says it is paid yet.
@@ -200,8 +201,8 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("order-payment")).toHaveCount(0);
 
     // With no dashboard open the demo is the shop: it marks the order paid about 10 seconds in,
-    // and the page shows it as a card payment is shown: stamped PAID, the payment on the bill.
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid", { timeout: 30_000 });
+    // and the page shows it as a card payment is shown: paid, with the payment on the bill.
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 30_000 });
     await expect(page.getByTestId("pay-at-counter")).toHaveCount(0);
     await expect(page.getByTestId("bill-payment")).toContainText("Paid at the shop");
     // Paid, it leaves New at the next pass.
@@ -276,7 +277,7 @@ test.describe("the demo shops", () => {
     const status = page.getByTestId("order-status");
     await expect(status).toBeVisible({ timeout: 10_000 });
     await expect(page).toHaveURL(/\/pearl-party\/order\/[0-9a-f]{32}$/);
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
     await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 25_000 });
 
     // Takoyaki Party, in the same browser, knows nothing of Pearl Party's order.
@@ -343,7 +344,7 @@ test.describe("the demo shops", () => {
     const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string } } }).variables.input;
     expect(input).toMatchObject({ customerName: "", phone: "", payWith: "card" });
     await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
   });
 
   test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {

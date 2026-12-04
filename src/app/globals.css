@@ -736,16 +736,40 @@ dialog:not(.sheet)[open]::backdrop {
     visibility 0s;
 }
 
-/* Sent: the bill goes up and away, a little turned, as a slip pulled from the printer. */
-.bill-sheet[data-state="sent"],
-.bill-panel[data-state="sent"] {
-  transform: translateY(-120dvh) rotate(-4deg) scale(0.94);
-  visibility: visible;
-  transition: transform 0.75s cubic-bezier(0.55, 0, 0.65, 0.2);
+/* Sent (DAN-114): a copy of the bill, held over the page while the order's own page takes the menu's place under it,
+   then up and away, a little turned, as a slip pulled from the printer (src/lib/slip.ts). The dim that was behind the
+   bill on a phone goes as it lifts. Nothing in the copy moves but the whole of it. */
+.slip-away {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  view-transition-name: slip-away;
 }
 
-.bill-panel {
-  transition: transform 0.75s cubic-bezier(0.55, 0, 0.65, 0.2);
+.slip-away * {
+  animation: none !important;
+  transition: none !important;
+}
+
+.slip-away > .slip-dim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 40%);
+  transition: opacity 0.4s ease !important;
+}
+
+.slip-away > .slip-paper {
+  position: absolute;
+  transition: transform 0.75s cubic-bezier(0.55, 0, 0.65, 0.2) !important;
+}
+
+.slip-away[data-go] > .slip-dim {
+  opacity: 0;
+}
+
+.slip-away[data-go] > .slip-paper {
+  transform: translateY(-120dvh) rotate(-4deg) scale(0.94);
 }
 
 /* Peeking, the bill shows its head and nothing of what is under it: the first row of the checkout is not sliced by the
@@ -871,31 +895,9 @@ dialog:not(.sheet)[open]::backdrop {
   animation: dan-dim-out 0.28s ease forwards;
 }
 
-/* The ticket on the order's stations: it drops in from the top when the bill has just gone up. */
-.ticket-drop {
-  animation: dan-ticket-drop 0.8s var(--ease-arrive) backwards;
-}
-
-@keyframes dan-ticket-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-140px) rotate(-8deg);
-  }
-}
-
-/* The ticket's own stamp: the bill's, small. */
-.bill-stamp.small {
-  top: 92%;
-  left: 84%;
-  padding: 0.12rem 0.3rem 0.05rem;
-  border-width: 3px;
-  border-radius: 0.3rem;
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-}
-
-.ticket {
-  transition: left 0.8s var(--ease-travel);
+/* The line the order's stations stand on fills as the order moves along. */
+.rail-fill {
+  transition: width 0.7s var(--ease-travel);
 }
 
 /* The website kit's label fade (its Roll, variant "fade") and its spinner's turn, which the kit keeps in a file this site does not carry. */
@@ -953,6 +955,20 @@ dialog:not(.sheet)[open]::backdrop {
 ::view-transition-group(site-bar) {
   animation: none;
   z-index: 100;
+}
+
+/* The bill's copy on its way out stays where it is, over the pages as they change under it. */
+::view-transition-group(slip-away) {
+  animation: none;
+  z-index: 101;
+}
+
+::view-transition-old(slip-away) {
+  display: none;
+}
+
+::view-transition-new(slip-away) {
+  animation: none;
 }
 
 ::view-transition-old(site-bar) {

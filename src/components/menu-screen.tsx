@@ -41,8 +41,10 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const canOrder = offer.open && offer.reason !== "table_off";
   const categories = useMemo(() => [...menu.categories].sort((a, b) => a.sort - b.sort).filter((category) => menu.items.some((item) => item.categoryId === category.id)), [menu.categories, menu.items]);
   const [choosing, setChoosing] = useState<MenuItem | null>(null);
+  // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
+  const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
-  const billUp = useBillOpen() && !wide;
+  const billUp = checkingOut && !wide;
 
   // A shop that has just joined has no menu yet.
   if (menu.items.length === 0) {
@@ -61,7 +63,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
     <div className="pb-28 lg:pb-0">
       <Hero shop={shop} open={offer.open} ways={offer.ways} />
       <div className="mt-4">
-        <YourOrder />
+        <YourOrder hold={checkingOut} />
       </div>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
         <div className="min-w-0" inert={billUp || undefined}>

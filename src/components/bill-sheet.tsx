@@ -7,7 +7,9 @@ import { count, lines, total } from "@/lib/basket";
 import { followOrder } from "@/lib/follow";
 import { formatPence, primaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { handOver } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
+import { liftSlip } from "@/lib/slip";
 import { useLocal } from "@/lib/storage";
 import type { Menu, PublicOrder, Shop } from "@/lib/types";
 import { cameFrom, clearStep, goToStep, isStepName, replaceStep, useStepName } from "@/lib/use-checkout-step";
@@ -17,6 +19,7 @@ import { States } from "@/stageshow/kit/motion/States";
 import { BillButton, BillFoot } from "./bill-foot";
 import type { CardState } from "./card-payment";
 import { Checkout } from "./checkout";
+import { FORWARD } from "./page-transition";
 import { PayStep } from "./pay";
 import { DownIcon } from "./ui";
 
@@ -27,10 +30,10 @@ import { DownIcon } from "./ui";
  * section at a time. On a wide screen it sits beside the menu, always up.
  *
  * When the order is placed the bill takes it: a card order is paid on it,
- * then a PAID stamp lands (SENT, for pay at the shop) and the bill slides up
- * and away, which means it has gone to the shop; the order's own page
- * follows. The bill is not a modal dialog, so Stripe's 3-D Secure window can
- * appear above it.
+ * then a PAID stamp lands (SENT, for pay at the shop) and the bill lifts up
+ * and away, which means it has gone to the shop, with the order's own page
+ * already under it (`liftSlip`, DAN-114). The bill is not a modal dialog, so
+ * Stripe's 3-D Secure window can appear above it.
  *
  * What is added is printed on the bill, as on the website's demo (DAN-114):
  * "+ 1 × name" for a moment, and the count rolls. The total is said once: on
@@ -55,13 +58,18 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const named = useStepName();
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [stamp, setStamp] = useState<"paid" | "sent" | null>(null);
-  const [gone, setGone] = useState(false);
+  // Stamped and on its way to the order's page: it stays up until that page has taken its place.
+  const [leaving, setLeaving] = useState(false);
+  // The order as its live channel last gave it: what its own page starts from.
+  const latest = useRef<PublicOrder | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
+  const dim = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLDivElement>(null);
+  const slip = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const has = rows.length > 0 || placed !== null;
-  const state = gone ? "sent" : !has ? "away" : wide || isStepName(named) ? "open" : "peek";
+  const state = !has ? "away" : wide || leaving || isStepName(named) ? "open" : "peek";
   const opened = useRef(false);
 
   // `/checkout` opens the bill, at its first step unless the address names another.
@@ -114,28 +122,31 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     if (!placed || placed.order.status !== "awaiting_payment") return;
     return followOrder(placed.token, {
       onData: ({ order }) => {
+        latest.current = order;
         if (order.status === "new" || order.status === "preparing" || order.status === "ready") setStamp("paid");
       },
     });
   }, [placed]);
 
-  // Stamped: a moment to see it, then up and away, then the order's own page.
+  // Stamped: a moment to see it. Then the order's own page comes in under the bill, with the order as it is now, and the
+  // bill lifts off it. Where motion is reduced the page simply follows.
   useEffect(() => {
     if (!stamp || !placed) return;
     const still = prefersStill();
-    const up = window.setTimeout(() => setGone(true), still ? 0 : 1000);
     const go = window.setTimeout(
       () => {
+        const order = latest.current ?? placed.order;
+        handOver(placed.token, order);
+        const paper = wide ? slip.current : sheet.current;
+        if (!still && paper) liftSlip(paper, wide ? null : dim.current);
+        setLeaving(true);
         clearStep();
-        router.push(sitePath(`/order/${placed.token}`));
+        router.push(sitePath(`/order/${placed.token}`), { transitionTypes: FORWARD });
       },
-      still ? 300 : 1750,
+      still ? 700 : 1000,
     );
-    return () => {
-      window.clearTimeout(up);
-      window.clearTimeout(go);
-    };
-  }, [stamp, placed, router]);
+    return () => window.clearTimeout(go);
+  }, [stamp, placed, router, wide]);
 
   // What was just added, printed on the bill for a moment. The words stay while they fade.
   const [seen, setSeen] = useState(basket);
@@ -308,7 +319,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   if (wide) {
     return (
       <aside className="sticky top-20" aria-label={t("yourBill")}>
-        <div className="bill-panel" data-state={gone ? "sent" : "open"} style={{ filter: "var(--slip-shadow)" }} data-testid="bill" data-bill-state={gone ? "sent" : placed ? "paying" : "open"}>
+        <div ref={slip} style={{ filter: "var(--slip-shadow)" }} data-testid="bill" data-bill-state={placed ? "paying" : "open"}>
           <div ref={panel} className="torn-both relative flex max-h-[var(--bill-room,calc(100dvh-6.5rem))] flex-col bg-slip text-slip-ink">
             <div ref={handle} className="px-5 pb-2" data-testid={items > 0 && !placed ? "basket-bar" : undefined}>
               {summary(false)}
@@ -321,10 +332,10 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     );
   }
 
-  const up = state === "open" || state === "sent";
+  const up = state === "open";
   return (
     <>
-      <div className="bill-dim fixed inset-0 z-30 bg-black/40" data-on={state === "open" || undefined} onClick={stamp ? undefined : closeBill} aria-hidden />
+      <div ref={dim} className="bill-dim fixed inset-0 z-30 bg-black/40" data-on={state === "open" || undefined} onClick={stamp ? undefined : closeBill} aria-hidden />
       <div
         ref={sheet}
         className="bill-sheet"
@@ -335,7 +346,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
         aria-modal={state === "open" || undefined}
         aria-label={t("yourBill")}
         data-testid="bill"
-        data-bill-state={gone ? "sent" : placed ? "paying" : state}
+        data-bill-state={placed ? "paying" : state}
       >
         <div className="torn-top relative flex h-full flex-col bg-slip text-slip-ink">
           <div ref={handle} className="touch-none px-5 pb-2 select-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
