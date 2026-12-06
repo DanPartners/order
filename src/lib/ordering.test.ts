@@ -26,6 +26,14 @@ describe("what a visit may order", () => {
     expect(offerFor({ ...basic, table: false, collection: false, delivery: true }, "7")).toEqual({ open: false, reason: "table_off", ways: [] });
   });
 
+  it("takes table orders and collection together where the shop has both on (DAN-143): the table's link orders to the table, any other visit collects", () => {
+    const both = { ...basic, table: true, collection: true, delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 1000 };
+    expect(offerFor(both, "12")).toEqual({ open: true, reason: null, ways: ["eat_in"] });
+    expect(offerFor(both, null)).toEqual({ open: true, reason: null, ways: ["collection", "delivery"] });
+    // Table service alone: only by a table's code.
+    expect(offerFor({ ...both, collection: false, delivery: false }, null)).toEqual({ open: false, reason: "table_only", ways: [] });
+  });
+
   it("is nothing when the shop takes no online orders, and only by table when that is all", () => {
     expect(offerFor({ ...basic, acceptingOrders: false }, null).open).toBe(false);
     expect(offerFor({ ...basic, collection: false }, null)).toEqual({ open: false, reason: "table_only", ways: [] });
