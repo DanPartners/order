@@ -194,8 +194,13 @@ export type PublicOrder = {
   payBy: string | null;
   /** The Uber courier bringing it, once booked. */
   courier?: { status: string; trackingUrl: string; dropoffEta: string } | null;
-  /** A cancelled card order: "refunded", or "failed" (the shop refunds it). */
+  /**
+   * A cancelled card order: "refunded"; "pending" while Stripe still has to
+   * make it (DAN-131); or "failed" (the shop refunds it).
+   */
   refund?: string | null;
+  /** Turned down by the shop while it was new (DAN-131): the shop could not take it. */
+  rejected?: boolean | null;
   /**
    * About when it will be ready, while it is being made: when the shop's
    * owner shows the wait (DAN-58).

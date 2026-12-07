@@ -122,8 +122,13 @@ export const noWaits = () => {
   waits = false;
 };
 
-/** The order fields to ask for, for queries and the live channel alike; with the estimated wait unless said otherwise. */
-export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence" : ""}${withWait ? " wait { readyBy ahead }" : ""}`;
+/**
+ * The order fields to ask for, for queries and the live channel alike; with
+ * the newer ones unless said otherwise: the estimated wait (DAN-58) and
+ * whether the shop turned the order down (DAN-131). A cloud that refuses
+ * either is asked again without both.
+ */
+export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence" : ""}${withWait ? " wait { readyBy ahead } rejected" : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";

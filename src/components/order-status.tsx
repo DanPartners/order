@@ -272,7 +272,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
           </span>
         </div>
         <p className="mt-3 text-lg leading-snug">
-          <Words value={counter && order.status === "new" ? "statusToPay" : STATUS_COPY[order.status]} ahead={AHEAD} say={say} testId="order-message" />
+          <Words value={counter && order.status === "new" ? "statusToPay" : order.status === "cancelled" && order.rejected ? "statusTurnedDown" : STATUS_COPY[order.status]} ahead={AHEAD} say={say} testId="order-message" />
         </p>
         {atTable && order.table ? (
           <p className="mt-1 type-tag text-accent-ink" data-testid="order-table">
@@ -328,7 +328,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
         {refund ? (
           <div className="pt-4">
             <Notice>
-              <span data-testid="order-refund">{t(order.refund === "refunded" ? "refundRefunded" : order.refund === "failed" ? "refundFailed" : "refundPending")}</span>
+              <span data-testid="order-refund" data-refund={order.refund ?? "asked"}>
+                {t(order.refund === "refunded" ? "refundRefunded" : order.refund === "failed" ? "refundFailed" : order.refund === "pending" ? "refundHeld" : "refundPending")}
+              </span>
             </Notice>
           </div>
         ) : null}

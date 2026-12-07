@@ -155,3 +155,28 @@ export async function cardPaid(request: APIRequestContext, shop: CloudShop) {
   const noticed = await request.post(`${cloud}/webhooks/stripe`, { headers: { "stripe-signature": `t=${at},v1=${signature}`, "content-type": "application/json" }, data: body });
   expect(noticed.status()).toBe(200);
 }
+
+/**
+ * Stripe makes (or fails) the shop's latest refund, which it held as pending
+ * (DAN-131): the stand-in agrees, and the cloud gets Stripe's own notice,
+ * signed as Stripe signs it. Only that shop's Stripe account is looked at.
+ */
+export async function refundSettled(request: APIRequestContext, shop: CloudShop, status: "succeeded" | "failed") {
+  type Refund = { id: string; account: string | null; amount: number; paymentIntent: string | null };
+  let refund: Refund | undefined;
+  await expect(async () => {
+    const state = (await (await request.get(`${fakeStripe}/__state`)).json()) as { refunds: Refund[] };
+    refund = state.refunds.filter((entry) => entry.account === shop.account).at(-1);
+    expect(refund, "a refund on the shop's own Stripe account").toBeDefined();
+  }).toPass({ timeout: 30_000 });
+  await request.post(`${fakeStripe}/__refunds/settle?id=${refund!.id}&status=${status}`);
+  const body = JSON.stringify({
+    type: "refund.updated",
+    account: refund!.account,
+    data: { object: { id: refund!.id, status, amount: refund!.amount, payment_intent: refund!.paymentIntent } },
+  });
+  const at = Math.floor(Date.now() / 1000);
+  const signature = crypto.createHmac("sha256", webhookSecret).update(`${at}.${body}`).digest("hex");
+  const noticed = await request.post(`${cloud}/webhooks/stripe`, { headers: { "stripe-signature": `t=${at},v1=${signature}`, "content-type": "application/json" }, data: body });
+  expect(noticed.status()).toBe(200);
+}

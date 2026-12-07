@@ -8,7 +8,13 @@
 //
 //   GET  /__state            what was asked: intents, refunds
 //   POST /__refunds/fail     refunds from now on come back "failed"
+//   POST /__refunds/pending  refunds from now on come back "pending", as Stripe
+//                            does when the shop's balance is short (DAN-131)
 //   POST /__refunds/ok       refunds succeed again (the default)
+//                            Each takes ?account=acct_… for that account alone,
+//                            so specs on other shops are not affected.
+//   POST /__refunds/settle?id=re_…&status=succeeded   a pending refund made (or failed)
+//   GET  /v1/refunds/re_…    a refund as it is now
 //   POST /__payouts/hold?account=acct_…   that account has payouts on hold
 //   POST /__payouts/ok?account=acct_…     its payouts are on again (the default)
 //
@@ -20,7 +26,8 @@
 import http from "node:http";
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 9130);
-const state = { accounts: 0, intents: [], refunds: [], refundsFail: false, payoutsHeld: [] };
+const state = { accounts: 0, intents: [], refunds: [], refundsAs: "succeeded", refundsAsFor: {}, payoutsHeld: [] };
+const refundBody = (refund) => ({ id: refund.id, status: refund.status, amount: refund.amount, payment_intent: refund.paymentIntent });
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -42,9 +49,19 @@ http
         if (path.endsWith("hold") && held) state.payoutsHeld.push(held);
         return send(res, 200, { payoutsHeld: state.payoutsHeld });
       }
-      if (path === "/__refunds/fail" || path === "/__refunds/ok") {
-        state.refundsFail = path.endsWith("fail");
-        return send(res, 200, { refundsFail: state.refundsFail });
+      if (path === "/__refunds/fail" || path === "/__refunds/ok" || path === "/__refunds/pending") {
+        const as = path.endsWith("fail") ? "failed" : path.endsWith("pending") ? "pending" : "succeeded";
+        const only = new URL(req.url, "http://x").searchParams.get("account");
+        if (only) state.refundsAsFor[only] = as;
+        else state.refundsAs = as;
+        return send(res, 200, { refundsAs: as, account: only });
+      }
+      if (path === "/__refunds/settle") {
+        const asked = new URL(req.url, "http://x").searchParams;
+        const refund = state.refunds.find((entry) => entry.id === asked.get("id"));
+        if (!refund) return send(res, 404, { error: { code: "resource_missing", message: asked.get("id") } });
+        refund.status = asked.get("status") ?? "succeeded";
+        return send(res, 200, refundBody(refund));
       }
       // Dan's prices on its own account, as configured in the real one.
       if (path === "/v1/prices" && req.method === "GET") {
@@ -76,7 +93,7 @@ http
         // As Stripe does: the same idempotency key is the same refund, never a second one.
         const key = req.headers["idempotency-key"] ?? null;
         const before = key ? state.refunds.find((refund) => refund.key === key) : null;
-        if (before) return send(res, 200, { id: before.id, status: before.status, amount: before.amount });
+        if (before) return send(res, 200, refundBody(before));
         const paid = state.intents.find((entry) => entry.id === form.payment_intent);
         const refund = {
           id: `re_e2e${state.refunds.length + 1}`,
@@ -85,10 +102,16 @@ http
           account: req.headers["stripe-account"] ?? null,
           feeRefunded: form.refund_application_fee === "true",
           amount: Number(paid?.amount ?? 0),
-          status: state.refundsFail ? "failed" : "succeeded",
+          status: state.refundsAsFor[req.headers["stripe-account"] ?? ""] ?? state.refundsAs,
         };
         state.refunds.push(refund);
-        return send(res, 200, { id: refund.id, status: refund.status, amount: refund.amount });
+        return send(res, 200, refundBody(refund));
+      }
+      // The cloud looks again at a refund still pending (DAN-131).
+      const looked = path.match(/^\/v1\/refunds\/([^/]+)$/);
+      if (looked && req.method === "GET") {
+        const refund = state.refunds.find((entry) => entry.id === looked[1]);
+        return refund ? send(res, 200, refundBody(refund)) : send(res, 404, { error: { code: "resource_missing", message: looked[1] } });
       }
       return send(res, 404, { error: { code: "resource_missing", message: path } });
     });

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { cardPaid, cloud, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, serving, type CloudShop } from "./cloud-shop";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, type CloudShop } from "./cloud-shop";
 
 /**
  * The ordering site against a real Dan cloud, on a shop of its own made for
@@ -220,6 +220,40 @@ test("a card order is paid on the bill and reaches the shop once Stripe says so"
   await expect(page.getByTestId("bill-payment")).toContainText("Paid");
   await expect(page.getByTestId("order-payment")).toHaveCount(0);
   await expect(page.getByTestId("card-payment")).toHaveCount(0);
+});
+
+test("a card order the shop turns down: the customer is told it could not be taken, and follows the refund until Stripe makes it (DAN-131)", async ({ page, request }) => {
+  // The cloud refunds a cancelled order every ten seconds.
+  test.setTimeout(120_000);
+  await page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
+  // Stripe holds this shop's refunds as pending for now, as when its balance is short.
+  await request.post(`${fakeStripe}/__refunds/pending?account=${shop.account}`);
+  try {
+    await freshMenu(page);
+    const name = `Turned down ${Date.now()}`;
+    await checkout(page, "card", name);
+    await page.getByTestId("pay-button").click();
+    await cardPaid(request, shop);
+    const status = page.getByTestId("order-status");
+    await expect(status).toHaveAttribute("data-status", "new", { timeout: 15_000 });
+
+    // The shop turns it down from the ticket; the page follows live.
+    const { orders } = await call<{ orders: { id: string; customerName: string }[] }>(request, "{ orders { id customerName } }");
+    const id = orders.find((order) => order.customerName === name)!.id;
+    await call(request, "mutation($id: ID!) { rejectOrder(id: $id) { id } }", { id });
+    await expect(status).toHaveAttribute("data-status", "cancelled", { timeout: 15_000 });
+    await expect(page.getByTestId("order-message")).toHaveText("Sorry, the shop could not take your order this time.");
+    const refund = page.getByTestId("order-refund");
+    await expect(refund).toHaveAttribute("data-refund", "pending", { timeout: 30_000 });
+    await expect(refund).toHaveText("Your card payment is being refunded in full. Stripe is still sending it, which can take a few days.");
+
+    // Stripe makes it: its notice reaches the cloud, and the page says so.
+    await refundSettled(request, shop, "succeeded");
+    await expect(refund).toHaveAttribute("data-refund", "refunded", { timeout: 15_000 });
+    await expect(refund).toHaveText("Your card payment has been refunded in full. It can take a few days to show.");
+  } finally {
+    await request.post(`${fakeStripe}/__refunds/ok?account=${shop.account}`);
+  }
 });
 
 test("a table's link makes an eat-in order that is brought to that table", async ({ page, request }) => {
