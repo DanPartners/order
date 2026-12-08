@@ -870,17 +870,20 @@ dialog:not(.sheet)[open]::backdrop {
   }
 }
 
-/* The wallet's sheet (the demo's stand-in for the phone's own). */
-.wallet-sheet {
+/* The wallet's sheet (the demo's stand-in for the phone's own), and Call staff's (DAN-132). */
+.wallet-sheet,
+.call-sheet {
   animation: dan-sheet-up 0.42s var(--ease-arrive) backwards;
 }
 
-.wallet-dim {
+.wallet-dim,
+.call-dim {
   animation: dan-dim 0.25s ease backwards;
 }
 
 /* It leaves the way it came, and its dim with it. */
-[data-leaving] > .wallet-sheet {
+[data-leaving] > .wallet-sheet,
+[data-leaving] > .call-sheet {
   animation: dan-wallet-down 0.28s var(--ease-travel) forwards;
 }
 
@@ -891,7 +894,8 @@ dialog:not(.sheet)[open]::backdrop {
   }
 }
 
-[data-leaving] > .wallet-dim {
+[data-leaving] > .wallet-dim,
+[data-leaving] > .call-dim {
   animation: dan-dim-out 0.28s ease forwards;
 }
 

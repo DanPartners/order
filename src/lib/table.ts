@@ -196,14 +196,14 @@ export async function adoptTableFromAddress(search: string): Promise<void> {
   }
 }
 
-/** The table as the shop says it is now, for the phone that joined it. */
-export type PublicTable = { name: string; status: TableStatus };
+/** The table as the shop says it is now, for the phone that joined it, with what it can call staff for (DAN-132, see `calls.ts`). */
+export type PublicTable = { name: string; status: TableStatus; callable?: unknown; calls?: unknown };
 
 /**
- * Follows the phone's table over the shop's live channel: its name and
- * whether it is open, paying or closed. `onClosed` once it has closed (paid,
- * closed by staff, moved, or a new key), or the shop no longer knows the
- * phone. Returns a function that stops following.
+ * Follows the phone's table over the shop's live channel: its name, whether
+ * it is open, paying or closed, and its calls to staff. `onClosed` once it
+ * has closed (paid, closed by staff, moved, or a new key), or the shop no
+ * longer knows the phone. Returns a function that stops following.
  */
 export function followTable(token: string, handlers: { onData: (table: PublicTable) => void; onClosed: () => void }): () => void {
   const shop = shopName();
@@ -218,7 +218,7 @@ export function followTable(token: string, handlers: { onData: (table: PublicTab
   return live<{ table: PublicTable }>({
     base,
     params: { shop },
-    query: "subscription Table($token: String!) { table(token: $token) { name status } }",
+    query: "subscription Table($token: String!) { table(token: $token) { name status callable calls { kind at seenAt } } }",
     variables: { token },
     onData: ({ table }) => {
       if (table.status === "closed") close();

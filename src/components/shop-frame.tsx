@@ -13,7 +13,9 @@ import { retryShop, useShop } from "@/lib/use-shop";
 import { offerFor } from "@/lib/ordering";
 import { photoUrl } from "@/lib/api";
 import { brandLogo } from "@/lib/brand";
+import { clearTableCalls, setTableCalls } from "@/lib/calls";
 import type { Menu, Shop } from "@/lib/types";
+import { CallStaff } from "./call-staff";
 import { DemoRibbon } from "./demo";
 import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
@@ -56,14 +58,21 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
     void adoptTableFromAddress(window.location.search);
   }, []);
 
-  // The table is followed live: paid or closed, the phone goes back to the first screen (its order's own page stays).
+  // The table is followed live: paid or closed, the phone goes back to the first screen (its order's own page stays). Its calls to staff come with it (DAN-132).
   const seatToken = seat?.token ?? null;
   useEffect(() => {
-    if (!seatToken) return;
+    if (!seatToken) {
+      clearTableCalls();
+      return;
+    }
     return followTable(seatToken, {
-      onData: (now) => seatNow(seatToken, now),
+      onData: (now) => {
+        seatNow(seatToken, now);
+        setTableCalls(seatToken, now);
+      },
       onClosed: () => {
         seatClosed();
+        clearTableCalls();
         if (!home && !pathname?.startsWith("/order/")) router.replace(sitePath("/"));
       },
     });
@@ -178,6 +187,8 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
             </Button>
           </div>
         ) : null}
+        {/* Call staff (DAN-132): at a table, where the shop takes calls. */}
+        {state.status === "ready" && seatToken ? <CallStaff token={seatToken} /> : null}
         {state.status === "ready" && table && offer?.ways.includes("eat_in") && (offer.ways.length > 1 || state.shop.ordering.collection) ? (
           <div className="mb-4">
             <LinkButton className="text-sm" onClick={() => setSeat(null)} data-testid="not-at-table">

@@ -1,0 +1,174 @@
+"use client";
+
+import { BellRing, Check } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ApiError } from "@/lib/api-error";
+import { callStaff, shownCalls, useTableCalls, waiting, type CallKind, type TableCall } from "@/lib/calls";
+import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
+import { seatClosed } from "@/lib/table";
+import { prefersStill } from "@/lib/use-media";
+import { Button, CloseIcon, IconButton, Notice } from "./ui";
+
+/** What a guest taps, and how a call reads under the button. */
+const CHOICE: Record<CallKind, CopyKey> = { water: "callWater", cutlery: "callCutlery", napkins: "callNapkins", come_over: "callComeOver", bill: "callBill" };
+const SAID: Record<CallKind, CopyKey> = { ...CHOICE, bill: "callBillShort" };
+
+/**
+ * Call staff (RK, 8 Dec 2026, DAN-132): for a phone at a table whose shop
+ * takes calls (Dan Pro). The button opens a sheet with what the shop offers;
+ * each call then reads "Sent" until staff tap Seen on the floor plan, and
+ * "Staff have seen it" for ten minutes after. Nothing to type.
+ */
+export function CallStaff({ token }: { token: string }) {
+  const { t } = useI18n();
+  const calls = useTableCalls(token);
+  const [open, setOpen] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  // A seen call stops showing after ten minutes, by itself.
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  if (!calls) return null;
+  const shown = shownCalls(calls.calls, clock);
+  if (calls.callable.length === 0 && shown.length === 0) return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="call-staff">
+      {calls.callable.length > 0 ? (
+        <Button variant="line" onClick={() => setOpen(true)} data-testid="call-staff-open">
+          <BellRing aria-hidden className="size-5" />
+          {t("callStaff")}
+        </Button>
+      ) : null}
+      <div role="status" aria-live="polite" className="min-w-0">
+        {shown.length > 0 ? (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 type-hint" data-testid="call-staff-calls">
+            {shown.map((entry) => (
+              <li key={entry.kind} className={`flex items-center gap-1.5 ${entry.seenAt ? "text-ok" : "text-ink"}`} data-testid="call-staff-call" data-kind={entry.kind} data-seen={entry.seenAt ? "true" : "false"}>
+                {entry.seenAt ? <Check aria-hidden className="size-4" /> : <span aria-hidden className="live-dot text-warn" />}
+                <span>
+                  {t(SAID[entry.kind])} · {t(entry.seenAt ? "callSeen" : "callSent")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      {open ? <CallSheet token={token} callable={calls.callable} calls={calls.calls} onClose={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
+/** The choices, as big buttons; the bill on its own at the foot. It closes once the call has gone. */
+function CallSheet({ token, callable, calls, onClose }: { token: string; callable: CallKind[]; calls: TableCall[]; onClose: () => void }) {
+  const { t } = useI18n();
+  const titleId = useId();
+  const [leaving, setLeaving] = useState(false);
+  const [busy, setBusy] = useState<CallKind | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const told = useRef(onClose);
+  useEffect(() => {
+    told.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    first.current?.focus();
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLeaving(true);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  // Gone: the time its way out takes, then the button is told.
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => told.current(), prefersStill() ? 0 : 280);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+
+  const ask = async (kind: CallKind) => {
+    setBusy(kind);
+    setFailed(null);
+    try {
+      await callStaff(token, kind);
+      setLeaving(true);
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : "error";
+      // The table closed under the phone: it is no longer at it.
+      if (code === "table_closed" || code === "table_code_old") {
+        seatClosed();
+        return;
+      }
+      setFailed(t(code === "calls_off" ? "errCallsOff" : code === "rate_limited" ? "errCallsLimited" : errorKey(code)));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const small = callable.filter((kind) => kind !== "bill");
+  const bill = callable.includes("bill");
+  return createPortal(
+    <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-labelledby={titleId} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="call-sheet">
+      <div className="call-dim absolute inset-0 bg-black/45" onClick={() => setLeaving(true)} />
+      <div className="call-sheet absolute inset-x-0 bottom-0 mx-auto max-w-[30rem] rounded-t-[1.75rem] bg-paper px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-float sm:bottom-6 sm:rounded-[1.75rem]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id={titleId} className="type-section">
+            {t("callStaffTitle")}
+          </h2>
+          <IconButton label={t("close")} onClick={() => setLeaving(true)} data-testid="call-sheet-close">
+            <CloseIcon />
+          </IconButton>
+        </div>
+        <p className="mt-1 type-hint text-ink-soft">{t("callStaffHint")}</p>
+        {small.length > 0 ? (
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            {small.map((kind, at) => {
+              const sent = waiting(calls, kind);
+              return (
+                <button
+                  key={kind}
+                  ref={at === 0 ? first : undefined}
+                  type="button"
+                  className="press flex min-h-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl border border-rule bg-card px-3 text-center font-display text-[1.0625rem] leading-tight hover:bg-card-tint disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={busy !== null || sent}
+                  onClick={() => void ask(kind)}
+                  data-testid="call-choice"
+                  data-kind={kind}
+                >
+                  {t(CHOICE[kind])}
+                  {sent ? <span className="font-sans text-sm text-ink-soft">{t("callSent")}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        {bill ? (
+          <div className="mt-4 border-t border-rule pt-4">
+            <Button
+              variant="accent"
+              className="w-full"
+              ref={small.length === 0 ? first : undefined}
+              disabled={busy !== null || waiting(calls, "bill")}
+              onClick={() => void ask("bill")}
+              data-testid="call-choice"
+              data-kind="bill"
+            >
+              {t("callBill")}
+              {waiting(calls, "bill") ? <span className="font-sans text-sm">· {t("callSent")}</span> : null}
+            </Button>
+            <p className="mt-2 type-hint text-ink-soft">{t("callBillHint")}</p>
+          </div>
+        ) : null}
+        {failed ? (
+          <Notice tone="alert" className="mt-3" data-testid="call-failed">
+            {failed}
+          </Notice>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
