@@ -5,24 +5,29 @@ export type Way = "eat_in" | "collection" | "delivery";
 /** What this visit may order, given the shop's settings and any table link. */
 export type Offer = {
   open: boolean;
-  /** Why not, or why the table link was set aside. `paused`: the owner closed the shop for now (DAN-88). */
-  reason: "paused" | "closed" | "table_off" | "table_only" | null;
+  /**
+   * Why not, or why the table was set aside. `paused`: the owner closed the
+   * shop for now (DAN-88). `table_paying`: the table's bill is out, so it
+   * takes no new orders until staff let it (DAN-130).
+   */
+  reason: "paused" | "closed" | "table_off" | "table_only" | "table_paying" | null;
   ways: Way[];
 };
 
 /**
  * The cloud refuses anything else; this decides what to offer. Table
  * service, collection and delivery are switches of their own, on alone or
- * together (DAN-143). A table link orders eat-in when the shop takes table
- * orders; when it does not, the link falls back to collection if that is on,
- * and takes no order if not. Any other visit is offered collection and
- * delivery, whichever are on.
+ * together (DAN-143). A phone at a table (DAN-130) orders eat-in when the
+ * shop takes table orders, and nothing while the table's bill is out; when
+ * the shop does not, it falls back to collection if that is on, and takes no
+ * order if not. Any other visit is offered collection and delivery,
+ * whichever are on.
  */
-export function offerFor(ordering: Ordering, table: string | null): Offer {
+export function offerFor(ordering: Ordering, table: string | null, paying = false): Offer {
   if (ordering.open === false) return { open: false, reason: "paused", ways: [] };
   if (!ordering.acceptingOrders) return { open: false, reason: "closed", ways: [] };
   if (table) {
-    if (ordering.table) return { open: true, reason: null, ways: ["eat_in"] };
+    if (ordering.table) return paying ? { open: false, reason: "table_paying", ways: [] } : { open: true, reason: null, ways: ["eat_in"] };
     return ordering.collection ? { open: true, reason: "table_off", ways: ["collection"] } : { open: false, reason: "table_off", ways: [] };
   }
   const ways: Way[] = [];

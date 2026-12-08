@@ -21,6 +21,12 @@ describe("what a visit may order", () => {
     expect(offerFor(basic, null)).toEqual({ open: true, reason: null, ways: ["collection"] });
   });
 
+  it("takes nothing new from a table while its bill is out (DAN-130)", () => {
+    expect(offerFor(basic, "7", true)).toEqual({ open: false, reason: "table_paying", ways: [] });
+    expect(offerFor({ ...basic, open: false }, "7", true)).toMatchObject({ reason: "paused" });
+    expect(offerFor(basic, null, true)).toMatchObject({ open: true });
+  });
+
   it("falls back to collection when table ordering is off, or takes no order", () => {
     expect(offerFor({ ...basic, table: false }, "7")).toEqual({ open: true, reason: "table_off", ways: ["collection"] });
     expect(offerFor({ ...basic, table: false, collection: false, delivery: true }, "7")).toEqual({ open: false, reason: "table_off", ways: [] });

@@ -231,8 +231,10 @@ export type PlaceOrderInput = {
   allergensConfirmed: boolean;
   /** The groups of constraints the customer ticked, by id (DAN-69). Left out for a cloud from before them. */
   confirmed?: string[];
-  /** Set when ordering from a table's link: the order is brought to it. */
+  /** Always null from this site: a table is named by its token (DAN-130). A demo shop takes a typed one. */
   table: string | null;
+  /** The phone's token from joining a table (DAN-130): the order is brought to that table. */
+  tableToken?: string;
   /** Without a table: collection (the default) or delivery, with the address. */
   fulfilment?: "collection" | "delivery";
   address?: string;

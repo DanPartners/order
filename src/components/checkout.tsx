@@ -7,7 +7,7 @@ import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/l
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
-import { useTable } from "@/lib/table";
+import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { canSkipDetails, deliveryFeeFor, offerFor, payWaysFor, payWaysOffered, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, PublicOrder, Quote, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
@@ -56,7 +56,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   const { basket } = useLocal();
-  const table = useTable();
+  const seat = useSeat();
+  const table = seat?.name ?? null;
   const order = useMemo(() => lines(basket, menu.items, menu.addons), [basket, menu.items, menu.addons]);
   // A line taken out stays a moment, closing, so the lines under it move up and do not jump.
   const rows = useLeaving(order, (line) => line.key);
@@ -109,7 +110,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   // Skipped (DAN-117): no name or phone go with the order, so it is paid when it is placed.
   const [skippedDetails, setSkippedDetails] = useState(false);
   const ordering = shop.ordering;
-  const offer = offerFor(ordering, table);
+  const offer = offerFor(ordering, table, seat?.status === "paying");
   const [chosenWay, setWay] = useState<Way | null>(null);
   const way: Way | null = offer.open && offer.reason !== "table_off" ? (chosenWay && offer.ways.includes(chosenWay) ? chosenWay : offer.ways[0]) : null;
   const payWays = way ? payWaysFor(ordering, way) : [];
@@ -307,7 +308,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
         // Every group asked was ticked, or the form would not have got here; the shop checks it again.
         allergensConfirmed: asked.some((group) => group.id === ALLERGENS_GROUP),
         ...(knowsConstraints() ? { confirmed: asked.map((group) => group.id) } : {}),
-        table: way === "eat_in" ? table : null,
+        // At a table, the phone's token says which (DAN-130); its name never goes.
+        table: null,
+        ...(way === "eat_in" && seat ? { tableToken: seat.token } : {}),
         fulfilment: way === "delivery" ? "delivery" : "collection",
         ...(way === "delivery" ? { address: address.trim(), postcode: postcode.trim() } : {}),
         ...(currentQuote ? { deliveryQuote: currentQuote.token } : {}),
@@ -324,6 +327,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
       // What the shop asks to be confirmed changed after the page loaded: have it as it is now before saying where to tick.
       if (["constraints_unconfirmed", "allergens_unconfirmed"].includes(code)) await reloadShop();
       if (code === "quote_expired") setQuote(null);
+      // The table closed, or has a new key: the phone is no longer at it. Its bill is out: it takes nothing new.
+      if (code === "table_closed" || code === "table_code_old") seatClosed();
+      if (code === "table_paying" && seat) setSeat({ ...seat, status: "paying" });
       // Said on the step that fixes it, which the customer is taken to (DAN-76).
       setRefused({ code, at: null });
       setBusy(false);
@@ -339,10 +345,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   }
 
   if (!way) {
-    // The shop frame says why (not taking orders, or a table link to switch); the bill only that it cannot be sent now.
+    // The shop frame says why (not taking orders, or a table link to switch); the bill only that it cannot be sent now, or that the table's bill is out.
     return (
-      <div className="px-5 py-6">
-        <Notice tone="warn">{t("orderingClosed")}</Notice>
+      <div className="px-5 py-6" data-testid="checkout-held" data-reason={offer.reason ?? ""}>
+        <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : "orderingClosed")}</Notice>
       </div>
     );
   }

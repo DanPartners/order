@@ -256,13 +256,35 @@ test("a card order the shop turns down: the customer is told it could not be tak
   }
 });
 
-test("a table's link makes an eat-in order that is brought to that table", async ({ page, request }) => {
+test("a table's card joins the table, its order is brought there, and the table closes once paid (DAN-130)", async ({ page, request }) => {
   // One way of service (DAN-89): the shop changes to table service for this test, and back.
   await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
   try {
+    // The owner lays out the table; it gets its card's code.
+    const laid = await call<{ saveFloorPlan: { tables: { id: string; name: string }[] } }>(
+      request,
+      "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id name } } }",
+      { p: { areas: [], tables: [{ id: `tpatio${Date.now()}`, name: "Patio 2", areaId: null }] } },
+    );
+    const tableId = laid.saveFloorPlan.tables[0].id;
+    const codes = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
+    const code = codes.tableCodes.find((entry) => entry.tableId === tableId)!.code;
+
+    // A typed `?table=` orders nothing at a table: it says to scan the code.
     await freshMenu(page, `${site()}?table=Patio%202`);
+    await expect(page.getByTestId("table-notice")).toHaveAttribute("data-notice", "old_link");
+    await expect(page.getByTestId("ordering-for")).not.toContainText("Patio 2");
+
+    // The card: the phone joins the table and goes on to the menu, whose address carries the table's key, never its name.
+    await page.goto(`${site()}/t/${code}`);
+    await expect(page).toHaveURL(new RegExp(`/${shop.address}/\\?t=${tableId}&k=[0-9a-f]{64}$`));
     await expect(page.getByTestId("ordering-for")).toHaveText(/Eat in · Table Patio 2/);
+    await expect(page.getByTestId("table-notice")).toHaveCount(0);
+    const sent = page.waitForRequest((asked) => asked.url().includes("/graphql") && (asked.postData() ?? "").includes("placeOrder"));
     await checkout(page, "at_shop", `Table ${Date.now()}`);
+    const input = (JSON.parse((await sent).postData()!) as { variables: { input: { table: string | null; tableToken?: string } } }).variables.input;
+    expect(input.table).toBeNull();
+    expect(input.tableToken).toMatch(/^[0-9a-f]{64}$/);
     await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("order-table")).toContainText("Patio 2");
     await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
@@ -277,6 +299,12 @@ test("a table's link makes an eat-in order that is brought to that table", async
       await move(request, placed.id, next);
       await expect(page.getByTestId("order-message")).toContainText(words, { timeout: 5000 });
     }
+
+    // Staff close the table: the phone is no longer at it, and the menu says so.
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: tableId });
+    await page.goto(site());
+    await expect(page.getByTestId("table-notice")).toHaveAttribute("data-notice", "closed", { timeout: 10_000 });
+    await expect(page.getByTestId("table-notice")).toContainText("This table is closed. Scan the code on your table to order again.");
   } finally {
     await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });
   }

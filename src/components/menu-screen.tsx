@@ -11,7 +11,7 @@ import { useLocal, writeLocal } from "@/lib/storage";
 import { offerFor } from "@/lib/ordering";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
-import { useTable } from "@/lib/table";
+import { useSeat } from "@/lib/table";
 import type { Addon, Category, Menu, MenuItem, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
 import { DishChooser } from "./dish-chooser";
@@ -33,11 +33,11 @@ export function MenuScreen({ startOpen = false }: { startOpen?: boolean }) {
 function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen: boolean }) {
   const { t } = useI18n();
   const { basket } = useLocal();
-  const table = useTable();
+  const seat = useSeat();
   const wide = useMedia(WIDE);
   // Browsing stays open; adding items only when this visit can order
-  // (a table link the shop does not take must first switch to collection).
-  const offer = offerFor(shop.ordering, table);
+  // (a table the shop does not take orders from must first switch to collection, and a table whose bill is out takes nothing new).
+  const offer = offerFor(shop.ordering, seat?.name ?? null, seat?.status === "paying");
   const canOrder = offer.open && offer.reason !== "table_off";
   const categories = useMemo(() => [...menu.categories].sort((a, b) => a.sort - b.sort).filter((category) => menu.items.some((item) => item.categoryId === category.id)), [menu.categories, menu.items]);
   const [choosing, setChoosing] = useState<MenuItem | null>(null);

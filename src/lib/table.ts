@@ -1,63 +1,246 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { apiBase, call, shopName } from "./api";
+import { ApiError } from "./api-error";
+import { live } from "./live";
 import { shopKey } from "./site";
 
 /**
- * The table a customer is sitting at, from the QR link on it (`?table=3`).
+ * The table a guest is sitting at (RK, 8 Dec 2026, DAN-130).
  *
- * Kept for this browser tab only (sessionStorage), so someone who scanned a
- * table's code and later orders from home is not still "at table 3". Kept per
- * shop, as one browser origin serves every shop. The
- * cloud checks the name again; this only avoids showing a bad one.
+ * Each table's QR card opens `/t/<code>`: the site joins the table with the
+ * code and the shop's Dan cloud answers with a token for this phone, the
+ * table's name and its key now. The address then becomes `/?t=<table>&k=<key>`,
+ * so a link or screenshot taken from it stops working once the shop gives
+ * the table a new key, while the printed card keeps working. Orders at the
+ * table carry the phone's token, never the table's name: a typed `?table=3`
+ * orders nothing.
+ *
+ * Kept for this browser tab only (sessionStorage), per shop, as one browser
+ * origin serves every shop. The table is followed live: once it is paid or
+ * closed the phone goes back to the first screen.
  */
-const KEY = "dan.customer.table";
-const listeners = new Set<() => void>();
-let cache: string | null | undefined;
 
-/** Up to 10 letters (any language), numbers, spaces or hyphens, with spaces tidied. Null if not allowed. */
-export function tableName(value: string | null | undefined): string | null {
-  const tidy = (value ?? "").split(/\s+/).filter(Boolean).join(" ");
-  if (!tidy || [...tidy].length > 10 || !/^[\p{L}\p{N} -]+$/u.test(tidy)) return null;
-  return tidy;
+export type TableStatus = "open" | "paying" | "closed";
+
+/** The table this phone joined: its token, the table's id, key and name, and how it is now. */
+export type Seat = { token: string; tableId: string; key: string; name: string; status: TableStatus };
+
+/**
+ * Why the phone is not at a table, said on the menu: the table closed, an old
+ * `?table=` link, a code or key that is not the table's now, or the cloud's
+ * own refusal (`table_off`, `table_full`, `rate_limited` and the like).
+ */
+export type TableNotice = "closed" | "old_link" | "table_code_old" | "table_not_open" | string;
+
+const KEY = "dan.customer.seat";
+const NOTICE_KEY = "dan.customer.table-notice";
+const listeners = new Set<() => void>();
+let cache: Seat | null | undefined;
+let notice: TableNotice | null | undefined;
+
+const tell = () => {
+  for (const listener of listeners) listener();
+};
+
+/** A seat as kept, or null if it is not one. */
+export function seatFrom(value: unknown): Seat | null {
+  if (!value || typeof value !== "object") return null;
+  const seat = value as Record<string, unknown>;
+  const text = (key: string, max: number) => (typeof seat[key] === "string" && seat[key].length > 0 && seat[key].length <= max ? (seat[key] as string) : null);
+  const token = text("token", 128);
+  const tableId = text("tableId", 64);
+  const key = text("key", 128);
+  const name = text("name", 40);
+  const status = seat.status === "open" || seat.status === "paying" ? seat.status : null;
+  return token && tableId && key && name && status ? { token, tableId, key, name, status } : null;
 }
 
-function read(): string | null {
+function read(): Seat | null {
   if (cache !== undefined) return cache;
   try {
-    cache = tableName(window.sessionStorage.getItem(shopKey(KEY)));
+    const raw = window.sessionStorage.getItem(shopKey(KEY));
+    cache = raw ? seatFrom(JSON.parse(raw)) : null;
   } catch {
     cache = null;
   }
   return cache;
 }
 
-export function setTable(value: string | null) {
-  cache = tableName(value);
+function readNotice(): TableNotice | null {
+  if (notice !== undefined) return notice;
   try {
-    if (cache) window.sessionStorage.setItem(shopKey(KEY), cache);
+    const kept = window.sessionStorage.getItem(shopKey(NOTICE_KEY));
+    notice = kept && /^[a-z_]{1,40}$/.test(kept) ? kept : null;
+  } catch {
+    notice = null;
+  }
+  return notice;
+}
+
+function keepNotice(value: TableNotice | null) {
+  notice = value;
+  try {
+    if (value) window.sessionStorage.setItem(shopKey(NOTICE_KEY), value);
+    else window.sessionStorage.removeItem(shopKey(NOTICE_KEY));
+  } catch {
+    // Kept in memory for this visit.
+  }
+}
+
+/** Sits the phone at a table, or (null) takes it away. */
+export function setSeat(seat: Seat | null) {
+  cache = seat && seat.status !== "closed" ? seat : null;
+  try {
+    if (cache) window.sessionStorage.setItem(shopKey(KEY), JSON.stringify(cache));
     else window.sessionStorage.removeItem(shopKey(KEY));
   } catch {
     // Kept in memory for this visit.
   }
-  for (const listener of listeners) listener();
+  if (cache) keepNotice(null);
+  tell();
 }
 
-/** Takes `?table=` from the address, if there is one. A bad value is ignored. */
-export function adoptTableFromAddress(search: string) {
-  const params = new URLSearchParams(search);
-  if (!params.has("table")) return;
-  const name = tableName(params.get("table"));
-  if (name) setTable(name);
+/** Says why the phone is not at a table, or (null) stops saying it. Kept for this tab, like the seat. */
+export function setTableNotice(value: TableNotice | null) {
+  keepNotice(value);
+  tell();
 }
 
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useSeat(): Seat | null {
+  return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? null : read()), () => null);
+}
+
+/** The table's name while the phone is at one. */
 export function useTable(): string | null {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+  return useSeat()?.name ?? null;
+}
+
+export function useTableNotice(): TableNotice | null {
+  return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? null : readNotice()), () => null);
+}
+
+/** A table's code as printed on its card: 8 letters and digits. */
+export function tableCode(value: string | null | undefined): string | null {
+  const tidy = (value ?? "").trim().toLowerCase();
+  return /^[a-z0-9]{6,16}$/.test(tidy) ? tidy : null;
+}
+
+type Joined = { token: string; tableId: string; name: string; key: string; status: TableStatus };
+
+const JOIN = "mutation Join($code: String, $table: String, $key: String) { joinTable(code: $code, table: $table, key: $key) { token tableId name key status } }";
+
+/** Joins a table with its card's code, or with a link's table and key. */
+export async function joinTable(entry: { code: string } | { table: string; key: string }): Promise<Seat> {
+  const data = await call<{ joinTable: Joined }>(JOIN, entry);
+  const joined = data.joinTable;
+  const seat = seatFrom({ ...joined });
+  if (!seat) throw new ApiError("error", "The shop could not do that.");
+  return seat;
+}
+
+/** The address a joined table's page is at: `/?t=<table>&k=<key>`. */
+export function seatAddress(seat: Pick<Seat, "tableId" | "key">): string {
+  return `/?${new URLSearchParams({ t: seat.tableId, k: seat.key }).toString()}`;
+}
+
+/**
+ * What the address says about a table: a link the site made (`t` and `k`), an
+ * old card's `?table=`, or nothing.
+ */
+export function tableInAddress(search: string): { kind: "link"; table: string; key: string } | { kind: "old" } | null {
+  const params = new URLSearchParams(search);
+  const table = params.get("t")?.trim() ?? "";
+  const key = params.get("k")?.trim() ?? "";
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(table) && /^[A-Za-z0-9]{16,128}$/.test(key)) return { kind: "link", table, key };
+  return params.has("table") ? { kind: "old" } : null;
+}
+
+/** The address without an old card's `table`, the rest as given. */
+export function withoutOldTable(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete("table");
+  const rest = params.toString();
+  return rest ? `?${rest}` : "";
+}
+
+/**
+ * Takes the table from the address when the menu opens: a link's table and
+ * key join it (or keep the seat this tab already has there); an old card's
+ * `?table=` is set aside and said.
+ */
+export async function adoptTableFromAddress(search: string): Promise<void> {
+  const found = tableInAddress(search);
+  if (!found) return;
+  if (found.kind === "old") {
+    // A phone already at a table stays there; any other is told to scan the new code.
+    if (!read()) setTableNotice("old_link");
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${withoutOldTable(window.location.search)}${window.location.hash}`);
+    return;
+  }
+  const seat = read();
+  if (seat && seat.tableId === found.table && seat.key === found.key) return;
+  try {
+    setSeat(await joinTable({ table: found.table, key: found.key }));
+  } catch (error) {
+    setSeat(null);
+    setTableNotice(error instanceof ApiError ? error.code : "error");
+  }
+}
+
+/** The table as the shop says it is now, for the phone that joined it. */
+export type PublicTable = { name: string; status: TableStatus };
+
+/**
+ * Follows the phone's table over the shop's live channel: its name and
+ * whether it is open, paying or closed. `onClosed` once it has closed (paid,
+ * closed by staff, moved, or a new key), or the shop no longer knows the
+ * phone. Returns a function that stops following.
+ */
+export function followTable(token: string, handlers: { onData: (table: PublicTable) => void; onClosed: () => void }): () => void {
+  const shop = shopName();
+  const base = apiBase();
+  if (!base || !shop) return () => undefined;
+  let ended = false;
+  const close = () => {
+    if (ended) return;
+    ended = true;
+    handlers.onClosed();
+  };
+  return live<{ table: PublicTable }>({
+    base,
+    params: { shop },
+    query: "subscription Table($token: String!) { table(token: $token) { name status } }",
+    variables: { token },
+    onData: ({ table }) => {
+      if (table.status === "closed") close();
+      else handlers.onData(table);
     },
-    () => (typeof window === "undefined" ? null : read()),
-    () => null,
-  );
+    onDone: close,
+    onRefused: (code) => {
+      if (code === "table_closed") close();
+    },
+  });
+}
+
+/** The table as the shop says it is now, for the phone at it with `token`. */
+export function seatNow(token: string, table: PublicTable) {
+  const seat = read();
+  if (!seat || seat.token !== token) return;
+  if (table.status === "closed") return seatClosed();
+  if (seat.name !== table.name || seat.status !== table.status) setSeat({ ...seat, name: table.name, status: table.status });
+}
+
+/** The table closed under the phone: it is no longer at it, and is told why. */
+export function seatClosed() {
+  setSeat(null);
+  setTableNotice("closed");
 }

@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { errorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
-import { adoptTableFromAddress, setTable, useTable } from "@/lib/table";
+import { sitePath } from "@/lib/site";
+import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { offerFor } from "@/lib/ordering";
 import { photoUrl } from "@/lib/api";
@@ -28,11 +30,17 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
   const { t, locale, setLocale } = useI18n();
   const path = useSitePath();
   const state = useShop();
-  const table = useTable();
-  const offer = state.status === "ready" ? offerFor(state.shop.ordering, table) : null;
+  const router = useRouter();
+  const pathname = usePathname();
+  const seat = useSeat();
+  const table = seat?.name ?? null;
+  const tableNotice = useTableNotice();
+  const offer = state.status === "ready" ? offerFor(state.shop.ordering, table, seat?.status === "paying") : null;
   const ordering = !offer
     ? t("collectionOnly")
-    : !offer.open
+    : offer.reason === "table_paying"
+      ? `${t("eatInAt")} ${table}`
+      : !offer.open
       ? t(offer.reason === "paused" ? "closedForNow" : "orderingClosed")
       : offer.ways.includes("eat_in")
         ? `${t("eatInAt")} ${table}`
@@ -43,8 +51,23 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
   // A demo shop (DAN-110): the cloud's answer says so.
   const demo = state.status === "ready" && state.shop.demo === true;
 
-  // A table's QR link (`/?table=3`) says where the customer is sitting.
-  useEffect(() => adoptTableFromAddress(window.location.search), []);
+  // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
+  useEffect(() => {
+    void adoptTableFromAddress(window.location.search);
+  }, []);
+
+  // The table is followed live: paid or closed, the phone goes back to the first screen (its order's own page stays).
+  const seatToken = seat?.token ?? null;
+  useEffect(() => {
+    if (!seatToken) return;
+    return followTable(seatToken, {
+      onData: (now) => seatNow(seatToken, now),
+      onClosed: () => {
+        seatClosed();
+        if (!home && !pathname?.startsWith("/order/")) router.replace(sitePath("/"));
+      },
+    });
+  }, [seatToken, home, pathname, router]);
 
   useEffect(() => {
     if (state.status === "ready") document.title = `${state.shop.name} · ${ordering}`;
@@ -110,9 +133,39 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
           </div>
         ) : null}
         {/* Why nothing can be ordered, said here once, on the menu (DAN-114): the bar above carries the short word on every page, and the shop's own panel does not repeat it. A state, not an error, so not in red. */}
-        {home && offer && !offer.open ? (
+        {home && offer && !offer.open && !(offer.reason === "table_only" && tableNotice) ? (
           <div className="mb-4" data-testid="not-ordering" data-reason={offer.reason}>
-            <Notice tone="warn">{t(offer.reason === "paused" ? "shopClosedNow" : offer.reason === "table_off" ? "tableOff" : offer.reason === "table_only" ? "tableOnly" : "notTakingOrders")}</Notice>
+            <Notice tone="warn">
+              {t(
+                offer.reason === "paused"
+                  ? "shopClosedNow"
+                  : offer.reason === "table_off"
+                    ? "tableOff"
+                    : offer.reason === "table_only"
+                      ? "tableOnly"
+                      : offer.reason === "table_paying"
+                        ? "tablePaying"
+                        : "notTakingOrders",
+              )}
+            </Notice>
+          </div>
+        ) : null}
+        {/* Why the phone is not at a table (DAN-130): it closed, an old card's link, or the shop's refusal. Collection, where the shop offers it, is a tap away. */}
+        {state.status === "ready" && tableNotice && !seat ? (
+          <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-notice" data-notice={tableNotice}>
+            <Notice tone="warn" className="sm:flex-1">
+              {t(errorKey(tableNotice))}
+            </Notice>
+            {["table_not_open", "rate_limited", "unreachable", "error"].includes(tableNotice) && typeof window !== "undefined" && new URLSearchParams(window.location.search).has("k") ? (
+              <Button variant="line" onClick={() => void adoptTableFromAddress(window.location.search)} data-testid="table-retry">
+                {t("retry")}
+              </Button>
+            ) : null}
+            {offer?.open && offer.ways.includes("collection") ? (
+              <Button variant="line" onClick={() => setTableNotice(null)} data-testid="table-notice-collection">
+                {t("collectionOnly")}
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {offer?.open && offer.reason === "table_off" ? (
@@ -120,14 +173,14 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
             <Notice tone="warn" className="sm:flex-1">
               {t("tableOff")} {t("tableOffCollection")}
             </Notice>
-            <Button variant="line" onClick={() => setTable(null)}>
+            <Button variant="line" onClick={() => setSeat(null)}>
               {t("collectionOnly")}
             </Button>
           </div>
         ) : null}
         {state.status === "ready" && table && offer?.ways.includes("eat_in") && (offer.ways.length > 1 || state.shop.ordering.collection) ? (
           <div className="mb-4">
-            <LinkButton className="text-sm" onClick={() => setTable(null)} data-testid="not-at-table">
+            <LinkButton className="text-sm" onClick={() => setSeat(null)} data-testid="not-at-table">
               {t("notAtTable")}
             </LinkButton>
           </div>
