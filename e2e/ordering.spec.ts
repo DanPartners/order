@@ -277,7 +277,7 @@ test("a table's card joins the table, its order is brought there, and the table 
 
     // The card: the phone joins the table and goes on to the menu, whose address carries the table's key, never its name.
     await page.goto(`${site()}/t/${code}`);
-    await expect(page).toHaveURL(new RegExp(`/${shop.address}/\\?t=${tableId}&k=[0-9a-f]{64}$`));
+    await expect(page).toHaveURL(new RegExp(`/${shop.address}/?\\?t=${tableId}&k=[0-9a-f]{64}$`));
     await expect(page.getByTestId("ordering-for")).toHaveText(/Eat in · Table Patio 2/);
     await expect(page.getByTestId("table-notice")).toHaveCount(0);
     const sent = page.waitForRequest((asked) => asked.url().includes("/graphql") && (asked.postData() ?? "").includes("placeOrder"));
