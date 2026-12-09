@@ -14,6 +14,7 @@ import { offerFor } from "@/lib/ordering";
 import { photoUrl } from "@/lib/api";
 import { brandLogo } from "@/lib/brand";
 import { clearTableCalls, setTableCalls } from "@/lib/calls";
+import { clearTableCart, setTableCart } from "@/lib/table-cart";
 import type { Menu, Shop } from "@/lib/types";
 import { CallStaff } from "./call-staff";
 import { DemoRibbon } from "./demo";
@@ -58,21 +59,25 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
     void adoptTableFromAddress(window.location.search);
   }, []);
 
-  // The table is followed live: paid or closed, the phone goes back to the first screen (its order's own page stays). Its calls to staff come with it (DAN-132).
+  // The table is followed live: paid or closed, the phone goes back to the first screen (its order's own page stays). Its calls to
+  // staff come with it (DAN-132), and its shared cart (DAN-136).
   const seatToken = seat?.token ?? null;
   useEffect(() => {
     if (!seatToken) {
       clearTableCalls();
+      clearTableCart();
       return;
     }
     return followTable(seatToken, {
       onData: (now) => {
         seatNow(seatToken, now);
         setTableCalls(seatToken, now);
+        setTableCart(seatToken, now);
       },
       onClosed: () => {
         seatClosed();
         clearTableCalls();
+        clearTableCart();
         if (!home && !pathname?.startsWith("/order/")) router.replace(sitePath("/"));
       },
     });

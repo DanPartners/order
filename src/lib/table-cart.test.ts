@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api-error";
+import { lines } from "./basket";
+import { COPY, errorKey } from "./i18n";
+import type { MenuItem } from "./types";
+
+const call = vi.fn();
+vi.mock("./api", () => ({ call: (...args: unknown[]) => call(...args) }));
+
+const cartModule = () => import("./table-cart");
+
+const ana = { number: 1, name: "Ana" };
+const ben = { number: 2, name: "" };
+const line = (id: string, number: number, qty: number, by = ana) => ({ id, number, qty, options: [], addons: [], by });
+const answer = (version: number, cartLines = [line("l1", 81, 1)], you = ana) => ({ you, cart: { version, lines: cartLines, sending: null, lastSent: null } });
+
+const item = (number: number): MenuItem =>
+  ({ id: `item-${number}`, number, categoryId: "rice", nameEn: `Dish ${number}`, nameZh: null, pricePence: 390, allergens: [], includes: [], soldOut: false, photo: null }) as unknown as MenuItem;
+
+beforeEach(async () => {
+  call.mockReset();
+  (await cartModule()).clearTableCart();
+});
+
+describe("a table's shared cart (DAN-136)", () => {
+  it("keeps only what the site knows from the cloud's answer", async () => {
+    const { readCart } = await cartModule();
+    const read = readCart("tok", {
+      you: { number: 2, name: "" },
+      cart: {
+        version: 4,
+        lines: [line("l1", 81, 2), { ...line("bad id!", 82, 1) }, { ...line("l3", 83, 0) }, { id: "l4", number: 84, qty: 1, options: ["large", "NOT ok"], addons: [7], by: ben }, { id: "l5", number: 85, qty: 1 }],
+        sending: { number: 1, name: "Ana" },
+        lastSent: { by: { number: 2, name: "" }, number: 12, at: "2026-12-09T12:00:00Z" },
+      },
+    });
+    expect(read).toEqual({
+      token: "tok",
+      version: 4,
+      lines: [line("l1", 81, 2), { id: "l4", number: 84, qty: 1, options: ["large"], addons: [], by: ben }],
+      sending: ana,
+      lastSent: { by: ben, number: 12, at: "2026-12-09T12:00:00Z" },
+      you: ben,
+    });
+    // A closed table, or a cloud from before the cart: none.
+    expect(readCart("tok", {})).toBeNull();
+    expect(readCart("tok", { cart: { version: -1, lines: [] } })).toBeNull();
+  });
+
+  it("puts each guest's line on the bill as its own, even of the same dish taken the same way", async () => {
+    const { basketOf, readCart } = await cartModule();
+    const cart = readCart("tok", answer(2, [line("a", 81, 1, ana), line("b", 81, 3, ben)]))!;
+    const rows = lines(basketOf(cart), [item(81)]);
+    expect(rows.map((row) => [row.key, row.qty, row.entry.by?.number])).toEqual([
+      ["a", 1, 1],
+      ["b", 3, 2],
+    ]);
+  });
+
+  it("calls a guest by the name they gave, or by their place at the table", async () => {
+    const { guestLabel, sameGuest } = await cartModule();
+    expect(guestLabel(ana, COPY.en.guestN)).toBe("Ana");
+    expect(guestLabel(ben, COPY.en.guestN)).toBe("Guest 2");
+    expect(guestLabel({ number: 3, name: "  " }, COPY["zh-Hant"].guestN)).toBe("客人 3");
+    expect(sameGuest(ana, { number: 1, name: "" })).toBe(true);
+    expect(sameGuest(ana, ben)).toBe(false);
+    expect(sameGuest(ana, null)).toBe(false);
+  });
+
+  it("never goes back to an older cart when answers cross", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(3, [line("l1", 81, 3)]));
+    setTableCart("tok", answer(2, [line("l1", 81, 2)]));
+    call.mockResolvedValueOnce({ addToTableCart: answer(4, [line("l1", 81, 4)]) });
+    await addToTableCart("tok", { number: 81, options: [], addons: [] }, 1);
+    // The add went at version 3: the older answer (2) was left.
+    expect(call.mock.calls[0][1]).toEqual({ token: "tok", version: 3, line: { number: 81, qty: 1, options: [], addons: [] } });
+  });
+
+  it("adds again on top of a cart that moved on, once", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1));
+    call
+      .mockRejectedValueOnce(new ApiError("cart_changed", "moved on"))
+      .mockResolvedValueOnce({ table: answer(2, [line("l1", 81, 1), line("l2", 82, 1, ben)]) })
+      .mockResolvedValueOnce({ addToTableCart: answer(3) });
+    await addToTableCart("tok", { number: 81, options: [], addons: [] }, 1);
+    expect(call.mock.calls.map((args) => [String(args[0]).match(/(addToTableCart|table)\(/)?.[1], (args[1] as { version?: number }).version])).toEqual([
+      ["addToTableCart", 1],
+      ["table", undefined],
+      ["addToTableCart", 2],
+    ]);
+  });
+
+  it("does not change a line of a cart that moved on: it reads the cart again and says so", async () => {
+    const { setTableCartLine, setTableCart } = await cartModule();
+    setTableCart("tok", answer(5));
+    call.mockRejectedValueOnce(new ApiError("cart_changed", "moved on")).mockResolvedValueOnce({ table: answer(6, []) });
+    await expect(setTableCartLine("tok", "l1", 0)).rejects.toMatchObject({ code: "cart_changed" });
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[0][1]).toEqual({ token: "tok", version: 5, lineId: "l1", qty: 0 });
+  });
+
+  it("sends one change at a time, each at the version the one before left", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(0, []));
+    let release: (value: unknown) => void = () => undefined;
+    call.mockImplementationOnce(() => new Promise((resolve) => (release = resolve))).mockResolvedValueOnce({ addToTableCart: answer(2, [line("l1", 81, 2)]) });
+    const first = addToTableCart("tok", { number: 81, options: [], addons: [] }, 1);
+    const second = addToTableCart("tok", { number: 81, options: [], addons: [] }, 1);
+    await Promise.resolve();
+    expect(call).toHaveBeenCalledTimes(1);
+    release({ addToTableCart: answer(1) });
+    await Promise.all([first, second]);
+    expect(call.mock.calls.map((args) => (args[1] as { version: number }).version)).toEqual([0, 1]);
+  });
+
+  it("makes a send key of 32 hex digits, a new one each time", async () => {
+    const { newSendKey } = await cartModule();
+    expect(newSendKey((bytes) => bytes.fill(171))).toBe("ab".repeat(16));
+    const one = newSendKey();
+    expect(one).toMatch(/^[0-9a-f]{32}$/);
+    expect(newSendKey()).not.toBe(one);
+  });
+
+  it("says each refusal of the cart in English and Chinese", () => {
+    for (const code of ["cart_changed", "cart_sending", "cart_sent", "cart_empty", "cart_full"]) {
+      expect(errorKey(code), code).not.toBe("errGeneric");
+      expect(COPY.en[errorKey(code)]).toBeTruthy();
+      expect(COPY["zh-Hant"][errorKey(code)]).toBeTruthy();
+    }
+  });
+});

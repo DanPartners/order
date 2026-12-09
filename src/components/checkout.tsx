@@ -3,11 +3,13 @@
 import { CreditCard, Landmark, ShoppingBag, Truck } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ApiError, deliveryQuote, knowsConstraints, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
-import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
+import { allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
-import { useLocal, writeLocal } from "@/lib/storage";
+import { writeLocal } from "@/lib/storage";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
+import { guestLabel, newSendKey, reloadTableCart, sameGuest } from "@/lib/table-cart";
+import { useOrderBasket } from "@/lib/use-order-basket";
 import { canSkipDetails, deliveryFeeFor, offerFor, payWaysFor, payWaysOffered, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, PublicOrder, Quote, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
@@ -22,6 +24,7 @@ import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
 import { WalletSheet } from "./pay";
 import { Figure } from "./rolling";
+import { TableGuestName } from "./table-cart";
 import { ArrowIcon, Button, Field, Hint, IconButton, LinkButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /** The button is always on screen, so what is wrong may not be: bring the first of it into view. */
@@ -55,7 +58,12 @@ export type BillHost = {
 export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlaced } }: { shop: Shop; menu: Menu; bill: BillHost }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
-  const { basket } = useLocal();
+  // At a table, the table's shared cart (DAN-136): anyone there changes any line, and whoever sends it sends it all.
+  const { basket, table: shared, change } = useOrderBasket();
+  const cart = shared?.cart ?? null;
+  const you = cart?.you ?? null;
+  // Another guest is sending the cart now: nothing changes it until they have.
+  const othersSending = cart?.sending && !sameGuest(cart.sending, you) ? cart.sending : null;
   const seat = useSeat();
   const table = seat?.name ?? null;
   const order = useMemo(() => lines(basket, menu.items, menu.addons), [basket, menu.items, menu.addons]);
@@ -137,6 +145,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   // A refusal from the shop when the order was sent, and the step it is said on: the one that fixes it (DAN-76).
   const [refused, setRefused] = useState<{ code: string; at: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  // At a table, this phone's key for sending the cart at the version it shows (DAN-136): sent again after a lost answer, it makes no second order.
+  const sendKey = useRef<{ version: number; key: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownBefore = useRef<string | null>(null);
@@ -290,6 +300,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
       return;
     }
     if (!way || !payWith) return;
+    // At a table, the cart as this phone shows it (DAN-136), while nobody else is sending it.
+    if (shared && (!cart || othersSending)) return;
+    if (cart && sendKey.current?.version !== cart.version) sendKey.current = { version: cart.version, key: newSendKey() };
+    const tableCart = shared && cart && sendKey.current ? { version: cart.version, sendKey: sendKey.current.key } : null;
     if (shop.demo && payWith === "card" && !paid) {
       setWallet(true);
       return;
@@ -302,7 +316,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
         customerName: skipping ? "" : name.trim(),
         phone: skipping ? "" : phone.trim(),
         notes: notes.trim(),
-        lines: wanted,
+        // The table's cart is the order: the cloud takes its lines as they are now (DAN-136).
+        lines: tableCart ? [] : wanted,
+        ...(tableCart ? { tableCart } : {}),
         ...(billAddons.length > 0 ? { addons: billIds } : {}),
         payWith,
         // Every group asked was ticked, or the form would not have got here; the shop checks it again.
@@ -315,7 +331,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
         ...(way === "delivery" ? { address: address.trim(), postcode: postcode.trim() } : {}),
         ...(currentQuote ? { deliveryQuote: currentQuote.token } : {}),
       });
-      writeLocal({ basket: [] });
+      // The table's cart empties itself, on every phone; this phone's own basket stays for another day.
+      if (!tableCart) writeLocal({ basket: [] });
       // The order page shows the moment it goes through, once, to whoever placed it.
       notePlaced(placed.token);
       // The bill takes it from here: paid on it, stamped, and sent up (DAN-101).
@@ -330,6 +347,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
       // The table closed, or has a new key: the phone is no longer at it. Its bill is out: it takes nothing new.
       if (code === "table_closed" || code === "table_code_old") seatClosed();
       if (code === "table_paying" && seat) setSeat({ ...seat, status: "paying" });
+      // The table's cart moved on, or someone else is sending it: show it as it is now.
+      if (shared && ["cart_changed", "cart_sending", "cart_sent", "cart_empty"].includes(code)) void reloadTableCart(shared.token).catch(() => undefined);
       // Said on the step that fixes it, which the customer is taken to (DAN-76).
       setRefused({ code, at: null });
       setBusy(false);
@@ -376,7 +395,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
             : t("payWith");
   // What stops this step's button: said on the step itself, beside what puts it right.
   const held = last
-    ? !known || tooLarge || belowMinimum || !payWith || (quoted && !currentQuote)
+    ? !known || tooLarge || belowMinimum || !payWith || (quoted && !currentQuote) || Boolean(othersSending)
     : current.kind === "order"
       ? !known || tooLarge || (belowMinimum && offer.ways.length === 1)
       : current.kind === "way" && belowMinimum;
@@ -449,9 +468,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               </div>
             ) : null}
           </Collapse>
+          {/* Another guest is sending the table's cart (DAN-136): it waits for them. */}
+          <Collapse open={Boolean(othersSending)}>
+            {othersSending ? (
+              <div className="pt-3" data-testid="cart-sending">
+                <Notice tone="warn">{t("cartSendingBy").replace("{name}", guestLabel(othersSending, t("guestN")))}</Notice>
+              </div>
+            ) : null}
+          </Collapse>
 
           {current.kind === "order" ? (
             <>
+              {shared ? <TableGuestName token={shared.token} you={you} /> : null}
               <ul className="mt-3 divide-y divide-dashed divide-slip-ink/20 border-y border-dashed border-slip-ink/25" data-testid="checkout-lines">
                 {rows.map(({ key, item: line, leaving }) => {
                   const { item, qty, entry } = line;
@@ -489,19 +517,25 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
                                     + {primaryName(addon.nameEn, addon.nameZh, locale)} {"amountPence" in addon ? signedPence(addon.amountPence) : amountLabel(addon)}
                                   </span>
                                 ))}
+                                {/* At a table, who added it (DAN-136). */}
+                                {entry.by ? (
+                                  <span className="mt-0.5 block type-label text-accent-ink" data-testid="line-by">
+                                    {sameGuest(entry.by, you) ? t("addedByYou") : t("addedBy").replace("{name}", guestLabel(entry.by, t("guestN")))}
+                                  </span>
+                                ) : null}
                               </span>
                               <span className="shrink-0 text-right font-display tabular-nums">
                                 <Figure value={quoteKey ? (shops?.totalPence != null ? formatPence(shops.totalPence) : null) : formatPence(line.unitPence * qty)} align="end" testId="line-total" />
                               </span>
                             </div>
                             <span className="mt-1.5 flex items-center justify-end gap-1">
-                              <IconButton label={`${t("remove")}: ${item.number}`} className="size-8" onClick={() => writeLocal({ basket: add(basket, entry, -1) })}>
+                              <IconButton label={`${t("remove")}: ${item.number}`} className="size-8" disabled={Boolean(othersSending)} onClick={() => change(entry, -1)}>
                                 <MinusIcon className="size-3.5" />
                               </IconButton>
                               <span className="w-7 text-center font-display">
                                 <Figure value={String(qty)} live />
                               </span>
-                              <IconButton label={`${t("add")}: ${item.number}`} className="size-8" onClick={() => writeLocal({ basket: add(basket, entry) })}>
+                              <IconButton label={`${t("add")}: ${item.number}`} className="size-8" disabled={Boolean(othersSending)} onClick={() => change(entry, 1)}>
                                 <PlusIcon className="size-3.5" />
                               </IconButton>
                             </span>
@@ -559,6 +593,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
                 <div className="mt-3" data-testid="checkout-table">
                   <Notice>
                     {t("bringToTable")} <strong className="font-display">{table}</strong>
+                    {shared ? <span className="mt-1 block">{t("cartSharedHint")}</span> : null}
                   </Notice>
                 </div>
               ) : null}

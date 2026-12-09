@@ -120,6 +120,8 @@ describe("the step shown for an address", () => {
 describe("where a refusal from the shop sends the customer", () => {
   it("is the order for an item sold out or changed, and an order too large", () => {
     for (const code of ["sold_out", "unknown_item", "bad_options", "bad_addon", "too_large_order"]) expect(stepForError(code, full).id, code).toBe("order");
+    // A table's shared cart that another guest changed, emptied or filled (DAN-136): look at the order again.
+    for (const code of ["cart_changed", "cart_empty", "cart_full"]) expect(stepForError(code, full).id, code).toBe("order");
   });
 
   it("is how to get it for the way of ordering, the address and the delivery price", () => {

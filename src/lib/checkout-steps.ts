@@ -111,7 +111,7 @@ export function reachable(steps: Step[], wanted: string | null | undefined, prob
 }
 
 /** Refusals about what is in the order: fixed in the basket. */
-const ABOUT_ORDER = ["sold_out", "unknown_item", "bad_options", "bad_addon", "too_large_order"];
+const ABOUT_ORDER = ["sold_out", "unknown_item", "bad_options", "bad_addon", "too_large_order", "cart_changed", "cart_empty", "cart_full"];
 /** Refusals about how the order is had, and where it goes. */
 const ABOUT_WAY = ["collection_off", "delivery_off", "below_minimum", "postcode", "address", "quote_expired", "uber_undeliverable", "uber_busy", "uber_unavailable", "uber_account", "uber_shop_details"];
 /** Refusals about what the customer confirms. */
@@ -123,7 +123,7 @@ const ABOUT_DETAILS = ["phone", "details_needed"];
  * The step a refusal from the shop sends the customer to: the one that fixes
  * it. `unticked`: the groups asked and not ticked now.
  *
- * - An item sold out or changed, an order too large: the order.
+ * - An item sold out or changed, an order too large, a table's shared cart changed by another guest: the order.
  * - A way of ordering switched off, the address, the delivery price or minimum: how to get it.
  * - A check not confirmed: the allergens' own page for `allergens_unconfirmed`,
  *   otherwise the first check not ticked (the shop does not say which), or the first check.

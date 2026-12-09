@@ -235,6 +235,12 @@ export type PlaceOrderInput = {
   table: string | null;
   /** The phone's token from joining a table (DAN-130): the order is brought to that table. */
   tableToken?: string;
+  /**
+   * Sends the table's shared cart as the order (DAN-136), with `tableToken`
+   * and no `lines`: the cart's version as this phone saw it, and a key of
+   * this phone's own for the send, so a second tap makes no second order.
+   */
+  tableCart?: { version: number; sendKey: string };
   /** Without a table: collection (the default) or delivery, with the address. */
   fulfilment?: "collection" | "delivery";
   address?: string;
@@ -242,3 +248,6 @@ export type PlaceOrderInput = {
   /** For a delivery priced per address: the quote's token. */
   deliveryQuote?: string;
 };
+
+/** A phone at a table (DAN-136): Guest 1 for the first to join, and so on, with the first name it gave, or none. */
+export type TableGuest = { number: number; name: string };

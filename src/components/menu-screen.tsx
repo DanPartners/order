@@ -3,20 +3,21 @@
 import { Info } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { add, countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
+import { countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { useLocal, writeLocal } from "@/lib/storage";
 import { offerFor } from "@/lib/ordering";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
 import { useSeat } from "@/lib/table";
+import { useOrderBasket } from "@/lib/use-order-basket";
 import type { Addon, Category, Menu, MenuItem, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
+import { TableSentNote } from "./table-cart";
 import { PlusIcon } from "./ui";
 import { YourOrder } from "./your-order";
 
@@ -32,7 +33,7 @@ export function MenuScreen({ startOpen = false }: { startOpen?: boolean }) {
 
 function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen: boolean }) {
   const { t } = useI18n();
-  const { basket } = useLocal();
+  const ordering = useOrderBasket();
   const seat = useSeat();
   const wide = useMedia(WIDE);
   // Browsing stays open; adding items only when this visit can order
@@ -85,6 +86,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
         {/* The bill: beside the menu on a wide screen, at the foot of the screen on a phone. */}
         <BillSheet shop={shop} menu={menu} wide={wide} startOpen={startOpen} />
       </div>
+      {/* Once another guest at the table has sent its order, where the bill was. */}
+      <TableSentNote />
 
       {choosing ? (
         <DishChooser
@@ -93,7 +96,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
           dishAddons={extrasFor(choosing, menu.addons)}
           canAdd={canOrder && !choosing.soldOut}
           onClose={() => setChoosing(null)}
-          onAdd={(choice) => writeLocal({ basket: add(basket, { number: choosing.number, options: choice.options, addons: choice.addons }, choice.qty) })}
+          onAdd={(choice) => ordering.add({ number: choosing.number, options: choice.options, addons: choice.addons }, choice.qty)}
         />
       ) : null}
     </div>
@@ -262,7 +265,8 @@ function MenuSection({
   onChoose: (item: MenuItem) => void;
 }) {
   const { t, locale } = useI18n();
-  const { basket } = useLocal();
+  // At a table, the table's shared cart (DAN-136): what everyone there has added.
+  const { basket } = useOrderBasket();
   const pictured = items.some((item) => photoUrl(item.photo, "thumb"));
   return (
     <section id={`category-${category.id}`} data-category={category.id} className="menu-section" aria-labelledby={`category-title-${category.id}`}>
@@ -320,7 +324,7 @@ function Dish({
 }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
-  const { basket } = useLocal();
+  const ordering = useOrderBasket();
   const [failed, setFailed] = useState(false);
   const groups = item.options ?? [];
   // An item with options, or an extra of its own or its category's the customer may tick: it is chosen before it is added.
@@ -333,7 +337,7 @@ function Dish({
   const price = from ? t("priceFrom").replace("{price}", formatPence(item.pricePence)) : formatPence(item.pricePence);
   const listsAllergens = item.allergens.length > 0 || groups.some((group) => group.choices.some((choice) => choice.allergens.length > 0));
   // The bill prints what was added (DAN-114): nothing flies to it.
-  const addOne = () => writeLocal({ basket: add(basket, plain(item.number), 1) });
+  const addOne = () => ordering.add(plain(item.number), 1);
 
   const soldOut = item.soldOut ? <span className="rounded-full bg-card px-2.5 py-0.5 type-tag whitespace-nowrap text-ink">{t("soldOut")}</span> : null;
   const plus =

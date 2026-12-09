@@ -5,6 +5,7 @@ import { apiBase, call, shopName } from "./api";
 import { ApiError } from "./api-error";
 import { live } from "./live";
 import { shopKey } from "./site";
+import { CART_FIELDS } from "./table-cart";
 
 /**
  * The table a guest is sitting at (RK, 8 Dec 2026, DAN-130).
@@ -196,12 +197,17 @@ export async function adoptTableFromAddress(search: string): Promise<void> {
   }
 }
 
-/** The table as the shop says it is now, for the phone that joined it, with what it can call staff for (DAN-132, see `calls.ts`). */
-export type PublicTable = { name: string; status: TableStatus; callable?: unknown; calls?: unknown };
+/**
+ * The table as the shop says it is now, for the phone that joined it, with
+ * what it can call staff for (DAN-132, see `calls.ts`), who the phone is
+ * there and the table's shared cart (DAN-136, see `table-cart.ts`).
+ */
+export type PublicTable = { name: string; status: TableStatus; callable?: unknown; calls?: unknown; you?: unknown; cart?: unknown };
 
 /**
  * Follows the phone's table over the shop's live channel: its name, whether
- * it is open, paying or closed, and its calls to staff. `onClosed` once it
+ * it is open, paying or closed, its calls to staff, and its shared cart.
+ * `onClosed` once it
  * has closed (paid, closed by staff, moved, or a new key), or the shop no
  * longer knows the phone. Returns a function that stops following.
  */
@@ -218,7 +224,7 @@ export function followTable(token: string, handlers: { onData: (table: PublicTab
   return live<{ table: PublicTable }>({
     base,
     params: { shop },
-    query: "subscription Table($token: String!) { table(token: $token) { name status callable calls { kind at seenAt } } }",
+    query: `subscription Table($token: String!) { table(token: $token) { name status callable calls { kind at seenAt } ${CART_FIELDS} } }`,
     variables: { token },
     onData: ({ table }) => {
       if (table.status === "closed") close();
