@@ -39,6 +39,7 @@ describe("a table's shared cart (DAN-136)", () => {
       version: 4,
       lines: [line("l1", 81, 2), { id: "l4", number: 84, qty: 1, options: ["large"], addons: [], by: ben }],
       sending: ana,
+      paying: false,
       lastSent: { by: ben, number: 12, at: "2026-12-09T12:00:00Z" },
       you: ben,
     });
@@ -124,10 +125,53 @@ describe("a table's shared cart (DAN-136)", () => {
   });
 
   it("says each refusal of the cart in English and Chinese", () => {
-    for (const code of ["cart_changed", "cart_sending", "cart_sent", "cart_empty", "cart_full"]) {
+    for (const code of ["cart_changed", "cart_sending", "cart_paying", "cart_sent", "cart_empty", "cart_full", "already_paid"]) {
       expect(errorKey(code), code).not.toBe("errGeneric");
       expect(COPY.en[errorKey(code)]).toBeTruthy();
       expect(COPY["zh-Hant"][errorKey(code)]).toBeTruthy();
     }
+  });
+});
+
+describe("a table's cart waits for its card payment (DAN-145)", () => {
+  const paying = (version: number, by = ana) => ({ you: ben, cart: { version, lines: [line("l1", 81, 1)], sending: by, paying: true, lastSent: null } });
+
+  it("knows who is paying for the cart, and only while someone is sending it", async () => {
+    const { readCart } = await cartModule();
+    expect(readCart("tok", paying(3))).toMatchObject({ sending: ana, paying: true });
+    // Paying with nobody sending it is a cloud mistake: nothing is held.
+    expect(readCart("tok", { you: ben, cart: { version: 3, lines: [], sending: null, paying: true } })).toMatchObject({ sending: null, paying: false });
+    // A cloud from before DAN-145 says nothing: not paying.
+    expect(readCart("tok", answer(3))).toMatchObject({ paying: false });
+  });
+
+  it("goes back to the bill: the shop gives the cart back, as it was, at a new version", async () => {
+    const { cancelTablePayment, setTableCart, setTableCartLine } = await cartModule();
+    setTableCart("tok", paying(3, ben));
+    call.mockResolvedValueOnce({ cancelTablePayment: answer(4, [line("l1", 81, 1)], ben) });
+    await cancelTablePayment("tok");
+    expect(call).toHaveBeenCalledWith(expect.stringContaining("cancelTablePayment(token: $token)"), { token: "tok" });
+    expect(call.mock.calls[0][0]).toContain("paying");
+    // The cart is the one given back: the next change goes at its version.
+    call.mockResolvedValueOnce({ setTableCartLine: answer(5, [line("l1", 81, 2)], ben) });
+    await setTableCartLine("tok", "l1", 2);
+    expect(call.mock.calls[1][1]).toEqual({ token: "tok", version: 4, lineId: "l1", qty: 2 });
+  });
+
+  it("passes on why it could not go back, and changes nothing", async () => {
+    const { cancelTablePayment, setTableCart, setTableCartLine } = await cartModule();
+    setTableCart("tok", paying(3, ben));
+    call.mockRejectedValueOnce(new ApiError("payment_unavailable", "We could not stop the payment just now."));
+    await expect(cancelTablePayment("tok")).rejects.toMatchObject({ code: "payment_unavailable" });
+    call.mockRejectedValueOnce(new ApiError("cart_paying", "Guest 2 is paying for the table's order now."));
+    await expect(setTableCartLine("tok", "l1", 2)).rejects.toMatchObject({ code: "cart_paying" });
+    expect(call.mock.calls[1][1]).toMatchObject({ version: 3 });
+  });
+
+  it("says who is paying, and going back, in English and Chinese", () => {
+    expect(COPY.en.cartPayingBy.replace("{name}", "Ana")).toBe("Ana is paying for the table's order.");
+    expect(COPY["zh-Hant"].cartPayingBy.replace("{name}", "Ana")).toBe("Ana 正在為這張枱付款。");
+    expect(COPY.en.backToBill).toBe("Back to the bill");
+    expect(COPY["zh-Hant"].backToBill).toBe("返回帳單");
   });
 });

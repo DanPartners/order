@@ -34,13 +34,19 @@ export type TableCart = {
   lines: CartLine[];
   /** A guest sending the cart now: nothing changes it meanwhile. */
   sending: TableGuest | null;
+  /**
+   * The guest sending it is paying for it by card (DAN-145): it stays as it
+   * is until they have paid (then it empties) or the payment lapses or they
+   * go back to the bill (then it is as it was).
+   */
+  paying: boolean;
   lastSent: CartSent | null;
   you: TableGuest | null;
 };
 
 /** What the cloud is asked for, with the table, to know the cart. */
 export const CART_FIELDS =
-  "you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } lastSent { by { number name } number at } }";
+  "you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } }";
 
 /** A guest's first name, at most, as the cloud keeps it. */
 export const MAX_NAME = 20;
@@ -74,11 +80,13 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
     : [];
   const sent = raw.lastSent && typeof raw.lastSent === "object" ? (raw.lastSent as Record<string, unknown>) : null;
   const sentBy = sent ? guestFrom(sent.by) : null;
+  const sending = guestFrom(raw.sending);
   return {
     token,
     version: raw.version as number,
     lines,
-    sending: guestFrom(raw.sending),
+    sending,
+    paying: sending !== null && raw.paying === true,
     lastSent: sent && sentBy ? { by: sentBy, number: Number.isInteger(sent.number) ? (sent.number as number) : null, at: typeof sent.at === "string" ? sent.at : "" } : null,
     you: guestFrom(table.you),
   };
@@ -162,6 +170,7 @@ const TABLE = `query Table($token: String!) { table(token: $token) { status ${CA
 const ADD = `mutation Add($token: String!, $version: Int!, $line: CreateOrderLine!) { addToTableCart(token: $token, version: $version, line: $line) { ${CART_FIELDS} } }`;
 const SET = `mutation Set($token: String!, $version: Int!, $lineId: String!, $qty: Int!) { setTableCartLine(token: $token, version: $version, lineId: $lineId, qty: $qty) { ${CART_FIELDS} } }`;
 const NAME = `mutation Name($token: String!, $name: String!) { nameTableGuest(token: $token, name: $name) { ${CART_FIELDS} } }`;
+const CANCEL = `mutation Back($token: String!) { cancelTablePayment(token: $token) { ${CART_FIELDS} } }`;
 
 type Answer = { you?: unknown; cart?: unknown };
 
@@ -217,6 +226,21 @@ export function nameTableGuest(token: string, name: string): Promise<void> {
   return inTurn(async () => {
     const data = await call<{ nameTableGuest: Answer }>(NAME, { token, name: name.trim().slice(0, MAX_NAME) });
     setTableCart(token, data.nameTableGuest);
+  });
+}
+
+/**
+ * This phone gives up paying for the table's cart by card and goes back to
+ * the bill (DAN-145): the shop cancels the payment, and the cart is as it
+ * was on every phone. Refused (an `ApiError`) with `not_paying` when the
+ * payment has ended already, `already_paid` when it went through, or
+ * `payment_unavailable` when it could not be stopped just now: nothing
+ * changed, try again.
+ */
+export function cancelTablePayment(token: string): Promise<void> {
+  return inTurn(async () => {
+    const data = await call<{ cancelTablePayment: Answer }>(CANCEL, { token });
+    setTableCart(token, data.cancelTablePayment);
   });
 }
 

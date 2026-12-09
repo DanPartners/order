@@ -94,10 +94,16 @@ export function CardPayment({
       element.on("ready", () => setReady(true));
       element.mount(mountRef.current);
       stripeRef.current = { stripe, elements };
-      // A new theme or language mounts a fresh form: the old one goes first.
+      // A new theme or language mounts a fresh form: the old one goes first. Taken off the page (going back to a table's
+      // bill, DAN-145), Stripe may have destroyed it already, and says so by throwing: nothing is left to do then.
       destroy = () => {
-        express.destroy();
-        element.destroy();
+        for (const part of [express, element]) {
+          try {
+            part.destroy();
+          } catch {
+            // Already destroyed.
+          }
+        }
       };
     });
     return () => {

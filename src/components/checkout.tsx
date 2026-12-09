@@ -8,7 +8,7 @@ import { amountLabel, formatPence, primaryName, secondaryName, signedPence } fro
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { writeLocal } from "@/lib/storage";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
-import { guestLabel, newSendKey, reloadTableCart, sameGuest } from "@/lib/table-cart";
+import { cancelTablePayment, guestLabel, newSendKey, reloadTableCart, sameGuest } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { canSkipDetails, deliveryFeeFor, offerFor, payWaysFor, payWaysOffered, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, OrderLineInput, PayWith, PublicOrder, Quote, Shop } from "@/lib/types";
@@ -42,8 +42,8 @@ export type BillHost = {
   open: boolean;
   /** The bill's own scrolling body, where the steps are. */
   scroller: RefObject<HTMLDivElement | null>;
-  /** The order is placed: the bill takes it from here (pay, the stamp, the slide up). */
-  onPlaced: (placed: { token: string; order: PublicOrder }) => void;
+  /** The order is placed: the bill takes it from here (pay, the stamp, the slide up). `table`: the phone's table token, when it was the table's cart (DAN-145). */
+  onPlaced: (placed: { token: string; order: PublicOrder; table?: string }) => void;
 };
 
 /**
@@ -62,8 +62,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   const { basket, table: shared, change } = useOrderBasket();
   const cart = shared?.cart ?? null;
   const you = cart?.you ?? null;
-  // Another guest is sending the cart now: nothing changes it until they have.
+  // Another guest is sending the cart now, or paying for it by card (DAN-145): nothing changes it until they have.
   const othersSending = cart?.sending && !sameGuest(cart.sending, you) ? cart.sending : null;
+  // This guest is paying for it, on its own page (the bill was closed meanwhile): going back to the bill lets it change.
+  const youPaying = Boolean(cart?.paying && cart.sending && sameGuest(cart.sending, you));
+  const locked = Boolean(othersSending) || youPaying;
+  const [goingBack, setGoingBack] = useState<"busy" | "failed" | null>(null);
   const seat = useSeat();
   const table = seat?.name ?? null;
   const order = useMemo(() => lines(basket, menu.items, menu.addons), [basket, menu.items, menu.addons]);
@@ -301,7 +305,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     }
     if (!way || !payWith) return;
     // At a table, the cart as this phone shows it (DAN-136), while nobody else is sending it.
-    if (shared && (!cart || othersSending)) return;
+    if (shared && (!cart || locked)) return;
     if (cart && sendKey.current?.version !== cart.version) sendKey.current = { version: cart.version, key: newSendKey() };
     const tableCart = shared && cart && sendKey.current ? { version: cart.version, sendKey: sendKey.current.key } : null;
     if (shop.demo && payWith === "card" && !paid) {
@@ -335,8 +339,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
       if (!tableCart) writeLocal({ basket: [] });
       // The order page shows the moment it goes through, once, to whoever placed it.
       notePlaced(placed.token);
-      // The bill takes it from here: paid on it, stamped, and sent up (DAN-101).
-      onPlaced(placed);
+      // The bill takes it from here: paid on it, stamped, and sent up (DAN-101). At a table, its way back to the bill (DAN-145).
+      onPlaced(tableCart && shared ? { ...placed, table: shared.token } : placed);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       // A dish sold out after the menu loaded: show the menu as it is now.
@@ -348,7 +352,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
       if (code === "table_closed" || code === "table_code_old") seatClosed();
       if (code === "table_paying" && seat) setSeat({ ...seat, status: "paying" });
       // The table's cart moved on, or someone else is sending it: show it as it is now.
-      if (shared && ["cart_changed", "cart_sending", "cart_sent", "cart_empty"].includes(code)) void reloadTableCart(shared.token).catch(() => undefined);
+      if (shared && ["cart_changed", "cart_sending", "cart_paying", "cart_sent", "cart_empty"].includes(code)) void reloadTableCart(shared.token).catch(() => undefined);
       // Said on the step that fixes it, which the customer is taken to (DAN-76).
       setRefused({ code, at: null });
       setBusy(false);
@@ -395,7 +399,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
             : t("payWith");
   // What stops this step's button: said on the step itself, beside what puts it right.
   const held = last
-    ? !known || tooLarge || belowMinimum || !payWith || (quoted && !currentQuote) || Boolean(othersSending)
+    ? !known || tooLarge || belowMinimum || !payWith || (quoted && !currentQuote) || locked
     : current.kind === "order"
       ? !known || tooLarge || (belowMinimum && offer.ways.length === 1)
       : current.kind === "way" && belowMinimum;
@@ -468,11 +472,37 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               </div>
             ) : null}
           </Collapse>
-          {/* Another guest is sending the table's cart (DAN-136): it waits for them. */}
+          {/* Another guest is sending the table's cart (DAN-136), or paying for it (DAN-145): it waits for them. */}
           <Collapse open={Boolean(othersSending)}>
             {othersSending ? (
-              <div className="pt-3" data-testid="cart-sending">
-                <Notice tone="warn">{t("cartSendingBy").replace("{name}", guestLabel(othersSending, t("guestN")))}</Notice>
+              <div className="pt-3" data-testid="cart-sending" data-paying={cart?.paying || undefined}>
+                <Notice tone="warn">{t(cart?.paying ? "cartPayingBy" : "cartSendingBy").replace("{name}", guestLabel(othersSending, t("guestN")))}</Notice>
+              </div>
+            ) : null}
+          </Collapse>
+          {/* This guest is paying for it, on the order's own page: back to the bill gives that payment up (DAN-145). */}
+          <Collapse open={youPaying}>
+            {youPaying && shared ? (
+              <div className="pt-3" data-testid="cart-you-paying">
+                <Notice tone="warn">{t(goingBack === "failed" ? "backToBillFailed" : "cartYouPaying")}</Notice>
+                <LinkButton
+                  className="mt-1"
+                  disabled={goingBack === "busy"}
+                  onClick={() => {
+                    setGoingBack("busy");
+                    cancelTablePayment(shared.token).then(
+                      () => setGoingBack(null),
+                      () => {
+                        setGoingBack("failed");
+                        void reloadTableCart(shared.token).catch(() => undefined);
+                      },
+                    );
+                  }}
+                  data-testid="cart-back-to-bill"
+                >
+                  <ArrowIcon back />
+                  {t("backToBill")}
+                </LinkButton>
               </div>
             ) : null}
           </Collapse>
@@ -529,13 +559,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
                               </span>
                             </div>
                             <span className="mt-1.5 flex items-center justify-end gap-1">
-                              <IconButton label={`${t("remove")}: ${item.number}`} className="size-8" disabled={Boolean(othersSending)} onClick={() => change(entry, -1)}>
+                              <IconButton label={`${t("remove")}: ${item.number}`} className="size-8" disabled={locked} onClick={() => change(entry, -1)}>
                                 <MinusIcon className="size-3.5" />
                               </IconButton>
                               <span className="w-7 text-center font-display">
                                 <Figure value={String(qty)} live />
                               </span>
-                              <IconButton label={`${t("add")}: ${item.number}`} className="size-8" disabled={Boolean(othersSending)} onClick={() => change(entry, 1)}>
+                              <IconButton label={`${t("add")}: ${item.number}`} className="size-8" disabled={locked} onClick={() => change(entry, 1)}>
                                 <PlusIcon className="size-3.5" />
                               </IconButton>
                             </span>

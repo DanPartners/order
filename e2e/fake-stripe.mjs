@@ -6,7 +6,8 @@
 // It answers the few calls the cloud makes (accounts, payment intents,
 // refunds) and remembers what was asked:
 //
-//   GET  /__state            what was asked: intents, refunds
+//   GET  /__state            what was asked: intents, refunds, and the
+//                            payments cancelled (`cancelled`, DAN-145)
 //   POST /__refunds/fail     refunds from now on come back "failed"
 //   POST /__refunds/pending  refunds from now on come back "pending", as Stripe
 //                            does when the shop's balance is short (DAN-131)
@@ -26,7 +27,7 @@
 import http from "node:http";
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 9130);
-const state = { accounts: 0, intents: [], refunds: [], refundsAs: "succeeded", refundsAsFor: {}, payoutsHeld: [] };
+const state = { accounts: 0, intents: [], refunds: [], cancelled: [], refundsAs: "succeeded", refundsAsFor: {}, payoutsHeld: [] };
 const refundBody = (refund) => ({ id: refund.id, status: refund.status, amount: refund.amount, payment_intent: refund.paymentIntent });
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
@@ -88,7 +89,10 @@ http
         return send(res, 200, { id, client_secret: `${id}_secret_x`, status: "requires_payment_method", amount: Number(form.amount), amount_received: 0, currency: "gbp", metadata: { pending_id: pending } });
       }
       const intent = path.match(/^\/v1\/payment_intents\/([^/]+)(\/cancel)?$/);
-      if (intent) return send(res, 200, { id: intent[1], client_secret: "x", status: intent[2] ? "canceled" : "requires_payment_method", amount: 0, amount_received: 0, currency: "gbp", metadata: {} });
+      if (intent) {
+        if (intent[2] && req.method === "POST") state.cancelled.push(intent[1]);
+        return send(res, 200, { id: intent[1], client_secret: "x", status: intent[2] ? "canceled" : "requires_payment_method", amount: 0, amount_received: 0, currency: "gbp", metadata: {} });
+      }
       if (path === "/v1/refunds" && req.method === "POST") {
         // As Stripe does: the same idempotency key is the same refund, never a second one.
         const key = req.headers["idempotency-key"] ?? null;
