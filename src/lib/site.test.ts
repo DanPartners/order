@@ -114,6 +114,23 @@ describe("one browser, two shops", () => {
     expect(JSON.parse(local.get("dan.customer.v1:lotus")!)).toMatchObject({ locale: "en", basket: [{ number: 9, qty: 1 }] });
   });
 
+  it("keeps the language a shop's menu is read in, and forgets one that is not Dan's (DAN-137)", async () => {
+    const local = new Map<string, string>();
+    const session = new Map<string, string>();
+    local.set("dan.customer.v1:goldendragon", JSON.stringify({ locale: "en", reading: "ja", basket: [] }));
+    local.set("dan.customer.v1:lotus", JSON.stringify({ locale: "en", reading: "klingon", basket: [] }));
+
+    browser("/goldendragon", local, session);
+    const first = await import("./storage");
+    first.writeLocal({});
+    expect(JSON.parse(local.get("dan.customer.v1:goldendragon")!)).toMatchObject({ locale: "en", reading: "ja" });
+
+    browser("/lotus", local, session);
+    const second = await import("./storage");
+    second.writeLocal({});
+    expect(JSON.parse(local.get("dan.customer.v1:lotus")!)).toMatchObject({ locale: "en", reading: null });
+  });
+
   it("keeps each shop's table apart", async () => {
     const local = new Map<string, string>();
     const session = new Map<string, string>();

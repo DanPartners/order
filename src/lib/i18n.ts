@@ -740,6 +740,7 @@ export function useI18n() {
   const { locale } = useLocal();
   const dictionary = COPY[locale];
   const t = (key: CopyKey) => dictionary[key];
-  const setLocale = (next: Locale) => writeLocal({ locale: next });
+  // English or Traditional Chinese: the menu's names in them too (DAN-137).
+  const setLocale = (next: Locale) => writeLocal({ locale: next, reading: null });
   return { t, locale, setLocale };
 }

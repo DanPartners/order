@@ -7,6 +7,7 @@ import { countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
 import { offerFor } from "@/lib/ordering";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
@@ -172,6 +173,8 @@ function HeroShapes() {
  */
 function CategoryTabs({ categories }: { categories: Category[] }) {
   const { t, locale } = useI18n();
+  // The guest's language changes the tabs' widths (DAN-137).
+  const { reading, names } = useMenuReading();
   const [active, setActive] = useState(categories[0]?.id ?? null);
   const quietUntil = useRef(0);
   const row = useRef<HTMLDivElement>(null);
@@ -217,7 +220,7 @@ function CategoryTabs({ categories }: { categories: Category[] }) {
     const resized = new ResizeObserver(place);
     if (container) resized.observe(container);
     return () => resized.disconnect();
-  }, [active, locale]);
+  }, [active, locale, reading, names]);
 
   if (categories.length < 2) return <div className="h-4" aria-hidden />;
   return (
@@ -237,12 +240,24 @@ function CategoryTabs({ categories }: { categories: Category[] }) {
             }}
             className={`press relative z-10 min-h-control shrink-0 cursor-pointer rounded-full px-4 whitespace-nowrap transition-colors duration-200 ${category.id === active ? "text-paper" : "text-ink-soft hover:text-ink"}`}
           >
-            <span className="font-display">{primaryName(category.nameEn, category.nameZh, locale)}</span>
-            {secondaryName(category.nameEn, category.nameZh, locale) ? <span className="ml-1.5 font-zh text-sm opacity-80">{secondaryName(category.nameEn, category.nameZh, locale)}</span> : null}
+            <CategoryTabName category={category} />
           </button>
         ))}
       </div>
     </nav>
+  );
+}
+
+/** A category's name on its tab, in the language the guest reads (DAN-137). */
+function CategoryTabName({ category }: { category: Category }) {
+  const shown = useMenuNames()(category.nameEn, category.nameZh, refs.category(category.id));
+  return (
+    <>
+      <span className="font-display" lang={shown.lang}>
+        {shown.primary}
+      </span>
+      {shown.secondary ? <span className={`ml-1.5 ${secondaryZh(shown)} text-sm opacity-80`}>{shown.secondary}</span> : null}
+    </>
   );
 }
 
@@ -264,17 +279,19 @@ function MenuSection({
   canOrder: boolean;
   onChoose: (item: MenuItem) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   // At a table, the table's shared cart (DAN-136): what everyone there has added.
   const { basket } = useOrderBasket();
+  // In the language the guest reads (DAN-137), where the shop published one.
+  const heading = useMenuNames()(category.nameEn, category.nameZh, refs.category(category.id));
   const pictured = items.some((item) => photoUrl(item.photo, "thumb"));
   return (
     <section id={`category-${category.id}`} data-category={category.id} className="menu-section" aria-labelledby={`category-title-${category.id}`}>
       <div className="mb-3 flex items-baseline justify-between gap-3">
         {/* The second name keeps to one piece: on a narrow phone it goes under the first, and is never broken mid-word. */}
         <h3 id={`category-title-${category.id}`} className="flex min-w-0 flex-wrap items-baseline gap-x-2 type-section">
-          <span>{primaryName(category.nameEn, category.nameZh, locale)}</span>
-          {secondaryName(category.nameEn, category.nameZh, locale) ? <span className="font-zh text-base font-normal whitespace-nowrap text-ink-soft">{secondaryName(category.nameEn, category.nameZh, locale)}</span> : null}
+          <span lang={heading.lang}>{heading.primary}</span>
+          {heading.secondary ? <span className={`${secondaryZh(heading)} text-base font-normal whitespace-nowrap text-ink-soft`}>{heading.secondary}</span> : null}
         </h3>
         <span className="shrink-0 type-hint text-ink-soft">{t("categoryCount").replace("{n}", String(items.length))}</span>
       </div>
@@ -329,7 +346,8 @@ function Dish({
   const groups = item.options ?? [];
   // An item with options, or an extra of its own or its category's the customer may tick: it is chosen before it is added.
   const asks = groups.length > 0 || dishAddons.some((addon) => !addon.required);
-  const name = primaryName(item.nameEn, item.nameZh, locale);
+  const shown = useMenuNames()(item.nameEn, item.nameZh, refs.item(item.id));
+  const name = shown.primary;
   const label = `${item.number} ${name}`;
   const photo = failed ? null : photoUrl(item.photo, "thumb");
   // An option that costs more makes the price a starting price.
@@ -382,8 +400,10 @@ function Dish({
           <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
           <span className={`pointer-events-none relative w-8 shrink-0 font-display text-lg tabular-nums ${item.soldOut ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
-            <p className="type-sub leading-snug">{name}</p>
-            {secondaryName(item.nameEn, item.nameZh, locale) ? <p className="font-zh text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p> : null}
+            <p className="type-sub leading-snug" lang={shown.lang}>
+              {name}
+            </p>
+            {shown.secondary ? <p className={`${secondaryZh(shown)} text-ink-soft`}>{shown.secondary}</p> : null}
             {item.descriptionEn ? <p className="clamp-2 mt-1 type-hint text-ink-soft">{item.descriptionEn}</p> : null}
             {mark ? <p className="mt-1.5">{mark}</p> : null}
             {carries}
@@ -414,8 +434,10 @@ function Dish({
           {soldOut || inOrder ? <span className="absolute top-2 right-2">{soldOut ?? inOrder}</span> : null}
         </div>
         <div className="pointer-events-none relative flex flex-1 flex-col p-3">
-          <p className="font-display text-[1.02rem] leading-tight">{name}</p>
-          {secondaryName(item.nameEn, item.nameZh, locale) ? <p className="mt-0.5 font-zh text-sm text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p> : null}
+          <p className="font-display text-[1.02rem] leading-tight" lang={shown.lang}>
+            {name}
+          </p>
+          {shown.secondary ? <p className={`mt-0.5 ${secondaryZh(shown)} text-sm text-ink-soft`}>{shown.secondary}</p> : null}
           {carries}
           <div className="mt-auto flex items-end justify-between gap-2 pt-3">
             <span className="min-w-0">

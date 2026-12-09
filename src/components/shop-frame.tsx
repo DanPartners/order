@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
+import type { Locale } from "@/lib/storage";
 import { errorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { sitePath } from "@/lib/site";
@@ -20,6 +22,7 @@ import { CallStaff } from "./call-staff";
 import { DemoRibbon } from "./demo";
 import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
+import { ChevronDown } from "lucide-react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
 
@@ -31,6 +34,8 @@ import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
  */
 export function ShopFrame({ children, home = false }: { children: (shop: Shop, menu: Menu) => React.ReactNode; home?: boolean }) {
   const { t, locale, setLocale } = useI18n();
+  // More languages for the menu's names (DAN-137), where the shop offers them.
+  const { offered, reading } = useMenuReading();
   const path = useSitePath();
   const state = useShop();
   const router = useRouter();
@@ -123,14 +128,18 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
               </span>
             )}
           </Link>
-          <Segmented label="Language" className="shrink-0">
-            <Segment pressed={locale === "en"} onClick={() => setLocale("en")}>
-              EN
-            </Segment>
-            <Segment pressed={locale === "zh-Hant"} onClick={() => setLocale("zh-Hant")}>
-              <span className="font-zh font-medium">中文</span>
-            </Segment>
-          </Segmented>
+          {offered.length > 0 ? (
+            <LanguagePicker locale={locale} reading={reading} offered={offered} />
+          ) : (
+            <Segmented label="Language" className="shrink-0">
+              <Segment pressed={locale === "en"} onClick={() => setLocale("en")}>
+                EN
+              </Segment>
+              <Segment pressed={locale === "zh-Hant"} onClick={() => setLocale("zh-Hant")}>
+                <span className="font-zh font-medium">中文</span>
+              </Segment>
+            </Segmented>
+          )}
         </div>
       </header>
 
@@ -263,5 +272,36 @@ export function ShopLogo({ shop, size = "size-11" }: { shop: Shop; size?: string
     // The cloud's own photo address, already sized.
     // eslint-disable-next-line @next/next/no-img-element
     <img src={src} alt="" className={`${size} shrink-0 rounded-xl border border-rule bg-white object-contain`} onError={() => setFailed(src)} data-testid="shop-logo" />
+  );
+}
+
+/**
+ * The language, where the shop offers more for its menu (DAN-137): English
+ * and Traditional Chinese, then the shop's others, each in its own words.
+ * Only the menu's names change with the others; the page's own words stay in
+ * English, or Traditional Chinese for Simplified.
+ */
+function LanguagePicker({ locale, reading, offered }: { locale: Locale; reading: MenuLanguage | null; offered: MenuLanguage[] }) {
+  return (
+    <label className="relative inline-flex shrink-0 items-center rounded-full bg-tint-2">
+      <span className="sr-only">Language</span>
+      <select
+        value={reading ?? locale}
+        onChange={(event) => chooseLanguage(event.target.value as Locale | MenuLanguage)}
+        className="press min-h-11 max-w-36 cursor-pointer appearance-none truncate rounded-full bg-transparent py-1 pr-8 pl-3.5 font-display text-sm text-ink"
+        data-testid="language-picker"
+      >
+        <option value="en">English</option>
+        <option value="zh-Hant" lang="zh-Hant">
+          繁體中文
+        </option>
+        {offered.map((code) => (
+          <option key={code} value={code} lang={TAG[code]}>
+            {OWN_NAME[code]}
+          </option>
+        ))}
+      </select>
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 size-4 text-ink-soft" />
+    </label>
   );
 }

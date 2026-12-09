@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
+import { amountLabel, formatPence, plusPence } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
+import { refs, secondaryZh, useMenuNames } from "@/lib/menu-languages";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
@@ -90,7 +91,10 @@ export function DishChooser({
     setOptions(options.includes(choiceId) ? options.filter((id) => id !== choiceId) : [...options, choiceId]);
   };
   const unit = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
-  const name = primaryName(item.nameEn, item.nameZh, locale);
+  // In the language the guest reads (DAN-137), where the shop published one.
+  const named = useMenuNames();
+  const shown = named(item.nameEn, item.nameZh, refs.item(item.id));
+  const name = shown.primary;
   const photo = photoFailed ? null : photoUrl(item.photo, "large");
   const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
   const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
@@ -154,12 +158,14 @@ export function DishChooser({
                 <span className="rounded-full bg-accent-tint px-2.5 py-0.5 font-display text-sm text-accent-ink">{item.number}</span>
                 {item.soldOut ? <span className="rounded-full bg-paper-deep px-2.5 py-0.5 type-tag text-ink-soft">{t("soldOut")}</span> : null}
               </p>
-              <h2 className="mt-2 font-display text-[1.75rem] leading-[1.05] font-extrabold tracking-[-0.02em]">{name}</h2>
-              {secondaryName(item.nameEn, item.nameZh, locale) ? <p className="mt-0.5 font-zh text-lg text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p> : null}
+              <h2 className="mt-2 font-display text-[1.75rem] leading-[1.05] font-extrabold tracking-[-0.02em]" lang={shown.lang}>
+                {name}
+              </h2>
+              {shown.secondary ? <p className={`mt-0.5 ${secondaryZh(shown)} text-lg text-ink-soft`}>{shown.secondary}</p> : null}
               {item.descriptionEn ? <p className="mt-2 type-lede text-ink-soft">{item.descriptionEn}</p> : null}
               {parts.length ? (
                 <p className="mt-2 type-hint text-ink-soft">
-                  {t("setIncludes")}: {parts.map((part) => primaryName(part.nameEn, part.nameZh, locale)).join(", ")}
+                  {t("setIncludes")}: {parts.map((part) => named(part.nameEn, part.nameZh, refs.item(part.id)).primary).join(", ")}
                 </p>
               ) : null}
             </div>
@@ -184,18 +190,22 @@ export function DishChooser({
               ))}
             </div>
 
-            {groups.map((group) => (
+            {groups.map((group) => {
+              const groupName = named(group.nameEn, group.nameZh, refs.option(item.id, group.id));
+              return (
               <fieldset key={group.id} data-testid={`group-${group.id}`} disabled={!canAdd}>
                 <legend className="flex w-full items-baseline justify-between gap-2">
                   <span className="type-sub">
-                    {primaryName(group.nameEn, group.nameZh, locale)}
-                    {secondaryName(group.nameEn, group.nameZh, locale) ? <span className="ml-2 font-zh text-sm font-normal text-ink-soft">{secondaryName(group.nameEn, group.nameZh, locale)}</span> : null}
+                    <span lang={groupName.lang}>{groupName.primary}</span>
+                    {groupName.secondary ? <span className={`ml-2 ${secondaryZh(groupName)} text-sm font-normal text-ink-soft`}>{groupName.secondary}</span> : null}
                   </span>
                   <span className="rounded-full bg-paper-deep/70 px-2 py-0.5 type-label text-ink-soft">{t(group.kind === "one" ? "chooseOne" : "chooseAny")}</span>
                 </legend>
                 {/* Side by side where they fit (two on a phone, three on a wide sheet), one to a row on a narrow phone. */}
                 <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
-                  {group.choices.map((option) => (
+                  {group.choices.map((option) => {
+                    const optionName = named(option.nameEn, option.nameZh, refs.choice(item.id, group.id, option.id));
+                    return (
                     <label key={option.id} className={choice}>
                       <input
                         type={group.kind === "one" ? "radio" : "checkbox"}
@@ -206,8 +216,10 @@ export function DishChooser({
                         data-testid={`choice-${option.id}`}
                       />
                       <span className="min-w-0 flex-1 leading-tight">
-                        <span className="block font-medium">{primaryName(option.nameEn, option.nameZh, locale)}</span>
-                        {secondaryName(option.nameEn, option.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(option.nameEn, option.nameZh, locale)}</span> : null}
+                        <span className="block font-medium" lang={optionName.lang}>
+                          {optionName.primary}
+                        </span>
+                        {optionName.secondary ? <span className={`block ${secondaryZh(optionName)} type-hint text-ink-soft`}>{optionName.secondary}</span> : null}
                         {/* Said before it is chosen: a choice can bring an allergen the item does not have. */}
                         {option.allergens.length > 0 ? (
                           <span className="mt-0.5 block text-xs tracking-wide text-ink-soft uppercase" data-testid={`choice-allergens-${option.id}`}>
@@ -223,16 +235,20 @@ export function DishChooser({
                         {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-sm text-accent-ink">{plusPence(option.pricePence)}</span> : null}
                       </span>
                     </label>
-                  ))}
+                    );
+                  })}
                 </div>
               </fieldset>
-            ))}
+              );
+            })}
 
             {dishAddons.length > 0 ? (
               <fieldset data-testid="chooser-addons" disabled={!canAdd}>
                 <legend className="type-sub">{t("addOns")}</legend>
                 <div className="mt-2 grid gap-2">
-                  {dishAddons.map((addon) => (
+                  {dishAddons.map((addon) => {
+                    const addonName = named(addon.nameEn, addon.nameZh, refs.addon(addon.id));
+                    return (
                     <label key={addon.id} className={choice}>
                       <input
                         type="checkbox"
@@ -243,13 +259,16 @@ export function DishChooser({
                         data-testid={`addon-${addon.id}`}
                       />
                       <span className="min-w-0 flex-1 leading-tight">
-                        <span className="block font-medium">{primaryName(addon.nameEn, addon.nameZh, locale)}</span>
-                        {secondaryName(addon.nameEn, addon.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span> : null}
+                        <span className="block font-medium" lang={addonName.lang}>
+                          {addonName.primary}
+                        </span>
+                        {addonName.secondary ? <span className={`block ${secondaryZh(addonName)} type-hint text-ink-soft`}>{addonName.secondary}</span> : null}
                         {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
                       </span>
                       <span className="shrink-0 font-display text-sm text-ink-soft">{amountLabel(addon)}</span>
                     </label>
-                  ))}
+                    );
+                  })}
                 </div>
               </fieldset>
             ) : null}
