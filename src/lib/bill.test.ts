@@ -77,6 +77,20 @@ describe("a customer's bill", () => {
     expect(refunded.payment?.refunded).toBe("[billRefunded]");
   });
 
+  it("has the promo code after the shop's charges, and says a free order was free (DAN-67)", () => {
+    const coded = order({ promo: { code: "LUNCH10", kind: "percent", value: 1000, amountPence: -121 }, totalPence: 1089 });
+    expect(billModel(shop, coded, "en", t).rows.slice(1)).toEqual([
+      { label: "Service", notes: [], amount: "£1.10" },
+      { label: "[promoLine] 10%", notes: [], amount: "-£1.21" },
+    ]);
+    const words = (key: string) => (key === "promoLine" ? "Code {code}" : `[${key}]`);
+    expect(billModel(shop, order({ promo: { code: "FIVEOFF", kind: "fixed", value: 500, amountPence: -500 } }), "en", words).rows.at(-1)).toEqual({ label: "Code FIVEOFF", notes: [], amount: "-£5.00" });
+    // Taken to £0: nothing was paid, and the bill says it was a free order, not paid at the shop.
+    const free = order({ promo: { code: "FREE", kind: "fixed", value: 5000, amountPence: -1210 }, totalPence: 0, payment: { method: "at_shop", status: "paid", free: true } });
+    expect(billModel(shop, free, "en", t).payment).toEqual({ title: "[billPayment]", method: "[freeOrder]", amountLabel: "[billAmountPaid]", amount: "£0.00", refunded: null });
+    expect(toPayAtCounter(free)).toBe(false);
+  });
+
   it("is still to pay at the counter until the shop marks it paid, while it is open (DAN-118)", () => {
     const due = { payment: { method: "at_shop", status: "due" }, status: "new", fulfilment: "collection" } as const;
     expect(toPayAtCounter(due)).toBe(true);

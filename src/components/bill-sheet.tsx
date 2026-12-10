@@ -5,10 +5,11 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { ApiError, loadOrder } from "@/lib/api";
 import { count, lines, total } from "@/lib/basket";
 import { followOrder } from "@/lib/follow";
-import { formatPence, primaryName } from "@/lib/format";
+import { formatPence, primaryName, signedPence } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { handOver } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
+import { promoRate } from "@/lib/promo";
 import { liftSlip } from "@/lib/slip";
 import type { Menu, PublicOrder, Shop } from "@/lib/types";
 import { cameFrom, clearStep, goToStep, isStepName, replaceStep, useStepName } from "@/lib/use-checkout-step";
@@ -122,7 +123,9 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     // Paid in person, it is with the shop already: stamped SENT. So is a bank transfer: its bank details are on the
     // order's own page, and the shop marks it paid when the money arrives. A card order waits for its payment, on the bill;
     // a demo shop's was paid before it was sent (DAN-110), and is stamped PAID at once.
-    if (next.order.payment.status === "paid") setStamp("paid");
+    // A free order (DAN-67) had nothing to pay: it is sent, not paid.
+    if (next.order.payment.free) setStamp("sent");
+    else if (next.order.payment.status === "paid") setStamp("paid");
     else if (next.order.status !== "awaiting_payment" || next.order.payment.method === "bank_transfer") setStamp("sent");
   }, []);
 
@@ -528,6 +531,21 @@ function PayingView({
                 {line.options?.length ? <span className="block type-hint text-ink-soft">{line.options.map((option) => primaryName(option.nameEn, option.nameZh, locale)).join(" · ")}</span> : null}
               </span>
               <span className="shrink-0 font-display tabular-nums">{formatPence(line.totalPence ?? line.unitPricePence * line.qty)}</span>
+            </li>
+          ))}
+          {/* The rest of the bill, as on the order's own page, so the lines add up to the total: the shop's charges and
+              discounts, the promo code (DAN-67) and the delivery fee. */}
+          {[
+            ...(order.addons ?? []).map((addon) => ({ key: `addon-${addon.id}`, label: primaryName(addon.nameEn, addon.nameZh, locale), rate: "", amount: signedPence(addon.amountPence) })),
+            ...(order.promo ? [{ key: "promo", label: t("promoLine").replace("{code}", order.promo.code), rate: promoRate(order.promo), amount: signedPence(order.promo.amountPence) }] : []),
+            ...(order.deliveryFeePence ? [{ key: "fee", label: t("deliveryFee"), rate: "", amount: formatPence(order.deliveryFeePence) }] : []),
+          ].map((row) => (
+            <li key={row.key} className="flex items-start justify-between gap-3 py-2.5" data-testid={`bill-paying-${row.key}`}>
+              <span className="min-w-0">
+                {row.label}
+                {row.rate ? <span className="ml-2 type-hint text-ink-soft">{row.rate}</span> : null}
+              </span>
+              <span className="shrink-0 font-display tabular-nums">{row.amount}</span>
             </li>
           ))}
         </ul>

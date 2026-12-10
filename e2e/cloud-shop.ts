@@ -42,7 +42,8 @@ You are the seller and the merchant of record for every order. Card payments go 
 
 export type CloudShop = { address: string; name: string; token: string; account: string };
 
-function cloudCommand(args: string[]): string {
+/** The cloud's own command, as Dan runs it, on the test database (a shop's plan, say: DAN-67). */
+export function cloudCommand(args: string[]): string {
   return execFileSync(cloudBin, args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],

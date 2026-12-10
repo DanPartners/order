@@ -3,7 +3,7 @@ import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./cons
 import { placeOf } from "./site";
 import { brandTheme } from "./brand";
 import { normalizeTheme } from "./theme";
-import type { Addon, DeliveryQuote, Menu, OrderLineInput, PlaceOrderInput, PublicOrder, Quote, Shop } from "./types";
+import type { Addon, DeliveryQuote, Menu, OrderLineInput, PlaceOrderInput, PublicOrder, Quote, QuoteInput, Shop } from "./types";
 
 /**
  * The shop's customer API, on the Dan cloud's one address (DAN-45):
@@ -52,7 +52,7 @@ export function graphqlUrl(base: string, shop: string): string {
 
 type Options = { fetchImpl?: typeof fetch; base?: string | null; shop?: string | null };
 
-type Body<T> = { data?: T | null; errors?: { message?: string; extensions?: { code?: unknown } }[] };
+type Body<T> = { data?: T | null; errors?: { message?: string; extensions?: { code?: unknown } & Record<string, unknown> }[] };
 
 export async function call<T>(
   query: string,
@@ -83,8 +83,9 @@ export async function call<T>(
   }
   const error = body?.errors?.[0];
   if (error) {
-    const code = typeof error.extensions?.code === "string" ? error.extensions.code : "error";
-    throw new ApiError(code, error.message ?? "The shop could not do that.");
+    const { code: given, ...details } = error.extensions ?? {};
+    const code = typeof given === "string" ? given : "error";
+    throw new ApiError(code, error.message ?? "The shop could not do that.", details);
   }
   if (!response.ok || !body?.data) throw new ApiError("error", "The shop could not do that.");
   return body.data;
@@ -122,13 +123,16 @@ export const noWaits = () => {
   waits = false;
 };
 
+/** The promo code on an order, and whether it was a free order (DAN-67). */
+const PROMO = "promo { code kind value amountPence } payment { free }";
+
 /**
  * The order fields to ask for, for queries and the live channel alike; with
- * the newer ones unless said otherwise: the estimated wait (DAN-58) and
- * whether the shop turned the order down (DAN-131). A cloud that refuses
- * either is asked again without both.
+ * the newer ones unless said otherwise: the estimated wait (DAN-58), whether
+ * the shop turned the order down (DAN-131), and its promo code and whether
+ * it was free (DAN-67). A cloud that refuses any is asked again without them.
  */
-export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence" : ""}${withWait ? " wait { readyBy ahead } rejected" : ""}`;
+export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence" : ""}${withWait ? ` wait { readyBy ahead } rejected ${PROMO}` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
@@ -150,10 +154,10 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * special here.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
-  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false) =>
+  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
-      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", withOpen ? "ordering { acceptingOrders open" : "ordering { acceptingOrders")}${withBrand ? " brand { colour logo }" : ""}${withDemo ? " demo" : ""} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withDemo ? " demo" : ""} }
       catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } } }
@@ -165,6 +169,15 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
+  try {
+    data = await ask(true, true, true, true, true, true, true);
+    current = true;
+    constrained = true;
+    return shaped(data);
+  } catch (error) {
+    // A cloud from before promo codes (DAN-67): checkout has no code field.
+    if (!unknownField(error)) throw error;
+  }
   try {
     data = await ask(true, true, true, true, true, true);
     current = true;
@@ -245,11 +258,14 @@ function shaped(data: Loaded): { shop: Shop; menu: Menu; groups: ConstraintGroup
 /**
  * What a basket comes to, worked out by the shop: each line, the add-ons on
  * the bill, and the total before any delivery fee. `addons`: the bill
- * add-ons ticked; left out, the ones ticked to begin with.
+ * add-ons ticked; left out, the ones ticked to begin with. With a promo code
+ * (DAN-67), what it takes off, checked for the way of ordering and the phone
+ * number once they are known; only a cloud that offers codes is sent one.
  */
-export async function quote(input: { lines: OrderLineInput[]; addons?: string[] }, options?: Options): Promise<Quote> {
+export async function quote(input: QuoteInput, options?: Options): Promise<Quote> {
+  const coded = Boolean(input.promoCode);
   const data = await call<{ quote: Quote }>(
-    `query Quote($input: QuoteInput!) { quote(input: $input) { totalPence addons { ${APPLIED} } lines { number nameEn nameZh qty unitPricePence totalPence options { choiceId nameEn nameZh pricePence } addons { ${APPLIED} } } } }`,
+    `query Quote($input: QuoteInput!) { quote(input: $input) { totalPence addons { ${APPLIED} } lines { number nameEn nameZh qty unitPricePence totalPence options { choiceId nameEn nameZh pricePence } addons { ${APPLIED} } }${coded ? " promo { code kind value amountPence } beforePromoPence promoNeedsPhone" : ""} } }`,
     { input },
     options,
   );
@@ -258,8 +274,8 @@ export async function quote(input: { lines: OrderLineInput[]; addons?: string[] 
 
 export async function placeOrder(input: PlaceOrderInput, options?: Options) {
   const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
-    // Without the wait: the order's own page asks for it.
-    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)} } } }`,
+    // Without the wait: the order's own page asks for it. With a code, what it took off and whether the order was free.
+    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)}${input.promoCode ? ` ${PROMO}` : ""} } } }`,
     { input },
     options,
   );

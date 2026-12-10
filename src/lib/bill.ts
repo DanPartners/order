@@ -1,5 +1,6 @@
 import { formatDateTime, formatPence, primaryName, signedPence } from "./format";
 import type { CopyKey } from "./i18n";
+import { promoRate } from "./promo";
 import type { PublicOrder, Shop } from "./types";
 
 /**
@@ -65,6 +66,8 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     amount: formatPence(line.totalPence ?? line.unitPricePence * line.qty),
   }));
   for (const addon of order.addons ?? []) rows.push({ label: name(addon.nameEn, addon.nameZh), notes: [], amount: signedPence(addon.amountPence) });
+  // The promo code, after the shop's charges and discounts, off the food only (DAN-67).
+  if (order.promo) rows.push({ label: `${t("promoLine").replace("{code}", order.promo.code)} ${promoRate(order.promo)}`.trim(), notes: [], amount: signedPence(order.promo.amountPence) });
   if (order.deliveryFeePence) rows.push({ label: t("deliveryFee"), notes: [], amount: formatPence(order.deliveryFeePence) });
   const how =
     order.fulfilment === "delivery"
@@ -84,8 +87,10 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     totalLabel: t("total"),
     total: formatPence(order.totalPence),
     notProof: t("billNotProof"),
-    payment:
-      paidOnline(order) || paidAtShop(order)
+    payment: order.payment.free
+      ? // A code took it to £0 (DAN-67): nothing was paid, and the bill says it was free.
+        { title: t("billPayment"), method: t("freeOrder"), amountLabel: t("billAmountPaid"), amount: formatPence(0), refunded: null }
+      : paidOnline(order) || paidAtShop(order)
         ? {
             title: t("billPayment"),
             method: t(paidOnline(order) ? "billPaidCard" : "billPaidAtShop"),

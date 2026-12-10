@@ -70,6 +70,8 @@ export type Ordering = {
   deliveryQuoted?: boolean;
   /** Free delivery for food at or over this, when quoted. */
   deliveryFreeOverPence?: number | null;
+  /** The shop has a promo code customers could use today (DAN-67): checkout shows the code field. Left out by a cloud from before. */
+  promoCodes?: boolean;
   /**
    * The payments of each way of ordering (DAN-63): a table may pay
    * afterwards while collection pays first. A cloud from before sends none:
@@ -139,7 +141,32 @@ export type PricedLine = {
 };
 
 /** What a basket comes to, worked out by the shop: before any delivery fee. */
-export type Quote = { lines: PricedLine[]; addons: AppliedAddon[]; totalPence: number };
+/** A promo code as an order has it (DAN-67): what it was then, and what it took off (a minus, in pence). `value`: pence, or hundredths of a percent. */
+export type AppliedPromo = { code: string; kind: "fixed" | "percent"; value: number; amountPence: number };
+
+/**
+ * What the shop worked a basket out to. With a promo code (DAN-67): the code
+ * and what it takes off, the bill before it (the minimums and free delivery
+ * are checked on that), and whether it counts uses by phone number, so the
+ * customer's details cannot be skipped.
+ */
+export type Quote = {
+  lines: PricedLine[];
+  addons: AppliedAddon[];
+  totalPence: number;
+  promo?: AppliedPromo | null;
+  beforePromoPence?: number;
+  promoNeedsPhone?: boolean;
+};
+
+/** How the customer receives an order, as the shop names it. */
+export type Fulfilment = "collection" | "eat_in" | "delivery";
+
+/**
+ * A basket to price. With a promo code (DAN-67): how it is had and the phone
+ * number once known, so the code is checked for them.
+ */
+export type QuoteInput = { lines: OrderLineInput[]; addons?: string[]; promoCode?: string; fulfilment?: Fulfilment; phone?: string };
 
 /** A dish as an order asks for it: how many, and how it is taken. */
 export type OrderLineInput = { number: number; qty: number; options?: string[]; addons?: string[] };
@@ -187,7 +214,10 @@ export type PublicOrder = {
   /** The add-ons on the bill, with what each came to. Already in the total. */
   addons?: AppliedAddon[];
   totalPence: number;
-  payment: { method: PayWith; status: "due" | "paid" };
+  /** The promo code used (DAN-67), with what it took off. Already in the total. Missing from an older cloud. */
+  promo?: AppliedPromo | null;
+  /** `free`: a promo code took the bill to £0 (DAN-67), so there was nothing to pay. */
+  payment: { method: PayWith; status: "due" | "paid"; free?: boolean };
   /** What was taken, for an order paid online by card (DAN-66). Missing from an older cloud. */
   paidPence?: number | null;
   clientSecret: string | null;
@@ -247,6 +277,8 @@ export type PlaceOrderInput = {
   postcode?: string;
   /** For a delivery priced per address: the quote's token. */
   deliveryQuote?: string;
+  /** A promo code (DAN-67), checked again as the order is sent. A bill it takes to £0 is a free order, whichever way to pay was chosen. */
+  promoCode?: string;
 };
 
 /** A phone at a table (DAN-136): Guest 1 for the first to join, and so on, with the first name it gave, or none. */
