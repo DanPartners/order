@@ -1,4 +1,4 @@
-import { formatDateTime, formatPence, primaryName, signedPence } from "./format";
+import { formatDateTime, formatPence, orderLabel, primaryName, signedPence } from "./format";
 import type { CopyKey } from "./i18n";
 import { promoRate } from "./promo";
 import type { PublicOrder, Shop } from "./types";
@@ -19,7 +19,7 @@ export type BillModel = {
   /** The shop's address, town and phone: the lines it has. */
   shopLines: string[];
   title: string;
-  /** "Order #12", or just "Order" before the shop has numbered it. */
+  /** "Order #0012", or just "Order" before the shop has numbered it. */
   order: string;
   when: string;
   /** How it is received: "Collection", "Delivering to ...", "Eat in · Table 7". */
@@ -79,7 +79,7 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     shopName: name(shop.name, shop.nameZh),
     shopLines: [shop.address, shop.city, shop.phone].filter((line) => line.trim() !== ""),
     title: t("billTitle"),
-    order: order.number != null ? `${t("billOrder")} #${order.number}` : t("billOrder"),
+    order: order.number != null ? `${t("billOrder")} ${orderLabel(order.number)}` : t("billOrder"),
     when: formatDateTime(order.createdAt, locale),
     how,
     cancelled: order.status === "cancelled" ? t("billCancelled") : null,
@@ -102,12 +102,12 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
   };
 }
 
-/** The saved image's name: "golden-dragon-bill-12.png". Plain letters only, so every phone takes it. */
+/** The saved image's name: "golden-dragon-bill-0012.png", numbered as the bill is. Plain letters only, so every phone takes it. */
 export function billFileName(shopName: string, number: number | null): string {
   const slug = shopName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
-  return `${slug || "shop"}-bill${number != null ? `-${number}` : ""}.png`;
+  return `${slug || "shop"}-bill${number != null ? `-${String(number).padStart(4, "0")}` : ""}.png`;
 }

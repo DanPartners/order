@@ -4,6 +4,15 @@ export function formatPence(pence: number): string {
   return gbp.format(pence / 100);
 }
 
+/**
+ * An order's number as the customer sees it, always at least four digits:
+ * #0001, #0023, #9999, then #10000 (DAN-149). The cloud keeps the plain
+ * number; only the page pads it.
+ */
+export function orderLabel(number: number): string {
+  return `#${String(number).padStart(4, "0")}`;
+}
+
 /** The name in the reader's language, or the only name there is. */
 export function primaryName(nameEn: string, nameZh: string, locale: string) {
   return (locale === "zh-Hant" ? nameZh : nameEn) || nameEn || nameZh;

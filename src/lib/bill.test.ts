@@ -41,7 +41,7 @@ describe("a customer's bill", () => {
     const bill = billModel(shop, order(), "en", t);
     expect(bill.shopName).toBe("Golden Dragon");
     expect(bill.shopLines).toEqual(["1 High St", "Leeds", "0113 496 0000"]);
-    expect(bill.order).toBe("[billOrder] #12");
+    expect(bill.order).toBe("[billOrder] #0012");
     // London time.
     expect(bill.when).toBe("30 Nov 2026, 18:42");
     expect(bill.how).toBe("[wayCollection]");
@@ -116,9 +116,10 @@ describe("a customer's bill", () => {
   });
 
   it("names the saved image in plain letters", () => {
-    expect(billFileName("Golden Dragon", 12)).toBe("golden-dragon-bill-12.png");
+    expect(billFileName("Golden Dragon", 12)).toBe("golden-dragon-bill-0012.png");
     expect(billFileName("金龍", null)).toBe("shop-bill.png");
-    expect(billFileName("  Café & Bar!  ", 3)).toBe("caf-bar-bill-3.png");
+    expect(billFileName("  Café & Bar!  ", 3)).toBe("caf-bar-bill-0003.png");
+    expect(billFileName("Golden Dragon", 12345)).toBe("golden-dragon-bill-12345.png");
   });
 });
 

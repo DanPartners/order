@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { orderLabel } from "../src/lib/format";
 import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, type CloudShop } from "./cloud-shop";
 
 /**
@@ -171,13 +172,13 @@ test("a pay-at-the-counter order waits to be paid, then is followed live until i
   // Back on the menu, in another tab, the order is there to find again (DAN-89).
   const menu = await page.context().newPage();
   await menu.goto(site());
-  await expect(menu.getByTestId("your-order")).toContainText(`#${number}`);
+  await expect(menu.getByTestId("your-order")).toContainText(orderLabel(number));
   await step("preparing", "being prepared");
   await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "preparing");
   await step("ready", "Ready to collect");
   // Ready: said big at the top, with the number to show, and in the tab's title.
-  await expect(page.getByTestId("order-ready")).toContainText(`#${number}`);
-  await expect(page).toHaveTitle(`Ready · #${number}`);
+  await expect(page.getByTestId("order-ready")).toContainText(orderLabel(number));
+  await expect(page).toHaveTitle(`Ready · ${orderLabel(number)}`);
   await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "ready");
   await step("completed", "Collected");
   await expect(page.getByTestId("order-ready")).toHaveCount(0);

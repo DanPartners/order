@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { isToken } from "@/lib/api";
 import { toPayAtCounter } from "@/lib/bill";
 import { followOrder } from "@/lib/follow";
+import { orderLabel } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { forgetLatest, handedOrder, isOver, latestOrder } from "@/lib/placed";
 import { useSitePath } from "@/lib/use-site-path";
@@ -83,7 +84,7 @@ export function YourOrder({ hold = false }: { hold?: boolean }) {
               <span className="min-w-0">
                 <span className={`block type-label transition-colors duration-150 ${ready ? "text-on-accent/85" : "text-ink-soft"}`}>{t("yourOrder")}</span>
                 <span className="block truncate font-display text-lg tabular-nums">
-                  <Roll variant="fade">{`${order.number != null ? `#${order.number} · ` : ""}${t(say)}`}</Roll>
+                  <Roll variant="fade">{`${order.number != null ? `${orderLabel(order.number)} · ` : ""}${t(say)}`}</Roll>
                 </span>
               </span>
             </span>

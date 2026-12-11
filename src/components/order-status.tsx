@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { isToken, loadOrder } from "@/lib/api";
 import { paidAtShop, toPayAtCounter } from "@/lib/bill";
 import { followOrder } from "@/lib/follow";
-import { formatPence, formatTime } from "@/lib/format";
+import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
 import { useSitePath } from "@/lib/use-site-path";
@@ -136,7 +136,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
   }, [token]);
 
   // While the order is ready the tab says so, with its number; the page's own title comes back after.
-  const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : "readyTitle")}${order.number != null ? ` · #${order.number}` : ""}` : null;
+  const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
   useEffect(() => {
     if (!readyTitle) return;
     const was = document.title;
@@ -255,7 +255,7 @@ function OrderStatus({ shop }: { shop: Shop }) {
                   // Its room is kept while it is awaited, so nothing under it moves when it comes.
                   number: (
                     <span className="text-6xl leading-none" data-testid={order.number != null ? "order-number" : undefined}>
-                      {order.number != null ? `#${order.number}` : "#"}
+                      {order.number != null ? orderLabel(order.number) : "#"}
                     </span>
                   ),
                 }}
@@ -419,10 +419,10 @@ function Ready({ number, atTable }: { number: number | null; atTable: boolean })
       <div className="relative flex items-center justify-between gap-4">
         <div className="min-w-0">
           <p className="font-display text-[1.875rem] leading-none font-extrabold tracking-tight">{t(atTable ? "readyTableTitle" : "readyTitle")}</p>
-          <p className="mt-1.5 text-[0.9375rem] leading-snug opacity-95">{atTable ? t("readyTable") : t("readyCollect").replace("{number}", number != null ? `#${number}` : "")}</p>
+          <p className="mt-1.5 text-[0.9375rem] leading-snug opacity-95">{atTable ? t("readyTable") : t("readyCollect").replace("{number}", number != null ? orderLabel(number) : "")}</p>
         </div>
         {!atTable && number != null ? (
-          <span className="grid shrink-0 place-items-center rounded-[1.25rem] bg-on-accent px-3.5 py-2.5 font-display text-[1.625rem] leading-none font-extrabold text-accent tabular-nums">#{number}</span>
+          <span className="grid shrink-0 place-items-center rounded-[1.25rem] bg-on-accent px-3.5 py-2.5 font-display text-[1.625rem] leading-none font-extrabold text-accent tabular-nums">{orderLabel(number)}</span>
         ) : null}
       </div>
     </section>
