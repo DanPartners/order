@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ApiError } from "@/lib/api-error";
+import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, type CartSent } from "@/lib/table-cart";
 import type { TableGuest } from "@/lib/types";
@@ -97,7 +98,7 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
 export function TableSent({ sent, you, className = "" }: { sent: CartSent; you: TableGuest | null; className?: string }) {
   const { t } = useI18n();
   const who = sameGuest(sent.by, you) ? t("you") : guestLabel(sent.by, t("guestN"));
-  const said = (sent.number === null ? t("cartSentBy") : t("cartSentByNumber")).replace("{name}", who).replace("{n}", String(sent.number ?? ""));
+  const said = (sent.number === null ? t("cartSentBy") : t("cartSentByNumber")).replace("{name}", who).replace("{n}", sent.number === null ? "" : orderLabel(sent.number));
   return (
     <Notice tone="ok" className={className} data-testid="cart-sent">
       {said}

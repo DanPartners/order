@@ -144,7 +144,7 @@ const en = {
   backToBillFailed: "Could not go back just now. Try again.",
   payLapsed: "The time to pay ran out, so nothing was charged. The order is back on the table's bill.",
   cartSentBy: "{name} sent the table's order.",
-  cartSentByNumber: "{name} sent the table's order, number {n}.",
+  cartSentByNumber: "{name} sent the table's order as {n}.",
   cartChangedRetry: "Someone at your table changed the order. Check it and try again.",
   errCartChanged: "Someone at your table changed the order. Check it and send it again.",
   errCartSending: "Someone at your table is sending the order now.",
