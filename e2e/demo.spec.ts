@@ -32,8 +32,9 @@ test.describe("the demo shops", () => {
 
   /**
    * A demo shop's menu, with nothing kept from before. The page calls the cloud
-   * as a caller of its own: the cloud takes 5 orders from one address in 10
-   * minutes, and a local cloud reads the address from X-Forwarded-For.
+   * as a caller of its own: the cloud takes 30 orders from one address at a
+   * demo shop in 10 minutes (5 at any other shop), and a local cloud reads the
+   * address from X-Forwarded-For.
    */
   async function fresh(page: Page, shop: "demo" | "pearl-party" | "golden-dragon", name: string) {
     const caller = `10.110.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
