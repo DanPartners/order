@@ -870,21 +870,21 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
             </>
           ) : null}
 
-          {/* One page, one box and one tick for each group asked. */}
+          {/* The names sit on the bill. One box holds the tick. */}
           {checking ? (
-            <div className="mt-5 rounded-card border border-rule bg-card p-5" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
+            <div className="mt-5" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
               {names.length ? (
-                <ul className="flex flex-wrap gap-2">
+                <ul className="mb-3 flex flex-wrap gap-2">
                   {names.map((entry) => (
-                    <li key={entry} className="rounded-full bg-accent-tint px-3 py-1.5 font-medium text-accent-ink">
+                    <li key={entry} className="rounded-full bg-accent-tint px-3 py-1 font-medium text-accent-ink">
                       {entry}
                     </li>
                   ))}
                 </ul>
               ) : isAllergens ? (
-                <p className="text-ink-soft">{t("allergenCheckNone")}</p>
+                <p className="mb-3 text-ink-soft">{t("allergenCheckNone")}</p>
               ) : null}
-              <label className={`flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border border-rule p-3.5 transition-colors has-checked:border-accent has-checked:bg-accent-tint ${names.length || isAllergens ? "mt-4" : ""}`}>
+              <label className="flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border border-rule bg-card px-3.5 py-3 transition-colors has-checked:border-accent has-checked:bg-accent-tint">
                 <input
                   type="checkbox"
                   className="mt-0.5 size-5 shrink-0"
