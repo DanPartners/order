@@ -154,10 +154,10 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * special here.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
-  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false) =>
+  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
-      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withDemo ? " demo" : ""} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""} }
       catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } } }
@@ -169,6 +169,15 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
+  try {
+    data = await ask(true, true, true, true, true, true, true, true);
+    current = true;
+    constrained = true;
+    return shaped(data);
+  } catch (error) {
+    // A cloud from before table bookings (DAN-157): Book a table is not offered.
+    if (!unknownField(error)) throw error;
+  }
   try {
     data = await ask(true, true, true, true, true, true, true);
     current = true;

@@ -1,0 +1,166 @@
+import { call } from "./api";
+import { errorKey, type CopyKey } from "./i18n";
+import type { Locale } from "./storage";
+
+/*
+ * Book a table (DAN-157): the cloud's guest API and what the pages need to
+ * show it. Dan picks the table; the guest never sees which.
+ */
+
+/** Whether the shop offers Book a table, and its choices. Missing from an older cloud: not offered. */
+export type BookingOffer = { offered: boolean; largestParty: number; daysAhead: number };
+
+/** A day the guest can book; `full` when no table is free for the party all day. */
+export type BookingDay = { day: string; full: boolean };
+
+export type BookingState = "booked" | "seated" | "cancelled" | "no_show";
+
+/** A booking as its guest sees it: no phone, email or table. */
+export type PublicBooking = {
+  number: number;
+  name: string;
+  party: number;
+  /** RFC 3339, UTC. */
+  start: string;
+  minutes: number;
+  state: BookingState;
+  cancelledBy: "guest" | "staff" | null;
+  /** Booked, and its start has not come. */
+  canCancel: boolean;
+};
+
+export type BookTableInput = {
+  party: number;
+  start: string;
+  name: string;
+  phone: string;
+  email: string;
+  note: string | null;
+  locale: Locale;
+};
+
+const BOOKING = "number name party start minutes state cancelledBy canCancel";
+
+/** The days from today to Book up to, without closed dates and days with no times. */
+export async function getBookingDays(party: number): Promise<BookingDay[]> {
+  return (await call<{ bookingDays: BookingDay[] }>("query BookingDays($party: Int!) { bookingDays(party: $party) { day full } }", { party })).bookingDays;
+}
+
+/** The times on a London day (YYYY-MM-DD) with a table free for the party, as RFC 3339. */
+export async function getBookingTimes(day: string, party: number): Promise<string[]> {
+  return (await call<{ bookingTimes: string[] }>("query BookingTimes($day: String!, $party: Int!) { bookingTimes(day: $day, party: $party) }", { day, party })).bookingTimes;
+}
+
+/** Books, confirmed at once. Answers the booking and the token for its page. `slot_taken`: the time went meanwhile. */
+export async function bookTable(input: BookTableInput): Promise<{ token: string; booking: PublicBooking }> {
+  return (await call<{ bookTable: { token: string; booking: PublicBooking } }>(
+    `mutation BookTable($input: BookTableInput!) { bookTable(input: $input) { token booking { ${BOOKING} } } }`,
+    { input },
+  )).bookTable;
+}
+
+/** The booking a guest's link opens. `booking_gone` when the link no longer works. */
+export async function getBooking(token: string): Promise<PublicBooking> {
+  return (await call<{ booking: PublicBooking }>(`query Booking($token: String!) { booking(token: $token) { ${BOOKING} } }`, { token })).booking;
+}
+
+/** Cancels with the guest's link, until the start (`too_late`). */
+export async function cancelMyBooking(token: string): Promise<PublicBooking> {
+  return (await call<{ cancelMyBooking: PublicBooking }>(`mutation CancelMyBooking($token: String!) { cancelMyBooking(token: $token) { ${BOOKING} } }`, { token })).cancelMyBooking;
+}
+
+/** A booking link's code: 64 hex characters. Anything else is not looked up. */
+export function isBookingToken(value: string): boolean {
+  return /^[0-9a-f]{64}$/.test(value);
+}
+
+/** The party sizes a guest can pick online: 1 to the shop's largest. */
+export function partyChoices(largest: number): number[] {
+  return Array.from({ length: Math.max(0, Math.floor(largest)) }, (_, index) => index + 1);
+}
+
+/** The London day an instant falls on, YYYY-MM-DD. */
+export function londonDay(at: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS_ZH = ["日", "一", "二", "三", "四", "五", "六"];
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A day as the guest picks it: "Today", "Tomorrow", or "Sat 19 Dec" (今天, 明天, 12月19日（六）). */
+export function dayLabel(day: string, locale: Locale, today: string): string {
+  const date = new Date(`${day}T12:00:00Z`);
+  const days = Math.round((date.getTime() - new Date(`${today}T12:00:00Z`).getTime()) / 86_400_000);
+  const zh = locale === "zh-Hant";
+  if (days === 0) return zh ? "今天" : "Today";
+  if (days === 1) return zh ? "明天" : "Tomorrow";
+  const weekday = date.getUTCDay();
+  return zh
+    ? `${date.getUTCMonth() + 1}月${date.getUTCDate()}日（${WEEKDAYS_ZH[weekday]}）`
+    : `${WEEKDAYS_EN[weekday]} ${date.getUTCDate()} ${MONTHS_EN[date.getUTCMonth()]}`;
+}
+
+/** A time from the cloud (RFC 3339) on London's clock: "19:00". */
+export function londonTime(at: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at));
+}
+
+/** A booking's day and time in London, as the guest reads it: "Sat 19 Dec, 19:30" or "12月19日（六） 19:30". */
+export function bookingWhen(start: string, locale: Locale, today: string): string {
+  const time = londonTime(start);
+  const day = dayLabel(londonDay(new Date(start)), locale, today);
+  return locale === "zh-Hant" ? `${day} ${time}` : `${day}, ${time}`;
+}
+
+/** A booking's number as staff and emails say it: "Booking 0042". The page pads it, as orders. */
+export function bookingLabel(number: number): string {
+  return String(number).padStart(4, "0");
+}
+
+const REFUSALS: Record<string, CopyKey> = {
+  slot_taken: "errSlotTaken",
+  already_booked: "errAlreadyBooked",
+  bookings_full: "errBookingsFull",
+  bookings_off: "errBookingsOff",
+  rate_limited: "errBookingLimited",
+  booking_gone: "errBookingGone",
+  too_late: "errTooLate",
+  bad_booking: "errBadBooking",
+};
+
+/** The words for a refusal from the booking API; anything else as the rest of the site says it. */
+export function bookingErrorKey(code: string): CopyKey {
+  return REFUSALS[code] ?? errorKey(code);
+}
+
+/** A field the guest still has to put right before Book. */
+export type BookingProblem = "time" | "name" | "phone" | "email" | "note";
+
+/**
+ * What the form still needs, checked as the cloud checks it: a time picked,
+ * a name of 1 to 60 characters, a phone of 7 to 15 digits, an email the
+ * cloud can send to, and a note of up to 200 characters.
+ */
+export function bookingProblems(details: { start: string | null; name: string; phone: string; email: string; note: string }): BookingProblem[] {
+  const problems: BookingProblem[] = [];
+  if (!details.start) problems.push("time");
+  const name = details.name.trim();
+  if (!name || [...name].length > 60) problems.push("name");
+  const digits = details.phone.replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 15) problems.push("phone");
+  if (!emailLooksRight(details.email)) problems.push("email");
+  if ([...details.note.trim()].length > 200) problems.push("note");
+  return problems;
+}
+
+/** The cloud's check for an email it sends to (`auth::valid_email` and the bill email's refused characters). */
+function emailLooksRight(value: string): boolean {
+  const email = value.trim();
+  const at = email.indexOf("@");
+  if (at < 1 || email.length > 200) return false;
+  const domain = email.slice(at + 1);
+  return domain.includes(".") && !domain.startsWith(".") && !/[\s,;<>"]/.test(email);
+}

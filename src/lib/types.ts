@@ -47,6 +47,8 @@ export type Shop = {
    * hours. Missing from an older cloud: no.
    */
   demo?: boolean;
+  /** Book a table (DAN-157): offered or not, and its choices. Missing from an older cloud: not offered. */
+  bookings?: { offered: boolean; largestParty: number; daysAhead: number };
 };
 
 /** What the owner switched on, and could work. */

@@ -1,6 +1,7 @@
 "use client";
 
 import { Info } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
@@ -13,6 +14,7 @@ import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
 import { useSeat } from "@/lib/table";
 import { useOrderBasket } from "@/lib/use-order-basket";
+import { useSitePath } from "@/lib/use-site-path";
 import type { Addon, Category, Menu, MenuItem, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
 import { DishChooser } from "./dish-chooser";
@@ -112,8 +114,11 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
  */
 function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] }) {
   const { t, locale } = useI18n();
+  const path = useSitePath();
   const lede = ways.includes("eat_in") ? t("heroTable") : ways.includes("delivery") ? t("heroDelivery") : t("heroCollect");
   const where = [shop.address, shop.city].filter(Boolean).join(", ");
+  // Book a table (DAN-157), where the cloud says the shop takes bookings online.
+  const booking = shop.bookings?.offered === true;
   return (
     <section className="relative isolate overflow-hidden rounded-sheet bg-accent text-on-accent" aria-labelledby="shop-title" data-testid="shop-hero">
       <HeroShapes />
@@ -137,13 +142,18 @@ function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] 
             {lede}
           </p>
         ) : null}
-        {where || shop.phone ? (
+        {where || shop.phone || booking ? (
           <p className="arrive mt-4 flex flex-wrap items-center gap-2 text-sm" style={{ animationDelay: "180ms" }}>
             {where ? <span className="rounded-full bg-black/15 px-3 py-1">{where}</span> : null}
             {shop.phone ? (
               <a className="press rounded-full bg-white/15 px-3 py-1 font-medium underline-offset-4 hover:underline" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
                 {shop.phone}
               </a>
+            ) : null}
+            {booking ? (
+              <Link href={path("/book")} prefetch={false} className="press rounded-full bg-white px-3 py-1 font-medium text-ink hover:bg-white/90" data-testid="book-table">
+                {t("bookTable")}
+              </Link>
             ) : null}
           </p>
         ) : null}
