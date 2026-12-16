@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
@@ -12,7 +12,9 @@ import { useSitePath } from "@/lib/use-site-path";
 import { sitePath } from "@/lib/site";
 import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
+import { setLargeText, useLargeText } from "@/lib/large-text";
 import { offerFor } from "@/lib/ordering";
+import { largeTextApplies, orderingAtTable } from "@/lib/table-menu";
 import { photoUrl } from "@/lib/api";
 import { brandLogo } from "@/lib/brand";
 import { clearTableCalls, setTableCalls } from "@/lib/calls";
@@ -56,8 +58,12 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
           ? t(offer.ways.includes("collection") ? "collectionOrDelivery" : "deliveryOnly")
           : t("collectionOnly");
   const open = Boolean(offer?.open);
+  // The table layout (search, a large table name, call staff by the bill) is only while ordering at a table.
+  const atTable = orderingAtTable(offer?.ways ?? []);
+  const largeText = useLargeText();
   // A demo shop (DAN-110): the cloud's answer says so.
   const demo = state.status === "ready" && state.shop.demo === true;
+  const bar = useRef<HTMLElement>(null);
 
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
   useEffect(() => {
@@ -93,6 +99,49 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
     document.documentElement.lang = locale === "zh-Hant" ? "zh-Hant" : "en";
   }, [state, locale, ordering]);
 
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-large-text", largeTextApplies(atTable, largeText));
+  }, [atTable, largeText]);
+
+  // The category tabs stick just under this bar. At a table the bar is taller, so its height is measured.
+  useLayoutEffect(() => {
+    const element = bar.current;
+    if (!element) return;
+    const apply = () => document.documentElement.style.setProperty("--site-bar", `${element.offsetHeight}px`);
+    apply();
+    const watch = new ResizeObserver(apply);
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      document.documentElement.style.removeProperty("--site-bar");
+    };
+  }, []);
+
+  const language =
+    offered.length > 0 ? (
+      <LanguagePicker locale={locale} reading={reading} offered={offered} />
+    ) : (
+      <Segmented label="Language" className="shrink-0">
+        <Segment pressed={locale === "en"} onClick={() => setLocale("en")}>
+          EN
+        </Segment>
+        <Segment pressed={locale === "zh-Hant"} onClick={() => setLocale("zh-Hant")}>
+          <span className="font-zh font-medium">中文</span>
+        </Segment>
+      </Segmented>
+    );
+  const largeButton = atTable ? (
+    <button
+      type="button"
+      aria-pressed={largeText}
+      onClick={() => setLargeText(!largeText)}
+      data-testid="large-text"
+      className={`press min-h-11 shrink-0 rounded-full border px-3 font-display text-sm ${largeText ? "border-ink bg-ink text-paper" : "border-rule bg-card text-ink"}`}
+    >
+      {t("largeText")}
+    </button>
+  ) : null;
+
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-card focus:px-4 focus:py-2 focus:shadow-float">
@@ -102,45 +151,62 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
       <Collapse open={demo} solid className="grid-cols-1">
         {demo ? <DemoRibbon /> : null}
       </Collapse>
-      <header className="sticky top-0 z-30 border-b border-rule bg-paper" style={{ viewTransitionName: "site-bar" }}>
-        <div className="mx-auto flex h-16 max-w-shop items-center justify-between gap-3 px-4">
-          <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
-            {state.status === "ready" ? (
-              <>
-                <ShopLogo shop={state.shop} />
-                <span className="min-w-0">
-                  <span className="block truncate font-display text-[1.0625rem] leading-tight">
-                    {primaryName(state.shop.name, state.shop.nameZh, locale)}
-                    <span className="ml-1.5 font-zh text-sm font-normal text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
-                  </span>
-                  <span className="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-ink-soft">
-                    <span className={open ? "live-dot text-ok" : "inline-block size-2 rounded-full bg-ink-soft/50"} aria-hidden />
-                    <span className="truncate" data-testid="ordering-for">
-                      {ordering}
+      <header ref={bar} className="sticky top-0 z-30 border-b border-rule bg-paper" style={{ viewTransitionName: "site-bar" }}>
+        {atTable && table && state.status === "ready" ? (
+          <div className="mx-auto max-w-shop px-4 py-2">
+            <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-2 rounded-xl">
+              <ShopLogo shop={state.shop} />
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className={open ? "live-dot text-ok" : "inline-block size-2 shrink-0 rounded-full bg-ink-soft/50"} aria-hidden />
+                <span className="truncate font-display text-sm leading-tight">
+                  {primaryName(state.shop.name, state.shop.nameZh, locale)}
+                  <span className="ml-1.5 font-zh text-xs font-normal text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
+                </span>
+              </span>
+            </Link>
+            {/* Its own line: the shop's name and the switches cannot squeeze the table. */}
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <span className="shrink-0 font-display text-[2.125rem] leading-none whitespace-nowrap tracking-tight" data-testid="table-name">
+                {t("tableLarge").replace("{name}", table)}
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                {largeButton}
+                {language}
+              </span>
+            </div>
+            <span className="sr-only" data-testid="ordering-for">
+              {ordering}
+            </span>
+          </div>
+        ) : (
+          <div className="mx-auto flex h-16 max-w-shop items-center justify-between gap-3 px-4">
+            <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
+              {state.status === "ready" ? (
+                <>
+                  <ShopLogo shop={state.shop} />
+                  <span className="min-w-0">
+                    <span className="block truncate font-display text-[1.0625rem] leading-tight">
+                      {primaryName(state.shop.name, state.shop.nameZh, locale)}
+                      <span className="ml-1.5 font-zh text-sm font-normal text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-ink-soft">
+                      <span className={open ? "live-dot text-ok" : "inline-block size-2 rounded-full bg-ink-soft/50"} aria-hidden />
+                      <span className="truncate" data-testid="ordering-for">
+                        {ordering}
+                      </span>
                     </span>
                   </span>
+                </>
+              ) : (
+                <span className="flex items-center gap-3" aria-hidden>
+                  <span className="shimmer size-11 rounded-xl" />
+                  <span className="shimmer h-4 w-32 rounded-full" />
                 </span>
-              </>
-            ) : (
-              <span className="flex items-center gap-3" aria-hidden>
-                <span className="shimmer size-11 rounded-xl" />
-                <span className="shimmer h-4 w-32 rounded-full" />
-              </span>
-            )}
-          </Link>
-          {offered.length > 0 ? (
-            <LanguagePicker locale={locale} reading={reading} offered={offered} />
-          ) : (
-            <Segmented label="Language" className="shrink-0">
-              <Segment pressed={locale === "en"} onClick={() => setLocale("en")}>
-                EN
-              </Segment>
-              <Segment pressed={locale === "zh-Hant"} onClick={() => setLocale("zh-Hant")}>
-                <span className="font-zh font-medium">中文</span>
-              </Segment>
-            </Segmented>
-          )}
-        </div>
+              )}
+            </Link>
+            {language}
+          </div>
+        )}
       </header>
 
       <main id="main" className="mx-auto w-full max-w-shop flex-1 px-4 pt-4 pb-10">
@@ -201,8 +267,8 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
             </Button>
           </div>
         ) : null}
-        {/* Call staff (DAN-132): at a table, where the shop takes calls. */}
-        {state.status === "ready" && seatToken ? <CallStaff token={seatToken} /> : null}
+        {/* Call staff (DAN-132) on pages other than the menu: in reach at the bottom, and only while ordering at a table. The menu puts it beside the bill. */}
+        {state.status === "ready" && seatToken && atTable && !home ? <CallStaff token={seatToken} dock /> : null}
         {state.status === "ready" && table && offer?.ways.includes("eat_in") && (offer.ways.length > 1 || state.shop.ordering.collection) ? (
           <div className="mb-4">
             <LinkButton className="text-sm" onClick={() => setSeat(null)} data-testid="not-at-table">

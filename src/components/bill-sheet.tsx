@@ -14,6 +14,7 @@ import { liftSlip } from "@/lib/slip";
 import type { Menu, PublicOrder, Shop } from "@/lib/types";
 import { cameFrom, clearStep, goToStep, isStepName, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { prefersStill } from "@/lib/use-media";
+import { rememberSitting } from "@/lib/sitting";
 import { cancelTablePayment, guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Roll } from "@/stageshow/kit/motion/Roll";
@@ -152,6 +153,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     if (order) latest.current = order;
     setStamp("paid");
   }, []);
+
+  // A table order that has gone to the shop: its dishes can be ordered again during this sitting.
+  useEffect(() => {
+    if (!stamp || !placed?.table) return;
+    rememberSitting(placed.table, placed.order.lines);
+  }, [stamp, placed]);
 
   // Stamped: a moment to see it. Then the order's own page comes in under the bill, with the order as it is now, and the
   // bill lifts off it. Where motion is reduced the page simply follows.
@@ -360,7 +367,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 
   if (wide) {
     return (
-      <aside className="sticky top-20" aria-label={t("yourBill")}>
+      <aside className="sticky top-[calc(var(--site-bar,4rem)+1rem)]" aria-label={t("yourBill")}>
         <div ref={slip} style={{ filter: "var(--slip-shadow)" }} data-testid="bill" data-bill-state={placed ? "paying" : "open"}>
           <div ref={panel} className="torn-both relative flex max-h-[var(--bill-room,calc(100dvh-6.5rem))] flex-col bg-slip text-slip-ink">
             <div ref={handle} className="px-5 pb-2" data-testid={items > 0 && !placed ? "basket-bar" : undefined}>
