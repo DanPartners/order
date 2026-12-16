@@ -20,7 +20,7 @@ const SAID: Record<CallKind, CopyKey> = { ...CHOICE, bill: "callBillShort" };
  * each call then reads "Sent" until staff tap Seen on the floor plan, and
  * "Staff have seen it" for ten minutes after. Nothing to type.
  */
-export function CallStaff({ token }: { token: string }) {
+export function CallStaff({ token, dock = false }: { token: string; dock?: boolean }) {
   const { t } = useI18n();
   const calls = useTableCalls(token);
   const [open, setOpen] = useState(false);
@@ -33,28 +33,34 @@ export function CallStaff({ token }: { token: string }) {
   if (!calls) return null;
   const shown = shownCalls(calls.calls, clock);
   if (calls.callable.length === 0 && shown.length === 0) return null;
-  return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="call-staff">
-      {calls.callable.length > 0 ? (
-        <Button variant="line" onClick={() => setOpen(true)} data-testid="call-staff-open">
-          <BellRing aria-hidden className="size-5" />
-          {t("callStaff")}
-        </Button>
+  const button =
+    calls.callable.length > 0 ? (
+      <Button variant="line" onClick={() => setOpen(true)} data-testid="call-staff-open">
+        <BellRing aria-hidden className="size-5" />
+        {t("callStaff")}
+      </Button>
+    ) : null;
+  const status = (
+    <div role="status" aria-live="polite" className="min-w-0">
+      {shown.length > 0 ? (
+        <ul className={`flex flex-wrap gap-x-4 gap-y-1 type-hint ${dock ? "rounded-card border border-rule bg-card px-3 py-2 shadow-float" : ""}`} data-testid="call-staff-calls">
+          {shown.map((entry) => (
+            <li key={entry.kind} className={`flex items-center gap-1.5 ${entry.seenAt ? "text-ok" : "text-ink"}`} data-testid="call-staff-call" data-kind={entry.kind} data-seen={entry.seenAt ? "true" : "false"}>
+              {entry.seenAt ? <Check aria-hidden className="size-4" /> : <span aria-hidden className="live-dot text-warn" />}
+              <span>
+                {t(SAID[entry.kind])} · {t(entry.seenAt ? "callSeen" : "callSent")}
+              </span>
+            </li>
+          ))}
+        </ul>
       ) : null}
-      <div role="status" aria-live="polite" className="min-w-0">
-        {shown.length > 0 ? (
-          <ul className="flex flex-wrap gap-x-4 gap-y-1 type-hint" data-testid="call-staff-calls">
-            {shown.map((entry) => (
-              <li key={entry.kind} className={`flex items-center gap-1.5 ${entry.seenAt ? "text-ok" : "text-ink"}`} data-testid="call-staff-call" data-kind={entry.kind} data-seen={entry.seenAt ? "true" : "false"}>
-                {entry.seenAt ? <Check aria-hidden className="size-4" /> : <span aria-hidden className="live-dot text-warn" />}
-                <span>
-                  {t(SAID[entry.kind])} · {t(entry.seenAt ? "callSeen" : "callSent")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
+    </div>
+  );
+  return (
+    <div className={dock ? "call-dock" : "mb-4 flex flex-wrap items-center gap-x-4 gap-y-2"} data-testid="call-staff" data-dock={dock ? "bottom" : "inline"}>
+      {dock ? status : null}
+      {button}
+      {dock ? null : status}
       {open ? <CallSheet token={token} callable={calls.callable} calls={calls.calls} onClose={() => setOpen(false)} /> : null}
     </div>
   );

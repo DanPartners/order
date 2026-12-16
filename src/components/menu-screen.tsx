@@ -1,6 +1,6 @@
 "use client";
 
-import { Info } from "lucide-react";
+import { Info, Menu as MenuIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
@@ -9,7 +9,9 @@ import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
-import { offerFor } from "@/lib/ordering";
+import { offerFor, type Way } from "@/lib/ordering";
+import { useSitting } from "@/lib/sitting";
+import { heroKind, menuSlices, orderingAtTable } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
 import { useSeat } from "@/lib/table";
@@ -17,11 +19,12 @@ import { useOrderBasket } from "@/lib/use-order-basket";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Addon, Category, Menu, MenuItem, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
+import { CallStaff } from "./call-staff";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
 import { TableSentNote } from "./table-cart";
-import { PlusIcon } from "./ui";
+import { IconButton, PlusIcon } from "./ui";
 import { YourOrder } from "./your-order";
 
 /** The bill beside the menu, on a screen wide enough for both. */
@@ -43,7 +46,10 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   // (a table the shop does not take orders from must first switch to collection, and a table whose bill is out takes nothing new).
   const offer = offerFor(shop.ordering, seat?.name ?? null, seat?.status === "paying");
   const canOrder = offer.open && offer.reason !== "table_off";
+  const atTable = orderingAtTable(offer.ways);
+  const [query, setQuery] = useState("");
   const categories = useMemo(() => [...menu.categories].sort((a, b) => a.sort - b.sort).filter((category) => menu.items.some((item) => item.categoryId === category.id)), [menu.categories, menu.items]);
+  const slices = menuSlices(menu.categories, menu.items, atTable ? query : "");
   const [choosing, setChoosing] = useState<MenuItem | null>(null);
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
@@ -54,7 +60,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   if (menu.items.length === 0) {
     return (
       <>
-        <Hero shop={shop} open={offer.open} ways={offer.ways} />
+        <Hero shop={shop} open={offer.open} ways={offer.ways} compact={orderingAtTable(offer.ways)} />
         <div className="mt-6 rounded-card border border-rule bg-card px-6 py-12 text-center" data-testid="menu-empty">
           <h2 className="type-page">{t("menuEmptyTitle")}</h2>
           <p className="mt-2 type-lede text-ink-soft">{t("menuEmptyLede")}</p>
@@ -64,31 +70,55 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   }
 
   return (
-    <div className="pb-28 lg:pb-0">
-      <Hero shop={shop} open={offer.open} ways={offer.ways} />
+    <div className={atTable ? "pb-40 lg:pb-0" : "pb-28 lg:pb-0"}>
+      <Hero shop={shop} open={offer.open} ways={offer.ways} compact={atTable} />
       <div className="mt-4">
         <YourOrder hold={checkingOut} />
       </div>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
         <div className="min-w-0" inert={billUp || undefined}>
           <h2 className="sr-only">{t("menu")}</h2>
-          <CategoryTabs categories={categories} />
+          <CategoryTabs
+            categories={atTable && query.trim() ? slices.map((slice) => slice.category) : categories}
+            all={categories}
+            catalogue={atTable}
+            onJump={(id) => {
+              setQuery("");
+              // The section is back on the page once the search has cleared.
+              window.setTimeout(() => document.getElementById(`category-${id}`)?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth", block: "start" }), 0);
+            }}
+          />
+          {atTable ? (
+            <form role="search" className="mb-4" onSubmit={(event) => event.preventDefault()}>
+              <label className="sr-only" htmlFor="menu-search">
+                {t("searchMenu")}
+              </label>
+              <input id="menu-search" type="search" enterKeyHint="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchMenuHint")} className="field" data-testid="menu-search" />
+            </form>
+          ) : null}
+          {atTable && query.trim() && slices.length === 0 ? (
+            <p className="mb-6 type-lede text-ink-soft" data-testid="search-none">
+              {t("searchNone")}
+            </p>
+          ) : null}
+          {atTable ? <OrderAgain menu={menu} canOrder={canOrder} onChoose={setChoosing} /> : null}
           <div className="space-y-10">
-            {categories.map((category) => (
-              <MenuSection
-                key={category.id}
-                category={category}
-                menu={menu}
-                items={menu.items.filter((item) => item.categoryId === category.id).sort((a, b) => a.number - b.number)}
-                canOrder={canOrder}
-                onChoose={setChoosing}
-              />
+            {slices.map((slice) => (
+              <MenuSection key={slice.category.id} category={slice.category} menu={menu} items={slice.items} canOrder={canOrder} onChoose={setChoosing} />
             ))}
           </div>
         </div>
-        {/* The bill: beside the menu on a wide screen, at the foot of the screen on a phone. */}
-        <BillSheet shop={shop} menu={menu} wide={wide} startOpen={startOpen} />
+        {/* The bill: beside the menu on a wide screen, at the foot of the screen on a phone. Call staff sits with it at a table. */}
+        <div>
+          {atTable && seat?.token && wide ? (
+            <div className="mb-3">
+              <CallStaff token={seat.token} />
+            </div>
+          ) : null}
+          <BillSheet shop={shop} menu={menu} wide={wide} startOpen={startOpen} />
+        </div>
       </div>
+      {atTable && seat?.token && !wide ? <CallStaff token={seat.token} dock /> : null}
       {/* Once another guest at the table has sent its order, where the bill was. */}
       <TableSentNote />
 
@@ -111,34 +141,37 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
  * colour, that it is open, and what to expect. Soft shapes sit behind it.
  * A shop not taking orders says so once, above this panel (DAN-114): the
  * panel then keeps to the shop's name and where it is, and invites no order.
+ * At a table the panel is shorter, so the menu starts higher, and a table
+ * that is paid only at the end says so.
  */
-function Hero({ shop, open, ways }: { shop: Shop; open: boolean; ways: string[] }) {
+function Hero({ shop, open, ways, compact }: { shop: Shop; open: boolean; ways: Way[]; compact: boolean }) {
   const { t, locale } = useI18n();
   const path = useSitePath();
-  const lede = ways.includes("eat_in") ? t("heroTable") : ways.includes("delivery") ? t("heroDelivery") : t("heroCollect");
+  const kind = heroKind(shop.ordering, ways);
+  const lede = kind === "tableLater" ? t("heroTableLater") : kind === "table" ? t("heroTable") : kind === "delivery" ? t("heroDelivery") : t("heroCollect");
   const where = [shop.address, shop.city].filter(Boolean).join(", ");
   // Book a table (DAN-157), where the cloud says the shop takes bookings online.
   const booking = shop.bookings?.offered === true;
   return (
-    <section className="relative isolate overflow-hidden rounded-sheet bg-accent text-on-accent" aria-labelledby="shop-title" data-testid="shop-hero">
+    <section className={`relative isolate overflow-hidden bg-accent text-on-accent ${compact ? "rounded-card" : "rounded-sheet"}`} aria-labelledby="shop-title" data-testid="shop-hero" data-compact={compact ? "table" : "full"}>
       <HeroShapes />
-      <div className="relative px-5 pt-6 pb-6 sm:px-8 sm:pt-10 sm:pb-9">
+      <div className={compact ? "relative px-4 py-3" : "relative px-5 pt-6 pb-6 sm:px-8 sm:pt-10 sm:pb-9"}>
         {open ? (
-          <p className="arrive mb-4 inline-flex items-center gap-2 rounded-full bg-black/20 px-3 py-1 text-sm font-medium" data-testid="open-now">
+          <p className={`arrive inline-flex items-center gap-2 rounded-full bg-black/20 font-medium ${compact ? "mb-2 px-2.5 py-0.5 text-xs" : "mb-4 px-3 py-1 text-sm"}`} data-testid="open-now">
             <span className="live-dot text-[#86efac]" aria-hidden />
             {t("openNow")}
           </p>
         ) : null}
-        <h1 id="shop-title" className="arrive max-w-[14ch] font-display text-[2.6rem] leading-[0.95] font-extrabold tracking-[-0.03em] sm:text-6xl" style={{ animationDelay: "60ms" }}>
+        <h1 id="shop-title" className={`arrive font-display font-extrabold tracking-[-0.03em] ${compact ? "text-2xl leading-tight" : "max-w-[14ch] text-[2.6rem] leading-[0.95] sm:text-6xl"}`} style={{ animationDelay: "60ms" }}>
           {primaryName(shop.name, shop.nameZh, locale)}
         </h1>
         {secondaryName(shop.name, shop.nameZh, locale) ? (
-          <p className="arrive mt-1.5 font-zh text-xl opacity-90" style={{ animationDelay: "100ms" }}>
+          <p className={`arrive font-zh opacity-90 ${compact ? "mt-0.5 text-base" : "mt-1.5 text-xl"}`} style={{ animationDelay: "100ms" }}>
             {secondaryName(shop.name, shop.nameZh, locale)}
           </p>
         ) : null}
         {open ? (
-          <p className="arrive mt-3 max-w-md text-[0.98rem] leading-relaxed opacity-95" style={{ animationDelay: "140ms" }}>
+          <p className={`arrive max-w-md leading-relaxed opacity-95 ${compact ? "mt-1.5 text-sm" : "mt-3 text-[0.98rem]"}`} style={{ animationDelay: "140ms" }}>
             {lede}
           </p>
         ) : null}
@@ -181,14 +214,45 @@ function HeroShapes() {
  * them. The tab of the section in view is lit, by a pill that slides to it;
  * a tab tapped brings its section into view.
  */
-function CategoryTabs({ categories }: { categories: Category[] }) {
+function CategoryTabs({
+  categories,
+  all,
+  catalogue,
+  onJump,
+}: {
+  categories: Category[];
+  /** Every category, for the list. The tabs themselves follow the search. */
+  all: Category[];
+  /** The all-categories button, only while ordering at a table. */
+  catalogue: boolean;
+  onJump: (id: string) => void;
+}) {
   const { t, locale } = useI18n();
   // The guest's language changes the tabs' widths (DAN-137).
   const { reading, names } = useMenuReading();
   const [active, setActive] = useState(categories[0]?.id ?? null);
+  const [open, setOpen] = useState(false);
   const quietUntil = useRef(0);
   const row = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [pill, setPill] = useState<{ x: number; width: number } | null>(null);
+  const showList = catalogue && all.length >= 2;
+
+  useEffect(() => {
+    if (!open) return;
+    const pointer = (event: PointerEvent) => {
+      if (!list.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", pointer);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", pointer);
+      window.removeEventListener("keydown", key);
+    };
+  }, [open]);
 
   // Which section is in view: the last whose top has passed under the bars, or the last of all at the foot of the page.
   useEffect(() => {
@@ -232,10 +296,36 @@ function CategoryTabs({ categories }: { categories: Category[] }) {
     return () => resized.disconnect();
   }, [active, locale, reading, names]);
 
-  if (categories.length < 2) return <div className="h-4" aria-hidden />;
+  if (!showList && categories.length < 2) return <div className="h-4" aria-hidden />;
   return (
-    <nav className="sticky top-16 z-20 -mx-4 mb-4 bg-paper px-4 py-2.5 lg:mx-0 lg:px-0" aria-label={t("menu")}>
-      <div ref={row} className="no-scrollbar relative flex gap-1.5 overflow-x-auto">
+    <nav className="sticky top-[var(--site-bar,4rem)] z-20 -mx-4 mb-4 bg-paper px-4 py-2.5 lg:mx-0 lg:px-0" aria-label={t("menu")}>
+      <div className="flex items-center gap-1.5">
+        {showList ? (
+          <div ref={list} className="relative shrink-0">
+            <IconButton label={t("allCategories")} aria-expanded={open} aria-controls="category-list" onClick={() => setOpen((value) => !value)} data-testid="all-categories">
+              <MenuIcon className="size-5" />
+            </IconButton>
+            {open ? (
+              <ul id="category-list" data-testid="category-list" className="absolute top-full left-0 z-30 mt-2 max-h-80 w-64 overflow-auto rounded-card border border-rule bg-card p-1.5 shadow-float">
+                {all.map((category) => (
+                  <li key={category.id}>
+                    <button
+                      type="button"
+                      className="press flex min-h-11 w-full cursor-pointer items-center rounded-xl px-3 text-left hover:bg-tint-2"
+                      onClick={() => {
+                        setOpen(false);
+                        onJump(category.id);
+                      }}
+                    >
+                      <CategoryTabName category={category} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+        <div ref={row} className="no-scrollbar relative flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
         {pill ? <span aria-hidden className="tab-pill absolute top-0 left-0 h-full rounded-full bg-ink" style={{ width: pill.width, transform: `translateX(${pill.x}px)` }} /> : null}
         {categories.map((category) => (
           <button
@@ -253,6 +343,7 @@ function CategoryTabs({ categories }: { categories: Category[] }) {
             <CategoryTabName category={category} />
           </button>
         ))}
+        </div>
       </div>
     </nav>
   );
@@ -455,6 +546,97 @@ function Dish({
               <span className={`mt-0.5 block font-display text-[1.05rem] whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`}>{price}</span>
             </span>
             <span className="pointer-events-auto relative z-10">{plus}</span>
+          </div>
+        </div>
+      </article>
+    </li>
+  );
+}
+
+/**
+ * Dishes this phone already sent from the table during this sitting, so the
+ * next round is one tap. Not shown for collection, and not a loyalty list:
+ * it is this sitting only, and it goes when the table closes.
+ */
+function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolean; onChoose: (item: MenuItem) => void }) {
+  const { t } = useI18n();
+  const seat = useSeat();
+  const dishes = useSitting(seat?.token ?? null);
+  const cards = dishes.flatMap((dish) => {
+    const item = menu.items.find((entry) => entry.number === dish.number && !entry.soldOut);
+    return item ? [{ dish, item }] : [];
+  });
+  if (!seat || cards.length === 0) return null;
+  return (
+    <section className="mb-6 rounded-card bg-accent-wash px-3 py-3" aria-label={t("orderAgainRow")} data-testid="order-again">
+      <h3 className="px-1 font-display text-base">{t("orderAgainRow")}</h3>
+      <ul className="no-scrollbar mt-2 flex gap-3 overflow-x-auto pb-1">
+        {cards.map(({ dish, item }) => (
+          <AgainCard key={`${item.id}:${dish.options.join(".")}:${dish.addons.join(".")}`} item={item} dish={dish} menu={menu} canOrder={canOrder} onChoose={() => onChoose(item)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function AgainCard({
+  item,
+  dish,
+  menu,
+  canOrder,
+  onChoose,
+}: {
+  item: MenuItem;
+  dish: { number: number; options: string[]; addons: string[] };
+  menu: Menu;
+  canOrder: boolean;
+  onChoose: () => void;
+}) {
+  const { t } = useI18n();
+  const ordering = useOrderBasket();
+  const shown = useMenuNames()(item.nameEn, item.nameZh, refs.item(item.id));
+  const [failed, setFailed] = useState(false);
+  const photo = failed ? null : photoUrl(item.photo, "thumb");
+  const groups = item.options ?? [];
+  const asks = groups.length > 0 || extrasFor(item, menu.addons).some((addon) => !addon.required);
+  const plainAgain = dish.options.length === 0 && dish.addons.length === 0;
+  const from = groups.some((group) => group.kind === "one" && group.choices.some((choice) => choice.pricePence > 0));
+  const price = from ? t("priceFrom").replace("{price}", formatPence(item.pricePence)) : formatPence(item.pricePence);
+  const listsAllergens = item.allergens.length > 0 || groups.some((group) => group.choices.some((choice) => choice.allergens.length > 0));
+  const addAgain = () => {
+    if (!canOrder) return;
+    if (asks && plainAgain) onChoose();
+    else ordering.add({ number: item.number, options: dish.options, addons: dish.addons }, 1);
+  };
+  return (
+    <li className="w-36 shrink-0" data-testid={`again-${item.number}`}>
+      <article className="flex h-full flex-col overflow-hidden rounded-card border border-rule bg-card">
+        <div className="relative aspect-[4/3] overflow-hidden bg-accent-tint">
+          {photo ? (
+            // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
+            <img src={photo} alt="" className="size-full object-cover" onError={() => setFailed(true)} />
+          ) : (
+            <span className="grid size-full place-items-center font-display text-3xl text-accent/35">{item.number}</span>
+          )}
+        </div>
+        <div className="flex flex-1 flex-col p-2.5">
+          <p className="font-display text-sm leading-tight" lang={shown.lang}>
+            {shown.primary}
+          </p>
+          {shown.secondary ? <p className={`mt-0.5 text-xs text-ink-soft ${secondaryZh(shown)}`}>{shown.secondary}</p> : null}
+          {listsAllergens ? (
+            <p className="mt-1 flex items-center gap-1 text-[0.65rem] font-medium tracking-wide text-ink-soft uppercase">
+              <Info className="size-3 shrink-0" strokeWidth={2.25} aria-hidden />
+              {t("allergens")}
+            </p>
+          ) : null}
+          <div className="mt-auto flex items-end justify-between gap-2 pt-2">
+            <span className="font-display text-sm">{price}</span>
+            {canOrder ? (
+              <button type="button" aria-label={`${t("add")}: ${item.number} ${shown.primary}`} className="press grid size-9 cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep" onClick={addAgain}>
+                <PlusIcon className="size-4" />
+              </button>
+            ) : null}
           </div>
         </div>
       </article>

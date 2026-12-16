@@ -5,6 +5,7 @@ import { apiBase, call, shopName } from "./api";
 import { ApiError } from "./api-error";
 import { live } from "./live";
 import { shopKey } from "./site";
+import { clearSitting } from "./sitting";
 import { CART_FIELDS } from "./table-cart";
 
 /**
@@ -245,8 +246,9 @@ export function seatNow(token: string, table: PublicTable) {
   if (seat.name !== table.name || seat.status !== table.status) setSeat({ ...seat, name: table.name, status: table.status });
 }
 
-/** The table closed under the phone: it is no longer at it, and is told why. */
+/** The table closed under the phone: it is no longer at it, and is told why. The sitting's dishes go with it. */
 export function seatClosed() {
+  clearSitting(read()?.token ?? null);
   setSeat(null);
   setTableNotice("closed");
 }
