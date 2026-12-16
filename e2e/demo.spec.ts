@@ -34,11 +34,11 @@ test.describe("the demo shops", () => {
    * A demo shop's menu, with nothing kept from before. The page calls the cloud
    * as a caller of its own: the cloud takes 30 orders from one address at a
    * demo shop in 10 minutes (5 at any other shop), and a local cloud reads the
-   * address from X-Forwarded-For.
+   * address from do-connecting-ip (its default, DAN-158).
    */
   async function fresh(page: Page, shop: "demo" | "pearl-party" | "golden-dragon", name: string) {
     const caller = `10.110.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
-    await page.route(`${cloudOrigin()}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": caller } }));
+    await page.route(`${cloudOrigin()}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
     await page.goto(`/${shop}`);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
