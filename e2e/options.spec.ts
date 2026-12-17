@@ -52,20 +52,21 @@ test("a customer chooses how an item is taken, ticks add-ons, and pays the bill 
   });
   await freshMenu(page, shop);
 
-  // The rice says it has a choice to make, and asks before it is added.
+  // The rice has a choice to make: its plus opens its sheet, which asks before it is added.
   await page.getByRole("button", { name: /Rice/ }).first().click();
-  await expect(page.getByTestId("options-81")).toHaveText("Choose: Size · Extras");
   await page.getByTestId("choose-81").click();
   const chooser = page.getByTestId("dish-chooser");
   await expect(chooser).toBeVisible();
+  await expect(chooser.getByTestId("group-size")).toContainText("Size");
+  await expect(chooser.getByTestId("group-extras")).toContainText("Extras");
   await expect(chooser.getByTestId("choice-regular")).toBeChecked();
-  await expect(chooser.getByTestId("chooser-price")).toHaveText("£3.90");
+  await expect(chooser.getByTestId("chooser-add-price")).toHaveText("£3.90");
   await chooser.getByTestId("choice-large").check();
   await expect(chooser.getByTestId("choice-regular")).not.toBeChecked();
   // A choice says the allergens it brings before it is chosen.
   await expect(chooser.getByTestId("choice-allergens-cheese")).toHaveText("Allergens: Milk");
   await chooser.getByTestId("choice-cheese").check();
-  await expect(chooser.getByTestId("chooser-price")).toHaveText("£6.20");
+  await expect(chooser.getByTestId("chooser-add-price")).toHaveText("£6.20");
   await chooser.getByTestId("addon-sauce").check();
   await chooser.getByRole("button", { name: "Add", exact: true }).click();
   await expect(chooser.getByTestId("chooser-qty")).toHaveText("2");
@@ -163,11 +164,12 @@ test("a shop with options but no add-ons: the basket and the bill are worked out
   await page.getByTestId("choose-81").click();
   await chooser.getByTestId("chooser-add").click();
   await expect(page.getByTestId("in-order-81")).toHaveText("2 in your order");
-  // 11.80 + 5.40 + 3.90.
-  await expect(page.getByTestId("basket-total")).toHaveText("£21.10");
   await page.getByTestId("basket-bar").click();
   await expect(page.getByTestId("checkout-line")).toHaveCount(3);
   await expect(page.getByTestId("line-choices")).toHaveText(["Large", "Regular"]);
+  // 11.80 + 5.40 + 3.90. The total is said once, at the bill's foot (DAN-114).
   await expect(page.getByTestId("checkout-total")).toHaveText("£21.10");
+  // On a phone the peeking head stays in the page while the bill is up, out of sight and out of the reading order.
+  await expect(page.locator('[data-testid="basket-total"]:not([aria-hidden="true"] *)')).toHaveCount(0);
   await expect(page.getByTestId("checkout-addons")).toHaveCount(0);
 });

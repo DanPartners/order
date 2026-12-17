@@ -82,3 +82,31 @@ export function sitePath(path: string, place: Place = placeOf()): string {
 export function shopKey(base: string, place: Place = placeOf()): string {
   return `${base}:${place.shop ?? ""}`;
 }
+
+/**
+ * The shop's address name, as the dashboard takes it in `?demo=` (DAN-111):
+ * the path's shop on the shared host, the shop itself when it is a plain
+ * name (`NEXT_PUBLIC_DAN_SHOP=demo`), or `<name>` on `<name>.<the shared
+ * host's domain>`. Null on a shop's own domain: the site cannot tell its
+ * address name from there.
+ */
+export function addressNameOf(place: Place, shared: string = orderHost()): string | null {
+  const shop = place.shop;
+  if (!shop) return null;
+  if (SHOP_SEGMENT.test(shop)) return shop;
+  if (place.path) return null;
+  const domain = shared.replace(/:\d{1,5}$/, "").split(".").slice(1).join(".");
+  if (!domain.includes(".") || !shop.endsWith(`.${domain}`)) return null;
+  const name = shop.slice(0, -domain.length - 1);
+  return SHOP_SEGMENT.test(name) ? name : null;
+}
+
+/** The shop dashboard's address (`NEXT_PUBLIC_DAN_DASHBOARD_URL`, default `https://online.dan.partners`), with no slash at the end. */
+export function dashboardBase(configured: string | undefined = process.env.NEXT_PUBLIC_DAN_DASHBOARD_URL): string {
+  return (configured?.trim() || "https://online.dan.partners").replace(/\/+$/, "");
+}
+
+/** A demo shop's board in the dashboard, opened as that demo's visitor (DAN-111). */
+export function demoDashboardUrl(addressName: string, base: string = dashboardBase()): string {
+  return `${base}/shop/orders?demo=${encodeURIComponent(addressName)}`;
+}

@@ -211,7 +211,8 @@ export function surface(paper: string, wantedInk: string, wantedAccent: string):
     "accent-ink": ensureContrast(accent, paper, CONTRAST.accentText),
     // White on the accent, as on the icon, unless white would be hard to read.
     "on-accent": onWhite >= CONTRAST.soft || onWhite >= onInk ? BRAND.white : BRAND.ink,
-    rule: alpha(ink, dark ? 0.24 : 0.16),
+    // A line is a tenth of the ink (DAN-114, the UI and Motion Standard).
+    rule: alpha(ink, dark ? 0.24 : 0.1),
   };
 }
 

@@ -42,17 +42,13 @@ export type Shop = {
   /** The shop's colour and logo (DAN-92). Missing from an older cloud: its theme is used. */
   brand?: Brand | null;
   /**
-   * The shop's column preset (DAN-90): the order page's steps follow it. With
-   * `own_till` the second step is that the shop has the order. Missing from an
-   * older cloud: the first preset.
-   */
-  boardPreset?: "standard" | "own_till";
-  /**
    * A demo shop (DAN-105, DAN-110): anyone can order, a card payment is
    * pretend (paid at once, Stripe never loaded) and orders go after two
    * hours. Missing from an older cloud: no.
    */
   demo?: boolean;
+  /** Book a table (DAN-157): offered or not, and its choices. Missing from an older cloud: not offered. */
+  bookings?: { offered: boolean; largestParty: number; daysAhead: number };
 };
 
 /** What the owner switched on, and could work. */
@@ -76,6 +72,8 @@ export type Ordering = {
   deliveryQuoted?: boolean;
   /** Free delivery for food at or over this, when quoted. */
   deliveryFreeOverPence?: number | null;
+  /** The shop has a promo code customers could use today (DAN-67): checkout shows the code field. Left out by a cloud from before. */
+  promoCodes?: boolean;
   /**
    * The payments of each way of ordering (DAN-63): a table may pay
    * afterwards while collection pays first. A cloud from before sends none:
@@ -145,7 +143,32 @@ export type PricedLine = {
 };
 
 /** What a basket comes to, worked out by the shop: before any delivery fee. */
-export type Quote = { lines: PricedLine[]; addons: AppliedAddon[]; totalPence: number };
+/** A promo code as an order has it (DAN-67): what it was then, and what it took off (a minus, in pence). `value`: pence, or hundredths of a percent. */
+export type AppliedPromo = { code: string; kind: "fixed" | "percent"; value: number; amountPence: number };
+
+/**
+ * What the shop worked a basket out to. With a promo code (DAN-67): the code
+ * and what it takes off, the bill before it (the minimums and free delivery
+ * are checked on that), and whether it counts uses by phone number, so the
+ * customer's details cannot be skipped.
+ */
+export type Quote = {
+  lines: PricedLine[];
+  addons: AppliedAddon[];
+  totalPence: number;
+  promo?: AppliedPromo | null;
+  beforePromoPence?: number;
+  promoNeedsPhone?: boolean;
+};
+
+/** How the customer receives an order, as the shop names it. */
+export type Fulfilment = "collection" | "eat_in" | "delivery";
+
+/**
+ * A basket to price. With a promo code (DAN-67): how it is had and the phone
+ * number once known, so the code is checked for them.
+ */
+export type QuoteInput = { lines: OrderLineInput[]; addons?: string[]; promoCode?: string; fulfilment?: Fulfilment; phone?: string };
 
 /** A dish as an order asks for it: how many, and how it is taken. */
 export type OrderLineInput = { number: number; qty: number; options?: string[]; addons?: string[] };
@@ -193,15 +216,23 @@ export type PublicOrder = {
   /** The add-ons on the bill, with what each came to. Already in the total. */
   addons?: AppliedAddon[];
   totalPence: number;
-  payment: { method: PayWith; status: "due" | "paid" };
+  /** The promo code used (DAN-67), with what it took off. Already in the total. Missing from an older cloud. */
+  promo?: AppliedPromo | null;
+  /** `free`: a promo code took the bill to £0 (DAN-67), so there was nothing to pay. */
+  payment: { method: PayWith; status: "due" | "paid"; free?: boolean };
   /** What was taken, for an order paid online by card (DAN-66). Missing from an older cloud. */
   paidPence?: number | null;
   clientSecret: string | null;
   payBy: string | null;
   /** The Uber courier bringing it, once booked. */
   courier?: { status: string; trackingUrl: string; dropoffEta: string } | null;
-  /** A cancelled card order: "refunded", or "failed" (the shop refunds it). */
+  /**
+   * A cancelled card order: "refunded"; "pending" while Stripe still has to
+   * make it (DAN-131); or "failed" (the shop refunds it).
+   */
   refund?: string | null;
+  /** Turned down by the shop while it was new (DAN-131): the shop could not take it. */
+  rejected?: boolean | null;
   /**
    * About when it will be ready, while it is being made: when the shop's
    * owner shows the wait (DAN-58).
@@ -232,12 +263,25 @@ export type PlaceOrderInput = {
   allergensConfirmed: boolean;
   /** The groups of constraints the customer ticked, by id (DAN-69). Left out for a cloud from before them. */
   confirmed?: string[];
-  /** Set when ordering from a table's link: the order is brought to it. */
+  /** Always null from this site: a table is named by its token (DAN-130). No shop takes a typed one, a demo shop included. */
   table: string | null;
+  /** The phone's token from joining a table (DAN-130): the order is brought to that table. */
+  tableToken?: string;
+  /**
+   * Sends the table's shared cart as the order (DAN-136), with `tableToken`
+   * and no `lines`: the cart's version as this phone saw it, and a key of
+   * this phone's own for the send, so a second tap makes no second order.
+   */
+  tableCart?: { version: number; sendKey: string };
   /** Without a table: collection (the default) or delivery, with the address. */
   fulfilment?: "collection" | "delivery";
   address?: string;
   postcode?: string;
   /** For a delivery priced per address: the quote's token. */
   deliveryQuote?: string;
+  /** A promo code (DAN-67), checked again as the order is sent. A bill it takes to £0 is a free order, whichever way to pay was chosen. */
+  promoCode?: string;
 };
+
+/** A phone at a table (DAN-136): Guest 1 for the first to join, and so on, with the first name it gave, or none. */
+export type TableGuest = { number: number; name: string };

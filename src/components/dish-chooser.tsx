@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { flyToBasket } from "@/lib/fly";
-import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
+import { amountLabel, formatPence, plusPence } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
+import { refs, secondaryZh, useMenuNames } from "@/lib/menu-languages";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
+import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
-import { Button, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
+import { Button, CloseIcon, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /**
  * An item, up close (DAN-100): its picture large, what it is and what it
@@ -20,9 +21,9 @@ import { Button, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
  * required extra is shown as included: the shop always applies it.
  *
  * It rises from the bottom on a phone and sits in the middle on a wider
- * screen. The price on the button is the item with its choices, times how
- * many; what extras come to, and the bill, are the shop's to work out at the
- * checkout.
+ * screen, and leaves the way it came (DAN-114). The price is said once, on
+ * the button: the item with its choices, times how many. What extras come
+ * to, and the bill, are the shop's to work out at the checkout.
  */
 export function DishChooser({
   item,
@@ -44,7 +45,6 @@ export function DishChooser({
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   const dialog = useRef<HTMLDialogElement>(null);
-  const addButton = useRef<HTMLButtonElement>(null);
   const [options, setOptions] = useState<string[]>(() => firstChoices(item));
   // The ones the shop ticks to begin with. A required one is not the customer's to tick.
   const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
@@ -63,6 +63,26 @@ export function DishChooser({
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
+  /** Closes the sheet the way it came: it slides away, and then the dialog closes, which tells the menu. */
+  const leave = () => {
+    const el = dialog.current;
+    if (!el || !el.open || el.dataset.closing) return;
+    if (prefersStill()) return el.close();
+    el.dataset.closing = "true";
+    let timer = 0;
+    const done = () => {
+      window.clearTimeout(timer);
+      el.removeEventListener("animationend", ended);
+      if (el.open) el.close();
+    };
+    const ended = (event: AnimationEvent) => {
+      if (event.target === el) done();
+    };
+    el.addEventListener("animationend", ended);
+    // Should the animation not run, it still closes.
+    timer = window.setTimeout(done, 400);
+  };
+
   const pick = (groupId: string, choiceId: string, one: boolean) => {
     const group = groups.find((entry) => entry.id === groupId);
     if (!group) return;
@@ -71,10 +91,13 @@ export function DishChooser({
     setOptions(options.includes(choiceId) ? options.filter((id) => id !== choiceId) : [...options, choiceId]);
   };
   const unit = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
-  const name = primaryName(item.nameEn, item.nameZh, locale);
+  // In the language the guest reads (DAN-137), where the shop published one.
+  const named = useMenuNames();
+  const shown = named(item.nameEn, item.nameZh, refs.item(item.id));
+  const name = shown.primary;
   const photo = photoFailed ? null : photoUrl(item.photo, "large");
   const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
-  const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border-[1.5px] border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
+  const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
 
   return (
     <dialog
@@ -82,8 +105,13 @@ export function DishChooser({
       className="sheet"
       aria-label={`${item.number} ${name}`}
       onClose={onClose}
+      onCancel={(event) => {
+        // Escape, or the phone's back gesture: the same way out as the close button.
+        event.preventDefault();
+        leave();
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) dialog.current?.close();
+        if (event.target === event.currentTarget) leave();
       }}
       data-testid="dish-chooser"
     >
@@ -92,10 +120,9 @@ export function DishChooser({
         className="flex max-h-[calc(100dvh-2.5rem)] flex-col"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canAdd) return dialog.current?.close();
+          if (!canAdd) return leave();
           onAdd({ options, addons, qty });
-          flyToBasket(addButton.current, { image: photoUrl(item.photo, "thumb"), label: String(item.number) });
-          dialog.current?.close();
+          leave();
         }}
       >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -107,23 +134,21 @@ export function DishChooser({
                 {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
                 <img src={photo} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-80 blur-2xl" />
                 {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already */}
-                <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover shadow-lift sm:rounded-none" onError={() => setPhotoFailed(true)} />
+                <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover sm:rounded-none" onError={() => setPhotoFailed(true)} />
               </>
             ) : (
               <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-6xl font-extrabold text-on-accent/40">
                 {item.number}
               </span>
             )}
-            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 shadow sm:hidden" />
+            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-card sm:hidden" />
             <button
               type="button"
               aria-label={t("close")}
-              className="press absolute top-3 right-3 grid size-10 cursor-pointer place-items-center rounded-full bg-card/90 text-ink shadow-card backdrop-blur"
-              onClick={() => dialog.current?.close()}
+              className="press absolute top-3 right-3 grid size-control cursor-pointer place-items-center rounded-full bg-card text-ink shadow-knob"
+              onClick={leave}
             >
-              <svg viewBox="0 0 16 16" className="size-4" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
+              <CloseIcon />
             </button>
           </div>
 
@@ -133,17 +158,19 @@ export function DishChooser({
                 <span className="rounded-full bg-accent-tint px-2.5 py-0.5 font-display text-sm text-accent-ink">{item.number}</span>
                 {item.soldOut ? <span className="rounded-full bg-paper-deep px-2.5 py-0.5 type-tag text-ink-soft">{t("soldOut")}</span> : null}
               </p>
-              <h2 className="mt-2 font-display text-[1.75rem] leading-[1.05] font-extrabold tracking-[-0.02em]">{name}</h2>
-              {secondaryName(item.nameEn, item.nameZh, locale) ? <p className="mt-0.5 font-zh text-lg text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p> : null}
+              <h2 className="mt-2 font-display text-[1.75rem] leading-[1.05] font-extrabold tracking-[-0.02em]" lang={shown.lang}>
+                {name}
+              </h2>
+              {shown.secondary ? <p className={`mt-0.5 ${secondaryZh(shown)} text-lg text-ink-soft`}>{shown.secondary}</p> : null}
               {item.descriptionEn ? <p className="mt-2 type-lede text-ink-soft">{item.descriptionEn}</p> : null}
               {parts.length ? (
                 <p className="mt-2 type-hint text-ink-soft">
-                  {t("setIncludes")}: {parts.map((part) => primaryName(part.nameEn, part.nameZh, locale)).join(", ")}
+                  {t("setIncludes")}: {parts.map((part) => named(part.nameEn, part.nameZh, refs.item(part.id)).primary).join(", ")}
                 </p>
               ) : null}
             </div>
 
-            <div>
+            <div data-testid="chooser-allergens">
               <p className="type-label text-ink-soft">{t("allergens")}</p>
               {item.allergens.length ? (
                 <ul className="mt-1.5 flex flex-wrap gap-1.5">
@@ -163,18 +190,22 @@ export function DishChooser({
               ))}
             </div>
 
-            {groups.map((group) => (
+            {groups.map((group) => {
+              const groupName = named(group.nameEn, group.nameZh, refs.option(item.id, group.id));
+              return (
               <fieldset key={group.id} data-testid={`group-${group.id}`} disabled={!canAdd}>
                 <legend className="flex w-full items-baseline justify-between gap-2">
                   <span className="type-sub">
-                    {primaryName(group.nameEn, group.nameZh, locale)}
-                    {secondaryName(group.nameEn, group.nameZh, locale) ? <span className="ml-2 font-zh text-sm font-normal text-ink-soft">{secondaryName(group.nameEn, group.nameZh, locale)}</span> : null}
+                    <span lang={groupName.lang}>{groupName.primary}</span>
+                    {groupName.secondary ? <span className={`ml-2 ${secondaryZh(groupName)} text-sm font-normal text-ink-soft`}>{groupName.secondary}</span> : null}
                   </span>
                   <span className="rounded-full bg-paper-deep/70 px-2 py-0.5 type-label text-ink-soft">{t(group.kind === "one" ? "chooseOne" : "chooseAny")}</span>
                 </legend>
                 {/* Side by side where they fit (two on a phone, three on a wide sheet), one to a row on a narrow phone. */}
                 <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
-                  {group.choices.map((option) => (
+                  {group.choices.map((option) => {
+                    const optionName = named(option.nameEn, option.nameZh, refs.choice(item.id, group.id, option.id));
+                    return (
                     <label key={option.id} className={choice}>
                       <input
                         type={group.kind === "one" ? "radio" : "checkbox"}
@@ -185,8 +216,10 @@ export function DishChooser({
                         data-testid={`choice-${option.id}`}
                       />
                       <span className="min-w-0 flex-1 leading-tight">
-                        <span className="block font-medium">{primaryName(option.nameEn, option.nameZh, locale)}</span>
-                        {secondaryName(option.nameEn, option.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(option.nameEn, option.nameZh, locale)}</span> : null}
+                        <span className="block font-medium" lang={optionName.lang}>
+                          {optionName.primary}
+                        </span>
+                        {optionName.secondary ? <span className={`block ${secondaryZh(optionName)} type-hint text-ink-soft`}>{optionName.secondary}</span> : null}
                         {/* Said before it is chosen: a choice can bring an allergen the item does not have. */}
                         {option.allergens.length > 0 ? (
                           <span className="mt-0.5 block text-xs tracking-wide text-ink-soft uppercase" data-testid={`choice-allergens-${option.id}`}>
@@ -202,16 +235,20 @@ export function DishChooser({
                         {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-sm text-accent-ink">{plusPence(option.pricePence)}</span> : null}
                       </span>
                     </label>
-                  ))}
+                    );
+                  })}
                 </div>
               </fieldset>
-            ))}
+              );
+            })}
 
             {dishAddons.length > 0 ? (
               <fieldset data-testid="chooser-addons" disabled={!canAdd}>
                 <legend className="type-sub">{t("addOns")}</legend>
                 <div className="mt-2 grid gap-2">
-                  {dishAddons.map((addon) => (
+                  {dishAddons.map((addon) => {
+                    const addonName = named(addon.nameEn, addon.nameZh, refs.addon(addon.id));
+                    return (
                     <label key={addon.id} className={choice}>
                       <input
                         type="checkbox"
@@ -222,51 +259,49 @@ export function DishChooser({
                         data-testid={`addon-${addon.id}`}
                       />
                       <span className="min-w-0 flex-1 leading-tight">
-                        <span className="block font-medium">{primaryName(addon.nameEn, addon.nameZh, locale)}</span>
-                        {secondaryName(addon.nameEn, addon.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span> : null}
+                        <span className="block font-medium" lang={addonName.lang}>
+                          {addonName.primary}
+                        </span>
+                        {addonName.secondary ? <span className={`block ${secondaryZh(addonName)} type-hint text-ink-soft`}>{addonName.secondary}</span> : null}
                         {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
                       </span>
                       <span className="shrink-0 font-display text-sm text-ink-soft">{amountLabel(addon)}</span>
                     </label>
-                  ))}
+                    );
+                  })}
                 </div>
               </fieldset>
             ) : null}
           </div>
         </div>
 
-        <div className="border-t border-rule bg-paper/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
+        <div className="border-t border-rule bg-paper px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
           {canAdd ? (
-            <>
-              <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1 rounded-full bg-card p-1 shadow-card">
-                  <IconButton label={t("remove")} className="size-10 border-0 bg-paper-deep/60" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
-                    <MinusIcon />
-                  </IconButton>
-                  <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
-                    {qty}
-                  </span>
-                  <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="size-10 border-0 bg-paper-deep/60" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
-                    <PlusIcon />
-                  </IconButton>
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1 rounded-full border border-rule bg-card p-1">
+                <IconButton label={t("remove")} className="size-10 border-0 bg-paper-deep/60" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
+                  <MinusIcon />
+                </IconButton>
+                <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
+                  {qty}
                 </span>
-                <Button ref={addButton} type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
-                  {/* On a narrow phone the short word, so the price is never cut off. */}
-                  <span className="min-[360px]:hidden">{t("add")}</span>
-                  <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
-                  <span className="tabular-nums" data-testid="chooser-add-price">
-                    {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
-                  </span>
-                </Button>
-              </div>
-              <p className="mt-2 text-center type-hint text-ink-soft">
-                <span data-testid="chooser-price">{formatPence(unit)}</span> {t("each")}
-              </p>
-            </>
+                <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="size-10 border-0 bg-paper-deep/60" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
+                  <PlusIcon />
+                </IconButton>
+              </span>
+              <Button type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
+                {/* On a narrow phone the short word, so the price is never cut off. */}
+                <span className="min-[360px]:hidden">{t("add")}</span>
+                <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
+                <span className="tabular-nums" data-testid="chooser-add-price">
+                  {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
+                </span>
+              </Button>
+            </div>
           ) : (
             <div className="flex items-center gap-3">
               <Notice className="flex-1">{item.soldOut ? t("soldOut") : t("orderingClosed")}</Notice>
-              <Button type="button" variant="line" onClick={() => dialog.current?.close()}>
+              <Button type="button" variant="line" onClick={leave}>
                 {t("close")}
               </Button>
             </div>

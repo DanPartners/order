@@ -1,4 +1,5 @@
 import { shopKey } from "./site";
+import type { PublicOrder } from "./types";
 
 /**
  * Where the checkout leaves word, for this tab only, of the order it has just
@@ -49,6 +50,29 @@ export function forgetLatest(token: string) {
   } catch {
     // Nothing to forget.
   }
+}
+
+/**
+ * The order as the bill last knew it (DAN-114), handed to the order's own
+ * page so that page is there from its first frame, under the bill as it
+ * lifts: no loading frame between the two. The page follows the order live
+ * from then on, as on any visit. Kept in memory only, for the one move.
+ */
+let handed: { token: string; order: PublicOrder } | null = null;
+
+/** Called by the bill as it sends the customer to their order. */
+export function handOver(token: string, order: PublicOrder) {
+  handed = { token, order };
+}
+
+/** The order the bill handed over, when it is this one. */
+export function handedOrder(token: string): PublicOrder | null {
+  return handed?.token === token ? handed.order : null;
+}
+
+/** The order's page has it now. */
+export function dropHanded() {
+  handed = null;
 }
 
 /** An order the customer has nothing more to wait for. */

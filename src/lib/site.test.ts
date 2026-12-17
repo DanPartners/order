@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shopName } from "./api";
-import { orderHost, pathShop, placeOf, prefixOf, shopKey, sitePath, withPrefix } from "./site";
+import { addressNameOf, dashboardBase, demoDashboardUrl, orderHost, pathShop, placeOf, prefixOf, shopKey, sitePath, withPrefix } from "./site";
 
 const shared = "order.dan.partners";
 
@@ -114,22 +114,72 @@ describe("one browser, two shops", () => {
     expect(JSON.parse(local.get("dan.customer.v1:lotus")!)).toMatchObject({ locale: "en", basket: [{ number: 9, qty: 1 }] });
   });
 
+  it("keeps the language a shop's menu is read in, and forgets one that is not Dan's (DAN-137)", async () => {
+    const local = new Map<string, string>();
+    const session = new Map<string, string>();
+    local.set("dan.customer.v1:goldendragon", JSON.stringify({ locale: "en", reading: "ja", basket: [] }));
+    local.set("dan.customer.v1:lotus", JSON.stringify({ locale: "en", reading: "klingon", basket: [] }));
+
+    browser("/goldendragon", local, session);
+    const first = await import("./storage");
+    first.writeLocal({});
+    expect(JSON.parse(local.get("dan.customer.v1:goldendragon")!)).toMatchObject({ locale: "en", reading: "ja" });
+
+    browser("/lotus", local, session);
+    const second = await import("./storage");
+    second.writeLocal({});
+    expect(JSON.parse(local.get("dan.customer.v1:lotus")!)).toMatchObject({ locale: "en", reading: null });
+  });
+
   it("keeps each shop's table apart", async () => {
     const local = new Map<string, string>();
     const session = new Map<string, string>();
+    const seat = (name: string) => ({ token: `tok-${name}`, tableId: `t${name}`, key: "k".repeat(64), name, status: "open" as const });
 
     browser("/goldendragon", local, session);
-    (await import("./table")).setTable("5");
+    (await import("./table")).setSeat(seat("5"));
     browser("/lotus", local, session);
-    (await import("./table")).setTable("Patio 2");
-    expect([...session.entries()].sort()).toEqual([
-      ["dan.customer.table:goldendragon", "5"],
-      ["dan.customer.table:lotus", "Patio 2"],
-    ]);
-    // Adopting the link in one shop does not touch the other's.
+    (await import("./table")).setSeat(seat("Patio 2"));
+    expect([...session.keys()].sort()).toEqual(["dan.customer.seat:goldendragon", "dan.customer.seat:lotus"]);
+    expect(JSON.parse(session.get("dan.customer.seat:lotus")!)).toMatchObject({ name: "Patio 2", token: "tok-Patio 2" });
+    // An old card's `?table=` in one shop sits no one anywhere, and leaves the other shop's table as it was.
     browser("/goldendragon", local, session);
-    (await import("./table")).adoptTableFromAddress("?table=9");
-    expect(session.get("dan.customer.table:goldendragon")).toBe("9");
-    expect(session.get("dan.customer.table:lotus")).toBe("Patio 2");
+    const table = await import("./table");
+    table.setSeat(null);
+    vi.stubGlobal("window", { ...window, history: { state: null, replaceState: vi.fn() }, location: { host: shared, pathname: "/goldendragon", search: "?table=9", hash: "" } });
+    await table.adoptTableFromAddress("?table=9");
+    expect(session.has("dan.customer.seat:goldendragon")).toBe(false);
+    expect(JSON.parse(session.get("dan.customer.seat:lotus")!)).toMatchObject({ name: "Patio 2" });
+    // Why is kept for the tab, so a reload still says it, and only for that shop.
+    expect(session.get("dan.customer.table-notice:goldendragon")).toBe("old_link");
+    expect(session.has("dan.customer.table-notice:lotus")).toBe(false);
+    table.setSeat(seat("7"));
+    expect(session.has("dan.customer.table-notice:goldendragon")).toBe(false);
+  });
+});
+
+describe("a demo order's way to the shop's dashboard (DAN-111)", () => {
+  it("names the shop by its address name: in the path, as configured, or as <name>.dan.partners", () => {
+    expect(addressNameOf({ path: true, shop: "demo" }, shared)).toBe("demo");
+    expect(addressNameOf({ path: false, shop: "pearl-party" }, shared)).toBe("pearl-party");
+    expect(addressNameOf({ path: false, shop: "pearl-party.dan.partners" }, shared)).toBe("pearl-party");
+    expect(addressNameOf(placeOf({ configured: "", host: "Demo.Dan.Partners", pathname: "/order/abc", shared }), shared)).toBe("demo");
+    expect(addressNameOf({ path: false, shop: "demo.dan.partners" }, "order.dan.partners:3001")).toBe("demo");
+  });
+
+  it("has none on a shop's own domain, with no shop, or with no domain to compare", () => {
+    expect(addressNameOf({ path: false, shop: "takoyaki.example.com" }, shared)).toBeNull();
+    expect(addressNameOf({ path: false, shop: "a.b.dan.partners" }, shared)).toBeNull();
+    expect(addressNameOf({ path: false, shop: "dan.partners" }, shared)).toBeNull();
+    expect(addressNameOf({ path: true, shop: null }, shared)).toBeNull();
+    expect(addressNameOf({ path: false, shop: "demo.localhost" }, "localhost:3001")).toBeNull();
+  });
+
+  it("opens the demo's board on the dashboard, online.dan.partners unless configured", () => {
+    expect(dashboardBase(undefined)).toBe("https://online.dan.partners");
+    expect(dashboardBase("  ")).toBe("https://online.dan.partners");
+    expect(dashboardBase("http://localhost:3000/")).toBe("http://localhost:3000");
+    expect(demoDashboardUrl("pearl-party", "https://online.dan.partners")).toBe("https://online.dan.partners/shop/orders?demo=pearl-party");
+    expect(demoDashboardUrl("demo", "http://localhost:3000")).toBe("http://localhost:3000/shop/orders?demo=demo");
   });
 });

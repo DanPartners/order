@@ -42,6 +42,8 @@ describe("the shared ordering host", () => {
     expect(route("/goldendragon/")).toEqual({ kind: "rewrite", pathname: "/" });
     expect(route("/goldendragon/checkout")).toEqual({ kind: "rewrite", pathname: "/checkout" });
     expect(route("/goldendragon/order/0123")).toEqual({ kind: "rewrite", pathname: "/order/0123" });
+    // A table's card (DAN-130).
+    expect(route("/goldendragon/t/k7m2x9ab")).toEqual({ kind: "rewrite", pathname: "/t/k7m2x9ab" });
   });
 
   it("sends the old demo QR code to /demo for collection: the table is left out, every other parameter kept", () => {

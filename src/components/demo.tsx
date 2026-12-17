@@ -1,13 +1,16 @@
 "use client";
 
+import { ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-import { useI18n } from "@/lib/i18n";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { ApiError } from "@/lib/api";
+import { errorKey, useI18n } from "@/lib/i18n";
 import { forgetLatestOrder } from "@/lib/placed";
-import { sitePath } from "@/lib/site";
+import { addressNameOf, demoDashboardUrl, placeOf, sitePath } from "@/lib/site";
 import { writeLocal } from "@/lib/storage";
+import { joinDemoTable, setSeat } from "@/lib/table";
 import { BACK } from "./page-transition";
-import { Button } from "./ui";
+import { Button, Notice } from "./ui";
 
 /**
  * A demo shop's own pieces (DAN-110): the strip that says it is a demo, and
@@ -61,19 +64,95 @@ export function DemoRibbon() {
   );
 }
 
-/** On a demo order's page, while it is on its way: who moves it along, and the way to start again. */
+/**
+ * On the menu of a demo with table service, for a phone that is not at a
+ * table (RK, 17 Dec 2026): a demo has no card to scan, so the cloud seats
+ * the visitor at a table nobody is at, and they order from it as a guest
+ * would. When every table is taken, it says so.
+ */
+export function DemoTable() {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const sit = () => {
+    setBusy(true);
+    setProblem(null);
+    joinDemoTable().then(setSeat, (error: unknown) => {
+      setProblem(error instanceof ApiError ? error.code : "error");
+      setBusy(false);
+    });
+  };
+  return (
+    <div className="mb-4 space-y-3 rounded-card border border-dashed border-rule bg-card px-4 py-3" data-testid="demo-table">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex items-start gap-2 type-hint text-ink-soft">
+          <span className="mt-px shrink-0 rounded-full bg-ink px-2 py-0.5 text-[0.7rem] font-bold tracking-wide text-paper uppercase">{t("demoTitle")}</span>
+          <span>{t("demoTableHint")}</span>
+        </p>
+        <Button className="shrink-0" onClick={sit} disabled={busy} data-testid="demo-table-sit">
+          {t("demoTableSit")}
+        </Button>
+      </div>
+      {problem ? (
+        <Notice tone="warn" data-testid="demo-table-problem" data-code={problem}>
+          {t(errorKey(problem))}
+        </Notice>
+      ) : null}
+    </div>
+  );
+}
+
+const noChanges = () => () => {};
+
+/**
+ * The demo's board on the shop dashboard, opened as its visitor (DAN-111), or
+ * null where the site cannot tell the shop's address name. Worked out in the
+ * browser: the server's render, and so the first one here, has no link.
+ */
+function useDemoDashboard(): string | null {
+  return useSyncExternalStore(
+    noChanges,
+    () => {
+      const name = addressNameOf(placeOf());
+      return name ? demoDashboardUrl(name) : null;
+    },
+    () => null,
+  );
+}
+
+/**
+ * On a demo order's page, while it is on its way: who moves it along, a way
+ * to see it as the shop does (the demo's board, in a new tab, DAN-111), and
+ * the way to start again.
+ */
 export function DemoNote() {
   const { t } = useI18n();
   const again = useStartAgain();
+  const dashboard = useDemoDashboard();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-dashed border-rule bg-card/60 px-4 py-3" data-testid="demo-note">
-      <p className="flex items-center gap-2 type-hint text-ink-soft">
-        <span className="shrink-0 rounded-full bg-ink px-2 py-0.5 text-[0.7rem] font-bold tracking-wide text-paper uppercase">{t("demoTitle")}</span>
-        {t("demoMoves")}
+    <div className="flex flex-col gap-3 rounded-card border border-dashed border-rule bg-card px-4 py-3" data-testid="demo-note">
+      <p className="flex items-start gap-2 type-hint text-ink-soft">
+        <span className="mt-px shrink-0 rounded-full bg-ink px-2 py-0.5 text-[0.7rem] font-bold tracking-wide text-paper uppercase">{t("demoTitle")}</span>
+        <span>{t(dashboard ? "demoSeeAsShop" : "demoMoves")}</span>
       </p>
-      <Button variant="ghost" className="min-h-10 px-3 text-sm" onClick={again}>
-        {t("demoStartAgain")}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {dashboard ? (
+          <a
+            href={dashboard}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="press inline-flex min-h-control items-center justify-center gap-2 rounded-full border border-rule bg-card px-4 text-center font-display text-sm leading-none text-ink hover:bg-card-tint"
+            data-testid="demo-dashboard"
+          >
+            {t("demoOpenDashboard")}
+            <ExternalLink className="size-4 shrink-0" strokeWidth={2.25} aria-hidden />
+            <span className="sr-only">{` (${t("demoNewTab")})`}</span>
+          </a>
+        ) : null}
+        <Button variant="ghost" className="min-h-control px-3 text-sm" onClick={again}>
+          {t("demoStartAgain")}
+        </Button>
+      </div>
     </div>
   );
 }

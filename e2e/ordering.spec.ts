@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { cardPaid, cloud, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, serving, type CloudShop } from "./cloud-shop";
+import { orderLabel } from "../src/lib/format";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, type CloudShop } from "./cloud-shop";
 
 /**
  * The ordering site against a real Dan cloud, on a shop of its own made for
@@ -100,6 +101,18 @@ test("the menu is painted with the shop's colour, set by the owner (DAN-92, DAN-
   await colour(null);
 });
 
+test("an address that is no page of the shop says so in the shop's own frame, with the way back (DAN-114)", async ({ page }) => {
+  await page.goto(`${site()}/no-such-page`);
+  const missing = page.getByTestId("page-missing");
+  await expect(missing).toContainText("Not on the menu");
+  // The shop's bar is over it, and the language switch works on it.
+  await expect(page.getByRole("banner")).toContainText(shop.name);
+  await page.getByRole("button", { name: "中文" }).click();
+  await expect(missing).toContainText("返回餐牌");
+  await missing.getByRole("link").click();
+  await expect(page.getByTestId("dish-1")).toBeVisible();
+});
+
 test("a sold-out item cannot be added", async ({ page, request }) => {
   const id = await itemId(request, shop, 2);
   await call(request, "mutation($id: ID!) { updateItem(id: $id, patch: { soldOut: true }) { id } }", { id });
@@ -107,18 +120,29 @@ test("a sold-out item cannot be added", async ({ page, request }) => {
   const dish = page.getByTestId("dish-2");
   await expect(dish).toContainText("Sold out");
   await expect(dish.getByRole("button", { name: /^Add/ })).toHaveCount(0);
-  await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
+  // It can still be looked at: its sheet says what it is, and offers no way to add it.
+  await dish.getByRole("button").first().click();
+  const sheet = page.getByTestId("dish-chooser");
+  await expect(sheet.getByTestId("chooser-allergens")).toBeVisible();
+  await expect(sheet.getByTestId("chooser-add")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close" }).first().click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("allergens-1")).toHaveText("Allergens");
   await call(request, "mutation($id: ID!) { updateItem(id: $id, patch: { soldOut: false }) { id } }", { id });
 });
 
-test("a pay-at-the-shop order is followed live until it is collected", async ({ page, request }) => {
+test("a pay-at-the-counter order waits to be paid, then is followed live until it is collected", async ({ page, request }) => {
   await freshMenu(page);
   await checkout(page, "at_shop", `Live ${Date.now()}`);
   // Sent from the bill: stamped, then the order's own page.
   const status = page.getByTestId("order-status");
   await expect(status).toBeVisible({ timeout: 10_000 });
   await expect(status).toHaveAttribute("data-status", "new");
-  await expect(page.getByTestId("order-payment")).toContainText("Pay at the shop");
+  // Paid first (DAN-118): what to do now is go to the counter; nothing says it is paid yet.
+  await expect(page.getByTestId("counter-next")).toHaveText("Go to the counter and complete your payment.");
+  await expect(page.getByTestId("order-message")).toContainText("Pay at the counter and the shop will start it.");
+  await expect(page.getByTestId("bill-payment")).toHaveCount(0);
+  await expect(page.getByTestId("order-payment")).toHaveCount(0);
   // The cloud numbers an order as it is placed (DAN-94).
   await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
   const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
@@ -127,6 +151,19 @@ test("a pay-at-the-shop order is followed live until it is collected", async ({ 
   // Mark the page, so a reload would show: every update below must arrive without one.
   await page.evaluate(() => ((window as unknown as { untouched: boolean }).untouched = true));
   const { id } = await orderNumbered(request, number);
+  // Not paid yet, it cannot leave New (DAN-118).
+  const early = await request.post(`${cloud}/graphql`, {
+    headers: { authorization: `Bearer ${shop.token}` },
+    data: { query: "mutation($id: ID!, $s: OrderStatus!) { updateOrder(id: $id, status: $s) { id } }", variables: { id, s: "preparing" } },
+  });
+  const refused = (await early.json()) as { errors?: { extensions?: { code?: string } }[] };
+  expect(refused.errors?.[0]?.extensions?.code).toBe("payment_due");
+  await expect(status).toHaveAttribute("data-status", "new");
+  // The shop marks it paid: the page shows it as a card payment is shown, paid, with the payment on the bill.
+  await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id });
+  await expect(status).toHaveAttribute("data-payment", "paid", { timeout: 5000 });
+  await expect(page.getByTestId("counter-next")).toHaveCount(0);
+  await expect(page.getByTestId("bill-payment")).toContainText("Paid at the shop");
   const step = async (next: string, words: string) => {
     await move(request, id, next);
     await expect(status).toHaveAttribute("data-status", next, { timeout: 5000 });
@@ -135,13 +172,13 @@ test("a pay-at-the-shop order is followed live until it is collected", async ({ 
   // Back on the menu, in another tab, the order is there to find again (DAN-89).
   const menu = await page.context().newPage();
   await menu.goto(site());
-  await expect(menu.getByTestId("your-order")).toContainText(`#${number}`);
+  await expect(menu.getByTestId("your-order")).toContainText(orderLabel(number));
   await step("preparing", "being prepared");
   await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "preparing");
   await step("ready", "Ready to collect");
   // Ready: said big at the top, with the number to show, and in the tab's title.
-  await expect(page.getByTestId("order-ready")).toContainText(`#${number}`);
-  await expect(page).toHaveTitle(`Ready · #${number}`);
+  await expect(page.getByTestId("order-ready")).toContainText(orderLabel(number));
+  await expect(page).toHaveTitle(`Ready · ${orderLabel(number)}`);
   await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "ready");
   await step("completed", "Collected");
   await expect(page.getByTestId("order-ready")).toHaveCount(0);
@@ -162,38 +199,113 @@ test("a card order is paid on the bill and reaches the shop once Stripe says so"
   await expect(page.getByTestId("bill-paying")).toBeVisible();
   // Stripe's two parts are both stand-ins here: Apple Pay and Google Pay's buttons (DAN-101), with no wallet on this browser, and the card form.
   await expect(page.getByTestId("stub-card-form").last()).toBeVisible();
-  await page.getByTestId("pay-button").click();
+  // The bill has one Pay button, at its foot (DAN-114): the amount, a spinner while Stripe has the payment, then "Paid".
+  const pay = page.getByTestId("pay-button");
+  await expect(pay).toHaveCount(1);
+  await expect(pay).toHaveAttribute("data-state", "idle");
+  await expect(pay).toContainText(/Pay £\d/);
+  await pay.click();
+  await expect(pay).toHaveAttribute("data-state", "busy");
 
   // Stripe confirms: its signed notice reaches the cloud, and the order goes to the shop.
   await cardPaid(request, shop);
   await expect(page.getByTestId("bill-stamp")).toHaveAttribute("data-kind", "paid", { timeout: 15_000 });
+  await expect(pay).toHaveAttribute("data-state", "done");
+  await expect(pay).toContainText("Paid");
   const status = page.getByTestId("order-status");
   await expect(status).toBeVisible({ timeout: 10_000 });
   await expect(status).toHaveAttribute("data-status", "new");
   await expect(page.getByTestId("order-number")).toContainText("#");
-  // Paid online, its ticket is stamped PAID, and no line says how it is to be paid (DAN-101).
-  await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+  // Paid online: the bill says so, and no line says how it is to be paid (DAN-101).
+  await expect(status).toHaveAttribute("data-payment", "paid");
+  await expect(page.getByTestId("bill-payment")).toContainText("Paid");
   await expect(page.getByTestId("order-payment")).toHaveCount(0);
   await expect(page.getByTestId("card-payment")).toHaveCount(0);
 });
 
-test("a table's link makes an eat-in order that is brought to that table", async ({ page, request }) => {
+test("a card order the shop turns down: the customer is told it could not be taken, and follows the refund until Stripe makes it (DAN-131)", async ({ page, request }) => {
+  // The cloud refunds a cancelled order every ten seconds.
+  test.setTimeout(120_000);
+  await page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
+  // Stripe holds this shop's refunds as pending for now, as when its balance is short.
+  await request.post(`${fakeStripe}/__refunds/pending?account=${shop.account}`);
+  try {
+    await freshMenu(page);
+    const name = `Turned down ${Date.now()}`;
+    await checkout(page, "card", name);
+    await page.getByTestId("pay-button").click();
+    await cardPaid(request, shop);
+    const status = page.getByTestId("order-status");
+    await expect(status).toHaveAttribute("data-status", "new", { timeout: 15_000 });
+
+    // The shop turns it down from the ticket; the page follows live.
+    const { orders } = await call<{ orders: { id: string; customerName: string }[] }>(request, "{ orders { id customerName } }");
+    const id = orders.find((order) => order.customerName === name)!.id;
+    await call(request, "mutation($id: ID!) { rejectOrder(id: $id) { id } }", { id });
+    await expect(status).toHaveAttribute("data-status", "cancelled", { timeout: 15_000 });
+    await expect(page.getByTestId("order-message")).toHaveText("Sorry, the shop could not take your order this time.");
+    const refund = page.getByTestId("order-refund");
+    await expect(refund).toHaveAttribute("data-refund", "pending", { timeout: 30_000 });
+    await expect(refund).toHaveText("Your card payment is being refunded in full. Stripe is still sending it, which can take a few days.");
+
+    // Stripe makes it: its notice reaches the cloud, and the page says so.
+    await refundSettled(request, shop, "succeeded");
+    await expect(refund).toHaveAttribute("data-refund", "refunded", { timeout: 15_000 });
+    await expect(refund).toHaveText("Your card payment has been refunded in full. It can take a few days to show.");
+  } finally {
+    await request.post(`${fakeStripe}/__refunds/ok?account=${shop.account}`);
+  }
+});
+
+test("a table's card joins the table, its order is brought there, and the table closes once paid (DAN-130)", async ({ page, request }) => {
   // One way of service (DAN-89): the shop changes to table service for this test, and back.
   await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
   try {
+    // The owner lays out the table; it gets its card's code.
+    const laid = await call<{ saveFloorPlan: { tables: { id: string; name: string }[] } }>(
+      request,
+      "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id name } } }",
+      { p: { areas: [], tables: [{ id: `tpatio${Date.now()}`, name: "Patio 2", areaId: null }] } },
+    );
+    const tableId = laid.saveFloorPlan.tables[0].id;
+    const codes = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
+    const code = codes.tableCodes.find((entry) => entry.tableId === tableId)!.code;
+
+    // A typed `?table=` orders nothing at a table: it says to scan the code.
     await freshMenu(page, `${site()}?table=Patio%202`);
+    await expect(page.getByTestId("table-notice")).toHaveAttribute("data-notice", "old_link");
+    await expect(page.getByTestId("ordering-for")).not.toContainText("Patio 2");
+
+    // The card: the phone joins the table and goes on to the menu, whose address carries the table's key, never its name.
+    await page.goto(`${site()}/t/${code}`);
+    await expect(page).toHaveURL(new RegExp(`/${shop.address}/?\\?t=${tableId}&k=[0-9a-f]{64}$`));
     await expect(page.getByTestId("ordering-for")).toHaveText(/Eat in · Table Patio 2/);
+    await expect(page.getByTestId("table-notice")).toHaveCount(0);
+    const sent = page.waitForRequest((asked) => asked.url().includes("/graphql") && (asked.postData() ?? "").includes("placeOrder"));
     await checkout(page, "at_shop", `Table ${Date.now()}`);
+    const input = (JSON.parse((await sent).postData()!) as { variables: { input: { table: string | null; tableToken?: string } } }).variables.input;
+    expect(input.table).toBeNull();
+    expect(input.tableToken).toMatch(/^[0-9a-f]{64}$/);
     await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("order-table")).toContainText("Patio 2");
     await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
     const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
     const placed = await orderNumbered(request, number);
     expect(placed).toMatchObject({ fulfilment: "eat_in", table: "Patio 2" });
+    // A table pays at the counter first too (DAN-118): told so, and started once the shop marks it paid.
+    await expect(page.getByTestId("counter-next")).toHaveText("Go to the counter and complete your payment.");
+    await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id: placed.id });
+    await expect(page.getByTestId("counter-next")).toHaveCount(0, { timeout: 5000 });
     for (const [next, words] of [["preparing", "being prepared"], ["ready", "on its way to your table"], ["completed", "Served"]] as const) {
       await move(request, placed.id, next);
       await expect(page.getByTestId("order-message")).toContainText(words, { timeout: 5000 });
     }
+
+    // Staff close the table: the phone is no longer at it, and the menu says so.
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: tableId });
+    await page.goto(site());
+    await expect(page.getByTestId("table-notice")).toHaveAttribute("data-notice", "closed", { timeout: 10_000 });
+    await expect(page.getByTestId("table-notice")).toContainText("This table is closed. Scan the code on your table to order again.");
   } finally {
     await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });
   }

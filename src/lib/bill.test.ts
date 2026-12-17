@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billFileName, billModel, paidOnline } from "./bill";
+import { billFileName, billModel, paidAtShop, paidOnline, toPayAtCounter } from "./bill";
 import { wrap } from "./bill-image";
 import type { PublicOrder } from "./types";
 
@@ -41,7 +41,7 @@ describe("a customer's bill", () => {
     const bill = billModel(shop, order(), "en", t);
     expect(bill.shopName).toBe("Golden Dragon");
     expect(bill.shopLines).toEqual(["1 High St", "Leeds", "0113 496 0000"]);
-    expect(bill.order).toBe("[billOrder] #12");
+    expect(bill.order).toBe("[billOrder] #0012");
     // London time.
     expect(bill.when).toBe("30 Nov 2026, 18:42");
     expect(bill.how).toBe("[wayCollection]");
@@ -55,7 +55,7 @@ describe("a customer's bill", () => {
     expect(bill.payment).toBeNull();
   });
 
-  it("hides the not-proof line once paid, and shows a payment receipt only for card paid online", () => {
+  it("hides the not-proof line once paid, and has payment details for an order paid online by card, and one the shop marked paid at the shop (DAN-118)", () => {
     const paid = order({ payment: { method: "card", status: "paid" }, paidPence: 1210 });
     expect(paidOnline(paid)).toBe(true);
     const paidBill = billModel(shop, paid, "en", t);
@@ -63,13 +63,24 @@ describe("a customer's bill", () => {
     expect(paidBill.payment).toEqual({ title: "[billPayment]", method: "[billPaidCard]", amountLabel: "[billAmountPaid]", amount: "£12.10", refunded: null });
     // What was taken stays, even when the bill changed afterwards.
     expect(billModel(shop, order({ payment: { method: "card", status: "paid" }, paidPence: 1000 }), "en", t).payment?.amount).toBe("£10.00");
+    // Paid at the counter, once the shop marks it: the same part, as at the shop.
+    const counter = order({ payment: { method: "at_shop", status: "paid" } });
+    expect(paidAtShop(counter)).toBe(true);
+    expect(billModel(shop, counter, "en", t).notProof).toBeNull();
+    expect(billModel(shop, counter, "en", t).payment).toEqual({ title: "[billPayment]", method: "[billPaidAtShop]", amountLabel: "[billAmountPaid]", amount: "£12.10", refunded: null });
+    for (const payment of [{ method: "bank_transfer", status: "paid" }] as const) {
+      const bill = billModel(shop, order({ payment }), "en", t);
+      // Paid another way: no not-proof line, and no Dan payment receipt.
+      expect(bill.notProof, JSON.stringify(payment)).toBeNull();
+      expect(bill.payment, JSON.stringify(payment)).toBeNull();
+    }
     for (const payment of [
-      { method: "bank_transfer", status: "paid" },
-      { method: "at_shop", status: "paid" },
+      { method: "at_shop", status: "due" },
+      { method: "card", status: "due" },
     ] as const) {
       const bill = billModel(shop, order({ payment }), "en", t);
-      // Paid another way: no not-proof line, and still no Dan payment receipt.
-      expect(bill.notProof, JSON.stringify(payment)).toBeNull();
+      // Still to pay: the not-proof line, and no payment receipt.
+      expect(bill.notProof, JSON.stringify(payment)).toBe("[billNotProof]");
       expect(bill.payment, JSON.stringify(payment)).toBeNull();
     }
     const due = billModel(shop, order({ payment: { method: "card", status: "due" } }), "en", t);
@@ -79,6 +90,32 @@ describe("a customer's bill", () => {
     expect(refunded.cancelled).toBe("[billCancelled]");
     expect(refunded.notProof).toBeNull();
     expect(refunded.payment?.refunded).toBe("[billRefunded]");
+  });
+
+  it("has the promo code after the shop's charges, and says a free order was free (DAN-67)", () => {
+    const coded = order({ promo: { code: "LUNCH10", kind: "percent", value: 1000, amountPence: -121 }, totalPence: 1089 });
+    expect(billModel(shop, coded, "en", t).rows.slice(1)).toEqual([
+      { label: "Service", notes: [], amount: "£1.10" },
+      { label: "[promoLine] 10%", notes: [], amount: "-£1.21" },
+    ]);
+    const words = (key: string) => (key === "promoLine" ? "Code {code}" : `[${key}]`);
+    expect(billModel(shop, order({ promo: { code: "FIVEOFF", kind: "fixed", value: 500, amountPence: -500 } }), "en", words).rows.at(-1)).toEqual({ label: "Code FIVEOFF", notes: [], amount: "-£5.00" });
+    // Taken to £0: nothing was paid, and the bill says it was a free order, not paid at the shop.
+    const free = order({ promo: { code: "FREE", kind: "fixed", value: 5000, amountPence: -1210 }, totalPence: 0, payment: { method: "at_shop", status: "paid", free: true } });
+    expect(billModel(shop, free, "en", t).payment).toEqual({ title: "[billPayment]", method: "[freeOrder]", amountLabel: "[billAmountPaid]", amount: "£0.00", refunded: null });
+    expect(toPayAtCounter(free)).toBe(false);
+  });
+
+  it("is still to pay at the counter until the shop marks it paid, while it is open (DAN-118)", () => {
+    const due = { payment: { method: "at_shop", status: "due" }, status: "new", fulfilment: "collection" } as const;
+    expect(toPayAtCounter(due)).toBe(true);
+    expect(toPayAtCounter({ ...due, fulfilment: "eat_in" })).toBe(true);
+    expect(toPayAtCounter({ ...due, payment: { method: "at_shop", status: "paid" } })).toBe(false);
+    expect(toPayAtCounter({ ...due, payment: { method: "card", status: "due" } })).toBe(false);
+    // Over: nothing to pay for here.
+    for (const status of ["completed", "cancelled", "expired", "rejected"] as const) expect(toPayAtCounter({ ...due, status }), status).toBe(false);
+    // A cash delivery from before cash on delivery was switched off is paid to the driver, not at the counter.
+    expect(toPayAtCounter({ ...due, fulfilment: "delivery" })).toBe(false);
   });
 
   it("is in the page's language, and says where it goes", () => {
@@ -94,9 +131,10 @@ describe("a customer's bill", () => {
   });
 
   it("names the saved image in plain letters", () => {
-    expect(billFileName("Golden Dragon", 12)).toBe("golden-dragon-bill-12.png");
+    expect(billFileName("Golden Dragon", 12)).toBe("golden-dragon-bill-0012.png");
     expect(billFileName("金龍", null)).toBe("shop-bill.png");
-    expect(billFileName("  Café & Bar!  ", 3)).toBe("caf-bar-bill-3.png");
+    expect(billFileName("  Café & Bar!  ", 3)).toBe("caf-bar-bill-0003.png");
+    expect(billFileName("Golden Dragon", 12345)).toBe("golden-dragon-bill-12345.png");
   });
 });
 

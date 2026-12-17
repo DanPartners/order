@@ -5,21 +5,29 @@ export type Way = "eat_in" | "collection" | "delivery";
 /** What this visit may order, given the shop's settings and any table link. */
 export type Offer = {
   open: boolean;
-  /** Why not, or why the table link was set aside. `paused`: the owner closed the shop for now (DAN-88). */
-  reason: "paused" | "closed" | "table_off" | "table_only" | null;
+  /**
+   * Why not, or why the table was set aside. `paused`: the owner closed the
+   * shop for now (DAN-88). `table_paying`: the table's bill is out, so it
+   * takes no new orders until staff let it (DAN-130).
+   */
+  reason: "paused" | "closed" | "table_off" | "table_only" | "table_paying" | null;
   ways: Way[];
 };
 
 /**
- * The cloud refuses anything else; this decides what to offer. A table
- * link orders eat-in when the shop takes table orders; when it does not, the
- * link falls back to collection if that is on, and takes no order if not.
+ * The cloud refuses anything else; this decides what to offer. Table
+ * service, collection and delivery are switches of their own, on alone or
+ * together (DAN-143). A phone at a table (DAN-130) orders eat-in when the
+ * shop takes table orders, and nothing while the table's bill is out; when
+ * the shop does not, it falls back to collection if that is on, and takes no
+ * order if not. Any other visit is offered collection and delivery,
+ * whichever are on.
  */
-export function offerFor(ordering: Ordering, table: string | null): Offer {
+export function offerFor(ordering: Ordering, table: string | null, paying = false): Offer {
   if (ordering.open === false) return { open: false, reason: "paused", ways: [] };
   if (!ordering.acceptingOrders) return { open: false, reason: "closed", ways: [] };
   if (table) {
-    if (ordering.table) return { open: true, reason: null, ways: ["eat_in"] };
+    if (ordering.table) return paying ? { open: false, reason: "table_paying", ways: [] } : { open: true, reason: null, ways: ["eat_in"] };
     return ordering.collection ? { open: true, reason: "table_off", ways: ["collection"] } : { open: false, reason: "table_off", ways: [] };
   }
   const ways: Way[] = [];
@@ -30,6 +38,29 @@ export function offerFor(ordering: Ordering, table: string | null): Offer {
 }
 
 export type PayWay = "card" | "at_shop" | "bank_transfer";
+
+/**
+ * Ways to pay settled when the order is placed, never after collection
+ * (RK, 3 Dec 2026, DAN-117): card online, or a bank transfer, which reaches
+ * the shop's board only once the shop has the money. What a customer who
+ * skipped their details may use.
+ */
+export const PAID_WHEN_PLACED: readonly PayWay[] = ["card", "bank_transfer"];
+
+/**
+ * Whether a customer may skip their details (name and phone, DAN-117): never
+ * on a delivery (the driver may need to call), and only where this way of
+ * ordering takes a way to pay settled when the order is placed. The cloud
+ * refuses anything else (`details_needed`).
+ */
+export function canSkipDetails(way: Way | null, payWays: readonly PayWay[]): boolean {
+  return way !== null && way !== "delivery" && payWays.some((pay) => PAID_WHEN_PLACED.includes(pay));
+}
+
+/** The ways to pay offered: after a skip, only those settled when the order is placed. */
+export function payWaysOffered(payWays: PayWay[], skipped: boolean): PayWay[] {
+  return skipped ? payWays.filter((pay) => PAID_WHEN_PLACED.includes(pay)) : payWays;
+}
 
 /**
  * The ways to pay for this kind of order. Each way of ordering has its own

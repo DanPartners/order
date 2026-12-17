@@ -1,16 +1,71 @@
 import { describe, expect, it } from "vitest";
-import { tableName } from "./table";
+import { seatAddress, seatFrom, tableCode, tableInAddress, tableNoticeCopy, withoutOldTable } from "./table";
 
-describe("table names from a link", () => {
-  it("keeps short plain names, tidying spaces", () => {
-    expect(tableName("3")).toBe("3");
-    expect(tableName("  Patio   2 ")).toBe("Patio 2");
-    expect(tableName("窗邊-1")).toBe("窗邊-1");
+const KEY = "a".repeat(64);
+
+describe("a table's card and link (DAN-130)", () => {
+  it("takes a card's code as printed, and nothing else", () => {
+    expect(tableCode("k7m2x9ab")).toBe("k7m2x9ab");
+    expect(tableCode(" K7M2X9AB ")).toBe("k7m2x9ab");
+    for (const bad of [null, "", "abc", "k7m2-x9ab", "<script>", "a".repeat(17)]) {
+      expect(tableCode(bad)).toBeNull();
+    }
   });
 
-  it("ignores anything a link should not carry", () => {
-    for (const bad of [null, "", "   ", "Table number twelve", "<script>", "1;2", "a/b", '"3"']) {
-      expect(tableName(bad)).toBeNull();
+  it("reads a link's table and key, and an old card's table, from the address", () => {
+    expect(tableInAddress(`?t=t1a2b3c4&k=${KEY}`)).toEqual({ kind: "link", table: "t1a2b3c4", key: KEY });
+    expect(tableInAddress("?table=3")).toEqual({ kind: "old" });
+    expect(tableInAddress(`?t=t1&k=short`)).toBeNull();
+    expect(tableInAddress(`?t=<b>&k=${KEY}`)).toBeNull();
+    expect(tableInAddress("?lang=zh")).toBeNull();
+  });
+
+  it("makes a joined table's address, which carries no table name", () => {
+    expect(seatAddress({ tableId: "t1a2b3c4", key: KEY })).toBe(`/?t=t1a2b3c4&k=${KEY}`);
+  });
+
+  it("drops an old card's table from the address and keeps the rest", () => {
+    expect(withoutOldTable("?table=3&lang=zh")).toBe("?lang=zh");
+    expect(withoutOldTable("?table=3")).toBe("");
+  });
+
+  it("keeps only a whole seat, at an open or paying table", () => {
+    const seat = { token: "tok", tableId: "t1", key: KEY, name: "4", status: "open" };
+    expect(seatFrom(seat)).toEqual(seat);
+    expect(seatFrom({ ...seat, status: "paying" })).toMatchObject({ status: "paying" });
+    expect(seatFrom({ ...seat, status: "closed" })).toBeNull();
+    expect(seatFrom({ ...seat, token: "" })).toBeNull();
+    expect(seatFrom({ ...seat, name: "x".repeat(41) })).toBeNull();
+    expect(seatFrom("4")).toBeNull();
+    expect(seatFrom(null)).toBeNull();
+  });
+
+  it("keeps a seat a demo gave, which has no key, and still needs the rest", () => {
+    const seat = { token: "tok", tableId: "t1", key: "", name: "4", status: "open" };
+    expect(seatFrom(seat)).toEqual(seat);
+    expect(seatFrom({ ...seat, key: undefined })).toBeNull();
+    expect(seatFrom({ ...seat, key: 4 })).toBeNull();
+    expect(seatFrom({ ...seat, key: "k".repeat(129) })).toBeNull();
+    expect(seatFrom({ ...seat, token: "" })).toBeNull();
+  });
+});
+
+describe("why the phone is not at a table", () => {
+  it("tells a shop's guest to scan the card again", () => {
+    expect(tableNoticeCopy("closed", false, false)).toBe("tableClosed");
+    expect(tableNoticeCopy("table_closed", false, false)).toBe("tableClosed");
+  });
+
+  it("tells a demo's visitor the table closed, and points at the button only where the menu offers one (RK, 17 Dec 2026)", () => {
+    expect(tableNoticeCopy("closed", true, true)).toBe("demoTableClosedSit");
+    expect(tableNoticeCopy("table_closed", true, true)).toBe("demoTableClosedSit");
+    expect(tableNoticeCopy("closed", true, false)).toBe("demoTableClosed");
+  });
+
+  it("leaves every other notice as it is, at a demo too", () => {
+    for (const notice of ["old_link", "table_code_old", "table_not_open", "table_off", "demo_tables_full", "rate_limited"]) {
+      expect(tableNoticeCopy(notice, true, true)).toBe(tableNoticeCopy(notice, false, false));
     }
+    expect(tableNoticeCopy("demo_tables_full", true, true)).toBe("demoTablesFull");
   });
 });

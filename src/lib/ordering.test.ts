@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight } from "./ordering";
+import { canSkipDetails, deliveryFeeFor, offerFor, payWaysFor, payWaysOffered, postcodeLooksRight } from "./ordering";
 import type { Ordering } from "./types";
 
 const basic: Ordering = {
@@ -21,9 +21,23 @@ describe("what a visit may order", () => {
     expect(offerFor(basic, null)).toEqual({ open: true, reason: null, ways: ["collection"] });
   });
 
+  it("takes nothing new from a table while its bill is out (DAN-130)", () => {
+    expect(offerFor(basic, "7", true)).toEqual({ open: false, reason: "table_paying", ways: [] });
+    expect(offerFor({ ...basic, open: false }, "7", true)).toMatchObject({ reason: "paused" });
+    expect(offerFor(basic, null, true)).toMatchObject({ open: true });
+  });
+
   it("falls back to collection when table ordering is off, or takes no order", () => {
     expect(offerFor({ ...basic, table: false }, "7")).toEqual({ open: true, reason: "table_off", ways: ["collection"] });
     expect(offerFor({ ...basic, table: false, collection: false, delivery: true }, "7")).toEqual({ open: false, reason: "table_off", ways: [] });
+  });
+
+  it("takes table orders and collection together where the shop has both on (DAN-143): the table's link orders to the table, any other visit collects", () => {
+    const both = { ...basic, table: true, collection: true, delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 1000 };
+    expect(offerFor(both, "12")).toEqual({ open: true, reason: null, ways: ["eat_in"] });
+    expect(offerFor(both, null)).toEqual({ open: true, reason: null, ways: ["collection", "delivery"] });
+    // Table service alone: only by a table's code.
+    expect(offerFor({ ...both, collection: false, delivery: false }, null)).toEqual({ open: false, reason: "table_only", ways: [] });
   });
 
   it("is nothing when the shop takes no online orders, and only by table when that is all", () => {
@@ -84,5 +98,26 @@ describe("the delivery fee shown at checkout", () => {
   it("is free for food over the shop's amount, quoted or not", () => {
     expect(deliveryFeeFor(uber, null, 3000)).toBe(0);
     expect(deliveryFeeFor(uber, 549, 3120)).toBe(0);
+  });
+});
+
+describe("skipping your details (DAN-117)", () => {
+  it("is for collection and table orders that can be paid when placed: by card or bank transfer", () => {
+    expect(canSkipDetails("collection", ["card", "at_shop"])).toBe(true);
+    expect(canSkipDetails("eat_in", ["at_shop", "card"])).toBe(true);
+    expect(canSkipDetails("collection", ["at_shop", "bank_transfer"])).toBe(true);
+  });
+
+  it("is never for a delivery, a shop taking payment in person only, or no way yet", () => {
+    expect(canSkipDetails("delivery", ["card", "bank_transfer"])).toBe(false);
+    expect(canSkipDetails("collection", ["at_shop"])).toBe(false);
+    expect(canSkipDetails("eat_in", [])).toBe(false);
+    expect(canSkipDetails(null, ["card"])).toBe(false);
+  });
+
+  it("leaves only the ways paid when placed, and every way otherwise", () => {
+    expect(payWaysOffered(["card", "at_shop", "bank_transfer"], true)).toEqual(["card", "bank_transfer"]);
+    expect(payWaysOffered(["at_shop", "card"], true)).toEqual(["card"]);
+    expect(payWaysOffered(["card", "at_shop", "bank_transfer"], false)).toEqual(["card", "at_shop", "bank_transfer"]);
   });
 });

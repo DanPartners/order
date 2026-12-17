@@ -1,0 +1,89 @@
+import { formatPence } from "./format";
+import { errorKey, type CopyKey } from "./i18n";
+import type { AppliedPromo, Fulfilment, QuoteInput } from "./types";
+
+/**
+ * Promo codes at checkout (DAN-67). The shop makes them in Dan's dashboard;
+ * the customer types one on the bill. The shop checks it and works out what
+ * it takes off, on the food only, after the shop's own charges and discounts.
+ * This page only words what the shop said.
+ */
+
+/** A refusal from the shop, with what it sent to word it: a code's first day, or its minimum. */
+export type PromoRefusal = { code: string; details: Record<string, unknown> };
+
+/**
+ * The code as the shop keeps it: letters and numbers, in capitals. Spaces
+ * typed by mistake are taken out. Null when it cannot be a code (3 to 20
+ * letters and numbers), so the shop is not asked: a code that cannot exist is
+ * one the shop would not recognise.
+ */
+export function promoCodeOf(typed: string): string | null {
+  const code = typed.replace(/\s+/g, "").toUpperCase();
+  return /^[A-Z0-9]{3,20}$/.test(code) ? code : null;
+}
+
+/** A refusal about the code itself, or the tries at codes from here. */
+export function isPromoRefusal(code: string): boolean {
+  return code.startsWith("promo_");
+}
+
+/** "12 Dec 2026", or "2026年12月12日": the day a code starts, as the shop keeps it (YYYY-MM-DD). */
+export function formatDay(day: string, locale: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(date.getTime())) return day;
+  return new Intl.DateTimeFormat(locale === "zh-Hant" ? "zh-Hant-HK" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+}
+
+const WAY_WORDS: Record<Fulfilment, CopyKey> = { collection: "promoWayCollection", delivery: "promoWayDelivery", eat_in: "promoWayEatIn" };
+
+/**
+ * Why the shop refused a code, in the customer's language, as the shop owner
+ * agreed it (RK, 10 Dec 2026). `way`: how the order is had, for a code that
+ * cannot be used for it. Too many tries is said as such here, where only a
+ * code was being tried.
+ */
+export function promoRefusalText(refusal: PromoRefusal, t: (key: CopyKey) => string, locale: string, way: Fulfilment | null): string {
+  const { code, details } = refusal;
+  if (code === "promo_not_started") {
+    const day = typeof details.startsOn === "string" ? details.startsOn : "";
+    return t("promoNotStarted").replace("{date}", formatDay(day, locale));
+  }
+  if (code === "promo_below_minimum" && typeof details.minPence === "number") return t("promoMinimum").replace("{amount}", formatPence(details.minPence));
+  if (code === "promo_wrong_way" && way) return t("promoWrongWay").replace("{way}", t(WAY_WORDS[way]));
+  if (code === "rate_limited") return t("errPromoTries");
+  const key = errorKey(code);
+  return key === "errGeneric" && isPromoRefusal(code) ? t("errPromoUnknown") : t(key);
+}
+
+/**
+ * What to say when the shop refused the code as the order was sent: the
+ * customer's own limit and a missing phone number have their own words; any
+ * other refusal means the code has gone since the bill was worked out, so it
+ * is taken off and the new total is to be checked.
+ */
+export function placeRefusalKey(code: string): CopyKey {
+  if (code === "promo_used_by_you") return "errPromoUsedByYou";
+  if (code === "promo_needs_phone") return "errPromoNeedsPhone";
+  return isPromoRefusal(code) ? "promoGone" : errorKey(code);
+}
+
+/** "10%" for a percentage code; nothing for an amount off, whose line says it. `value`: hundredths of a percent. */
+export function promoRate(promo: Pick<AppliedPromo, "kind" | "value">): string {
+  return promo.kind === "percent" ? `${Number((promo.value / 100).toFixed(2))}%` : "";
+}
+
+/**
+ * Whether two asks for the bill are for the same order: the same lines and
+ * add-ons. Between them only the code changed, or what it is checked against
+ * (the way of ordering, the phone number), so the customer stays on the step
+ * they are on while the shop works the bill out again.
+ */
+export function sameOrder(a: QuoteInput, b: QuoteInput): boolean {
+  return JSON.stringify([a.lines, a.addons ?? []]) === JSON.stringify([b.lines, b.addons ?? []]);
+}
+
+/** Whether only what the code is checked against changed: no figure on the bill changes, so the last one stays up. */
+export function sameBill(a: QuoteInput, b: QuoteInput): boolean {
+  return sameOrder(a, b) && (a.promoCode ?? null) === (b.promoCode ?? null);
+}

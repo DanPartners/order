@@ -1,14 +1,16 @@
-import { formatDateTime, formatPence, primaryName, signedPence } from "./format";
+import { formatDateTime, formatPence, orderLabel, primaryName, signedPence } from "./format";
 import type { CopyKey } from "./i18n";
+import { promoRate } from "./promo";
 import type { PublicOrder, Shop } from "./types";
 
 /**
  * A customer's bill (RK, 30 Nov 2026, DAN-66), as the order page shows it,
  * as the saved image draws it and as the shop emails it. Two parts. The bill
  * itself, always: the shop, the order, what was ordered and what it comes to.
- * Unpaid, it says it is not proof of payment. Payment details, only for an
- * order paid online by card through Dan; a payment in person or by bank
- * transfer is not Dan's to vouch for, so it has no such part.
+ * Unpaid, it says it is not proof of payment. Payment details for an order paid
+ * online by card through Dan, and since DAN-118 for one the shop marked Paid
+ * at the shop, so paying at the counter reads as paying online does. A bank
+ * transfer has no such part.
  */
 export type BillRow = { label: string; notes: string[]; amount: string };
 
@@ -17,7 +19,7 @@ export type BillModel = {
   /** The shop's address, town and phone: the lines it has. */
   shopLines: string[];
   title: string;
-  /** "Order #12", or just "Order" before the shop has numbered it. */
+  /** "Order #0012", or just "Order" before the shop has numbered it. */
   order: string;
   when: string;
   /** How it is received: "Collection", "Delivering to ...", "Eat in · Table 7". */
@@ -31,9 +33,24 @@ export type BillModel = {
   payment: { title: string; method: string; amountLabel: string; amount: string; refunded: string | null } | null;
 };
 
-/** Paid online by card through Dan: only then is there a payment part. */
+/** Paid online by card through Dan. */
 export function paidOnline(order: Pick<PublicOrder, "payment">): boolean {
   return order.payment.method === "card" && order.payment.status === "paid";
+}
+
+/** Paid at the counter, and marked Paid by the shop (DAN-118). */
+export function paidAtShop(order: Pick<PublicOrder, "payment">): boolean {
+  return order.payment.method === "at_shop" && order.payment.status === "paid";
+}
+
+/**
+ * Still to pay at the counter (DAN-118): sent to pay in person and not yet
+ * marked Paid, collected or eaten in. Not once it is over. A delivery to pay
+ * in cash, from before cash on delivery was switched off, is not this.
+ */
+export function toPayAtCounter(order: Pick<PublicOrder, "payment" | "status" | "fulfilment">): boolean {
+  const open = order.status === "new" || order.status === "preparing" || order.status === "ready";
+  return open && order.fulfilment !== "delivery" && order.payment.method === "at_shop" && order.payment.status === "due";
 }
 
 type Words = (key: CopyKey) => string;
@@ -50,6 +67,8 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     amount: formatPence(line.totalPence ?? line.unitPricePence * line.qty),
   }));
   for (const addon of order.addons ?? []) rows.push({ label: name(addon.nameEn, addon.nameZh), notes: [], amount: signedPence(addon.amountPence) });
+  // The promo code, after the shop's charges and discounts, off the food only (DAN-67).
+  if (order.promo) rows.push({ label: `${t("promoLine").replace("{code}", order.promo.code)} ${promoRate(order.promo)}`.trim(), notes: [], amount: signedPence(order.promo.amountPence) });
   if (order.deliveryFeePence) rows.push({ label: t("deliveryFee"), notes: [], amount: formatPence(order.deliveryFeePence) });
   const how =
     order.fulfilment === "delivery"
@@ -61,7 +80,7 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     shopName: name(shop.name, shop.nameZh),
     shopLines: [shop.address, shop.city, shop.phone].filter((line) => line.trim() !== ""),
     title: t("billTitle"),
-    order: order.number != null ? `${t("billOrder")} #${order.number}` : t("billOrder"),
+    order: order.number != null ? `${t("billOrder")} ${orderLabel(order.number)}` : t("billOrder"),
     when: formatDateTime(order.createdAt, locale),
     how,
     cancelled: order.status === "cancelled" ? t("billCancelled") : null,
@@ -70,24 +89,27 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     total: formatPence(order.totalPence),
     // Only while unpaid: once paid, the slip does not say it is not proof of payment.
     notProof: order.payment.status === "paid" ? null : t("billNotProof"),
-    payment: paidOnline(order)
-      ? {
-          title: t("billPayment"),
-          method: t("billPaidCard"),
-          amountLabel: t("billAmountPaid"),
-          amount: formatPence(order.paidPence ?? order.totalPence),
-          refunded: order.refund === "refunded" ? t("billRefunded") : null,
-        }
-      : null,
+    payment: order.payment.free
+      ? // A code took it to £0 (DAN-67): nothing was paid, and the bill says it was free.
+        { title: t("billPayment"), method: t("freeOrder"), amountLabel: t("billAmountPaid"), amount: formatPence(0), refunded: null }
+      : paidOnline(order) || paidAtShop(order)
+        ? {
+            title: t("billPayment"),
+            method: t(paidOnline(order) ? "billPaidCard" : "billPaidAtShop"),
+            amountLabel: t("billAmountPaid"),
+            amount: formatPence(order.paidPence ?? order.totalPence),
+            refunded: order.refund === "refunded" ? t("billRefunded") : null,
+          }
+        : null,
   };
 }
 
-/** The saved image's name: "golden-dragon-bill-12.png". Plain letters only, so every phone takes it. */
+/** The saved image's name: "golden-dragon-bill-0012.png", numbered as the bill is. Plain letters only, so every phone takes it. */
 export function billFileName(shopName: string, number: number | null): string {
   const slug = shopName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
-  return `${slug || "shop"}-bill${number != null ? `-${number}` : ""}.png`;
+  return `${slug || "shop"}-bill${number != null ? `-${String(number).padStart(4, "0")}` : ""}.png`;
 }

@@ -1,4 +1,4 @@
-import type { Addon, Allergen, MenuItem, OptionChoice, OrderLineInput } from "./types";
+import type { Addon, Allergen, MenuItem, OptionChoice, OrderLineInput, TableGuest } from "./types";
 
 /** The server's limits, mirrored so the basket never builds an order it will refuse. */
 export const MAX_QTY = 20;
@@ -8,9 +8,11 @@ export const MAX_ORDER_PENCE = 50_000;
 /**
  * One line of the basket: a dish, how many, and how it is taken (the ids of
  * the option choices and of the add-ons for the dish). The same dish taken
- * two ways is two lines.
+ * two ways is two lines. A line of a table's shared cart (DAN-136) also has
+ * its id there and who added it: two guests' lines of the same dish are two
+ * lines.
  */
-export type BasketEntry = { number: number; qty: number; options: string[]; addons: string[] };
+export type BasketEntry = { number: number; qty: number; options: string[]; addons: string[]; id?: string; by?: TableGuest };
 export type Basket = BasketEntry[];
 
 type Taken = Pick<BasketEntry, "number" | "options" | "addons">;
@@ -101,7 +103,7 @@ export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = [
     if (!choices || entry.addons.some((id) => !forDish.some((addon) => addon.id === id))) return [];
     return [
       {
-        key: keyOf(entry),
+        key: entry.id ?? keyOf(entry),
         entry,
         item,
         qty: entry.qty,
