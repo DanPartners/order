@@ -35,7 +35,7 @@ async function onTo(page: Page, step: string) {
 }
 
 /** One duck and two egg fried rice, on the bill, through every step to sending the order. */
-async function checkout(page: Page, payWith: "card" | "at_shop", name: string) {
+async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer", name: string) {
   await page.getByRole("button", { name: /^Add: 1 / }).click();
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await page.getByRole("button", { name: /^Add: 81 / }).click();
@@ -188,6 +188,55 @@ test("a pay-at-the-counter order waits to be paid, then is followed live until i
   await expect(menu.getByTestId("dish-1")).toBeVisible();
   await expect(menu.getByTestId("your-order")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { untouched?: boolean }).untouched)).toBe(true);
+});
+
+test("a bank transfer order: each detail on a row of its own, copied as a bank app wants it (DAN-163)", async ({ page, request, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const settings = serving("collection");
+  const save = "mutation($s: OrderingSettingsInput!, $b: BankDetailsInput) { updateOrderingSettings(settings: $s, bank: $b) { __typename } }";
+  // Made-up details: a test shop's, never a real account.
+  const bank = { accountName: "Mei Chan Kitchen", sortCode: "123456", accountNumber: "12345678", referencePrefix: "MC" };
+  await call(request, save, { s: { ...settings, bankTransfer: true, payments: { ...settings.payments, collection: { inPerson: true, card: true, bankTransfer: true } } }, b: bank });
+  try {
+    await freshMenu(page);
+    await checkout(page, "bank_transfer", `Bank ${Date.now()}`);
+    const card = page.getByTestId("bank-transfer");
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    // The sent bill has lifted off the page.
+    await expect(page.locator(".slip-away")).toHaveCount(0);
+    // Each row: its label over its value, and a button that copies it.
+    await expect(card.getByTestId("bank-name")).toHaveText("Mei Chan Kitchen");
+    await expect(card.getByTestId("bank-sort-code")).toHaveText("12-34-56");
+    await expect(card.getByTestId("bank-account")).toHaveText("12345678");
+    await expect(card.getByTestId("bank-amount")).toHaveText("£19.60");
+    await expect(card.getByTestId("bank-reference")).toHaveText(/^MC/);
+    const reference = (await card.getByTestId("bank-reference").textContent()) ?? "";
+    await expect(card.getByTestId("bank-use-reference")).toHaveText("Use this reference exactly, so the shop can match your payment.");
+    await expect(card.getByTestId("bank-not-confirmed")).toHaveText("Your order is not confirmed until the shop sees the money arrive.");
+    await expect(card.getByRole("button", { name: /^Copy / })).toHaveCount(5);
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    // The sort code goes as six digits, as bank apps ask for it.
+    const sortCode = card.getByTestId("bank-sort-code-copy");
+    await expect(sortCode).toHaveAccessibleName("Copy sort code");
+    await sortCode.click();
+    expect(await copied()).toBe("123456");
+    await expect(sortCode).toHaveAttribute("data-copied", "true");
+    await expect(page.getByTestId("bank-copied")).toHaveText("Copied");
+    await card.screenshot({ path: test.info().outputPath("bank-transfer.png") });
+    // The tick goes again after a moment.
+    await expect(sortCode).not.toHaveAttribute("data-copied", "true", { timeout: 4000 });
+    // The amount goes without the pound sign; the reference just as shown.
+    await card.getByTestId("bank-amount-copy").click();
+    expect(await copied()).toBe("19.60");
+    await card.getByTestId("bank-reference-copy").click();
+    expect(await copied()).toBe(reference);
+    await card.getByTestId("bank-account-copy").click();
+    expect(await copied()).toBe("12345678");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await card.screenshot({ path: test.info().outputPath("bank-transfer-phone.png") });
+  } finally {
+    await call(request, save, { s: settings, b: null });
+  }
 });
 
 test("a card order is paid on the bill and reaches the shop once Stripe says so", async ({ page, request }) => {

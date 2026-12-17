@@ -1,9 +1,11 @@
 "use client";
 
+import { Check, Copy, Landmark } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isToken, loadOrder } from "@/lib/api";
+import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter } from "@/lib/bill";
 import { followOrder } from "@/lib/follow";
 import { formatPence, formatTime, orderLabel } from "@/lib/format";
@@ -21,7 +23,7 @@ import { DemoNote } from "./demo";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
 import { ShopFrame } from "./shop-frame";
-import { ArrowIcon, Hint, Kicker, Notice, TickIcon } from "./ui";
+import { ArrowIcon, Hint, IconButton, Kicker, Notice, TickIcon } from "./ui";
 import { Words } from "./words";
 
 const STEPS: { status: PublicOrder["status"]; label: CopyKey }[] = [
@@ -548,44 +550,97 @@ function StageArt({ status }: { status: "new" | "preparing" }) {
   );
 }
 
+/** The bank card's rows, in the order a bank app asks for them (DAN-163). */
+const BANK_ROWS: { field: BankField; label: CopyKey; copy: CopyKey; id: string }[] = [
+  { field: "name", label: "bankName", copy: "bankCopyName", id: "bank-name" },
+  { field: "sortCode", label: "bankSortCode", copy: "bankCopySortCode", id: "bank-sort-code" },
+  { field: "account", label: "bankAccount", copy: "bankCopyAccount", id: "bank-account" },
+  { field: "amount", label: "bankAmount", copy: "bankCopyAmount", id: "bank-amount" },
+  { field: "reference", label: "bankReference", copy: "bankCopyReference", id: "bank-reference" },
+];
+
 /**
  * How to pay an unpaid bank-transfer order: the shop's details, the amount
- * and the reference. Nothing here says it is paid: the shop confirms that.
+ * and the reference. Each row has its label over its value and a button that
+ * copies it as a bank app wants it: the sort code as six digits, the amount
+ * without the pound sign (DAN-163). Where the browser will not copy, the value
+ * is selected instead. Nothing here says it is paid: the shop confirms that.
  */
 function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["bankTransfer"]>; payBy: string | null }) {
   const { t, locale } = useI18n();
-  const rows: [CopyKey, string, string][] = [
-    ["bankName", details.accountName, "bank-name"],
-    ["bankSortCode", details.sortCode, "bank-sort-code"],
-    ["bankAccount", details.accountNumber, "bank-account"],
-    ["bankAmount", formatPence(details.amountPence), "bank-amount"],
-  ];
+  const [copied, setCopied] = useState<BankField | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  const shown: Record<BankField, string> = {
+    name: details.accountName,
+    sortCode: details.sortCode,
+    account: details.accountNumber,
+    amount: formatPence(details.amountPence),
+    reference: details.reference,
+  };
+
+  async function copy(field: BankField, id: string) {
+    if (await copyToClipboard(bankCopyText(field, details), navigator.clipboard)) {
+      if (timer.current) clearTimeout(timer.current);
+      setCopied(field);
+      timer.current = setTimeout(() => setCopied(null), 2000);
+      return;
+    }
+    // No clipboard: select the value, ready to copy by hand.
+    const value = document.querySelector(`[data-testid="${id}"]`);
+    const selection = window.getSelection();
+    if (!value || !selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(value);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
   return (
-    <section className="rounded-sheet border-l-[6px] border-l-accent bg-card p-5" data-testid="bank-transfer" aria-labelledby="bank-title">
-      <h2 id="bank-title" className="type-section">
-        {t("bankTitle")}
-      </h2>
-      <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
-        {rows.map(([label, value, id]) => (
-          <div key={id} className="contents">
-            <dt className="text-ink-soft">{t(label)}</dt>
-            <dd className="font-display text-lg tabular-nums select-all" data-testid={id}>
-              {value}
-            </dd>
-          </div>
-        ))}
-        <dt className="text-ink-soft">{t("bankReference")}</dt>
-        <dd className="font-display text-2xl tracking-[0.08em] select-all" data-testid="bank-reference">
-          {details.reference}
-        </dd>
+    <section className="rounded-sheet border border-rule bg-card p-5" data-testid="bank-transfer" aria-labelledby="bank-title">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="bank-title" className="flex items-center gap-2 type-section">
+          <Landmark aria-hidden className="size-5 shrink-0 text-accent-ink" strokeWidth={2.25} />
+          {t("bankTitle")}
+        </h2>
+        {payBy ? (
+          <p className="type-hint text-ink-soft" data-testid="bank-pay-by">
+            {t("payBy")} {formatTime(payBy, locale)}
+          </p>
+        ) : null}
+      </div>
+      <dl className="-mx-5 mt-4 divide-y divide-rule border-y border-rule">
+        {BANK_ROWS.map(({ field, label, copy: copyLabel, id }) => {
+          const reference = field === "reference";
+          const done = copied === field;
+          return (
+            <div key={id} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-5 py-3 ${reference ? "bg-accent-wash" : ""}`}>
+              <dt className="col-start-1 type-hint text-ink-soft">{t(label)}</dt>
+              <dd className={`col-start-1 min-w-0 font-display tabular-nums break-words select-all ${reference ? "text-2xl tracking-[0.08em]" : "text-lg"}`} data-testid={id}>
+                {shown[field]}
+              </dd>
+              {reference ? (
+                <dd className="col-start-1 mt-1 type-hint text-ink-soft" data-testid="bank-use-reference">
+                  {t("bankUseReference")}
+                </dd>
+              ) : null}
+              <dd className={`col-start-2 row-start-1 self-center ${reference ? "row-span-3" : "row-span-2"}`}>
+                <IconButton label={t(copyLabel)} onClick={() => void copy(field, id)} data-testid={`${id}-copy`} data-copied={done ? "true" : undefined}>
+                  {done ? <Check aria-hidden className="size-5 text-ok" strokeWidth={2.25} /> : <Copy aria-hidden className="size-5" strokeWidth={2.25} />}
+                </IconButton>
+              </dd>
+            </div>
+          );
+        })}
       </dl>
-      <p className="mt-3 type-hint">{t("bankUseReference")}</p>
-      <p className="mt-1 type-hint font-display">{t("bankNotConfirmed")}</p>
-      {payBy ? (
-        <Hint className="mt-1">
-          {t("payBy")} {formatTime(payBy, locale)}
-        </Hint>
-      ) : null}
+      <p role="status" className="sr-only" data-testid="bank-copied">
+        {copied ? t("bankCopied") : ""}
+      </p>
+      <Notice className="mt-4" data-testid="bank-not-confirmed">
+        {t("bankNotConfirmed")}
+      </Notice>
     </section>
   );
 }
