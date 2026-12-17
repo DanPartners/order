@@ -105,7 +105,13 @@ test("a customer's code is refused in their words, then taken off the food on th
   await onTo(page, "check-allergens");
   await page.getByTestId("allergen-confirm").check();
   await onTo(page, "details");
+  await expect(page.getByTestId("paying-by")).toHaveCount(0);
   await expect(page.getByTestId("skip-details")).toHaveCount(0);
+  // Paid at the counter, chosen on how to pay before the details (DAN-165).
+  await page.getByTestId("checkout-back").click();
+  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "method");
+  await page.getByTestId("pay-at_shop").check();
+  await onTo(page, "details");
   const name = `Promo ${Date.now()}`;
   const phone = `07700 9${String(Date.now()).slice(-5)}`;
   await page.getByLabel("Name").fill(name);
@@ -114,7 +120,7 @@ test("a customer's code is refused in their words, then taken off the food on th
   await page.getByTestId("checkout-next").click();
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
   await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
-  await page.getByTestId("pay-at_shop").check();
+  await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "at_shop");
   await page.getByTestId("send-order").click();
 
   // The order's page: the code is on the bill, under the food.

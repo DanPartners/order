@@ -9,15 +9,17 @@ import type { Way } from "./ordering";
  * 2. `way`: collection or delivery, with the delivery address.
  * 3. `check`: one group the customer confirms (allergens, an age limit), a
  *    page for each group.
- * 4. `details`: name and phone.
- * 5. `pay`: how to pay, the total, and the button that sends the order.
+ * 4. `method`: how to pay, when there is more than one way.
+ * 5. `details`: name and phone. After how to pay (RK, 17 Dec 2026, DAN-165):
+ *    the way to pay says whether they may be skipped.
+ * 6. `pay`: the way to pay chosen, the total, and the button that sends the order.
  *
  * A step with nothing to ask is left out. Nothing here knows the page: it
  * says which steps there are for a shop and a basket, which comes next and
  * before, which step a problem belongs to, and where a refusal from the shop
  * sends the customer.
  */
-export type StepKind = "order" | "way" | "check" | "details" | "pay";
+export type StepKind = "order" | "way" | "check" | "method" | "details" | "pay";
 
 export type Step = {
   kind: StepKind;
@@ -30,15 +32,18 @@ export type Step = {
 /**
  * The steps for this visit, in order. `ways`: how the order can be had
  * (`offerFor`). `checks`: the ids of the groups the customer confirms for
- * this basket (`applying`).
+ * this basket (`applying`). `payChoices`: how many ways to pay there are for
+ * the way it is had (`payWaysFor`), 0 for an order with nothing to pay.
  *
  * How to get it is asked when there is a choice to make, or an address to
  * give. A table's order, or a shop with collection alone, has nothing to ask.
+ * How to pay is asked when there is a choice to make.
  */
-export function stepsFor({ ways, checks }: { ways: Way[]; checks: string[] }): Step[] {
+export function stepsFor({ ways, checks, payChoices }: { ways: Way[]; checks: string[]; payChoices: number }): Step[] {
   const steps: Step[] = [{ kind: "order", id: "order" }];
   if (ways.length > 1 || ways.includes("delivery")) steps.push({ kind: "way", id: "way" });
   for (const group of [...new Set(checks)]) steps.push({ kind: "check", id: `check-${group}`, group });
+  if (payChoices > 1) steps.push({ kind: "method", id: "method" });
   steps.push({ kind: "details", id: "details" }, { kind: "pay", id: "pay" });
   return steps;
 }
@@ -116,6 +121,8 @@ const ABOUT_ORDER = ["sold_out", "unknown_item", "bad_options", "bad_addon", "to
 const ABOUT_WAY = ["collection_off", "delivery_off", "below_minimum", "postcode", "address", "quote_expired", "uber_undeliverable", "uber_busy", "uber_unavailable", "uber_account", "uber_shop_details"];
 /** Refusals about what the customer confirms. */
 const ABOUT_CHECKS = ["allergens_unconfirmed", "constraints_unconfirmed"];
+/** Refusals about the way to pay: one the shop stopped taking since the page loaded. */
+const ABOUT_PAY = ["pay_in_person_off", "bank_transfer_off", "card_unavailable", "payment_unavailable"];
 /** Refusals about who is ordering: a phone a courier cannot call, details needed for this way to pay (DAN-117), or a promo code counted by phone number (DAN-67). */
 const ABOUT_DETAILS = ["phone", "details_needed", "promo_needs_phone"];
 
@@ -127,8 +134,9 @@ const ABOUT_DETAILS = ["phone", "details_needed", "promo_needs_phone"];
  * - A way of ordering switched off, the address, the delivery price or minimum: how to get it.
  * - A check not confirmed: the allergens' own page for `allergens_unconfirmed`,
  *   otherwise the first check not ticked (the shop does not say which), or the first check.
- * - A phone number the courier cannot call, details needed to pay in person, or a promo code that needs the phone number: your details.
- * - The terms of payment, and anything else (the shop is busy, the line dropped): the last step, to send again.
+ * - A phone number the courier cannot call, details needed to pay on collection or for delivery, or a promo code that needs the phone number: your details.
+ * - A way to pay the shop no longer takes: how to pay, to choose another.
+ * - Anything else (the shop is busy, the line dropped): the last step, to send again.
  *
  * A refusal whose step this visit does not have (a table's order has no way to choose) also stays on the last step.
  */
@@ -137,6 +145,7 @@ export function stepForError(code: string, steps: Step[], unticked: string[] = [
   if (ABOUT_ORDER.includes(code)) return firstOf(steps, "order") ?? last;
   if (ABOUT_WAY.includes(code)) return firstOf(steps, "way") ?? last;
   if (ABOUT_DETAILS.includes(code)) return firstOf(steps, "details") ?? last;
+  if (ABOUT_PAY.includes(code)) return firstOf(steps, "method") ?? last;
   if (ABOUT_CHECKS.includes(code)) {
     const checks = steps.filter((step) => step.kind === "check");
     const allergens = code === "allergens_unconfirmed" ? checks.find((step) => step.group === ALLERGENS_GROUP) : undefined;

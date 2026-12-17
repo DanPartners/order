@@ -1,34 +1,47 @@
 import { describe, expect, it } from "vitest";
 import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForError, stepNamed, stepOfProblem, stepsFor } from "./checkout-steps";
+import { isStepName } from "./use-checkout-step";
 
 const ids = (steps: { id: string }[]) => steps.map((step) => step.id);
 
-// A shop with collection and delivery, asking allergens and its own age limit.
-const full = stepsFor({ ways: ["collection", "delivery"], checks: ["allergens", "g-legal"] });
-// A table's order where nothing is confirmed.
-const short = stepsFor({ ways: ["eat_in"], checks: [] });
+// A shop with collection and delivery, asking allergens and its own age limit, with two ways to pay.
+const full = stepsFor({ ways: ["collection", "delivery"], checks: ["allergens", "g-legal"], payChoices: 2 });
+// A table's order where nothing is confirmed, with one way to pay.
+const short = stepsFor({ ways: ["eat_in"], checks: [], payChoices: 1 });
 
 describe("the steps of a checkout", () => {
-  it("are the order, how to get it, each check on its own page, the details and the payment", () => {
-    expect(ids(full)).toEqual(["order", "way", "check-allergens", "check-g-legal", "details", "pay"]);
-    expect(full.map((step) => step.kind)).toEqual(["order", "way", "check", "check", "details", "pay"]);
+  it("are the order, how to get it, each check on its own page, how to pay, the details and the payment", () => {
+    // How to pay comes before the details (RK, 17 Dec 2026, DAN-165): the way to pay says whether they can be skipped.
+    expect(ids(full)).toEqual(["order", "way", "check-allergens", "check-g-legal", "method", "details", "pay"]);
+    expect(full.map((step) => step.kind)).toEqual(["order", "way", "check", "check", "method", "details", "pay"]);
     expect(full[3].group).toBe("g-legal");
   });
 
+  it("leave out how to pay when there is one way to pay, or nothing to pay", () => {
+    expect(ids(stepsFor({ ways: ["collection"], checks: [], payChoices: 3 }))).toEqual(["order", "method", "details", "pay"]);
+    expect(ids(stepsFor({ ways: ["collection"], checks: [], payChoices: 1 }))).toEqual(["order", "details", "pay"]);
+    expect(ids(stepsFor({ ways: ["collection"], checks: [], payChoices: 0 }))).toEqual(["order", "details", "pay"]);
+  });
+
   it("leave out how to get it when there is nothing to choose and no address to give", () => {
-    expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens"] }))).toEqual(["order", "check-allergens", "details", "pay"]);
-    expect(ids(stepsFor({ ways: ["eat_in"], checks: ["allergens"] }))).toEqual(["order", "check-allergens", "details", "pay"]);
+    expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens"], payChoices: 1 }))).toEqual(["order", "check-allergens", "details", "pay"]);
+    expect(ids(stepsFor({ ways: ["eat_in"], checks: ["allergens"], payChoices: 1 }))).toEqual(["order", "check-allergens", "details", "pay"]);
     // Delivery alone is no choice, but it has an address to ask for.
-    expect(ids(stepsFor({ ways: ["delivery"], checks: [] }))).toEqual(["order", "way", "details", "pay"]);
+    expect(ids(stepsFor({ ways: ["delivery"], checks: [], payChoices: 1 }))).toEqual(["order", "way", "details", "pay"]);
   });
 
   it("leave out the checks when none applies, and always end with the details and the payment", () => {
     expect(ids(short)).toEqual(["order", "details", "pay"]);
-    expect(ids(stepsFor({ ways: [], checks: [] }))).toEqual(["order", "details", "pay"]);
+    expect(ids(stepsFor({ ways: [], checks: [], payChoices: 0 }))).toEqual(["order", "details", "pay"]);
+  });
+
+  it("are each a name the address may hold, so the bill stays up on a phone at every step (DAN-165)", () => {
+    for (const id of ids(full)) expect(isStepName(id), id).toBe(true);
+    expect(isStepName("main")).toBe(false);
   });
 
   it("ask a group once, however often it is named", () => {
-    expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens", "allergens"] }))).toEqual(["order", "check-allergens", "details", "pay"]);
+    expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens", "allergens"], payChoices: 1 }))).toEqual(["order", "check-allergens", "details", "pay"]);
   });
 });
 
@@ -38,7 +51,8 @@ describe("moving between steps", () => {
     expect(nextStep(full, "check-allergens")?.id).toBe("check-g-legal");
     expect(nextStep(full, "pay")).toBeNull();
     expect(previousStep(full, "pay")?.id).toBe("details");
-    expect(previousStep(full, "details")?.id).toBe("check-g-legal");
+    expect(previousStep(full, "details")?.id).toBe("method");
+    expect(previousStep(full, "method")?.id).toBe("check-g-legal");
     expect(previousStep(full, "order")).toBeNull();
   });
 
@@ -57,8 +71,8 @@ describe("moving between steps", () => {
   });
 
   it("says where the customer is", () => {
-    expect(placeIn(full, "order")).toEqual({ number: 1, of: 6 });
-    expect(placeIn(full, "check-g-legal")).toEqual({ number: 4, of: 6 });
+    expect(placeIn(full, "order")).toEqual({ number: 1, of: 7 });
+    expect(placeIn(full, "check-g-legal")).toEqual({ number: 4, of: 7 });
     expect(placeIn(short, "pay")).toEqual({ number: 3, of: 3 });
     expect(placeIn(short, "way")).toEqual({ number: 1, of: 3 });
   });
@@ -133,7 +147,7 @@ describe("where a refusal from the shop sends the customer", () => {
   it("is the allergens' own page when they were not confirmed", () => {
     expect(stepForError("allergens_unconfirmed", full, ["g-legal"]).id).toBe("check-allergens");
     // A shop that asks its own group and not allergens: the check not ticked.
-    const own = stepsFor({ ways: ["collection"], checks: ["g-legal"] });
+    const own = stepsFor({ ways: ["collection"], checks: ["g-legal"], payChoices: 1 });
     expect(stepForError("allergens_unconfirmed", own, ["g-legal"]).id).toBe("check-g-legal");
   });
 
@@ -152,8 +166,11 @@ describe("where a refusal from the shop sends the customer", () => {
     expect(stepForError("promo_ended", full).id).toBe(full.at(-1)?.id);
   });
 
-  it("is the payment for the terms of payment", () => {
-    for (const code of ["pay_in_person_off", "bank_transfer_off", "card_unavailable", "payment_unavailable"]) expect(stepForError(code, full).id, code).toBe("pay");
+  it("is how to pay for the terms of payment, or the last step when there is no choice to make", () => {
+    for (const code of ["pay_in_person_off", "bank_transfer_off", "card_unavailable", "payment_unavailable"]) {
+      expect(stepForError(code, full).id, code).toBe("method");
+      expect(stepForError(code, short).id, code).toBe("pay");
+    }
   });
 
   it("stays on the last step for anything else, to send again", () => {

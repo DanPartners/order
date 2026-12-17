@@ -111,13 +111,16 @@ test("a customer chooses how an item is taken, ticks add-ons, and pays the bill 
 
   const name = `Options ${Date.now()}`;
   await page.getByTestId("allergen-confirm").check();
+  // How to pay comes before the details (DAN-165).
+  await onTo(page, "method");
+  await page.getByTestId("pay-at_shop").check();
   await onTo(page, "details");
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
   // The bill is said again where the order is sent.
   await onTo(page, "pay");
   await expect(page.getByTestId("checkout-total")).toHaveText("£27.82");
-  await page.getByTestId("pay-at_shop").check();
+  await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "at_shop");
   await page.getByTestId("send-order").click();
   // Sent from the bill: stamped, then the order's own page, with the bill printed on it (DAN-101).
   const status = page.getByTestId("order-status");

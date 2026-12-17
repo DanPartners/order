@@ -48,18 +48,15 @@ export type PayWay = "card" | "at_shop" | "bank_transfer";
 export const PAID_WHEN_PLACED: readonly PayWay[] = ["card", "bank_transfer"];
 
 /**
- * Whether a customer may skip their details (name and phone, DAN-117): never
- * on a delivery (the driver may need to call), and only where this way of
- * ordering takes a way to pay settled when the order is placed. The cloud
- * refuses anything else (`details_needed`).
+ * Whether a customer may skip their details (name and phone, DAN-117), for the
+ * way to pay they chose (RK, 17 Dec 2026, DAN-165): always on a table order,
+ * which is brought to the table; on collection only when it is paid as it is
+ * placed, by card or bank transfer; never on a delivery (the driver may need
+ * to call). The cloud refuses anything else (`details_needed`).
  */
-export function canSkipDetails(way: Way | null, payWays: readonly PayWay[]): boolean {
-  return way !== null && way !== "delivery" && payWays.some((pay) => PAID_WHEN_PLACED.includes(pay));
-}
-
-/** The ways to pay offered: after a skip, only those settled when the order is placed. */
-export function payWaysOffered(payWays: PayWay[], skipped: boolean): PayWay[] {
-  return skipped ? payWays.filter((pay) => PAID_WHEN_PLACED.includes(pay)) : payWays;
+export function canSkipDetails(way: Way | null, payWith: PayWay | null): boolean {
+  if (way === "eat_in") return true;
+  return way === "collection" && payWith !== null && PAID_WHEN_PLACED.includes(payWith);
 }
 
 /**

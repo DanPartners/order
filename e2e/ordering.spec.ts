@@ -51,6 +51,9 @@ async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer
   await expect(page.getByText("Tick the allergen check")).toBeVisible();
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "check-allergens");
   await page.getByTestId("allergen-confirm").check();
+  // How to pay comes before the details (DAN-165).
+  await onTo(page, "method");
+  await page.getByTestId(`pay-${payWith}`).check();
   await onTo(page, "details");
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
@@ -60,7 +63,7 @@ async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer
   await onTo(page, "details");
   await expect(page.getByLabel("Name")).toHaveValue(name);
   await onTo(page, "pay");
-  await page.getByTestId(`pay-${payWith}`).check();
+  await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", payWith);
   await page.getByTestId("send-order").click();
 }
 
@@ -355,6 +358,57 @@ test("a table's card joins the table, its order is brought there, and the table 
     await page.goto(site());
     await expect(page.getByTestId("table-notice")).toHaveAttribute("data-notice", "closed", { timeout: 10_000 });
     await expect(page.getByTestId("table-notice")).toContainText("This table is closed. Scan the code on your table to order again.");
+  } finally {
+    await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });
+  }
+});
+
+test("at a table the details may be skipped, even paying at the counter (RK, 17 Dec 2026, DAN-165)", async ({ page, request }) => {
+  await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
+  try {
+    const laid = await call<{ saveFloorPlan: { tables: { id: string; name: string }[] } }>(
+      request,
+      "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id name } } }",
+      { p: { areas: [], tables: [{ id: `twindow${Date.now()}`, name: "Window 7", areaId: null }] } },
+    );
+    const tableId = laid.saveFloorPlan.tables[0].id;
+    const codes = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
+    const code = codes.tableCodes.find((entry) => entry.tableId === tableId)!.code;
+    // A caller of its own, as in demo.spec.ts: the cloud takes 5 orders from one address in 10 minutes, and this file sends more.
+    const caller = `10.111.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+    await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
+    await freshMenu(page);
+    await page.goto(`${site()}/t/${code}`);
+    await expect(page.getByTestId("ordering-for")).toHaveText(/Eat in · Table Window 7/);
+    await page.getByRole("button", { name: /^Add: 81 / }).click();
+    await page.getByTestId("basket-bar").click();
+
+    // How to pay first: paying at the counter.
+    const shown = page.getByTestId("checkout-step");
+    for (let pressed = 0; pressed < 6 && (await shown.getAttribute("data-step")) !== "method"; pressed++) {
+      const step = await shown.getAttribute("data-step");
+      if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
+      await page.getByTestId("checkout-next").click();
+      await expect(shown).not.toHaveAttribute("data-step", step ?? "");
+    }
+    await page.getByTestId("pay-at_shop").check();
+    await page.getByTestId("checkout-next").click();
+
+    // The order is brought to the table, so Skip is offered all the same.
+    await expect(shown).toHaveAttribute("data-step", "details");
+    await page.getByTestId("skip-details").click();
+    await expect(shown).toHaveAttribute("data-step", "pay");
+    await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "at_shop");
+    const sent = page.waitForRequest((asked) => asked.url().includes("/graphql") && (asked.postData() ?? "").includes("placeOrder"));
+    await page.getByTestId("send-order").click();
+    const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string; tableToken?: string } } }).variables.input;
+    expect(input).toMatchObject({ customerName: "", phone: "", payWith: "at_shop" });
+    expect(input.tableToken).toMatch(/^[0-9a-f]{64}$/);
+    await expect(page.getByTestId("order-table")).toContainText("Window 7", { timeout: 10_000 });
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
+    expect(await orderNumbered(request, number)).toMatchObject({ fulfilment: "eat_in", table: "Window 7" });
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: tableId });
   } finally {
     await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });
   }

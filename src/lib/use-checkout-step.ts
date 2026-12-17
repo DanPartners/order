@@ -80,7 +80,7 @@ export function clearStep() {
 
 /** Whether the address names a step of the checkout, so the bill is up (DAN-101). */
 export function isStepName(name: string): boolean {
-  return /^(order|way|details|pay|check-[^\s]+)$/.test(name);
+  return /^(order|way|method|details|pay|check-[^\s]+)$/.test(name);
 }
 
 /** Where this entry of the history was come from: "" when the bill was opened from the menu. */
