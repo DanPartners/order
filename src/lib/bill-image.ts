@@ -94,8 +94,10 @@ export function drawBill(model: BillModel, family: string): HTMLCanvasElement {
   });
   rule();
   pair(model.totalLabel.toUpperCase(), model.total, 12, { amountSize: 24, color: SOFT });
-  y += 8;
-  lines(model.notProof, 11, SOFT);
+  if (model.notProof) {
+    y += 8;
+    lines(model.notProof, 11, SOFT);
+  }
   if (model.payment) {
     rule(true);
     lines(model.payment.title.toUpperCase(), 11, SOFT, { spacing: 2, gap: 2 });
