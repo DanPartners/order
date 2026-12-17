@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { apiBase, call, shopName } from "./api";
 import { ApiError } from "./api-error";
+import { errorKey, type CopyKey } from "./i18n";
 import { live } from "./live";
 import { shopKey } from "./site";
 import { clearSitting } from "./sitting";
@@ -133,6 +134,18 @@ export function useTable(): string | null {
 
 export function useTableNotice(): TableNotice | null {
   return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? null : readNotice()), () => null);
+}
+
+/**
+ * The line a notice shows. A demo has no code to scan (RK, 17 Dec 2026): a
+ * demo's table that closed says so, and points at the button below where the
+ * menu offers one (`offered`). Any other shop, and any other notice, keeps
+ * its own line.
+ */
+export function tableNoticeCopy(value: TableNotice, demo: boolean, offered: boolean): CopyKey {
+  const key = errorKey(value);
+  if (!demo || key !== "tableClosed") return key;
+  return offered ? "demoTableClosedSit" : "demoTableClosed";
 }
 
 /** A table's code as printed on its card: 8 letters and digits. */

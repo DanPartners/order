@@ -10,7 +10,7 @@ import type { Locale } from "@/lib/storage";
 import { errorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { sitePath } from "@/lib/site";
-import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, useSeat, useTableNotice } from "@/lib/table";
+import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { setLargeText, useLargeText } from "@/lib/large-text";
 import { offerFor } from "@/lib/ordering";
@@ -63,6 +63,8 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
   const largeText = useLargeText();
   // A demo shop (DAN-110): the cloud's answer says so.
   const demo = state.status === "ready" && state.shop.demo === true;
+  // A demo with tables has no card to scan (RK, 17 Dec 2026): its menu offers a table to a phone that is not at one.
+  const demoTableOffered = home && demo && state.status === "ready" && !seat && state.shop.ordering.table && state.shop.ordering.open !== false && state.shop.ordering.acceptingOrders;
   const bar = useRef<HTMLElement>(null);
 
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
@@ -243,7 +245,7 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
         {state.status === "ready" && tableNotice && !seat ? (
           <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-notice" data-notice={tableNotice}>
             <Notice tone="warn" className="sm:flex-1">
-              {t(errorKey(tableNotice))}
+              {t(tableNoticeCopy(tableNotice, demo, demoTableOffered))}
             </Notice>
             {["table_not_open", "rate_limited", "unreachable", "error"].includes(tableNotice) && typeof window !== "undefined" && new URLSearchParams(window.location.search).has("k") ? (
               <Button variant="line" onClick={() => void adoptTableFromAddress(window.location.search)} data-testid="table-retry">
@@ -258,7 +260,7 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
           </div>
         ) : null}
         {/* A demo with tables has no card to scan (RK, 17 Dec 2026): the cloud seats the visitor at a table nobody is at. */}
-        {home && demo && state.status === "ready" && !seat && state.shop.ordering.table && state.shop.ordering.open !== false && state.shop.ordering.acceptingOrders ? <DemoTable /> : null}
+        {demoTableOffered ? <DemoTable /> : null}
         {offer?.open && offer.reason === "table_off" ? (
           <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-off">
             <Notice tone="warn" className="sm:flex-1">

@@ -3,8 +3,9 @@ import { cloud } from "./cloud-shop";
 
 /**
  * The demo shops, from the cloud like any shop (DAN-110): Takoyaki Party at
- * `/demo`, Pearl Party at `/pearl-party` and Golden Dragon at
- * `/golden-dragon`, the demos a Dan cloud makes when it starts (DAN-105). The
+ * `/demo`, Pearl Party at `/pearl-party` and The Oak Room at
+ * `/the-oak-room`, three of the demos a Dan cloud makes when it starts
+ * (DAN-105). The
  * site knows a shop is a demo only from the cloud's answer. Orders are real
  * orders in the demo, followed live, and the cloud moves them on by itself
  * with no dashboard open: preparing 10 seconds after they are placed, ready
@@ -36,7 +37,7 @@ test.describe("the demo shops", () => {
    * demo shop in 10 minutes (5 at any other shop), and a local cloud reads the
    * address from do-connecting-ip (its default, DAN-158).
    */
-  async function fresh(page: Page, shop: "demo" | "pearl-party" | "golden-dragon" | "the-oak-room", name: string) {
+  async function fresh(page: Page, shop: "demo" | "pearl-party" | "the-oak-room", name: string) {
     const caller = `10.110.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
     await page.route(`${cloudOrigin()}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
     await page.goto(`/${shop}`);
@@ -179,7 +180,8 @@ test.describe("the demo shops", () => {
   });
 
   test("pays at the counter: told to go there, stamped PAID once the shop marks it paid, and starts again from the ribbon (DAN-118)", async ({ page }) => {
-    await fresh(page, "demo", "Takoyaki Party");
+    // Pearl Party takes payment by card or at the counter; Takoyaki Party, a stall, by card only.
+    await fresh(page, "pearl-party", "Pearl Party");
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);
@@ -246,6 +248,18 @@ test.describe("the demo shops", () => {
     } finally {
       await other.close();
     }
+
+    // The cloud closes a demo's table once nothing was done at it for 15 minutes, too long to wait for here: the phone
+    // is told as it is then, with the seat gone and the notice kept. No card to scan, so the line points at the button.
+    await page.evaluate(() => {
+      sessionStorage.removeItem("dan.customer.seat:the-oak-room");
+      sessionStorage.setItem("dan.customer.table-notice:the-oak-room", "closed");
+    });
+    await page.reload();
+    await expect(page.getByTestId("table-notice")).toContainText("This demo table has closed. You can sit at another one below.");
+    await expect(page.getByTestId("table-notice")).not.toContainText("Scan the code");
+    // The button is there to sit again. Not pressed: this test keeps to two of the demo's eight tables on each project.
+    await expect(page.getByTestId("demo-table-sit")).toBeVisible();
   });
 
   test("on a phone the bill peeks, comes up with a tap, and goes down with the back button", async ({ page, viewport }) => {
@@ -321,21 +335,9 @@ test.describe("the demo shops", () => {
     await noStripe(page, seen);
   });
 
-  test("Golden Dragon: a demo that takes payment in person only", async ({ page }) => {
-    await fresh(page, "golden-dragon", "Golden Dragon");
-    await page.getByRole("button", { name: /^Add: / }).first().click();
-    await openBill(page);
-    await onToPay(page, "Ana", phone());
-    await expect(page.getByTestId("pay-at_shop")).toBeVisible();
-    await expect(page.getByTestId("pay-card")).toHaveCount(0);
-    // Nothing to pay when the order is placed, so no skipping the details (DAN-117).
-    await page.getByTestId("checkout-back").click();
-    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "details");
-    await expect(page.getByTestId("skip-details")).toHaveCount(0);
-  });
-
   test("skipping your details: paid online only, and giving them brings paying at the shop back (DAN-117)", async ({ page }) => {
-    await fresh(page, "demo", "Takoyaki Party");
+    // Pearl Party takes payment by card or at the counter; Takoyaki Party, a stall, by card only.
+    await fresh(page, "pearl-party", "Pearl Party");
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);

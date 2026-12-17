@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { seatAddress, seatFrom, tableCode, tableInAddress, withoutOldTable } from "./table";
+import { seatAddress, seatFrom, tableCode, tableInAddress, tableNoticeCopy, withoutOldTable } from "./table";
 
 const KEY = "a".repeat(64);
 
@@ -47,5 +47,25 @@ describe("a table's card and link (DAN-130)", () => {
     expect(seatFrom({ ...seat, key: 4 })).toBeNull();
     expect(seatFrom({ ...seat, key: "k".repeat(129) })).toBeNull();
     expect(seatFrom({ ...seat, token: "" })).toBeNull();
+  });
+});
+
+describe("why the phone is not at a table", () => {
+  it("tells a shop's guest to scan the card again", () => {
+    expect(tableNoticeCopy("closed", false, false)).toBe("tableClosed");
+    expect(tableNoticeCopy("table_closed", false, false)).toBe("tableClosed");
+  });
+
+  it("tells a demo's visitor the table closed, and points at the button only where the menu offers one (RK, 17 Dec 2026)", () => {
+    expect(tableNoticeCopy("closed", true, true)).toBe("demoTableClosedSit");
+    expect(tableNoticeCopy("table_closed", true, true)).toBe("demoTableClosedSit");
+    expect(tableNoticeCopy("closed", true, false)).toBe("demoTableClosed");
+  });
+
+  it("leaves every other notice as it is, at a demo too", () => {
+    for (const notice of ["old_link", "table_code_old", "table_not_open", "table_off", "demo_tables_full", "rate_limited"]) {
+      expect(tableNoticeCopy(notice, true, true)).toBe(tableNoticeCopy(notice, false, false));
+    }
+    expect(tableNoticeCopy("demo_tables_full", true, true)).toBe("demoTablesFull");
   });
 });
