@@ -39,4 +39,13 @@ describe("a table's card and link (DAN-130)", () => {
     expect(seatFrom("4")).toBeNull();
     expect(seatFrom(null)).toBeNull();
   });
+
+  it("keeps a seat a demo gave, which has no key, and still needs the rest", () => {
+    const seat = { token: "tok", tableId: "t1", key: "", name: "4", status: "open" };
+    expect(seatFrom(seat)).toEqual(seat);
+    expect(seatFrom({ ...seat, key: undefined })).toBeNull();
+    expect(seatFrom({ ...seat, key: 4 })).toBeNull();
+    expect(seatFrom({ ...seat, key: "k".repeat(129) })).toBeNull();
+    expect(seatFrom({ ...seat, token: "" })).toBeNull();
+  });
 });

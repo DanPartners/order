@@ -36,7 +36,7 @@ test.describe("the demo shops", () => {
    * demo shop in 10 minutes (5 at any other shop), and a local cloud reads the
    * address from do-connecting-ip (its default, DAN-158).
    */
-  async function fresh(page: Page, shop: "demo" | "pearl-party" | "golden-dragon", name: string) {
+  async function fresh(page: Page, shop: "demo" | "pearl-party" | "golden-dragon" | "the-oak-room", name: string) {
     const caller = `10.110.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
     await page.route(`${cloudOrigin()}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
     await page.goto(`/${shop}`);
@@ -213,6 +213,39 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("shop-hero")).toBeVisible();
     await expect(page.getByTestId("your-order")).toHaveCount(0);
     await expect(page.getByTestId("basket-bar")).toHaveCount(0);
+  });
+
+  test("The Oak Room: a visitor is seated at a free demo table, with no table link to pass on (RK, 17 Dec 2026)", async ({ page }) => {
+    await fresh(page, "the-oak-room", "The Oak Room");
+    // A demo has no card to scan. Not at a table yet: the menu offers one.
+    await expect(page.getByTestId("table-name")).toHaveCount(0);
+    const offer = page.getByTestId("demo-table");
+    await expect(offer).toContainText("We seat you at a free demo table. No card is charged.");
+    const sit = page.getByTestId("demo-table-sit");
+    await expect(sit).toHaveText("Try ordering at a table");
+
+    // Seated by the cloud at a table nobody is at: the table's name is up and the offer has gone.
+    await sit.click();
+    await expect(page.getByTestId("table-name")).toHaveText(/^Table \S+/);
+    await expect(page.getByTestId("ordering-for")).toHaveText(/Eat in · Table /);
+    await expect(offer).toHaveCount(0);
+    // The address carries no table and no key, and the seat is kept for the tab.
+    expect(new URL(page.url()).search).toBe("");
+    const table = await page.getByTestId("table-name").textContent();
+    await page.reload();
+    await expect(page.getByTestId("table-name")).toHaveText(table!);
+
+    // Another visitor is given a table of their own.
+    const other = await page.context().browser()!.newContext();
+    try {
+      const second = await other.newPage();
+      await fresh(second, "the-oak-room", "The Oak Room");
+      await second.getByTestId("demo-table-sit").click();
+      await expect(second.getByTestId("table-name")).toHaveText(/^Table \S+/);
+      await expect(second.getByTestId("table-name")).not.toHaveText(table!);
+    } finally {
+      await other.close();
+    }
   });
 
   test("on a phone the bill peeks, comes up with a tap, and goes down with the back button", async ({ page, viewport }) => {

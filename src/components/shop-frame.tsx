@@ -21,7 +21,7 @@ import { clearTableCalls, setTableCalls } from "@/lib/calls";
 import { clearTableCart, setTableCart } from "@/lib/table-cart";
 import type { Menu, Shop } from "@/lib/types";
 import { CallStaff } from "./call-staff";
-import { DemoRibbon } from "./demo";
+import { DemoRibbon, DemoTable } from "./demo";
 import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
 import { ChevronDown } from "lucide-react";
@@ -257,6 +257,8 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
             ) : null}
           </div>
         ) : null}
+        {/* A demo with tables has no card to scan (RK, 17 Dec 2026): the cloud seats the visitor at a table nobody is at. */}
+        {home && demo && state.status === "ready" && !seat && state.shop.ordering.table && state.shop.ordering.open !== false && state.shop.ordering.acceptingOrders ? <DemoTable /> : null}
         {offer?.open && offer.reason === "table_off" ? (
           <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-off">
             <Notice tone="warn" className="sm:flex-1">

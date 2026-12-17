@@ -2,13 +2,15 @@
 
 import { ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useSyncExternalStore } from "react";
-import { useI18n } from "@/lib/i18n";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { ApiError } from "@/lib/api";
+import { errorKey, useI18n } from "@/lib/i18n";
 import { forgetLatestOrder } from "@/lib/placed";
 import { addressNameOf, demoDashboardUrl, placeOf, sitePath } from "@/lib/site";
 import { writeLocal } from "@/lib/storage";
+import { joinDemoTable, setSeat } from "@/lib/table";
 import { BACK } from "./page-transition";
-import { Button } from "./ui";
+import { Button, Notice } from "./ui";
 
 /**
  * A demo shop's own pieces (DAN-110): the strip that says it is a demo, and
@@ -58,6 +60,44 @@ export function DemoRibbon() {
           {t("demoStartAgain")}
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * On the menu of a demo with table service, for a phone that is not at a
+ * table (RK, 17 Dec 2026): a demo has no card to scan, so the cloud seats
+ * the visitor at a table nobody is at, and they order from it as a guest
+ * would. When every table is taken, it says so.
+ */
+export function DemoTable() {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const sit = () => {
+    setBusy(true);
+    setProblem(null);
+    joinDemoTable().then(setSeat, (error: unknown) => {
+      setProblem(error instanceof ApiError ? error.code : "error");
+      setBusy(false);
+    });
+  };
+  return (
+    <div className="mb-4 space-y-3 rounded-card border border-dashed border-rule bg-card px-4 py-3" data-testid="demo-table">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex items-start gap-2 type-hint text-ink-soft">
+          <span className="mt-px shrink-0 rounded-full bg-ink px-2 py-0.5 text-[0.7rem] font-bold tracking-wide text-paper uppercase">{t("demoTitle")}</span>
+          <span>{t("demoTableHint")}</span>
+        </p>
+        <Button className="shrink-0" onClick={sit} disabled={busy} data-testid="demo-table-sit">
+          {t("demoTableSit")}
+        </Button>
+      </div>
+      {problem ? (
+        <Notice tone="warn" data-testid="demo-table-problem" data-code={problem}>
+          {t(errorKey(problem))}
+        </Notice>
+      ) : null}
     </div>
   );
 }

@@ -22,11 +22,15 @@ import { CART_FIELDS } from "./table-cart";
  * Kept for this browser tab only (sessionStorage), per shop, as one browser
  * origin serves every shop. The table is followed live: once it is paid or
  * closed the phone goes back to the first screen.
+ *
+ * A demo shop has no card to scan (RK, 17 Dec 2026): the cloud seats the
+ * visitor at a table nobody is at (`joinDemoTable`). That seat has no key,
+ * so the address stays as it is and there is no link to pass on.
  */
 
 export type TableStatus = "open" | "paying" | "closed";
 
-/** The table this phone joined: its token, the table's id, key and name, and how it is now. */
+/** The table this phone joined: its token, the table's id, key and name, and how it is now. The key is empty at a table a demo seated the phone at. */
 export type Seat = { token: string; tableId: string; key: string; name: string; status: TableStatus };
 
 /**
@@ -53,10 +57,11 @@ export function seatFrom(value: unknown): Seat | null {
   const text = (key: string, max: number) => (typeof seat[key] === "string" && seat[key].length > 0 && seat[key].length <= max ? (seat[key] as string) : null);
   const token = text("token", 128);
   const tableId = text("tableId", 64);
-  const key = text("key", 128);
+  // Empty at a table a demo seated the phone at: there is no link to it.
+  const key = seat.key === "" ? "" : text("key", 128);
   const name = text("name", 40);
   const status = seat.status === "open" || seat.status === "paying" ? seat.status : null;
-  return token && tableId && key && name && status ? { token, tableId, key, name, status } : null;
+  return token && tableId && key !== null && name && status ? { token, tableId, key, name, status } : null;
 }
 
 function read(): Seat | null {
@@ -145,6 +150,20 @@ export async function joinTable(entry: { code: string } | { table: string; key: 
   const data = await call<{ joinTable: Joined }>(JOIN, entry);
   const joined = data.joinTable;
   const seat = seatFrom({ ...joined });
+  if (!seat) throw new ApiError("error", "The shop could not do that.");
+  return seat;
+}
+
+const JOIN_DEMO = "mutation JoinDemo { joinDemoTable { token tableId name key status } }";
+
+/**
+ * Sits the phone at a table of a demo shop that nobody is at (RK, 17 Dec
+ * 2026). The cloud refuses any shop that is not a demo, and says when every
+ * table is taken (`demo_tables_full`).
+ */
+export async function joinDemoTable(): Promise<Seat> {
+  const data = await call<{ joinDemoTable: Joined }>(JOIN_DEMO);
+  const seat = seatFrom({ ...data.joinDemoTable });
   if (!seat) throw new ApiError("error", "The shop could not do that.");
   return seat;
 }
