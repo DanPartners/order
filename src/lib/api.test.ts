@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, apiBase, call, graphqlUrl, isToken, loadOrder, loadShop, orderFields, placeOrder, quote, shopName, knowsConstraints } from "./api";
+import { ApiError, apiBase, call, graphqlUrl, isToken, loadOrder, loadShop, orderFields, placeOrder, quote, setMyDetails, shopName, knowsConstraints } from "./api";
 
 function fake(body: unknown, status = 200) {
   const seen: { url: string; init: RequestInit }[] = [];
@@ -53,6 +53,25 @@ describe("public API client", () => {
     expect(orderFields()).not.toContain("wait {");
     // Placing an order never asks for it: the order's own page does.
     expect(orderFields(false)).not.toContain("wait {");
+  });
+
+  it("asks for the customer's own phone and whether their details can still be added (DAN-165)", async () => {
+    const { fetchImpl, seen } = fake({ data: { order: { number: 3, phone: "", detailsOpen: true } } });
+    const order = await loadOrder("a".repeat(32), { fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
+    expect(String(JSON.parse(String(seen[0].init.body)).query)).toContain("phone detailsOpen");
+    expect(order.detailsOpen).toBe(true);
+  });
+
+  it("sends the name and phone added after the order went, by its private link (DAN-165)", async () => {
+    const { fetchImpl, seen } = fake({ data: { setMyDetails: { number: 3, customerName: "Sam", phone: "07700 900123", detailsOpen: true } } });
+    const order = await setMyDetails("a".repeat(32), "Sam", "07700 900123", { fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
+    const body = JSON.parse(String(seen[0].init.body)) as { query: string; variables: Record<string, unknown> };
+    expect(body.query).toContain("setMyDetails(token: $token, customerName: $customerName, phone: $phone)");
+    expect(body.variables).toEqual({ token: "a".repeat(32), customerName: "Sam", phone: "07700 900123" });
+    expect(order.customerName).toBe("Sam");
+    // Refused by the shop: the code comes back to say why.
+    const refused = fake({ errors: [{ message: "No.", extensions: { code: "order_finished" } }] });
+    await expect(setMyDetails("a".repeat(32), "Sam", "07700 900123", { fetchImpl: refused.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" })).rejects.toMatchObject({ code: "order_finished" });
   });
 
   it("posts to the cloud's /graphql, naming the shop, without cookies or a referrer", async () => {

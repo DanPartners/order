@@ -95,7 +95,7 @@ const THEME = "preset typeface custom { paper ink accent chrome }";
 const APPLIED = "id nameEn nameZh kind value amountPence";
 /** What the site asks of an order: with what was chosen for each dish, and the add-ons on the bill. */
 const ORDER =
-  `number status createdAt customerName notes fulfilment table address deliveryFeePence deliveryBy totalPence clientSecret payBy payment { method status } bankTransfer { accountName sortCode accountNumber reference amountPence } lines { number nameEn nameZh qty unitPricePence totalPence options { choiceId nameEn nameZh pricePence } addons { ${APPLIED} } } courier { status trackingUrl dropoffEta } refund addons { ${APPLIED} }`;
+  `number status createdAt customerName phone detailsOpen notes fulfilment table address deliveryFeePence deliveryBy totalPence clientSecret payBy payment { method status } bankTransfer { accountName sortCode accountNumber reference amountPence } lines { number nameEn nameZh qty unitPricePence totalPence options { choiceId nameEn nameZh pricePence } addons { ${APPLIED} } } courier { status trackingUrl dropoffEta } refund addons { ${APPLIED} }`;
 
 /**
  * Whether the cloud knows what DAN-63 and DAN-66 added: payment per way of
@@ -325,6 +325,23 @@ export async function loadOrder(token: string, options?: Options): Promise<Publi
  */
 export async function emailBill(token: string, email: string, locale: string, options?: Options): Promise<void> {
   await call<{ emailBill: boolean }>("mutation EmailBill($token: String!, $email: String!, $locale: String) { emailBill(token: $token, email: $email, locale: $locale) }", { token, email, locale }, options);
+}
+
+/**
+ * The customer's name and phone, added or changed after the order went
+ * (RK, 17 Dec 2026, DAN-165): only on an order that could go without them, and
+ * until it is finished. The shop's screens show them at once; a printed ticket
+ * is not printed again. Refused with `invalid`, `not_found`, `not_ready` (a
+ * payment still to go through), `details_fixed` (an order that needed them),
+ * `order_finished` or `rate_limited`.
+ */
+export async function setMyDetails(token: string, customerName: string, phone: string, options?: Options): Promise<PublicOrder> {
+  const data = await call<{ setMyDetails: PublicOrder }>(
+    `mutation MyDetails($token: String!, $customerName: String!, $phone: String!) { setMyDetails(token: $token, customerName: $customerName, phone: $phone) { ${orderFields()} } }`,
+    { token, customerName, phone },
+    options,
+  );
+  return data.setMyDetails;
 }
 
 /** A private link's code is 32 hex characters. Anything else is not looked up. */

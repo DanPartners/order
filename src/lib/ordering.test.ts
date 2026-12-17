@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSkipDetails, deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight } from "./ordering";
+import { detailProblems, detailsOptional, deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight } from "./ordering";
 import type { Ordering } from "./types";
 
 const basic: Ordering = {
@@ -101,22 +101,37 @@ describe("the delivery fee shown at checkout", () => {
   });
 });
 
-describe("skipping your details (DAN-117, DAN-165)", () => {
+describe("an order that may go without your details (DAN-117, DAN-165)", () => {
   it("is for a table order whatever the way to pay: it is brought to the table", () => {
-    expect(canSkipDetails("eat_in", "at_shop")).toBe(true);
-    expect(canSkipDetails("eat_in", "card")).toBe(true);
-    expect(canSkipDetails("eat_in", "bank_transfer")).toBe(true);
+    expect(detailsOptional("eat_in", "at_shop")).toBe(true);
+    expect(detailsOptional("eat_in", "card")).toBe(true);
+    expect(detailsOptional("eat_in", "bank_transfer")).toBe(true);
   });
 
   it("is for collection paid when it is placed: by card or bank transfer", () => {
-    expect(canSkipDetails("collection", "card")).toBe(true);
-    expect(canSkipDetails("collection", "bank_transfer")).toBe(true);
+    expect(detailsOptional("collection", "card")).toBe(true);
+    expect(detailsOptional("collection", "bank_transfer")).toBe(true);
   });
 
   it("is never for pay on collection, a delivery, or before the way is known", () => {
-    expect(canSkipDetails("collection", "at_shop")).toBe(false);
-    expect(canSkipDetails("collection", null)).toBe(false);
-    for (const pay of ["card", "at_shop", "bank_transfer"] as const) expect(canSkipDetails("delivery", pay), pay).toBe(false);
-    expect(canSkipDetails(null, "card")).toBe(false);
+    expect(detailsOptional("collection", "at_shop")).toBe(false);
+    expect(detailsOptional("collection", null)).toBe(false);
+    for (const pay of ["card", "at_shop", "bank_transfer"] as const) expect(detailsOptional("delivery", pay), pay).toBe(false);
+    expect(detailsOptional(null, "card")).toBe(false);
+  });
+});
+
+describe("the customer's name and phone, checked before they go (DAN-165)", () => {
+  it("takes a name and a phone the shop can call, as the cloud does", () => {
+    expect(detailProblems("Sam", "07700 900123")).toEqual([]);
+    expect(detailProblems("  Sam  ", "+44 7700 900123")).toEqual([]);
+  });
+
+  it("says which is missing or will not do", () => {
+    expect(detailProblems("", "")).toEqual(["name", "phone"]);
+    expect(detailProblems("   ", "07700 900123")).toEqual(["name"]);
+    expect(detailProblems("Sam", "123456")).toEqual(["phone"]);
+    expect(detailProblems("Sam", "1234567890123456")).toEqual(["phone"]);
+    expect(detailProblems("Sam", "1234567")).toEqual([]);
   });
 });

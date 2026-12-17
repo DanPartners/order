@@ -101,12 +101,12 @@ test("a customer's code is refused in their words, then taken off the food on th
   await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
   await picture(page, "2-code-on-the-bill");
 
-  // Once per customer goes by the phone number: the details cannot be skipped, as they could be without the code.
+  // Once per customer goes by the phone number: the details are asked for before the order goes, even paying by card,
+  // which without the code would go to the kitchen first and have them added after (DAN-165).
   await onTo(page, "check-allergens");
   await page.getByTestId("allergen-confirm").check();
   await onTo(page, "details");
   await expect(page.getByTestId("paying-by")).toHaveCount(0);
-  await expect(page.getByTestId("skip-details")).toHaveCount(0);
   // Paid at the counter, chosen on how to pay before the details (DAN-165).
   await page.getByTestId("checkout-back").click();
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "method");
@@ -163,10 +163,10 @@ test("a code that takes the bill to £0 is a free order: nothing to pay, no card
   await expect(page.getByTestId("checkout-total")).toHaveText("£0.00");
   await onTo(page, "check-allergens");
   await page.getByTestId("allergen-confirm").check();
-  await onTo(page, "details");
-  // Not once per customer: the details may be skipped.
-  await page.getByTestId("skip-details").click();
+  // Not once per customer, and nothing to pay: no details step, they can be added on the order page after (DAN-165).
+  await page.getByTestId("checkout-next").click();
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
+  await expect(page.getByTestId("details-later")).toBeVisible();
   await expect(page.getByTestId("free-order")).toHaveText("Nothing to pay");
   await expect(page.getByTestId("checkout-step").getByRole("heading", { level: 2 })).toHaveText("Free order");
   await expect(page.getByTestId("pay-card")).toHaveCount(0);

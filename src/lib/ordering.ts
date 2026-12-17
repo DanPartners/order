@@ -42,21 +42,36 @@ export type PayWay = "card" | "at_shop" | "bank_transfer";
 /**
  * Ways to pay settled when the order is placed, never after collection
  * (RK, 3 Dec 2026, DAN-117): card online, or a bank transfer, which reaches
- * the shop's board only once the shop has the money. What a customer who
- * skipped their details may use.
+ * the shop's board only once the shop has the money. What a collection order
+ * sent without the customer's details may use.
  */
 export const PAID_WHEN_PLACED: readonly PayWay[] = ["card", "bank_transfer"];
 
 /**
- * Whether a customer may skip their details (name and phone, DAN-117), for the
- * way to pay they chose (RK, 17 Dec 2026, DAN-165): always on a table order,
- * which is brought to the table; on collection only when it is paid as it is
- * placed, by card or bank transfer; never on a delivery (the driver may need
- * to call). The cloud refuses anything else (`details_needed`).
+ * Whether an order may go without the customer's details (name and phone,
+ * DAN-117), for the way to pay they chose (RK, 17 Dec 2026, DAN-165): always
+ * on a table order, which is brought to the table; on collection only when it
+ * is paid as it is placed, by card or bank transfer; never on a delivery (the
+ * driver may need to call). Such an order goes to the kitchen without them,
+ * and the customer adds them on the order page after (`setMyDetails`). The
+ * cloud refuses anything else sent without them (`details_needed`).
  */
-export function canSkipDetails(way: Way | null, payWith: PayWay | null): boolean {
+export function detailsOptional(way: Way | null, payWith: PayWay | null): boolean {
   if (way === "eat_in") return true;
   return way === "collection" && payWith !== null && PAID_WHEN_PLACED.includes(payWith);
+}
+
+/**
+ * What is wrong with a name and phone before they are sent: none, or `name`
+ * (empty) and `phone` (not 7 to 15 digits), as the cloud checks them. Used at
+ * checkout and on the order page, where they are added after (DAN-165).
+ */
+export function detailProblems(name: string, phone: string): ("name" | "phone")[] {
+  const problems: ("name" | "phone")[] = [];
+  if (!name.trim()) problems.push("name");
+  const digits = phone.replace(/\D/g, "").length;
+  if (digits < 7 || digits > 15) problems.push("phone");
+  return problems;
 }
 
 /**

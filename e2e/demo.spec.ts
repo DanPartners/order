@@ -296,11 +296,11 @@ test.describe("the demo shops", () => {
       if (step === "pay") break;
       if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
       if (step === "method") await page.getByTestId("pay-card").check();
-      if (step === "details") await page.getByTestId("skip-details").click();
-      else await page.getByTestId("checkout-next").click();
+      await page.getByTestId("checkout-next").click();
       await expect(shown).not.toHaveAttribute("data-step", step);
     }
-    expect(seen).toEqual(["order", "check-allergens", "method", "details", "pay"]);
+    // Paid by card as it is placed: no details step, they are added on the order page after (DAN-165).
+    expect(seen).toEqual(["order", "check-allergens", "method", "pay"]);
     await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "card");
   });
 
@@ -360,13 +360,13 @@ test.describe("the demo shops", () => {
     await noStripe(page, seen);
   });
 
-  test("how to pay comes before your details, which a card order may skip and paying at the counter may not (DAN-117, DAN-165)", async ({ page }) => {
+  test("a card order goes to the kitchen without your details, which are added after; paying at the counter needs them first (DAN-117, DAN-165)", async ({ page }) => {
     // Pearl Party takes payment by card or at the counter; Takoyaki Party, a stall, by card only.
     await fresh(page, "pearl-party", "Pearl Party");
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);
-    // On to how to pay, the step before your details.
+    // On to how to pay, which comes before any details.
     const shown = page.getByTestId("checkout-step");
     for (let pressed = 0; pressed < 6 && (await shown.getAttribute("data-step")) !== "method"; pressed++) {
       const step = await shown.getAttribute("data-step");
@@ -379,7 +379,7 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("pay-card")).toBeVisible();
     await expect(page.getByTestId("pay-at_shop")).toBeVisible();
 
-    // Paying at the counter: the details are a must, with no Skip.
+    // Paying at the counter: the details are a must, before the order goes.
     await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("checkout-next").click();
     await expect(shown).toHaveAttribute("data-step", "details");
@@ -388,40 +388,52 @@ test.describe("the demo shops", () => {
     await expect(page.getByText("Enter your name.")).toBeVisible();
     await expect(shown).toHaveAttribute("data-step", "details");
 
-    // Back to pay by card: Skip is offered, and goes on to pay.
+    // Back to pay by card: no details step at all. The last step says they can be added after, and has the note.
     await page.getByTestId("checkout-back").click();
     await expect(shown).toHaveAttribute("data-step", "method");
     await page.getByTestId("pay-card").check();
     await page.getByTestId("checkout-next").click();
-    await expect(page.getByTestId("skip-details")).toHaveText("Skip");
-    await page.getByTestId("skip-details").click();
     await expect(shown).toHaveAttribute("data-step", "pay");
     await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "card");
+    await expect(page.getByTestId("details-later")).toHaveText("No name or phone needed now. You can add them on your order page after sending.");
+    await expect(page.getByLabel("Note for the shop")).toBeVisible();
 
-    // Changed to pay at the counter after the skip: the details are asked for before the order can go.
+    // Changed to pay at the counter on the last step: the details are asked for before the order can go.
     await page.getByTestId("change-pay").click();
     await expect(shown).toHaveAttribute("data-step", "method");
     await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("checkout-next").click();
     await expect(shown).toHaveAttribute("data-step", "details");
-    await expect(page.getByTestId("skip-details")).toHaveCount(0);
     // An address naming the last step still stops at the details.
     await page.evaluate(() => {
       window.location.hash = "pay";
     });
     await expect(shown).toHaveAttribute("data-step", "details");
 
-    // By card again, skipped and paid with the wallet: sent with no name or phone, and paid.
+    // By card again, a note for the shop, and paid with the wallet: sent with no name or phone, and paid.
     await page.getByTestId("checkout-back").click();
     await page.getByTestId("pay-card").check();
     await page.getByTestId("checkout-next").click();
-    await page.getByTestId("skip-details").click();
+    await expect(shown).toHaveAttribute("data-step", "pay");
+    await page.getByLabel("Note for the shop").fill("Less sweet please");
+    await page.screenshot({ path: test.info().outputPath("pay-step-details-later.png") });
     const sent = page.waitForRequest((request) => request.url().includes("/graphql") && (request.postData() ?? "").includes("placeOrder"));
     await payWithWallet(page);
-    const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string } } }).variables.input;
-    expect(input).toMatchObject({ customerName: "", phone: "", payWith: "card" });
-    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
+    const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string; notes: string } } }).variables.input;
+    expect(input).toMatchObject({ customerName: "", phone: "", payWith: "card", notes: "Less sweet please" });
+    const status = page.getByTestId("order-status");
+    await expect(status).toBeVisible({ timeout: 10_000 });
+    await expect(status).toHaveAttribute("data-payment", "paid");
+
+    // On the order page: the name and phone are added, and shown with Change.
+    const mine = page.getByTestId("my-details");
+    await expect(mine).toHaveAttribute("data-given", "no", { timeout: 10_000 });
+    await mine.getByLabel("Name").fill("Mei");
+    await mine.getByLabel("Phone number").fill(phone());
+    await mine.getByTestId("my-details-save").click();
+    await expect(mine).toHaveAttribute("data-given", "yes");
+    await expect(mine.getByTestId("my-details-shown")).toContainText("Mei");
+    await expect(mine.getByTestId("my-details-change")).toHaveText("Change");
   });
 
   test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {

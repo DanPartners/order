@@ -34,8 +34,11 @@ async function onTo(page: Page, step: string) {
   await expect(shown).toHaveAttribute("data-step", step);
 }
 
-/** One duck and two egg fried rice, on the bill, through every step to sending the order. */
-async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer", name: string) {
+/**
+ * One duck and two egg fried rice, on the bill, through every step to sending the order. The details are asked for
+ * only where the order needs them (DAN-165): paying at the counter for collection. Otherwise it goes without them.
+ */
+async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer", name: string, details = payWith === "at_shop") {
   await page.getByRole("button", { name: /^Add: 1 / }).click();
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await page.getByRole("button", { name: /^Add: 81 / }).click();
@@ -54,15 +57,21 @@ async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer
   // How to pay comes before the details (DAN-165).
   await onTo(page, "method");
   await page.getByTestId(`pay-${payWith}`).check();
-  await onTo(page, "details");
-  await page.getByLabel("Name").fill(name);
-  await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
-  // "Back" keeps what was typed.
-  await page.getByTestId("checkout-back").click();
-  await expect(page.getByTestId("checkout-step")).not.toHaveAttribute("data-step", "details");
-  await onTo(page, "details");
-  await expect(page.getByLabel("Name")).toHaveValue(name);
-  await onTo(page, "pay");
+  await page.getByTestId("checkout-next").click();
+  if (details) {
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "details");
+    await page.getByLabel("Name").fill(name);
+    await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
+    // "Back" keeps what was typed.
+    await page.getByTestId("checkout-back").click();
+    await expect(page.getByTestId("checkout-step")).not.toHaveAttribute("data-step", "details");
+    await onTo(page, "details");
+    await expect(page.getByLabel("Name")).toHaveValue(name);
+    await onTo(page, "pay");
+  }
+  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
+  // Without the details step, the last step says they can be added on the order page.
+  await expect(page.getByTestId("details-later")).toHaveCount(details ? 0 : 1);
   await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", payWith);
   await page.getByTestId("send-order").click();
 }
@@ -73,7 +82,10 @@ const move = (request: APIRequestContext, id: string, status: string) =>
 
 /** The shop's order with this number. */
 async function orderNumbered(request: APIRequestContext, number: number) {
-  const { orders } = await call<{ orders: { id: string; number: number; fulfilment: string; table: string | null }[] }>(request, "{ orders { id number fulfilment table } }");
+  const { orders } = await call<{ orders: { id: string; number: number; fulfilment: string; table: string | null; customerName: string; phone: string }[] }>(
+    request,
+    "{ orders { id number fulfilment table customerName phone } }",
+  );
   return orders.find((order) => order.number === number)!;
 }
 
@@ -273,6 +285,37 @@ test("a card order is paid on the bill and reaches the shop once Stripe says so"
   await expect(page.getByTestId("bill-payment")).toContainText("Paid");
   await expect(page.getByTestId("order-payment")).toHaveCount(0);
   await expect(page.getByTestId("card-payment")).toHaveCount(0);
+
+  // Sent without a name or phone (DAN-165): they are added here, after, and the shop has them at once.
+  const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
+  expect(await orderNumbered(request, number)).toMatchObject({ customerName: "", phone: "" });
+  const mine = page.getByTestId("my-details");
+  await expect(mine).toHaveAttribute("data-given", "no");
+  await expect(mine).toContainText("Add your name and phone");
+  // Checked before it goes: a phone too short to call.
+  await mine.getByLabel("Name").fill("Sam Lee");
+  await mine.getByLabel("Phone number").fill("12345");
+  await mine.getByTestId("my-details-save").click();
+  await expect(mine.getByText("Enter a phone number the shop can call.")).toBeVisible();
+  await mine.getByLabel("Phone number").fill("07700 900123");
+  await mine.getByTestId("my-details-save").click();
+  await expect(mine).toHaveAttribute("data-given", "yes");
+  await expect(mine.getByTestId("my-details-shown")).toContainText("Sam Lee");
+  await expect(mine.getByTestId("my-details-saved")).toHaveText("Saved. The shop can see them now.");
+  expect(await orderNumbered(request, number)).toMatchObject({ customerName: "Sam Lee", phone: "07700 900123" });
+  await mine.screenshot({ path: test.info().outputPath("my-details-given.png") });
+  // Changed: the form comes back with what was given.
+  await mine.getByTestId("my-details-change").click();
+  await expect(mine.getByLabel("Name")).toHaveValue("Sam Lee");
+  await mine.getByLabel("Phone number").fill("07700 900456");
+  await mine.getByTestId("my-details-save").click();
+  await expect(mine.getByTestId("my-details-shown")).toContainText("07700 900456");
+  expect(await orderNumbered(request, number)).toMatchObject({ customerName: "Sam Lee", phone: "07700 900456" });
+  // Once the order is finished, the card goes: its details can no longer be changed.
+  const { id } = await orderNumbered(request, number);
+  for (const next of ["preparing", "ready", "completed"] as const) await move(request, id, next);
+  await expect(status).toHaveAttribute("data-status", "completed", { timeout: 10_000 });
+  await expect(mine).toHaveCount(0);
 });
 
 test("a card order the shop turns down: the customer is told it could not be taken, and follows the refund until Stripe makes it (DAN-131)", async ({ page, request }) => {
@@ -283,16 +326,15 @@ test("a card order the shop turns down: the customer is told it could not be tak
   await request.post(`${fakeStripe}/__refunds/pending?account=${shop.account}`);
   try {
     await freshMenu(page);
-    const name = `Turned down ${Date.now()}`;
-    await checkout(page, "card", name);
+    await checkout(page, "card", `Turned down ${Date.now()}`);
     await page.getByTestId("pay-button").click();
     await cardPaid(request, shop);
     const status = page.getByTestId("order-status");
     await expect(status).toHaveAttribute("data-status", "new", { timeout: 15_000 });
 
     // The shop turns it down from the ticket; the page follows live.
-    const { orders } = await call<{ orders: { id: string; customerName: string }[] }>(request, "{ orders { id customerName } }");
-    const id = orders.find((order) => order.customerName === name)!.id;
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    const { id } = await orderNumbered(request, Number((await page.getByTestId("order-number").textContent())?.replace("#", "")));
     await call(request, "mutation($id: ID!) { rejectOrder(id: $id) { id } }", { id });
     await expect(status).toHaveAttribute("data-status", "cancelled", { timeout: 15_000 });
     await expect(page.getByTestId("order-message")).toHaveText("Sorry, the shop could not take your order this time.");
@@ -334,7 +376,8 @@ test("a table's card joins the table, its order is brought there, and the table 
     await expect(page.getByTestId("ordering-for")).toHaveText(/Eat in · Table Patio 2/);
     await expect(page.getByTestId("table-notice")).toHaveCount(0);
     const sent = page.waitForRequest((asked) => asked.url().includes("/graphql") && (asked.postData() ?? "").includes("placeOrder"));
-    await checkout(page, "at_shop", `Table ${Date.now()}`);
+    // Brought to the table: no details asked for, even paying at the counter (DAN-165).
+    await checkout(page, "at_shop", `Table ${Date.now()}`, false);
     const input = (JSON.parse((await sent).postData()!) as { variables: { input: { table: string | null; tableToken?: string } } }).variables.input;
     expect(input.table).toBeNull();
     expect(input.tableToken).toMatch(/^[0-9a-f]{64}$/);
@@ -363,7 +406,7 @@ test("a table's card joins the table, its order is brought there, and the table 
   }
 });
 
-test("at a table the details may be skipped, even paying at the counter (RK, 17 Dec 2026, DAN-165)", async ({ page, request }) => {
+test("at a table the order goes to the kitchen without the details, even paying at the counter, and they are added after (RK, 17 Dec 2026, DAN-165)", async ({ page, request }) => {
   await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
   try {
     const laid = await call<{ saveFloorPlan: { tables: { id: string; name: string }[] } }>(
@@ -394,20 +437,27 @@ test("at a table the details may be skipped, even paying at the counter (RK, 17 
     await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("checkout-next").click();
 
-    // The order is brought to the table, so Skip is offered all the same.
-    await expect(shown).toHaveAttribute("data-step", "details");
-    await page.getByTestId("skip-details").click();
+    // The order is brought to the table, so there is no details step: straight on to send it, a note for the shop there.
     await expect(shown).toHaveAttribute("data-step", "pay");
     await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "at_shop");
+    await expect(page.getByTestId("details-later")).toBeVisible();
+    await page.getByLabel("Note for the shop").fill("No onions please");
     const sent = page.waitForRequest((asked) => asked.url().includes("/graphql") && (asked.postData() ?? "").includes("placeOrder"));
     await page.getByTestId("send-order").click();
     const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string; tableToken?: string } } }).variables.input;
-    expect(input).toMatchObject({ customerName: "", phone: "", payWith: "at_shop" });
+    expect(input).toMatchObject({ customerName: "", phone: "", payWith: "at_shop", notes: "No onions please" });
     expect(input.tableToken).toMatch(/^[0-9a-f]{64}$/);
     await expect(page.getByTestId("order-table")).toContainText("Window 7", { timeout: 10_000 });
     await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
     const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
-    expect(await orderNumbered(request, number)).toMatchObject({ fulfilment: "eat_in", table: "Window 7" });
+    expect(await orderNumbered(request, number)).toMatchObject({ fulfilment: "eat_in", table: "Window 7", customerName: "" });
+    // Added on the order page while it is still to pay at the counter: the shop's ticket has them.
+    const mine = page.getByTestId("my-details");
+    await mine.getByLabel("Name").fill("Window guest");
+    await mine.getByLabel("Phone number").fill("07700 900789");
+    await mine.getByTestId("my-details-save").click();
+    await expect(mine.getByTestId("my-details-shown")).toContainText("Window guest");
+    expect(await orderNumbered(request, number)).toMatchObject({ customerName: "Window guest", phone: "07700 900789" });
     await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: tableId });
   } finally {
     await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });

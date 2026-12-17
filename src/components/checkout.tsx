@@ -11,7 +11,7 @@ import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cancelTablePayment, guestLabel, newSendKey, reloadTableCart, sameGuest } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, type PromoRefusal } from "@/lib/promo";
-import { canSkipDetails, deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
+import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, PayWith, PublicOrder, Quote, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { notePlaced } from "@/lib/placed";
@@ -102,8 +102,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
-  // Skipped (DAN-117): no name or phone go with the order. Only where the way to pay allows it (DAN-165).
-  const [skippedDetails, setSkippedDetails] = useState(false);
+  // The shop said this order needs the details after all (a code counted by phone, or a way to pay that needs them):
+  // they are asked for before it is sent again, whatever the way to pay (DAN-165).
+  const [mustGiveDetails, setMustGiveDetails] = useState(false);
   const ordering = shop.ordering;
   const offer = offerFor(ordering, table, seat?.status === "paying");
   const [chosenWay, setWay] = useState<Way | null>(null);
@@ -173,17 +174,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   const priced = exact ? exact.quote : carried;
   // The code on the bill, once the shop has taken it (DAN-67).
   const applied = promo && priced?.promo ? priced.promo : null;
-  // A code counted by phone number: the customer gives their details, and cannot skip them (RK, 10 Dec 2026).
+  // A code counted by phone number: the customer gives their details before the order is sent (RK, 10 Dec 2026).
   const needsPhone = Boolean(promo && priced?.promoNeedsPhone);
   const [chosenPay, setPayWith] = useState<PayWith | null>(null);
   // A demo shop's card order: the wallet's stand-in is open, to pay before it is sent (DAN-110).
   const [wallet, setWallet] = useState(false);
   const payWith: PayWith | null = chosenPay && payWays.includes(chosenPay) ? chosenPay : (payWays[0] ?? null);
-  // How to pay is chosen before the details (RK, 17 Dec 2026, DAN-165), and says whether they may be skipped: always at a
-  // table, on collection paid when it is placed, never to pay on collection or for a delivery. The cloud refuses the rest
-  // (`details_needed`). Skipped, then pay on collection chosen after all: the details are asked for again before the order goes.
-  const maySkip = canSkipDetails(way, payWith) && !needsPhone;
-  const skipping = skippedDetails && maySkip;
+  // How to pay is chosen before the details (RK, 17 Dec 2026, DAN-165), and says whether the order needs them: never at a
+  // table, nor on collection paid when it is placed; always to pay on collection or for a delivery. An order that may go
+  // without them has no details step: it goes to the kitchen first, and the customer adds them on the order page after.
+  // Pay on collection chosen after all puts the step back before the order goes. The cloud refuses the rest (`details_needed`).
+  const optional = detailsOptional(way, payWith) && !needsPhone && !mustGiveDetails;
   const [address, setAddress] = useState("");
   const [postcode, setPostcode] = useState("");
   // The groups ticked, by id. A tick stays if its group goes from the order and comes back.
@@ -230,7 +231,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
 
   // The steps of this checkout (DAN-76): one section at a time, each the whole page. A step with nothing to ask is not among them.
   // How to pay is a step of its own where there is a choice to make, and nothing to choose for a free order.
-  const steps = stepsFor({ ways: way ? offer.ways : [], checks: asked.map((group) => group.id), payChoices: free ? 0 : payWays.length });
+  const steps = stepsFor({ ways: way ? offer.ways : [], checks: asked.map((group) => group.id), payChoices: free ? 0 : payWays.length, details: !optional });
   const unticked = asked.filter((group) => !confirmed.includes(group.id)).map((group) => group.id);
   // Everything that stops the order going further now, said or not.
   const found: Problem[] = [];
@@ -244,12 +245,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     if (quoted && !currentQuote) found.push("quote");
   }
   for (const id of unticked) found.push(`confirm:${id}`);
-  // Who is ordering: needed unless the customer skipped it (DAN-117).
-  const detailProblems: Problem[] = [];
-  if (!name.trim()) detailProblems.push("name");
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length < 7 || digits.length > 15) detailProblems.push("phone");
-  if (!skipping) found.push(...detailProblems);
+  // Who is ordering: needed where the order cannot go without it (DAN-117, DAN-165).
+  const detailProblems: Problem[] = detailProblemsOf(name, phone);
+  if (!optional) found.push(...detailProblems);
   // The step shown: the one the address names, unless a step before it still has something to do. An address
   // that names something else (the link that skips to the page's content) leaves the step where it is.
   const inAddress = stepNamed(steps, named)?.id ?? null;
@@ -329,11 +327,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     }
   }
 
-  /** "Continue": on to the next step, once this one has what it asks for (DAN-76). On your details it is giving them: a skip ends (DAN-117). */
+  /** "Continue": on to the next step, once this one has what it asks for (DAN-76). */
   function advance() {
     const giving = current.kind === "details";
-    if (giving) setSkippedDetails(false);
-    const here = (giving && skipping ? [...found, ...detailProblems] : found).filter((problem) => stepOfProblem(steps, problem).id === shown);
+    const here = found.filter((problem) => stepOfProblem(steps, problem).id === shown);
     setFlagged(here);
     if (here.length) return showProblem(form.current);
     setRefused(null);
@@ -341,16 +338,6 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     // A code is checked for how the order is had once that is settled, and for the phone number once it is given (DAN-67).
     if (current.kind === "way") setWaySettled(true);
     if (giving) setPromoPhone(phone.trim());
-    const next = nextStep(steps, shown);
-    if (next) goToStep(next.id);
-  }
-
-  /** "Skip" (DAN-117): no name or phone, and on to pay. Offered only where the way to pay allows it (DAN-165). */
-  function skipDetails() {
-    setSkippedDetails(true);
-    setPromoPhone(null);
-    setFlagged([]);
-    setRefused(null);
     const next = nextStep(steps, shown);
     if (next) goToStep(next.id);
   }
@@ -398,9 +385,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     setRefused(null);
     try {
       const placed = await placeOrder({
-        // Skipped (DAN-117): neither goes, and the cloud takes it only paid when placed.
-        customerName: skipping ? "" : name.trim(),
-        phone: skipping ? "" : phone.trim(),
+        // An order that may go without them (DAN-165): sent without, unless they were given whole on the way here
+        // (for pay on collection, before card was chosen after all). The customer adds them on the order page.
+        customerName: optional && detailProblems.length ? "" : name.trim(),
+        phone: optional && detailProblems.length ? "" : phone.trim(),
         notes: notes.trim(),
         // The table's cart is the order: the cloud takes its lines as they are now (DAN-136).
         lines: tableCart ? [] : wanted,
@@ -437,9 +425,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
       if (code === "table_paying" && seat) setSeat({ ...seat, status: "paying" });
       // The table's cart moved on, or someone else is sending it: show it as it is now.
       if (shared && ["cart_changed", "cart_sending", "cart_paying", "cart_sent", "cart_empty"].includes(code)) void reloadTableCart(shared.token).catch(() => undefined);
-      // The code needs the phone number: the details are asked for again. Any other refusal of the code takes it off, and
-      // the bill is worked out again without it for the customer to check before sending again (DAN-67).
-      if (code === "promo_needs_phone") setSkippedDetails(false);
+      // The code needs the phone number, or the order needs the details: they are asked for before it is sent again
+      // (DAN-165). Any other refusal of the code takes it off, and the bill is worked out again without it for the
+      // customer to check before sending again (DAN-67).
+      if (code === "promo_needs_phone" || code === "details_needed") setMustGiveDetails(true);
       else if (isPromoRefusal(code)) {
         setPromo(null);
         setPromoNote(null);
@@ -933,15 +922,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
             <div className="mt-5 space-y-stack rounded-card border border-rule bg-card p-5">
               <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
               <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
-              <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
             </div>
-          ) : null}
-          {current.kind === "details" && maySkip ? (
-            <p className="mt-4 text-center">
-              <LinkButton disabled={busy} onClick={skipDetails} data-testid="skip-details">
-                {t("skipDetails")}
-              </LinkButton>
-            </p>
           ) : null}
 
           {last && free ? (
@@ -956,6 +937,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               <PayingBy pay={payWith} {...payText(payWith)} change={steps.some((step) => step.kind === "method") ? () => goToStep("method") : null} busy={busy} changeLabel={t("changePay")} />
               {feeLine}
             </>
+          ) : null}
+          {last ? (
+            // A note for the shop, on the last step for every order, above the button that sends it (RK, 17 Dec 2026, DAN-165).
+            <div className="mt-5 rounded-card border border-rule bg-card p-5">
+              <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
+            </div>
+          ) : null}
+          {last && optional ? (
+            // Sent without a name or phone: they can be added on the order page once it has gone (DAN-165).
+            <p className="mt-3 type-hint text-ink-soft" data-testid="details-later">
+              {t("detailsLater")}
+            </p>
           ) : null}
         </StepPage>
       </div>

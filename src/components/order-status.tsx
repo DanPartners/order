@@ -20,6 +20,7 @@ import { Roll } from "@/stageshow/kit/motion/Roll";
 import { States } from "@/stageshow/kit/motion/States";
 import { Bill } from "./bill";
 import { DemoNote } from "./demo";
+import { MyDetails } from "./my-details";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
 import { ShopFrame } from "./shop-frame";
@@ -341,6 +342,13 @@ function OrderStatus({ shop }: { shop: Shop }) {
       {delivering && order.status !== "cancelled" ? (
         <div className="mt-4 empty:hidden">
           <Courier courier={order.courier ?? null} />
+        </div>
+      ) : null}
+
+      {/* Sent without a name or phone (DAN-165): added here, or changed, until the order is finished. */}
+      {order.detailsOpen ? (
+        <div className="mt-4">
+          <MyDetails order={order} token={token} onSaved={setOrder} />
         </div>
       ) : null}
 

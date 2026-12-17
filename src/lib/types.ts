@@ -204,6 +204,13 @@ export type PublicOrder = {
   status: OrderStatus;
   createdAt: string;
   customerName: string;
+  /** The customer's phone: the order's own private link only shows it to whoever has the link. */
+  phone: string;
+  /**
+   * Whether the customer can still add or change their name and phone here
+   * (DAN-165): an order that could go without them, until it is finished.
+   */
+  detailsOpen: boolean;
   notes: string;
   fulfilment: "collection" | "eat_in" | "delivery";
   table: string | null;

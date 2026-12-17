@@ -6,8 +6,8 @@ const ids = (steps: { id: string }[]) => steps.map((step) => step.id);
 
 // A shop with collection and delivery, asking allergens and its own age limit, with two ways to pay.
 const full = stepsFor({ ways: ["collection", "delivery"], checks: ["allergens", "g-legal"], payChoices: 2 });
-// A table's order where nothing is confirmed, with one way to pay.
-const short = stepsFor({ ways: ["eat_in"], checks: [], payChoices: 1 });
+// A table's order where nothing is confirmed, with one way to pay: it may go without the details (DAN-165).
+const short = stepsFor({ ways: ["eat_in"], checks: [], payChoices: 1, details: false });
 
 describe("the steps of a checkout", () => {
   it("are the order, how to get it, each check on its own page, how to pay, the details and the payment", () => {
@@ -30,9 +30,14 @@ describe("the steps of a checkout", () => {
     expect(ids(stepsFor({ ways: ["delivery"], checks: [], payChoices: 1 }))).toEqual(["order", "way", "details", "pay"]);
   });
 
-  it("leave out the checks when none applies, and always end with the details and the payment", () => {
-    expect(ids(short)).toEqual(["order", "details", "pay"]);
+  it("leave out the checks when none applies, and always end with the payment", () => {
+    expect(ids(stepsFor({ ways: ["collection"], checks: [], payChoices: 1 }))).toEqual(["order", "details", "pay"]);
     expect(ids(stepsFor({ ways: [], checks: [], payChoices: 0 }))).toEqual(["order", "details", "pay"]);
+  });
+
+  it("leave out the details where the order may go without them: it goes to the kitchen first (RK, 17 Dec 2026, DAN-165)", () => {
+    expect(ids(short)).toEqual(["order", "pay"]);
+    expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens"], payChoices: 2, details: false }))).toEqual(["order", "check-allergens", "method", "pay"]);
   });
 
   it("are each a name the address may hold, so the bill stays up on a phone at every step (DAN-165)", () => {
@@ -57,8 +62,8 @@ describe("moving between steps", () => {
   });
 
   it("skips what this visit does not have", () => {
-    expect(nextStep(short, "order")?.id).toBe("details");
-    expect(previousStep(short, "details")?.id).toBe("order");
+    expect(nextStep(short, "order")?.id).toBe("pay");
+    expect(previousStep(short, "pay")?.id).toBe("order");
   });
 
   it("has no next or before for a name that is no step", () => {
@@ -73,8 +78,8 @@ describe("moving between steps", () => {
   it("says where the customer is", () => {
     expect(placeIn(full, "order")).toEqual({ number: 1, of: 7 });
     expect(placeIn(full, "check-g-legal")).toEqual({ number: 4, of: 7 });
-    expect(placeIn(short, "pay")).toEqual({ number: 3, of: 3 });
-    expect(placeIn(short, "way")).toEqual({ number: 1, of: 3 });
+    expect(placeIn(short, "pay")).toEqual({ number: 2, of: 2 });
+    expect(placeIn(short, "way")).toEqual({ number: 1, of: 2 });
   });
 });
 
@@ -160,6 +165,8 @@ describe("where a refusal from the shop sends the customer", () => {
 
   it("is your details for a phone number that cannot be called", () => {
     expect(stepForError("phone", full).id).toBe("details");
+    // An order with no details step: where it is sent.
+    expect(stepForError("details_needed", short).id).toBe("pay");
     expect(stepForError("details_needed", full).id).toBe("details");
     // A promo code counted by phone number (DAN-67); any other refusal of a code stays where the order is sent.
     expect(stepForError("promo_needs_phone", full).id).toBe("details");

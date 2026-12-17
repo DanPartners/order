@@ -10,8 +10,10 @@ import type { Way } from "./ordering";
  * 3. `check`: one group the customer confirms (allergens, an age limit), a
  *    page for each group.
  * 4. `method`: how to pay, when there is more than one way.
- * 5. `details`: name and phone. After how to pay (RK, 17 Dec 2026, DAN-165):
- *    the way to pay says whether they may be skipped.
+ * 5. `details`: name and phone, only where the order needs them (RK, 17 Dec
+ *    2026, DAN-165). After how to pay, as the way to pay says whether it does.
+ *    An order that may go without them goes to the kitchen first, and the
+ *    customer adds them on the order page after.
  * 6. `pay`: the way to pay chosen, the total, and the button that sends the order.
  *
  * A step with nothing to ask is left out. Nothing here knows the page: it
@@ -34,17 +36,30 @@ export type Step = {
  * (`offerFor`). `checks`: the ids of the groups the customer confirms for
  * this basket (`applying`). `payChoices`: how many ways to pay there are for
  * the way it is had (`payWaysFor`), 0 for an order with nothing to pay.
+ * `details`: whether the order needs a name and phone before it is sent
+ * (`detailsOptional`); without them it is sent first and they come after.
  *
  * How to get it is asked when there is a choice to make, or an address to
  * give. A table's order, or a shop with collection alone, has nothing to ask.
  * How to pay is asked when there is a choice to make.
  */
-export function stepsFor({ ways, checks, payChoices }: { ways: Way[]; checks: string[]; payChoices: number }): Step[] {
+export function stepsFor({
+  ways,
+  checks,
+  payChoices,
+  details = true,
+}: {
+  ways: Way[];
+  checks: string[];
+  payChoices: number;
+  details?: boolean;
+}): Step[] {
   const steps: Step[] = [{ kind: "order", id: "order" }];
   if (ways.length > 1 || ways.includes("delivery")) steps.push({ kind: "way", id: "way" });
   for (const group of [...new Set(checks)]) steps.push({ kind: "check", id: `check-${group}`, group });
   if (payChoices > 1) steps.push({ kind: "method", id: "method" });
-  steps.push({ kind: "details", id: "details" }, { kind: "pay", id: "pay" });
+  if (details) steps.push({ kind: "details", id: "details" });
+  steps.push({ kind: "pay", id: "pay" });
   return steps;
 }
 
