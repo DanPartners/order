@@ -21,10 +21,11 @@ const SEND_ERRORS: Record<string, CopyKey> = {
 
 /**
  * The order's bill (RK, 30 Nov 2026, DAN-66), in two parts. The bill itself,
- * always: a slip of what was ordered, which is not proof of payment and says
- * so. Payment details, only for an order paid online by card through Dan.
- * Under them, two ways to keep it: saved as an image drawn on this phone, or
- * emailed from the shop's name (the address typed is used once and not kept).
+ * always: a slip of what was ordered. Unpaid, it says it is not proof of
+ * payment, and has no payment details. Paid online by card through Dan, the
+ * payment details sit under it. Under them, two ways to keep it: saved as a
+ * receipt drawn on this phone, or emailed from the shop's name (the address
+ * typed is used once and not kept).
  */
 export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; token: string }) {
   const { t, locale } = useI18n();
@@ -68,9 +69,11 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
               {model.total}
             </span>
           </div>
-          <p className="mt-2 text-xs opacity-70" data-testid="bill-not-proof">
-            {model.notProof}
-          </p>
+          {model.notProof ? (
+            <p className="mt-2 text-xs opacity-70" data-testid="bill-not-proof">
+              {model.notProof}
+            </p>
+          ) : null}
         </div>
       </div>
 
