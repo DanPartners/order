@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { call } from "./api";
 import { ApiError } from "./api-error";
 import type { Basket } from "./basket";
+import type { TakenOffItem } from "./serving";
 import type { TableGuest } from "./types";
 
 /**
@@ -41,12 +42,18 @@ export type TableCart = {
    */
   paying: boolean;
   lastSent: CartSent | null;
+  /**
+   * What the shop took off the cart because it is no longer served at this
+   * time of day (DAN-166), for every phone at the table to say. The shop
+   * keeps the list for ten minutes, or until the cart is sent.
+   */
+  takenOff: TakenOffItem[];
   you: TableGuest | null;
 };
 
 /** What the cloud is asked for, with the table, to know the cart. */
 export const CART_FIELDS =
-  "you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } }";
+  "you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } takenOff { number nameEn nameZh } }";
 
 /** A guest's first name, at most, as the cloud keeps it. */
 export const MAX_NAME = 20;
@@ -81,6 +88,14 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
   const sent = raw.lastSent && typeof raw.lastSent === "object" ? (raw.lastSent as Record<string, unknown>) : null;
   const sentBy = sent ? guestFrom(sent.by) : null;
   const sending = guestFrom(raw.sending);
+  const takenOff = Array.isArray(raw.takenOff)
+    ? raw.takenOff.flatMap((entry: unknown): TakenOffItem[] => {
+        const item = (entry ?? {}) as Record<string, unknown>;
+        if (!Number.isInteger(item.number) || (item.number as number) < 1) return [];
+        const nameEn = typeof item.nameEn === "string" ? item.nameEn.slice(0, 120) : "";
+        return [{ number: item.number as number, nameEn, nameZh: typeof item.nameZh === "string" && item.nameZh ? item.nameZh.slice(0, 120) : nameEn }];
+      })
+    : [];
   return {
     token,
     version: raw.version as number,
@@ -88,6 +103,7 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
     sending,
     paying: sending !== null && raw.paying === true,
     lastSent: sent && sentBy ? { by: sentBy, number: Number.isInteger(sent.number) ? (sent.number as number) : null, at: typeof sent.at === "string" ? sent.at : "" } : null,
+    takenOff,
     you: guestFrom(table.you),
   };
 }

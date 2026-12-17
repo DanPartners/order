@@ -90,13 +90,14 @@ export function extrasFor(item: Pick<MenuItem, "id" | "categoryId">, shopAddons:
 
 /**
  * The basket against the menu as it is now. A line is left out when its dish
- * has gone or sold out, or when what was chosen no longer fits it (the owner
- * changed its options since): the shop would refuse it.
+ * has gone, sold out or is not served at this time of day (DAN-166), or when
+ * what was chosen no longer fits it (the owner changed its options since):
+ * the shop would refuse it.
  */
 export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = []): BasketLine[] {
   return basket.flatMap((entry) => {
     const item = items.find((candidate) => candidate.number === entry.number);
-    if (!item || item.soldOut || entry.qty < 1) return [];
+    if (!item || item.soldOut || item.notServed || entry.qty < 1) return [];
     // An extra this dish no longer has (the owner moved or removed it) leaves the line out, as the shop would refuse it.
     const forDish = extrasFor(item, shopAddons);
     const choices = choicesFor(item, entry.options);

@@ -1,5 +1,6 @@
 import { ApiError } from "./api-error";
 import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./constraints";
+import { readServing, withServed } from "./serving";
 import { placeOf } from "./site";
 import { brandTheme } from "./brand";
 import { normalizeTheme } from "./theme";
@@ -154,9 +155,9 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * special here.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
-  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false) =>
+  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false) =>
     call<Loaded>(
-      `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}
+      `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}${withServing ? `\n      serving { ${SERVING_FIELDS} }` : ""}
       shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""} }
       catalog {
         categories { id nameEn nameZh sort }
@@ -169,6 +170,15 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
   let data;
+  try {
+    data = await ask(true, true, true, true, true, true, true, true, true);
+    current = true;
+    constrained = true;
+    return shaped(data);
+  } catch (error) {
+    // A cloud from before menus by time of day (DAN-166): everything on its menu is served.
+    if (!unknownField(error)) throw error;
+  }
   try {
     data = await ask(true, true, true, true, true, true, true, true);
     current = true;
@@ -245,7 +255,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   return shaped(await ask());
 }
 
-type Loaded = { shop: Shop; catalog: Omit<Menu, "addons">; addons?: Menu["addons"]; constraintGroups?: unknown };
+type Loaded = { shop: Shop; catalog: Omit<Menu, "addons" | "serving">; addons?: Menu["addons"]; constraintGroups?: unknown; serving?: unknown };
 
 /** An add-on from a cloud older than levels: on the bill, or on every dish. */
 function withLevel(addon: Omit<Addon, "level" | "targets"> & Partial<Pick<Addon, "level" | "targets">>): Addon {
@@ -253,12 +263,15 @@ function withLevel(addon: Omit<Addon, "level" | "targets"> & Partial<Pick<Addon,
   return { ...addon, level, targets: level === "bill" ? [] : (addon.targets ?? []) };
 }
 
+/** What the cloud is asked about the menus by time of day (DAN-166). */
+const SERVING_FIELDS = "nothing changesAt menus { id nameEn nameZh until } next { at time daysAhead nameEn nameZh }";
+
 /** The answer as the site uses it: the theme and groups read leniently. */
 function shaped(data: Loaded): { shop: Shop; menu: Menu; groups: ConstraintGroup[] } {
   return {
     // The shop's colour paints its pages in Dan's look (DAN-92); a cloud from before has its theme.
     shop: { ...data.shop, demo: data.shop.demo === true, theme: data.shop.brand !== undefined ? brandTheme(data.shop.brand) : normalizeTheme(data.shop.theme) },
-    menu: { ...data.catalog, addons: (data.addons ?? []).map(withLevel) },
+    menu: { ...withServed(data.catalog), addons: (data.addons ?? []).map(withLevel), serving: readServing(data.serving) },
     // A cloud from before groups has the allergens alone, asked on every order.
     groups: normalizeGroups(data.constraintGroups),
   };

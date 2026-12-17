@@ -6,7 +6,9 @@ import { ApiError, deliveryQuote, knowsConstraints, photoUrl, placeOrder, quote 
 import { allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
+import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { writeLocal } from "@/lib/storage";
+import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cancelTablePayment, guestLabel, newSendKey, reloadTableCart, sameGuest } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
@@ -26,6 +28,7 @@ import { BillButton, BillFoot } from "./bill-foot";
 import { WalletSheet } from "./pay";
 import { Figure } from "./rolling";
 import { TableGuestName } from "./table-cart";
+import { TakenOffNote, useGone } from "./taken-off-note";
 import { ArrowIcon, Button, Field, Hint, IconButton, Label, LinkButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /** The button is always on screen, so what is wrong may not be: bring the first of it into view. */
@@ -41,6 +44,8 @@ function showProblem(form: HTMLElement | null) {
 export type BillHost = {
   /** The bill is up (always, beside the menu on a wide screen): its steps may take the keyboard and scroll. */
   open: boolean;
+  /** The bill is on the screen: up on a phone, or beside the menu on a wide screen even with nothing on it. What it says is then not said over the menu too. */
+  seen: boolean;
   /** The bill's own scrolling body, where the steps are. */
   scroller: RefObject<HTMLDivElement | null>;
   /** The order is placed: the bill takes it from here (pay, the stamp, the slide up). `table`: the phone's table token, when it was the table's cart (DAN-145). */
@@ -56,7 +61,7 @@ export type BillHost = {
  * "#", so the phone's back goes to the step before, and from the first step
  * closes the bill.
  */
-export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlaced } }: { shop: Shop; menu: Menu; bill: BillHost }) {
+export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, scroller, onPlaced } }: { shop: Shop; menu: Menu; bill: BillHost }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   // At a table, the table's shared cart (DAN-136): anyone there changes any line, and whoever sends it sends it all.
@@ -198,6 +203,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   const [quoteFailed, setQuoteFailed] = useState<string | null>(null);
   // A refusal from the shop when the order was sent, and the step it is said on: the one that fixes it (DAN-76).
   const [refused, setRefused] = useState<{ code: string; at: string | null } | null>(null);
+  // The note that names what came off the order says a "no longer served" refusal better than its own line would.
+  const goneNow = useGone();
+  const saidWhich = billSeen && goneNow.length > 0 && refused?.code === "not_served";
   const [busy, setBusy] = useState(false);
   // At a table, this phone's key for sending the cart at the version it shows (DAN-136): sent again after a lost answer, it makes no second order.
   const sendKey = useRef<{ version: number; key: string } | null>(null);
@@ -288,7 +296,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     return (
       <div className="px-5 py-10 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
-        {refused ? <Notice tone="alert" className="mb-4 text-left">{t(placeRefusalKey(refused.code))}</Notice> : null}
+        {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
+        {refused && !saidWhich ? <Notice tone="alert" className="mb-4 text-left">{t(placeRefusalKey(refused.code))}</Notice> : null}
         <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-accent-tint text-accent-ink">
           <PlusIcon className="size-6" />
         </span>
@@ -408,7 +417,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
         ...(applied ? { promoCode: applied.code } : {}),
       });
       // The table's cart empties itself, on every phone; this phone's own basket stays for another day.
-      if (!tableCart) writeLocal({ basket: [] });
+      if (!tableCart) {
+        writeLocal({ basket: [] });
+        clearTakenOff();
+      }
       // The order page shows the moment it goes through, once, to whoever placed it.
       notePlaced(placed.token);
       // The bill takes it from here: paid on it, stamped, and sent up (DAN-101). At a table, its way back to the bill (DAN-145).
@@ -417,6 +429,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
       const code = error instanceof ApiError ? error.code : "error";
       // A dish sold out after the menu loaded: show the menu as it is now.
       if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
+      if (code === "not_served") {
+        // No longer served at this time of day (DAN-166): what the shop named comes off the order, and the note on the bill
+        // says which and why. The table's cart lost them at the shop, which says so with the cart; this phone's own loses them here.
+        const gone = namedItems(refusedNumbers(error instanceof ApiError ? error.details : {}), menu.items);
+        if (shared) void reloadTableCart(shared.token).catch(() => undefined);
+        else if (gone.length > 0) {
+          writeLocal({ basket: without(basket, gone) });
+          sayTakenOff(gone);
+        }
+        void reloadShop();
+      }
       // What the shop asks to be confirmed changed after the page loaded: have it as it is now before saying where to tick.
       if (["constraints_unconfirmed", "allergens_unconfirmed"].includes(code)) await reloadShop();
       if (code === "quote_expired") setQuote(null);
@@ -553,6 +576,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
           </p>
         </div>
 
+        {/* What came off the order because it is no longer served at this time of day (DAN-166), on whichever step the customer is. */}
+        {billSeen ? <TakenOffNote className="mt-3" /> : null}
+
         {/* Keyed by the step, so each one arrives as a page of its own, from the side it is on, as the one before hands over to it. */}
         <StepPage key={shown} how={arrival} data-testid="checkout-step" data-step={shown}>
           {current.kind === "order" ? <div className="mt-4">{receipt}</div> : null}
@@ -560,8 +586,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
             {title}
           </h2>
           {/* What the shop said when it refused the order, on the step that fixes it. */}
-          <Collapse open={Boolean(refused && refused.at === shown)}>
-            {refused && refused.at === shown ? (
+          <Collapse open={Boolean(refused && refused.at === shown && !saidWhich)}>
+            {refused && refused.at === shown && !saidWhich ? (
               <div className="pt-3" data-testid="checkout-refused" data-code={refused.code}>
                 <Notice tone="alert">{t(placeRefusalKey(refused.code))}</Notice>
               </div>

@@ -131,7 +131,7 @@ describe("public API client", () => {
 
     // An older cloud refuses the fields it does not know: asked again without them, one at a time.
     const seen: string[] = [];
-    const newer = [" bookings {", " promoCodes", " demo }", "brand {", "acceptingOrders open", "level targets", "constraintGroups {", "payments { table {"];
+    const newer = [" serving {", " bookings {", " promoCodes", " demo }", "brand {", "acceptingOrders open", "level targets", "constraintGroups {", "payments { table {"];
     const older = (_input: RequestInfo | URL, init?: RequestInit) => {
       const { query } = JSON.parse(String(init?.body)) as { query: string };
       seen.push(query);
@@ -139,8 +139,11 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const plain = await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
-    // Without bookings, then without promo codes, then without whether it is a demo, then without the shop's colour and logo, then without open and closed, then without add-on levels, then without groups of constraints, then without each way's payments.
-    expect(seen).toHaveLength(9);
+    // Without what is served now, then without bookings, then without promo codes, then without whether it is a demo, then without the shop's colour and logo, then without open and closed, then without add-on levels, then without groups of constraints, then without each way's payments.
+    expect(seen).toHaveLength(10);
+    expect(seen[0]).toContain(" serving {");
+    seen.shift();
+    expect(seen[0]).not.toContain(" serving {");
     expect(seen[0]).toContain(" bookings {");
     seen.shift();
     expect(seen[0]).not.toContain(" bookings {");
@@ -193,8 +196,8 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const before = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    // Without bookings, promo codes and whether it is a demo first, then without the colour and logo.
-    expect(seen).toHaveLength(5);
+    // Without what is served now, bookings, promo codes and whether it is a demo first, then without the colour and logo.
+    expect(seen).toHaveLength(6);
     expect(before.shop.brand).toBeUndefined();
     expect(before.shop.theme.preset).toBe("seal");
   });
@@ -220,8 +223,8 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const older = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "demo" });
-    // Without bookings and promo codes first, then without whether it is a demo.
-    expect(seen).toHaveLength(4);
+    // Without what is served now, bookings and promo codes first, then without whether it is a demo.
+    expect(seen).toHaveLength(5);
     expect(older.shop.demo).toBe(false);
   });
 
@@ -249,8 +252,8 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const before = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    // Asked with bookings, promo codes, whether it is a demo, the shop's colour and open and closed, then without each in turn.
-    expect(seen).toHaveLength(6);
+    // Asked with what is served now, bookings, promo codes, whether it is a demo, the shop's colour and open and closed, then without each in turn.
+    expect(seen).toHaveLength(7);
     expect(before.shop.ordering?.open).toBeUndefined();
   });
 
@@ -266,9 +269,9 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    // Asked with bookings, promo codes, whether it is a demo, the colour, open and closed and levels, then without each in turn.
-    expect(seen).toHaveLength(7);
-    expect(seen[6]).toContain("constraintGroups {");
+    // Asked with what is served now, bookings, promo codes, whether it is a demo, the colour, open and closed and levels, then without each in turn.
+    expect(seen).toHaveLength(8);
+    expect(seen[7]).toContain("constraintGroups {");
     expect(loaded.menu.addons).toEqual([
       { id: "sauce", scope: "item", level: "category", targets: [] },
       { id: "bag", scope: "bill", level: "bill", targets: [] },
@@ -291,9 +294,9 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    expect(seen).toHaveLength(9);
-    expect(seen[8]).not.toContain("payments { table {");
-    expect(seen[8]).toContain("options { id");
+    expect(seen).toHaveLength(10);
+    expect(seen[9]).not.toContain("payments { table {");
+    expect(seen[9]).toContain("options { id");
     expect(loaded.shop.ordering?.payments).toBeUndefined();
     expect(loaded.menu.addons).toEqual([{ id: "bag", level: "bill", targets: [] }]);
   });
@@ -343,10 +346,10 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const before = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    // Without bookings first, then without promo codes.
-    expect(seen).toHaveLength(3);
-    expect(seen[2]).toContain("ordering { acceptingOrders open");
-    expect(seen[2]).not.toContain(" promoCodes");
+    // Without what is served now and bookings first, then without promo codes.
+    expect(seen).toHaveLength(4);
+    expect(seen[3]).toContain("ordering { acceptingOrders open");
+    expect(seen[3]).not.toContain(" promoCodes");
     expect(before.shop.ordering.promoCodes).toBeUndefined();
   });
 
@@ -367,11 +370,50 @@ describe("public API client", () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const before = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
-    // Asked with bookings first, then without them and with everything else.
-    expect(seen).toHaveLength(2);
-    expect(seen[1]).not.toContain(" bookings {");
-    expect(seen[1]).toContain(" promoCodes");
+    // Asked with what is served now and bookings first, then without each and with everything else.
+    expect(seen).toHaveLength(3);
+    expect(seen[2]).not.toContain(" bookings {");
+    expect(seen[2]).toContain(" promoCodes");
     expect(before.shop.bookings).toBeUndefined();
+  });
+
+  it("asks what the shop is serving now (DAN-166), and a cloud from before serves everything on its menu", async () => {
+    const shop = { name: "Golden Dragon", theme: null, ordering: { acceptingOrders: true, open: true } };
+    // Breakfast is on; the lunch set is served all day, and its dish of a category that is not served comes with it.
+    const catalog = {
+      categories: [{ id: "breakfast", nameEn: "Breakfast", nameZh: "早餐", sort: 0 }, { id: "sets", nameEn: "Sets", nameZh: "套餐", sort: 1 }],
+      items: [{ id: "item-12", number: 12, categoryId: "breakfast" }, { id: "item-40", number: 40, categoryId: "sets" }, { id: "item-81", number: 81, categoryId: "rice" }],
+    };
+    const serving = { nothing: false, changesAt: "2026-12-17T11:30:00Z", menus: [{ id: "m1", nameEn: "Breakfast", nameZh: "早餐", until: "11:30" }], next: null };
+    const modern = fake({ data: { shop, catalog, addons: [], serving } });
+    const now = await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
+    expect(modern.seen).toHaveLength(1);
+    expect(String(modern.seen[0].init.body)).toContain("serving { nothing changesAt menus { id nameEn nameZh until } next { at time daysAhead nameEn nameZh } }");
+    expect(now.menu.serving).toEqual({ menus: [{ id: "m1", nameEn: "Breakfast", nameZh: "早餐", until: "11:30" }], changesAt: "2026-12-17T11:30:00Z", nothing: false, next: null });
+    // The set's dish is kept to show what is in the set, and cannot be ordered alone.
+    expect(now.menu.items.map((item) => [item.number, item.notServed ?? false])).toEqual([
+      [12, false],
+      [40, false],
+      [81, true],
+    ]);
+    // A shop without menus by time of day says nothing is served by the clock: everything on its menu is.
+    const plain = fake({ data: { shop, catalog, addons: [], serving: { nothing: false, changesAt: null, menus: [], next: null } } });
+    expect((await loadShop({ fetchImpl: plain.fetchImpl, base: "https://api.shop.example", shop: "goldendragon" })).menu.serving).toBeNull();
+
+    const seen: string[] = [];
+    const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      seen.push(query);
+      const body = query.includes(" serving {") ? { data: null, errors: [{ message: 'Unknown field "serving" on type "PublicQuery".' }] } : { data: { shop, catalog: { categories: catalog.categories, items: catalog.items.slice(0, 2) }, addons: [] } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+    };
+    const before = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
+    // Asked with what is served now first, then without it and with everything else.
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).not.toContain(" serving {");
+    expect(seen[1]).toContain(" bookings {");
+    expect(before.menu.serving).toBeNull();
+    expect(before.menu.items.every((item) => !item.notServed)).toBe(true);
   });
 
   it("prices a basket with a promo code, for the way of ordering and the phone number, and asks for what it takes off", async () => {

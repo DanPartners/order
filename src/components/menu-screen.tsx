@@ -10,6 +10,7 @@ import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
 import { offerFor, type Way } from "@/lib/ordering";
+import { servingLine, startsAgain } from "@/lib/serving";
 import { useSitting } from "@/lib/sitting";
 import { heroKind, menuSlices, orderingAtTable } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
@@ -17,13 +18,14 @@ import { useMedia, prefersStill } from "@/lib/use-media";
 import { useSeat } from "@/lib/table";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { useSitePath } from "@/lib/use-site-path";
-import type { Addon, Category, Menu, MenuItem, Shop } from "@/lib/types";
+import type { Addon, Category, Menu, MenuItem, Serving, ServingNext, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
 import { CallStaff } from "./call-staff";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
 import { TableSentNote } from "./table-cart";
+import { TakenOffNote } from "./taken-off-note";
 import { IconButton, PlusIcon } from "./ui";
 import { YourOrder } from "./your-order";
 
@@ -56,6 +58,18 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   // While the bill is up on a phone, the menu under it is out of reach.
   const billUp = checkingOut && !wide;
 
+  // Menus by time of day (DAN-166): the hours leave nothing to order now. The shop is open; ordering starts again with its next menu.
+  if (menu.items.length === 0 && menu.serving?.nothing) {
+    return (
+      <>
+        <Hero shop={shop} open={false} ways={offer.ways} compact={orderingAtTable(offer.ways)} />
+        {/* What was on the order when the hours ended came off it. */}
+        <TakenOffNote className="mt-4" />
+        <NothingServed next={menu.serving.next} />
+      </>
+    );
+  }
+
   // A shop that has just joined has no menu yet.
   if (menu.items.length === 0) {
     return (
@@ -71,7 +85,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
 
   return (
     <div className={atTable ? "pb-40 lg:pb-0" : "pb-28 lg:pb-0"}>
-      <Hero shop={shop} open={offer.open} ways={offer.ways} compact={atTable} />
+      <Hero shop={shop} open={offer.open} ways={offer.ways} compact={atTable} serving={menu.serving ?? null} />
       <div className="mt-4">
         <YourOrder hold={checkingOut} />
       </div>
@@ -121,6 +135,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
       {atTable && seat?.token && !wide ? <CallStaff token={seat.token} dock /> : null}
       {/* Once another guest at the table has sent its order, where the bill was. */}
       <TableSentNote />
+      {/* What came off the order when its hours ended (DAN-166). The bill says it while it is up, and beside the menu on a wide screen. */}
+      {wide || checkingOut ? null : <TakenOffNote float />}
 
       {choosing ? (
         <DishChooser
@@ -144,8 +160,10 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
  * At a table the panel is shorter, so the menu starts higher, and a table
  * that is paid only at the end says so.
  */
-function Hero({ shop, open, ways, compact }: { shop: Shop; open: boolean; ways: Way[]; compact: boolean }) {
+function Hero({ shop, open, ways, compact, serving = null }: { shop: Shop; open: boolean; ways: Way[]; compact: boolean; serving?: Serving | null }) {
   const { t, locale } = useI18n();
+  // The menus being served now, and when each ends (DAN-166): "Breakfast until 11:30".
+  const served = (serving?.menus ?? []).map((menu) => ({ id: menu.id, line: servingLine(menu, primaryName(menu.nameEn, menu.nameZh, locale), t) }));
   const path = useSitePath();
   const kind = heroKind(shop.ordering, ways);
   const lede = kind === "tableLater" ? t("heroTableLater") : kind === "table" ? t("heroTable") : kind === "delivery" ? t("heroDelivery") : t("heroCollect");
@@ -175,6 +193,15 @@ function Hero({ shop, open, ways, compact }: { shop: Shop; open: boolean; ways: 
             {lede}
           </p>
         ) : null}
+        {open && served.length > 0 ? (
+          <ul className={`arrive flex flex-wrap items-center gap-2 font-medium ${compact ? "mt-2 text-xs" : "mt-3 text-sm"}`} style={{ animationDelay: "160ms" }} data-testid="serving-now">
+            {served.map((menu) => (
+              <li key={menu.id} className="rounded-full bg-black/20 px-3 py-1" data-testid="serving-menu">
+                {menu.line}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {where || shop.phone || booking ? (
           <p className="arrive mt-4 flex flex-wrap items-center gap-2 text-sm" style={{ animationDelay: "180ms" }}>
             {where ? <span className="rounded-full bg-black/15 px-3 py-1">{where}</span> : null}
@@ -192,6 +219,25 @@ function Hero({ shop, open, ways, compact }: { shop: Shop; open: boolean; ways: 
         ) : null}
       </div>
     </section>
+  );
+}
+
+/**
+ * Menus by time of day (DAN-166): the hours leave nothing to order now. Says
+ * so, and when ordering starts again, where the shop's next menu says when.
+ */
+function NothingServed({ next }: { next: ServingNext | null }) {
+  const { t, locale } = useI18n();
+  const again = startsAgain(next, t, locale);
+  return (
+    <div className="mt-6 rounded-card border border-rule bg-card px-6 py-12 text-center" data-testid="nothing-served">
+      <h2 className="type-page">{t("nothingServed")}</h2>
+      {again ? (
+        <p className="mt-2 type-lede text-ink-soft" data-testid="ordering-starts">
+          {again}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -563,7 +609,7 @@ function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolea
   const seat = useSeat();
   const dishes = useSitting(seat?.token ?? null);
   const cards = dishes.flatMap((dish) => {
-    const item = menu.items.find((entry) => entry.number === dish.number && !entry.soldOut);
+    const item = menu.items.find((entry) => entry.number === dish.number && !entry.soldOut && !entry.notServed);
     return item ? [{ dish, item }] : [];
   });
   if (!seat || cards.length === 0) return null;

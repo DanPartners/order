@@ -191,9 +191,50 @@ export type MenuItem = {
   photo?: string | null;
   /** The dish's options, in the order they are asked. Missing or empty for most dishes. */
   options?: OptionGroup[];
+  /**
+   * Not served at this time of day (DAN-166): its category is not on the
+   * menu now. The cloud still sends it when a set meal that is served has
+   * it, so the set can show what is in it; it cannot be ordered by itself.
+   */
+  notServed?: boolean;
 };
 
-export type Menu = { categories: Category[]; items: MenuItem[]; /** The shop's add-ons for online orders. Empty for most shops. */ addons: Addon[] };
+/** A menu by time of day that is being served now (DAN-166). */
+export type ServingMenu = {
+  id: string;
+  nameEn: string;
+  nameZh: string;
+  /** When it stops, "HH:MM" in UK time ("24:00" for the end of the day). Null for one served round the clock. */
+  until: string | null;
+};
+
+/** When ordering starts again, while nothing is being served (DAN-166). */
+export type ServingNext = {
+  /** The moment (RFC 3339). */
+  at: string;
+  /** "HH:MM" in UK time. */
+  time: string;
+  /** 0 for today in UK time, 1 for tomorrow. */
+  daysAhead: number;
+  nameEn: string;
+  nameZh: string;
+};
+
+/**
+ * What a shop with menus by time of day is serving now (DAN-166): the menus
+ * on, when what is served next changes (the menu is read again then), and,
+ * when the hours leave nothing to order, when ordering starts again.
+ */
+export type Serving = { menus: ServingMenu[]; changesAt: string | null; nothing: boolean; next: ServingNext | null };
+
+export type Menu = {
+  categories: Category[];
+  items: MenuItem[];
+  /** The shop's add-ons for online orders. Empty for most shops. */
+  addons: Addon[];
+  /** Menus by time of day (DAN-166). Null for a shop without them, or a cloud from before them. */
+  serving?: Serving | null;
+};
 
 export type PayWith = "card" | "at_shop" | "bank_transfer";
 

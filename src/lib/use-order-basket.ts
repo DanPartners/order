@@ -30,8 +30,8 @@ const NONE: Basket = [];
 
 /** What a refused change means for the page around it, beyond saying so. */
 function afterRefusal(code: string) {
-  // A dish sold out or changed since the menu loaded: show the menu as it is now.
-  if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
+  // A dish sold out, stopped being served at this time of day (DAN-166) or changed since the menu loaded: show the menu as it is now.
+  if (["sold_out", "not_served", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
 }
 
 export function useOrderBasket(): OrderBasket {
