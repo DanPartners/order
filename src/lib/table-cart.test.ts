@@ -32,6 +32,8 @@ describe("a table's shared cart (DAN-136)", () => {
         lines: [line("l1", 81, 2), { ...line("bad id!", 82, 1) }, { ...line("l3", 83, 0) }, { id: "l4", number: 84, qty: 1, options: ["large", "NOT ok"], addons: [7], by: ben }, { id: "l5", number: 85, qty: 1 }],
         sending: { number: 1, name: "Ana" },
         lastSent: { by: { number: 2, name: "" }, number: 12, at: "2026-12-09T12:00:00Z" },
+        // What the shop took off because it is no longer served at this time of day (DAN-166).
+        takenOff: [{ number: 12, nameEn: "Full English", nameZh: "全英式早餐" }, { number: 14, nameEn: "Porridge", nameZh: "" }, { number: 0, nameEn: "No number" }, "not an item"],
       },
     });
     expect(read).toEqual({
@@ -41,8 +43,16 @@ describe("a table's shared cart (DAN-136)", () => {
       sending: ana,
       paying: false,
       lastSent: { by: ben, number: 12, at: "2026-12-09T12:00:00Z" },
+      takenOff: [
+        { number: 12, nameEn: "Full English", nameZh: "全英式早餐" },
+        { number: 14, nameEn: "Porridge", nameZh: "Porridge" },
+      ],
       you: ben,
     });
+    // Asked for with the cart, every time.
+    expect((await cartModule()).CART_FIELDS).toContain("takenOff { number nameEn nameZh }");
+    // A cart nothing came off has an empty list.
+    expect(readCart("tok", answer(1))?.takenOff).toEqual([]);
     // A closed table, or a cloud from before the cart: none.
     expect(readCart("tok", {})).toBeNull();
     expect(readCart("tok", { cart: { version: -1, lines: [] } })).toBeNull();

@@ -40,6 +40,11 @@ function snapshot(): Local {
   return cache;
 }
 
+/** What this browser keeps for the shop, as it is now: for code that is not a component. */
+export function readLocal(): Local {
+  return snapshot();
+}
+
 export function writeLocal(patch: Partial<Local>) {
   cache = { ...snapshot(), ...patch };
   try {

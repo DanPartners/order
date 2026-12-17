@@ -4,6 +4,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
 import type { ConstraintGroup } from "./constraints";
+import { readAgainIn, stoppedServing, without } from "./serving";
+import { readLocal, writeLocal } from "./storage";
+import { sayTakenOff } from "./taken-off";
 import type { Menu, Shop } from "./types";
 
 type State =
@@ -15,9 +18,17 @@ type State =
  * The shop and its menu, loaded once per visit and shared by every screen.
  * Nothing polls: if a dish sells out after the page loaded, the server
  * refuses the order with "sold_out" and the checkout reloads the menu.
+ *
+ * A shop with menus by time of day (DAN-166) says when what it serves next
+ * changes: the menu is read again then, once, and again if the page was in
+ * the background at that moment. What is on this phone's own order and is no
+ * longer served comes off it, and the guest is told which.
  */
 let state: State = { status: "loading" };
 let started = false;
+let again: number | null = null;
+/** The moment the menu was last read again for. */
+let readFor: string | null = null;
 const listeners = new Set<() => void>();
 
 function set(next: State) {
@@ -29,13 +40,54 @@ async function refresh() {
   try {
     const { shop, menu, groups } = await loadShop();
     applyTheme(shop.theme);
+    // The menu moved on with the time of day: what this phone's own order had of what is no longer served comes off.
+    if (state.status === "ready") {
+      const basket = readLocal().basket;
+      const gone = stoppedServing(
+        basket.map((entry) => entry.number),
+        state.menu,
+        menu,
+      );
+      if (gone.length > 0) {
+        writeLocal({ basket: without(basket, gone) });
+        sayTakenOff(gone);
+      }
+    }
     set({ status: "ready", shop, menu, groups });
+    readAgainWhenItChanges(menu);
   } catch (error) {
     // Keep showing the last good menu if a refresh fails.
     // No shop at this address (DAN-45) is not a missing order: its own message.
     const code = error instanceof ApiError ? (error.code === "not_found" ? "no_shop" : error.code) : "error";
     if (state.status !== "ready") set({ status: "error", code });
+    // The menu was due to change and could not be read: asked again in a minute.
+    else readAgainWhenItChanges(state.menu);
   }
+}
+
+/** Reads the menu again a second after what is served changes, where the shop says when that is. */
+function readAgainWhenItChanges(menu: Menu) {
+  if (typeof window === "undefined") return;
+  if (again !== null) window.clearTimeout(again);
+  again = null;
+  const changesAt = menu.serving?.changesAt ?? null;
+  const wait = readAgainIn(menu.serving, Date.now(), readFor);
+  if (wait === null) return;
+  again = window.setTimeout(() => {
+    again = null;
+    readFor = changesAt;
+    void refresh();
+  }, wait);
+}
+
+/** Back on the page after the moment passed (a phone's timers sleep with its screen): read the menu now. */
+function readIfItChanged() {
+  if (document.visibilityState !== "visible" || state.status !== "ready") return;
+  const at = state.menu.serving?.changesAt ? Date.parse(state.menu.serving.changesAt) : NaN;
+  // Not for a moment already read for: a clock that runs ahead waits for its timer.
+  if (Number.isNaN(at) || Date.now() <= at || state.menu.serving?.changesAt === readFor) return;
+  readFor = state.menu.serving?.changesAt ?? null;
+  void refresh();
 }
 
 /** Loads the shop and menu again, for example after a dish sold out. */
@@ -72,6 +124,7 @@ export function useShop(): State {
   useEffect(() => {
     if (started) return;
     started = true;
+    document.addEventListener("visibilitychange", readIfItChanged);
     void refresh();
   }, []);
   return current;

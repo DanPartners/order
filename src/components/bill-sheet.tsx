@@ -357,7 +357,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const body = placed ? (
     <PayingView shop={shop} placed={placed} stamp={stamp} lapsed={lapsed} onBack={backToBill} onPaidAfterAll={paidAfterAll} />
   ) : (
-    <Checkout shop={shop} menu={menu} bill={{ open: state === "open", scroller, onPlaced }} />
+    <Checkout shop={shop} menu={menu} bill={{ open: state === "open", seen: wide || state === "open", scroller, onPlaced }} />
   );
   const stamped = stamp ? (
     <div className="bill-stamp" data-kind={stamp} data-testid="bill-stamp" role="status">
