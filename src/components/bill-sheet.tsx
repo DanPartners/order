@@ -267,7 +267,22 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   // Drag the bill up to open it, down to close it; a tap opens it.
   const drag = useRef<{ startY: number; startT: number; from: number; moved: boolean } | null>(null);
   const dragged = useRef(false);
-  const peekHeight = () => (handle.current?.offsetHeight ?? 88) + 6;
+  const peekHeight = () => (handle.current?.offsetHeight ?? 72) + 6;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (wide || state !== "peek") {
+      root.style.setProperty("--bill-peek", "0px");
+      return () => root.style.removeProperty("--bill-peek");
+    }
+    const apply = () => root.style.setProperty("--bill-peek", `${peekHeight()}px`);
+    apply();
+    const watch = handle.current ? new ResizeObserver(apply) : null;
+    if (handle.current) watch?.observe(handle.current);
+    return () => {
+      watch?.disconnect();
+      root.style.removeProperty("--bill-peek");
+    };
+  }, [wide, state, items, ticker?.on]);
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (wide || (state !== "open" && state !== "peek") || stamp) return;
     const height = sheet.current?.offsetHeight ?? 0;
@@ -315,7 +330,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const summary = (total: boolean) => (
     <span className="flex w-full items-center justify-between gap-3">
       <span className="min-w-0 flex-1">
-        <span className="block font-display text-lg leading-tight">
+        <span className={`block font-display leading-tight ${total ? "text-base" : "text-lg"}`}>
           {t("yourBill")}
           {/* An empty bill says so once, in its body. */}
           {billItems > 0 ? (
@@ -325,7 +340,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
             </>
           ) : null}
         </span>
-        <span className="block h-5 type-hint text-ink-soft">
+        <span className={`block type-hint text-ink-soft ${total ? "h-4" : "h-5"}`}>
           <States
             className="fill"
             align="start"
@@ -348,7 +363,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
         </span>
       </span>
       {total && billSum !== null ? (
-        <span className="shrink-0 font-display text-2xl tabular-nums" data-testid="basket-total">
+        <span className="shrink-0 font-display text-xl tabular-nums" data-testid="basket-total">
           <Roll>{formatPence(billSum)}</Roll>
         </span>
       ) : null}
@@ -398,8 +413,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
         data-bill-state={placed ? "paying" : state}
       >
         <div className="torn-top relative flex h-full flex-col bg-slip text-slip-ink">
-          <div ref={handle} className="touch-none px-5 pb-2 select-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-            <span aria-hidden className="mx-auto mb-2 block h-1.5 w-11 rounded-full bg-slip-ink/20" />
+          <div ref={handle} className="touch-none px-5 pb-1.5 select-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+            <span aria-hidden className="mx-auto mb-1.5 block h-1.5 w-11 rounded-full bg-slip-ink/20" />
             {/* Peeking, it is one button that says what is on it; up, its name and the way down. The two hand over in one place as the bill moves. */}
             <States
               className="fill"
@@ -431,7 +446,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                   <span className="flex min-h-control items-center justify-between gap-3" inert={!up || undefined}>
                     <span className="font-display text-lg">{t("yourBill")}</span>
                     {stamp ? null : (
-                      <button type="button" aria-label={t("closeBill")} className="press grid size-control cursor-pointer place-items-center rounded-full bg-tint-2 hover:bg-tint-3" onClick={closeBill} data-testid="bill-close">
+                      <button type="button" aria-label={t("closeBill")} className="press grid size-control cursor-pointer place-items-center rounded-full bg-ink text-paper hover:bg-ink-deep" onClick={closeBill} data-testid="bill-close">
                         <DownIcon />
                       </button>
                     )}

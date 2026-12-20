@@ -135,7 +135,7 @@ export function IconButton({
       type="button"
       aria-label={label}
       {...props}
-      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full border border-rule bg-card text-ink hover:border-ink/25 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-ink text-paper hover:bg-ink-deep disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
     >
       {children}
     </button>
@@ -143,17 +143,37 @@ export function IconButton({
 }
 
 /**
- * A second action: a way back, or something offered quietly. Words only, in
- * ink, with a tint under the pointer (DAN-114). Its words line up with the
- * text around it: the tint reaches past them.
+ * A second action: a way back, or something offered beside the main button.
+ * Filled, so it reads as a control, not as words on the paper.
  */
 export function LinkButton({ className = "", ...props }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
   return (
     <button
       type="button"
       {...props}
-      className={`press -mx-3 inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-full px-3 font-medium text-ink hover:bg-tint-1 active:bg-tint-2 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`press inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-full border border-rule bg-card px-3 font-medium text-ink hover:bg-card-tint disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
     />
+  );
+}
+
+/** A filled − or + for a quantity, large enough for a thumb. */
+export function QtyButton({
+  label,
+  tone = "ink",
+  className = "",
+  children,
+  ...props
+}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type" | "aria-label"> & { label: string; tone?: "ink" | "accent" }) {
+  const fill = tone === "accent" ? "bg-accent text-on-accent hover:bg-accent-deep" : "bg-ink text-paper hover:bg-ink-deep";
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      {...props}
+      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full ${fill} disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -167,7 +187,7 @@ export function Button({
     ink: "bg-ink text-paper hover:bg-ink-deep",
     accent: "bg-accent text-on-accent hover:bg-accent-deep",
     line: "border border-rule bg-card text-ink hover:bg-card-tint",
-    ghost: "text-ink hover:bg-tint-1 active:bg-tint-2",
+    ghost: "border border-rule bg-card text-ink hover:bg-card-tint",
   }[variant];
   return (
     <button
