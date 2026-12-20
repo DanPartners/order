@@ -380,6 +380,12 @@ textarea {
   --ease-open: cubic-bezier(0.45, 0, 0.2, 1);
 }
 
+@property --site-bar {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 4rem;
+}
+
 /* Arrives from just below, once: a new status sentence, the order's number, a
    page, a list. Nothing is kept once it has landed. */
 .arrive {
@@ -464,7 +470,62 @@ textarea {
 /* A bar fixed along the bottom (the basket, the checkout's total and send):
    the page's last words clear it, so nothing is left underneath. */
 :root:has([data-bottom-bar]) .site-footer {
-  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--bill-peek, 5.5rem) + 1.25rem);
+}
+
+/* The menu list keeps the last row's prices and + buttons above the peeking bill. */
+.menu-list {
+  padding-bottom: 2rem;
+}
+:root:has(.bill-sheet[data-state="peek"]) .menu-list {
+  padding-bottom: calc(var(--bill-peek, 5.5rem) + 1.75rem);
+}
+:root:has(.bill-sheet[data-state="peek"]) .menu-list-table {
+  padding-bottom: calc(var(--bill-peek, 5.5rem) + 5.5rem);
+}
+@media (width >= 64rem) {
+  .menu-list,
+  :root:has(.bill-sheet[data-state="peek"]) .menu-list,
+  :root:has(.bill-sheet[data-state="peek"]) .menu-list-table {
+    padding-bottom: 0;
+  }
+}
+
+/* The shop bar on a phone: it leaves on a scroll down and returns on a scroll up. */
+.site-bar {
+  transition:
+    transform 0.28s var(--ease-travel),
+    opacity 0.2s ease;
+}
+.site-bar[data-hidden] {
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+html {
+  transition: --site-bar 0.28s var(--ease-travel);
+}
+
+/* Category tabs: a fade at either end when more tabs sit off-screen. */
+.tab-fade {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 15;
+  width: 1.75rem;
+}
+.tab-fade-left {
+  left: 0;
+  background: linear-gradient(to right, var(--dan-paper), transparent);
+}
+.tab-fade-right {
+  right: 0;
+  background: linear-gradient(to left, var(--dan-paper), transparent);
+}
+
+/* A brief tick on + after a plain item is added. No bounce, nothing flies. */
+.add-confirm {
+  background-color: var(--dan-accent-deep);
 }
 
 /* A section of the menu starts below the bars stuck to the top when it is scrolled to.
@@ -497,7 +558,7 @@ html[data-large-text] {
 }
 
 :root:has(.bill-sheet[data-state="peek"]) .call-dock {
-  bottom: calc(5.75rem + env(safe-area-inset-bottom));
+  bottom: calc(var(--bill-peek, 5.15rem) + 0.5rem);
 }
 
 :root:has(.bill-sheet[data-state="open"]) .call-dock {
@@ -746,7 +807,7 @@ dialog:not(.sheet)[open]::backdrop {
 
 /* The bill on a phone: away, peeking with its total, up, or sent. Its shadow follows the torn edge. */
 .bill-sheet {
-  --peek: calc(5.5rem + env(safe-area-inset-bottom));
+  --peek: calc(4.85rem + env(safe-area-inset-bottom));
   position: fixed;
   inset-inline: 0;
   bottom: 0;

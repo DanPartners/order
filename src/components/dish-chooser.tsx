@@ -11,7 +11,7 @@ import type { Addon, Menu, MenuItem } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
-import { Button, CloseIcon, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
+import { Button, CloseIcon, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
 
 /**
  * An item, up close (DAN-100): its picture large, what it is and what it
@@ -278,16 +278,16 @@ export function DishChooser({
         <div className="border-t border-rule bg-paper px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
           {canAdd ? (
             <div className="flex items-center gap-3">
-              <span className="flex items-center gap-1 rounded-full border border-rule bg-card p-1">
-                <IconButton label={t("remove")} className="size-10 border-0 bg-paper-deep/60" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
+              <span className="flex items-center gap-1.5">
+                <QtyButton label={t("remove")} disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
                   <MinusIcon />
-                </IconButton>
+                </QtyButton>
                 <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
                   {qty}
                 </span>
-                <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="size-10 border-0 bg-paper-deep/60" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
+                <QtyButton label={t("add")} tone="accent" disabled={qty >= MAX_QTY} onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
                   <PlusIcon />
-                </IconButton>
+                </QtyButton>
               </span>
               <Button type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
                 {/* On a narrow phone the short word, so the price is never cut off. */}

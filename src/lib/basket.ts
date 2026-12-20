@@ -42,6 +42,18 @@ export function countOf(basket: Basket, number: number): number {
   return basket.filter((entry) => entry.number === number).reduce((sum, entry) => sum + entry.qty, 0);
 }
 
+/**
+ * The one plain line of a dish, when the card can change its quantity itself:
+ * no options, no extras, and a single line on the bill. Null when the dish
+ * asks how it is taken, or is on the bill more than one way.
+ */
+export function plainLineOf(basket: Basket, number: number): BasketEntry | null {
+  const lines = basket.filter((entry) => entry.number === number);
+  if (lines.length !== 1) return null;
+  const line = lines[0];
+  return line.options.length === 0 && line.addons.length === 0 ? line : null;
+}
+
 export type BasketLine = {
   key: string;
   /** The line as it is kept in the basket, for adding to it and taking from it. */

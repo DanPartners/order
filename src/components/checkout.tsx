@@ -29,7 +29,7 @@ import { WalletSheet } from "./pay";
 import { Figure } from "./rolling";
 import { TableGuestName } from "./table-cart";
 import { TakenOffNote, useGone } from "./taken-off-note";
-import { ArrowIcon, Button, Field, Hint, IconButton, Label, LinkButton, MinusIcon, Notice, PlusIcon } from "./ui";
+import { ArrowIcon, Button, Field, Hint, Label, LinkButton, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
 
 /** The button is always on screen, so what is wrong may not be: bring the first of it into view. */
 function showProblem(form: HTMLElement | null) {
@@ -294,7 +294,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
   if (order.length === 0) {
     return (
-      <div className="px-5 py-10 text-center" data-testid="bill-empty">
+      <div className="px-5 py-6 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
         {refused && !saidWhich ? <Notice tone="alert" className="mb-4 text-left">{t(placeRefusalKey(refused.code))}</Notice> : null}
@@ -557,7 +557,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   return (
     // One step at a time, each the whole bill (DAN-76, DAN-101). The gaps between a step's parts are each part's own, so a part that opens (the delivery address, an error) brings its gap with it.
     <form ref={form} onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6" inert={!billOpen || undefined}>
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4" inert={!billOpen || undefined}>
         {/* The way back and where the customer is, said once (DAN-114). These stay while the step under them changes: the way back fades in, and the step's number rolls. */}
         <div className="flex min-h-control items-center justify-between gap-4">
           <LinkButton
@@ -582,7 +582,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
         {/* Keyed by the step, so each one arrives as a page of its own, from the side it is on, as the one before hands over to it. */}
         <StepPage key={shown} how={arrival} data-testid="checkout-step" data-step={shown}>
           {current.kind === "order" ? <div className="mt-4">{receipt}</div> : null}
-          <h2 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className={`${current.kind === "order" ? "sr-only" : "mt-5 type-section"} outline-none`}>
+          <h2 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className={`${current.kind === "order" ? "sr-only" : "mt-3 type-section"} outline-none`}>
             {title}
           </h2>
           {/* What the shop said when it refused the order, on the step that fixes it. */}
@@ -688,15 +688,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                               </span>
                             </div>
                             <span className="mt-1.5 flex items-center justify-end gap-1">
-                              <IconButton label={`${t("remove")}: ${item.number}`} className="size-8" disabled={locked} onClick={() => change(entry, -1)}>
-                                <MinusIcon className="size-3.5" />
-                              </IconButton>
+                              <QtyButton label={`${t("remove")}: ${item.number}`} className="size-10" disabled={locked} onClick={() => change(entry, -1)}>
+                                <MinusIcon className="size-4" />
+                              </QtyButton>
                               <span className="w-7 text-center font-display">
                                 <Figure value={String(qty)} live />
                               </span>
-                              <IconButton label={`${t("add")}: ${item.number}`} className="size-8" disabled={locked} onClick={() => change(entry, 1)}>
-                                <PlusIcon className="size-3.5" />
-                              </IconButton>
+                              <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked} onClick={() => change(entry, 1)}>
+                                <PlusIcon className="size-4" />
+                              </QtyButton>
                             </span>
                           </div>
                         </div>
@@ -837,7 +837,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
           {current.kind === "way" ? (
             <>
               {offer.ways.length > 1 ? (
-                <fieldset className="mt-5 space-y-2.5">
+                <fieldset className="mt-3 space-y-2">
                   <legend className="sr-only">{t("howToGet")}</legend>
                   {offer.ways.map((option) => (
                     <Choice
@@ -901,9 +901,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
           {/* The names sit on the bill. One box holds the tick. */}
           {checking ? (
-            <div className="mt-5" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
+            <div className="mt-3" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
               {names.length ? (
-                <ul className="mb-3 flex flex-wrap gap-2">
+                <ul className="mb-2.5 flex flex-wrap gap-1.5">
                   {names.map((entry) => (
                     <li key={entry} className="rounded-full bg-accent-tint px-3 py-1 font-medium text-accent-ink">
                       {entry}
@@ -935,7 +935,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
           {current.kind === "method" ? (
             <>
-              <fieldset className="mt-5 space-y-2.5">
+              <fieldset className="mt-3 space-y-2">
                 <legend className="sr-only">{t("payWith")}</legend>
                 {payWays.map((pay) => (
                   <PayOption key={pay} value={pay} current={payWith} onChange={setPayWith} {...payText(pay)} />
@@ -945,7 +945,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
           ) : null}
 
           {current.kind === "details" ? (
-            <div className="mt-5 space-y-stack rounded-card border border-rule bg-card p-5">
+            <div className="mt-3 space-y-stack rounded-card border border-rule bg-card p-4">
               <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
               <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
             </div>
@@ -953,7 +953,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
           {last && free ? (
             // A code took the bill to £0 (DAN-67): nothing to pay, so no way to pay is asked for.
-            <Notice className="mt-5" data-testid="free-order">
+            <Notice className="mt-3" data-testid="free-order">
               {t("nothingToPay")}
             </Notice>
           ) : null}
@@ -966,7 +966,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
           ) : null}
           {last ? (
             // A note for the shop, on the last step for every order, above the button that sends it (RK, 17 Dec 2026, DAN-165).
-            <div className="mt-5 rounded-card border border-rule bg-card p-5">
+            <div className="mt-3 rounded-card border border-rule bg-card p-4">
               <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
             </div>
           ) : null}
@@ -1073,7 +1073,7 @@ function PayOption({
 /** The way to pay chosen, as a card like the choice it was, with "Change" back to how to pay when there was a choice (DAN-165). */
 function PayingBy({ pay, icon, title, hint, change, busy, changeLabel }: { pay: PayWith; icon: ChoiceIcon; title: string; hint: string; change: (() => void) | null; busy: boolean; changeLabel: string }) {
   return (
-    <div className="mt-5 flex min-h-16 items-center gap-3.5 rounded-card border border-rule bg-card p-3.5" data-testid="paying-by" data-pay={pay}>
+    <div className="mt-3 flex min-h-16 items-center gap-3.5 rounded-card border border-rule bg-card p-3.5" data-testid="paying-by" data-pay={pay}>
       <ChoiceGlyph icon={icon} />
       <span className="min-w-0 flex-1">
         <span className="block type-sub">{title}</span>

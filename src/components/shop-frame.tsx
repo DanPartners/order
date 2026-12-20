@@ -13,8 +13,10 @@ import { sitePath } from "@/lib/site";
 import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { setLargeText, useLargeText } from "@/lib/large-text";
+import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
 import { offerFor } from "@/lib/ordering";
 import { largeTextApplies, orderingAtTable } from "@/lib/table-menu";
+import { useMedia } from "@/lib/use-media";
 import { photoUrl } from "@/lib/api";
 import { brandLogo } from "@/lib/brand";
 import { clearTableCalls, setTableCalls } from "@/lib/calls";
@@ -66,6 +68,9 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
   // A demo with tables has no card to scan (RK, 17 Dec 2026): its menu offers a table to a phone that is not at one.
   const demoTableOffered = home && demo && state.status === "ready" && !seat && state.shop.ordering.table && state.shop.ordering.open !== false && state.shop.ordering.acceptingOrders;
   const bar = useRef<HTMLElement>(null);
+  const phone = useMedia("(max-width: 63.999rem)");
+  const [barHidden, setBarHidden] = useState(false);
+  const hideBar = phone && barHidden;
 
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
   useEffect(() => {
@@ -106,10 +111,11 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
   }, [atTable, largeText]);
 
   // The category tabs stick just under this bar. At a table the bar is taller, so its height is measured.
+  // On a phone the bar hides while the menu is scrolled down, and the tabs dock to the top.
   useLayoutEffect(() => {
     const element = bar.current;
     if (!element) return;
-    const apply = () => document.documentElement.style.setProperty("--site-bar", `${element.offsetHeight}px`);
+    const apply = () => document.documentElement.style.setProperty("--site-bar", hideBar ? "0px" : `${element.offsetHeight}px`);
     apply();
     const watch = new ResizeObserver(apply);
     watch.observe(element);
@@ -117,7 +123,31 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
       watch.disconnect();
       document.documentElement.style.removeProperty("--site-bar");
     };
-  }, []);
+  }, [hideBar]);
+
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-bar-hidden", hideBar);
+    return () => document.documentElement.removeAttribute("data-bar-hidden");
+  }, [hideBar]);
+
+  useEffect(() => {
+    if (!phone) return;
+    let state = startBarScroll(window.scrollY);
+    let frame = 0;
+    const look = () => {
+      frame = 0;
+      state = stepBarScroll(state, window.scrollY, { enabled: true });
+      setBarHidden(state.hidden);
+    };
+    const scrolled = () => {
+      if (!frame) frame = window.requestAnimationFrame(look);
+    };
+    window.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", scrolled);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [phone]);
 
   const language =
     offered.length > 0 ? (
@@ -153,16 +183,18 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
       <Collapse open={demo} solid className="grid-cols-1">
         {demo ? <DemoRibbon /> : null}
       </Collapse>
-      <header ref={bar} className="sticky top-0 z-30 border-b border-rule bg-paper" style={{ viewTransitionName: "site-bar" }}>
+      <header ref={bar} className="site-bar sticky top-0 z-30 border-b border-rule bg-paper" data-hidden={hideBar || undefined} data-testid="site-bar" style={{ viewTransitionName: "site-bar" }}>
         {atTable && table && state.status === "ready" ? (
           <div className="mx-auto max-w-shop px-4 py-2">
             <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-2 rounded-xl">
               <ShopLogo shop={state.shop} />
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className={open ? "live-dot text-ok" : "inline-block size-2 shrink-0 rounded-full bg-ink-soft/50"} aria-hidden />
-                <span className="truncate font-display text-sm leading-tight">
+                <span className="font-display text-sm leading-tight">
                   {primaryName(state.shop.name, state.shop.nameZh, locale)}
-                  <span className="ml-1.5 font-zh text-xs font-normal text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
+                  {secondaryName(state.shop.name, state.shop.nameZh, locale) ? (
+                    <span className="ml-1.5 font-zh text-xs font-normal text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
+                  ) : null}
                 </span>
               </span>
             </Link>
@@ -181,16 +213,18 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
             </span>
           </div>
         ) : (
-          <div className="mx-auto flex h-16 max-w-shop items-center justify-between gap-3 px-4">
+          <div className="mx-auto flex min-h-16 max-w-shop items-center justify-between gap-3 px-4 py-1.5">
             <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
               {state.status === "ready" ? (
                 <>
                   <ShopLogo shop={state.shop} />
                   <span className="min-w-0">
-                    <span className="block truncate font-display text-[1.0625rem] leading-tight">
+                    <span className="block font-display text-[1.0625rem] leading-tight">
                       {primaryName(state.shop.name, state.shop.nameZh, locale)}
-                      <span className="ml-1.5 font-zh text-sm font-normal text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
                     </span>
+                    {secondaryName(state.shop.name, state.shop.nameZh, locale) ? (
+                      <span className="mt-0.5 block font-zh text-sm font-normal leading-tight text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
+                    ) : null}
                     <span className="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-ink-soft">
                       <span className={open ? "live-dot text-ok" : "inline-block size-2 rounded-full bg-ink-soft/50"} aria-hidden />
                       <span className="truncate" data-testid="ordering-for">

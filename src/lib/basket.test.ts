@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, count, countOf, extrasFor, firstChoices, keyOf, lines, MAX_LINES, MAX_QTY, orderLines, parse, plain, total, type Basket } from "./basket";
+import { add, allergensIn, count, countOf, extrasFor, firstChoices, keyOf, lines, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -65,6 +65,9 @@ describe("basket", () => {
     ]);
     expect(countOf(basket, 25)).toBe(4);
     expect(countOf(basket, 81)).toBe(0);
+    expect(plainLineOf(basket, 25)).toBeNull();
+    expect(plainLineOf(add([], plain(81)), 81)).toEqual(entry(81, 1));
+    expect(plainLineOf([], 81)).toBeNull();
   });
 
   it("refuses a new line once the order has as many as the server allows", () => {
