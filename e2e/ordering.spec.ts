@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
-import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, type CloudShop } from "./cloud-shop";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, STRIPE_STUB, type CloudShop } from "./cloud-shop";
 
 /**
  * The ordering site against a real Dan cloud, on a shop of its own made for
@@ -466,31 +466,3 @@ test("at a table the order goes to the kitchen without the details, even paying 
     await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });
   }
 });
-
-const STRIPE_STUB = `
-window.Stripe = function () {
-  return {
-    _registerWrapper: function () {},
-    elements: function () {
-      return {
-        create: function () {
-          return {
-            // Stripe's "ready" names the wallets the browser has: none here.
-            on: function (event, callback) { if (event === "ready") setTimeout(function () { callback({ availablePaymentMethods: undefined }); }, 10); },
-            unmount: function () {},
-            destroy: function () {},
-            mount: function (element) {
-              var form = document.createElement("div");
-              form.textContent = "Test card form";
-              form.setAttribute("data-testid", "stub-card-form");
-              element.appendChild(form);
-            },
-          };
-        },
-      };
-    },
-    confirmPayment: function () { return Promise.resolve({ paymentIntent: { status: "succeeded" } }); },
-  };
-};
-window.Stripe.version = 3;
-`;

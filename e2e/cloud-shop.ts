@@ -181,3 +181,32 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
   const noticed = await request.post(`${cloud}/webhooks/stripe`, { headers: { "stripe-signature": `t=${at},v1=${signature}`, "content-type": "application/json" }, data: body });
   expect(noticed.status()).toBe(200);
 }
+
+/** Stripe.js, stood in for: a card form that is only a box, and a payment that succeeds. */
+export const STRIPE_STUB = `
+window.Stripe = function () {
+  return {
+    _registerWrapper: function () {},
+    elements: function () {
+      return {
+        create: function () {
+          return {
+            // Stripe's "ready" names the wallets the browser has: none here.
+            on: function (event, callback) { if (event === "ready") setTimeout(function () { callback({ availablePaymentMethods: undefined }); }, 10); },
+            unmount: function () {},
+            destroy: function () {},
+            mount: function (element) {
+              var form = document.createElement("div");
+              form.textContent = "Test card form";
+              form.setAttribute("data-testid", "stub-card-form");
+              element.appendChild(form);
+            },
+          };
+        },
+      };
+    },
+    confirmPayment: function () { return Promise.resolve({ paymentIntent: { status: "succeeded" } }); },
+  };
+};
+window.Stripe.version = 3;
+`;

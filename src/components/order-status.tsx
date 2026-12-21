@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Landmark } from "lucide-react";
+import { Check, Copy, Landmark, Phone } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -185,6 +185,8 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const waiting = order.status === "new" || order.status === "preparing";
   const bank = order.status === "awaiting_payment" ? order.bankTransfer : null;
   const refund = order.status === "cancelled" && order.payment.method === "card" && order.payment.status === "paid";
+  // Turned down, cancelled, or a transfer the shop never saw: the one thing left to do is ask the shop (RK, 21 Dec 2026).
+  const callable = (order.status === "cancelled" || order.status === "rejected") && Boolean(shop.phone);
   return (
     <div className="mx-auto max-w-read pb-10" data-testid="order-status" data-status={order.status} data-payment={order.payment.status} {...HERE}>
       {/* Ready: the banner drops in from above and the page moves down under it; collected, its space closes again. */}
@@ -277,6 +279,23 @@ function OrderStatus({ shop }: { shop: Shop }) {
         <p className="mt-3 text-lg leading-snug">
           <Words value={counter && order.status === "new" ? "statusToPay" : order.status === "cancelled" && order.rejected ? "statusTurnedDown" : STATUS_COPY[order.status]} ahead={AHEAD} say={say} testId="order-message" />
         </p>
+        <Collapse open={callable} className="grid-cols-1">
+          {callable ? (
+            <div className="pt-3">
+              <a
+                className="press flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-rule bg-card px-5 py-2 text-center font-display leading-tight text-ink hover:bg-card-tint"
+                href={`tel:${shop.phone.replace(/\s/g, "")}`}
+                data-testid="call-shop"
+              >
+                <Phone className="size-4 shrink-0" aria-hidden />
+                {/* The number stays whole; on a narrow phone it takes the line under the words. */}
+                <span>
+                  {t("callShop")} <span className="whitespace-nowrap tabular-nums">{shop.phone}</span>
+                </span>
+              </a>
+            </div>
+          ) : null}
+        </Collapse>
         {atTable && order.table ? (
           <p className="mt-1 type-tag text-accent-ink" data-testid="order-table">
             {t("eatInAt")} {order.table}
@@ -492,17 +511,55 @@ function WaitRing({ wait, locale }: { wait: OrderWait & { readyBy: string }; loc
       </div>
       <div className="min-w-0">
         <p className="font-display text-xl leading-tight">
-          <Roll variant="fade">{minutes > 0 ? t("readyAround").replace("{time}", formatTime(wait.readyBy, locale)) : t("almostReady")}</Roll>
+          <States
+            className="words"
+            align="start"
+            value={minutes > 0 ? "around" : "almost"}
+            states={{ around: <Figured words={t("readyAround")} mark="{time}" figure={formatTime(wait.readyBy, locale)} />, almost: t("almostReady") }}
+          />
         </p>
         <Collapse open={ahead > 0} className="grid-cols-1">
           {ahead > 0 ? (
             <p className="pt-1 type-hint font-medium text-accent-ink">
-              <Roll variant="fade">{ahead === 1 ? t("aheadOne") : t("aheadMany").replace("{n}", String(ahead))}</Roll>
+              <Ahead count={ahead} />
             </p>
           ) : null}
         </Collapse>
       </div>
     </div>
+  );
+}
+
+/**
+ * A sentence with one figure in it: a count, a time. The words wrap as any
+ * sentence does, so on a narrow phone they take a second line and never run
+ * out of their card (RK, 21 Dec 2026). Only the figure, a few characters that
+ * never need to wrap, changes on itself.
+ */
+function Figured({ words, mark, figure }: { words: string; mark: string; figure: string }) {
+  const at = words.indexOf(mark);
+  if (at < 0) return <>{words}</>;
+  return (
+    <>
+      {words.slice(0, at)}
+      <Roll variant="fade">{figure}</Roll>
+      {words.slice(at + mark.length)}
+    </>
+  );
+}
+
+/**
+ * How many orders are before this one, as a sentence. Its forms (several, one
+ * and, in the queue, none) are stacked in one place and hand over to each
+ * other; the box holds the tallest, so nothing under it moves.
+ */
+function Ahead({ count, next = false }: { count: number; next?: boolean }) {
+  const { t } = useI18n();
+  const many = <Figured words={t("aheadMany")} mark="{n}" figure={String(Math.max(count, 2))} />;
+  return next ? (
+    <States className="words" align="start" value={count === 0 ? "next" : count === 1 ? "one" : "many"} states={{ many, one: t("aheadOne"), next: t("queueNext") }} />
+  ) : (
+    <States className="words" align="start" value={count === 1 ? "one" : "many"} states={{ many, one: t("aheadOne") }} />
   );
 }
 
@@ -521,7 +578,7 @@ function QueuePanel({ ahead }: { ahead: number | null }) {
       <div className="min-w-0">
         <p className="type-label text-ink-soft">{t("queueLabel")}</p>
         <p className="font-display text-2xl leading-tight">
-          <Roll variant="fade">{count === 0 ? t("queueNext") : count === 1 ? t("aheadOne") : t("aheadMany").replace("{n}", String(count))}</Roll>
+          <Ahead count={count} next />
         </p>
       </div>
     </div>

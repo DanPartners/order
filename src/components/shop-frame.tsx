@@ -12,7 +12,7 @@ import { useSitePath } from "@/lib/use-site-path";
 import { sitePath } from "@/lib/site";
 import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
-import { setLargeText, useLargeText } from "@/lib/large-text";
+import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
 import { offerFor } from "@/lib/ordering";
 import { largeTextApplies, orderingAtTable } from "@/lib/table-menu";
@@ -107,7 +107,10 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
   }, [state, locale, ordering]);
 
   useEffect(() => {
-    document.documentElement.toggleAttribute("data-large-text", largeTextApplies(atTable, largeText));
+    const was = document.documentElement.hasAttribute("data-large-text");
+    const now = document.documentElement.toggleAttribute("data-large-text", largeTextApplies(atTable, largeText));
+    // The size of every word has just changed: what was measured at the old size is measured again.
+    if (was !== now) refitRollingWords();
   }, [atTable, largeText]);
 
   // The category tabs stick just under this bar. At a table the bar is taller, so its height is measured.

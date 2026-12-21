@@ -46,3 +46,21 @@ function subscribe(listener: () => void) {
 export function useLargeText(): boolean {
   return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? false : read()), () => false);
 }
+
+/**
+ * Rolling words (the kit's `Roll`) hold the width they measured when they
+ * last changed. When the text size changes under them they keep that width,
+ * and a word is cut off at it: "Live", "Save receipt" (found on the order
+ * page, 21 Dec 2026). So each takes its width again, at once and without
+ * easing, whenever Large text is switched on or off.
+ */
+export function refitRollingWords(root: ParentNode = document) {
+  for (const box of root.querySelectorAll<HTMLElement>(".ss-roll__mid")) {
+    const live = box.querySelector<HTMLElement>("[data-live]");
+    if (!live) continue;
+    box.style.transition = "none";
+    box.style.width = `${parseFloat(getComputedStyle(live).width) || 0}px`;
+    void box.offsetWidth;
+    box.style.transition = "";
+  }
+}
