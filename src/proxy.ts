@@ -8,6 +8,7 @@ import { orderHost, SHOP_SEGMENT } from "./lib/site";
  * - Scripts: only those carrying this request's nonce, and what they load (Stripe.js).
  * - Connections: this site, the Dan cloud (HTTPS and its live WebSocket), and Stripe.
  * - Frames: Stripe's card form only. Nobody may frame this site.
+ * - Workers: this site's own service worker only.
  * - No referrer is sent, so an order's private link never leaks to another site.
  */
 /** The address the visitor used, as the host (or a proxy in front of it) passes it on. Only a plain host[:port] is accepted, so nothing can be slipped into the policy. */
@@ -97,6 +98,10 @@ export function proxy(request: NextRequest) {
     `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).join(" ")} https://api.stripe.com https://*.stripe.com${dev ? " ws:" : ""}`,
     // Stripe's card form and its wallet buttons (Apple Pay, Google Pay, DAN-101), and a bank's 3-D Secure check.
     "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
+    // The site's own service worker (public/sw.js), for the notification when an order is ready (DAN-187).
+    // Named, so a worker can only ever come from this site: left out, a worker falls back to the scripts' rule,
+    // where 'strict-dynamic' lets a running script start one from anywhere, and browsers have not always agreed on that.
+    "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

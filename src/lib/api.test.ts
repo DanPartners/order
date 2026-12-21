@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, apiBase, call, graphqlUrl, isToken, loadOrder, loadShop, orderFields, placeOrder, quote, setMyDetails, shopName, knowsConstraints } from "./api";
+import { ApiError, apiBase, call, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints } from "./api";
 
 function fake(body: unknown, status = 200) {
   const seen: { url: string; init: RequestInit }[] = [];
@@ -469,5 +469,28 @@ describe("public API client", () => {
   it("only looks up well-formed private links", () => {
     expect(isToken("0123456789abcdef0123456789abcdef")).toBe(true);
     for (const bad of ["", "abc", "0123456789ABCDEF0123456789ABCDEF", "../../graphql", "g".repeat(32)]) expect(isToken(bad)).toBe(false);
+  });
+  it("asks the cloud for its notification key, and offers nothing where there is none (DAN-187)", async () => {
+    const base = "https://cloud.dan.partners";
+    const yes = fake({ data: { pushKey: "BKey" } });
+    expect(await pushKey({ base, shop: "golden", fetchImpl: yes.fetchImpl })).toBe("BKey");
+    expect(JSON.parse(String(yes.seen[0].init.body)).query).toContain("pushKey");
+    // A cloud with no key, an older cloud that does not know the question, and no answer at all.
+    expect(await pushKey({ base, shop: "golden", fetchImpl: fake({ data: { pushKey: null } }).fetchImpl })).toBeNull();
+    expect(await pushKey({ base, shop: "golden", fetchImpl: fake({ errors: [{ message: 'Unknown field "pushKey"' }] }).fetchImpl })).toBeNull();
+    expect(await pushKey({ base, shop: "golden", fetchImpl: () => Promise.reject(new Error("offline")) })).toBeNull();
+  });
+
+  it("gives the cloud a phone's notification address for one order, by its private link (DAN-187)", async () => {
+    const base = "https://cloud.dan.partners";
+    const token = "a".repeat(64);
+    const phone = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", p256dh: "phone-key", auth: "phone-secret" };
+    const ok = fake({ data: { notifyMe: "0123456789abcdef0123456789abcdef" } });
+    expect(await notifyMe(token, phone, "zh", { base, shop: "golden", fetchImpl: ok.fetchImpl })).toBe("0123456789abcdef0123456789abcdef");
+    const sent = JSON.parse(String(ok.seen[0].init.body));
+    expect(sent.variables).toEqual({ token, ...phone, locale: "zh" });
+    expect(sent.query).toMatch(/notifyMe\(token: \$token, endpoint: \$endpoint, p256dh: \$p256dh, auth: \$auth, locale: \$locale\)/);
+    const refused = fake({ errors: [{ message: "The order is ready.", extensions: { code: "already_ready" } }] });
+    await expect(notifyMe(token, phone, "en", { base, shop: "golden", fetchImpl: refused.fetchImpl })).rejects.toMatchObject({ code: "already_ready" });
   });
 });

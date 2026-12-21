@@ -83,6 +83,8 @@ describe("the shared ordering host", () => {
     const policy = first.headers.get("content-security-policy") ?? "";
     expect(policy).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
     expect(policy).toContain("frame-ancestors 'none'");
+    // A worker can only come from this site: its own service worker, for the notification when an order is ready (DAN-187).
+    expect(policy.split("; ")).toContain("worker-src 'self'");
     expect(first.headers.get("referrer-policy")).toBe("no-referrer");
     expect(first.headers.get("x-frame-options")).toBe("DENY");
     expect(first.headers.get("x-content-type-options")).toBe("nosniff");

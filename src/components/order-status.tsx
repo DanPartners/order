@@ -21,6 +21,7 @@ import { States } from "@/stageshow/kit/motion/States";
 import { Bill } from "./bill";
 import { DemoNote } from "./demo";
 import { MyDetails } from "./my-details";
+import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
 import { ShopFrame } from "./shop-frame";
@@ -329,6 +330,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
 
         {step >= 0 ? <Stations step={step} labels={STEPS.map((entry) => say(entry.label))} /> : null}
       </section>
+
+      {/* Sent, and still on its way: the page asks whether to tell the phone when it is ready (DAN-187). */}
+      <NotifyMe token={token} waiting={waiting} over={over} />
 
       <Collapse open={Boolean(shop.demo) && !over} className="grid-cols-1">
         {shop.demo && !over ? (

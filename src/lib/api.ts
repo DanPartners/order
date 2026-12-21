@@ -357,6 +357,38 @@ export async function setMyDetails(token: string, customerName: string, phone: s
   return data.setMyDetails;
 }
 
+/**
+ * The cloud's key for notifications (RK, 21 Dec 2026, DAN-187): what a browser
+ * needs to make an address the cloud can tell when the order is ready. Null
+ * where the cloud cannot notify, where it is an older cloud that does not
+ * know the question, and when it cannot be reached: nothing is offered then.
+ */
+export async function pushKey(options?: Options): Promise<string | null> {
+  try {
+    const { pushKey: key } = await call<{ pushKey: string | null }>("query PushKey { pushKey }", {}, options);
+    return key || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Asks the cloud to tell this phone, once, when the order is ready (DAN-187),
+ * by the order's private link: the address the browser made and the two keys
+ * that seal messages for it. Answers the notification's own name. The cloud
+ * keeps the address only until it is sent or the order ends. Refused with
+ * `push_off`, `invalid`, `not_found`, `not_ready` (a payment still to go
+ * through), `already_ready`, `order_finished` or `rate_limited`.
+ */
+export async function notifyMe(token: string, phone: { endpoint: string; p256dh: string; auth: string }, locale: string, options?: Options): Promise<string> {
+  const { notifyMe: tag } = await call<{ notifyMe: string }>(
+    "mutation NotifyMe($token: String!, $endpoint: String!, $p256dh: String!, $auth: String!, $locale: String) { notifyMe(token: $token, endpoint: $endpoint, p256dh: $p256dh, auth: $auth, locale: $locale) }",
+    { token, endpoint: phone.endpoint, p256dh: phone.p256dh, auth: phone.auth, locale },
+    options,
+  );
+  return tag;
+}
+
 /** A private link's code is 32 hex characters. Anything else is not looked up. */
 export function isToken(value: string): boolean {
   return /^[0-9a-f]{32}$/.test(value);
