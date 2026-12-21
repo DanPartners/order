@@ -27,3 +27,17 @@ export function stepBarScroll(
   if (Math.abs(acc) < delta) return { hidden: state.hidden, lastY: nextY, acc };
   return { hidden: acc > 0, lastY: nextY, acc: 0 };
 }
+
+/**
+ * How far to scroll so a category's title comes to rest just under the bars
+ * (DAN-180). On a phone the shop bar is gone after a scroll down and back
+ * after a scroll up, so which bars the title must clear depends on the way
+ * the page is about to move, not on what is showing when the tab is tapped.
+ * `sectionY` is the title's place on the page; `tabs` is the tabs' height,
+ * with the search field when it is open.
+ */
+export function landingY({ sectionY, fromY, bar, tabs, hides, gap = 16, after = BAR_HIDE_AFTER }: { sectionY: number; fromY: number; bar: number; tabs: number; hides: boolean; gap?: number; after?: number }): number {
+  const underTabs = sectionY - tabs - gap;
+  if (hides && underTabs > fromY && underTabs > after) return underTabs;
+  return Math.max(0, underTabs - bar);
+}

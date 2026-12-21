@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAR_HIDE_AFTER, BAR_SCROLL_DELTA, startBarScroll, stepBarScroll } from "./hide-bar";
+import { BAR_HIDE_AFTER, BAR_SCROLL_DELTA, landingY, startBarScroll, stepBarScroll } from "./hide-bar";
 
 describe("hiding the shop bar on a phone", () => {
   it("stays shown near the top, even after a long scroll down", () => {
@@ -25,5 +25,22 @@ describe("hiding the shop bar on a phone", () => {
     expect(state.hidden).toBe(false);
     state = stepBarScroll(state, 200, { enabled: false });
     expect(state.hidden).toBe(false);
+  });
+});
+
+describe("where a tap on a category lands (DAN-180)", () => {
+  const bars = { bar: 72, tabs: 60 };
+
+  it("on a scroll down the bar will be hidden: the title sits under the tabs alone", () => {
+    expect(landingY({ sectionY: 1000, fromY: 100, hides: true, ...bars })).toBe(1000 - 60 - 16);
+  });
+
+  it("on a scroll up the bar comes back: the title sits under the bar and the tabs", () => {
+    expect(landingY({ sectionY: 1000, fromY: 1600, hides: true, ...bars })).toBe(1000 - 72 - 60 - 16);
+  });
+
+  it("where the bar never hides, it is always counted, and near the top too", () => {
+    expect(landingY({ sectionY: 1000, fromY: 100, hides: false, ...bars })).toBe(1000 - 72 - 60 - 16);
+    expect(landingY({ sectionY: 120, fromY: 0, hides: true, ...bars })).toBe(0);
   });
 });

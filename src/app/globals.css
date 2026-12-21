@@ -468,9 +468,10 @@ textarea {
 }
 
 /* A bar fixed along the bottom (the basket, the checkout's total and send):
-   the page's last words clear it, so nothing is left underneath. */
+   the page's last words clear it, so nothing is left underneath.
+   The bill peeks by its handle and by the phone's safe area under it, so both are counted (DAN-180). */
 :root:has([data-bottom-bar]) .site-footer {
-  padding-bottom: calc(var(--bill-peek, 5.5rem) + 1.25rem);
+  padding-bottom: calc(var(--bill-peek, 5.5rem) + 1.25rem + env(safe-area-inset-bottom));
 }
 
 /* The menu list keeps the last row's prices and + buttons above the peeking bill. */
@@ -478,10 +479,10 @@ textarea {
   padding-bottom: 2rem;
 }
 :root:has(.bill-sheet[data-state="peek"]) .menu-list {
-  padding-bottom: calc(var(--bill-peek, 5.5rem) + 1.75rem);
+  padding-bottom: calc(var(--bill-peek, 5.5rem) + 1.75rem + env(safe-area-inset-bottom));
 }
 :root:has(.bill-sheet[data-state="peek"]) .menu-list-table {
-  padding-bottom: calc(var(--bill-peek, 5.5rem) + 5.5rem);
+  padding-bottom: calc(var(--bill-peek, 5.5rem) + 5.5rem + env(safe-area-inset-bottom));
 }
 @media (width >= 64rem) {
   .menu-list,
@@ -558,7 +559,7 @@ html[data-large-text] {
 }
 
 :root:has(.bill-sheet[data-state="peek"]) .call-dock {
-  bottom: calc(var(--bill-peek, 5.15rem) + 0.5rem);
+  bottom: calc(var(--bill-peek, 5.15rem) + 1rem + env(safe-area-inset-bottom));
 }
 
 :root:has(.bill-sheet[data-state="open"]) .call-dock {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { countOf, extrasFor, MAX_QTY, plain, plainLineOf } from "@/lib/basket";
+import { landingY } from "@/lib/hide-bar";
 import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -33,8 +34,24 @@ import { YourOrder } from "./your-order";
 const WIDE = "(min-width: 64rem)";
 /** How far down the screen a section's top must be to count as the one in view: under the shop's bar and the tabs. */
 function underBars(): number {
-  const bar = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-bar")) || 64;
-  return bar + 76;
+  // 0px while the bar is hidden on a phone: that is a height, not a missing one.
+  const read = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-bar"));
+  const tabs = document.querySelector<HTMLElement>(".menu-tabs")?.offsetHeight ?? 60;
+  return (Number.isNaN(read) ? 64 : read) + tabs + 24;
+}
+
+/** Bring a category to just under the bars, as they will stand once the page has moved (DAN-180). */
+function jumpToCategory(id: string) {
+  const section = document.getElementById(`category-${id}`);
+  if (!section) return;
+  const top = landingY({
+    sectionY: section.getBoundingClientRect().top + window.scrollY,
+    fromY: window.scrollY,
+    bar: document.querySelector<HTMLElement>(".site-bar")?.offsetHeight ?? 64,
+    tabs: document.querySelector<HTMLElement>(".menu-tabs")?.offsetHeight ?? 60,
+    hides: !window.matchMedia(WIDE).matches,
+  });
+  window.scrollTo({ top, behavior: prefersStill() ? "auto" : "smooth" });
 }
 
 /** The menu, with the paper bill (DAN-101). `startOpen`: the bill is up when the page opens (the `/checkout` address). */
@@ -104,7 +121,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
             onJump={(id) => {
               setQuery("");
               // The section is back on the page once the search has cleared.
-              window.setTimeout(() => document.getElementById(`category-${id}`)?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth", block: "start" }), 0);
+              window.setTimeout(() => jumpToCategory(id), 0);
             }}
           />
           {query.trim() && slices.length === 0 ? (
@@ -345,7 +362,8 @@ function CategoryTabs({
     const resized = new ResizeObserver(place);
     if (container) resized.observe(container);
     return () => resized.disconnect();
-  }, [active, locale, reading, names]);
+    // The tabs shown change with a search: the lit tab may have moved (DAN-180).
+  }, [active, categories, locale, reading, names]);
 
   useEffect(() => {
     const container = row.current;
@@ -378,7 +396,7 @@ function CategoryTabs({
     );
   }
   return (
-    <nav className="sticky top-[var(--site-bar,4rem)] z-20 -mx-4 mb-4 bg-paper px-4 py-2 transition-[top] duration-300 lg:mx-0 lg:px-0" aria-label={t("menu")} data-testid="category-tabs">
+    <nav className="menu-tabs sticky top-[var(--site-bar,4rem)] z-20 -mx-4 mb-4 bg-paper px-4 py-2 transition-[top] duration-300 lg:mx-0 lg:px-0" aria-label={t("menu")} data-testid="category-tabs">
       <div className="flex items-center gap-1.5">
         {showList ? (
           <div ref={list} className="relative shrink-0">
@@ -423,7 +441,7 @@ function CategoryTabs({
                 onClick={() => {
                   setActive(category.id);
                   quietUntil.current = Date.now() + 900;
-                  document.getElementById(`category-${category.id}`)?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth", block: "start" });
+                  jumpToCategory(category.id);
                 }}
                 className={`press relative z-10 min-h-control shrink-0 cursor-pointer rounded-full px-4 whitespace-nowrap transition-colors duration-200 ${category.id === active ? "text-on-accent" : "text-ink-soft hover:text-ink"}`}
               >

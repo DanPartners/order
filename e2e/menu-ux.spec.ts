@@ -48,18 +48,88 @@ test.describe("menu UX on a phone", () => {
     await page.getByTestId("choose-1").click();
     await page.getByTestId("chooser-add").click();
     await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "peek");
+    // The item's sheet has gone and the bill has come to rest before anything is measured.
+    await expect(page.getByTestId("dish-chooser")).toHaveCount(0);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const last = page.locator("[data-testid^=dish-]").last();
+    const last = page.locator("li[data-testid^=dish-]").last();
     await expect(last).toBeVisible();
     const price = last.locator("span.font-display").last();
     const add = last.getByRole("button", { name: /^(Add|Choose):/ });
     const bill = page.getByTestId("bill");
-    const billBox = await bill.boundingBox();
-    const priceBox = await price.boundingBox();
-    const addBox = await add.boundingBox();
-    expect(billBox && priceBox && addBox).toBeTruthy();
-    expect(priceBox!.y + priceBox!.height).toBeLessThanOrEqual(billBox!.y + 1);
-    expect(addBox!.y + addBox!.height).toBeLessThanOrEqual(billBox!.y + 1);
+    await expect
+      .poll(async () => {
+        const billBox = await bill.boundingBox();
+        const priceBox = await price.boundingBox();
+        const addBox = await add.boundingBox();
+        if (!billBox || !priceBox || !addBox) return false;
+        return priceBox.y + priceBox.height <= billBox.y + 1 && addBox.y + addBox.height <= billBox.y + 1;
+      })
+      .toBe(true);
+  });
+
+  test("on a phone with a home bar, the page's last words clear the peeking bill", async ({ page }) => {
+    // An iPhone's safe area at the bottom, stood in for by the browser (DAN-180).
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setSafeAreaInsetsOverride" as never, { insets: { bottom: 34 } } as never);
+    await openDemo(page);
+    await page.getByTestId("choose-1").click();
+    await page.getByTestId("chooser-add").click();
+    await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "peek");
+    await expect(page.getByTestId("dish-chooser")).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const bill = document.querySelector("[data-testid=bill]")!.getBoundingClientRect();
+          const shown = window.innerHeight - bill.top;
+          const foot = Number.parseFloat(getComputedStyle(document.querySelector(".site-footer")!).paddingBottom);
+          const list = Number.parseFloat(getComputedStyle(document.querySelector(".menu-list")!).paddingBottom);
+          // The bill at rest shows more than its 4.85rem: the safe area is under it.
+          return shown > 100 && foot >= shown && list >= shown;
+        }),
+      )
+      .toBe(true);
+  });
+
+  test("after a search, the lit tab keeps its pill under it", async ({ page }) => {
+    // A first visit, as a customer makes it: the page is opened once and not loaded again.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/demo");
+    await expect(page.getByTestId("category-tab-row")).toBeVisible();
+    await page.locator("[data-tab]").last().click();
+    await expect(page.locator("[data-tab]").last()).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("menu-search-open").click();
+    await page.getByTestId("menu-search").fill("Snow");
+    await expect(page.locator("[data-tab]")).toHaveCount(1);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const lit = document.querySelector<HTMLElement>("[data-tab][aria-pressed=true]");
+          const pill = document.querySelector<HTMLElement>(".tab-pill");
+          return Boolean(lit && pill && pill.style.transform === `translateX(${lit.offsetLeft}px)`);
+        }),
+      )
+      .toBe(true);
+  });
+
+  test("a tap on an earlier category, with the shop bar hidden, leaves its title in view and its tab lit", async ({ page }) => {
+    await openDemo(page);
+    await page.mouse.wheel(0, 1600);
+    await expect(page.getByTestId("site-bar")).toHaveAttribute("data-hidden", "true");
+    const second = page.locator("[data-tab]").nth(1);
+    const id = await second.getAttribute("data-tab");
+    await second.click();
+    await expect
+      .poll(() =>
+        page.evaluate((id) => {
+          const title = document.getElementById(`category-${id}`)!.getBoundingClientRect();
+          const tabs = document.querySelector("[data-testid=category-tabs]")!.getBoundingClientRect();
+          return title.top >= tabs.bottom - 1 && title.top <= tabs.bottom + 40;
+        }, id),
+      )
+      .toBe(true);
+    // The quiet after a tap is over: the tab in view is still the one tapped.
+    await page.waitForTimeout(1200);
+    await expect(second).toHaveAttribute("aria-pressed", "true");
   });
 });
 
