@@ -22,6 +22,9 @@ test.describe("menu UX on a phone", () => {
     await page.evaluate(() => localStorage.clear());
     await page.reload();
     await expect(page.getByTestId("shop-hero")).toContainText("Takoyaki Party");
+    // The demo strip opens its own space once the shop has loaded, and the page moves down with it.
+    // A scroll measured before it has settled lands that much off, so these tests start after it.
+    await expect(page.locator(".ss-collapse[data-open]:not([data-moving])").filter({ has: page.getByTestId("demo-ribbon") })).toBeVisible();
   }
 
   test("collection menus can be searched, and the shop bar hides on a scroll down", async ({ page }) => {
