@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, count, countOf, extrasFor, firstChoices, keyOf, lines, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, type Basket } from "./basket";
+import { add, allergensIn, count, countOf, extrasFor, firstChoices, keyOf, lines, listsAllergens, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -142,6 +142,14 @@ describe("basket", () => {
     expect(allergensIn(lines([entry(25, 1, ["regular"])], withSizes), withSizes)).toEqual(["gluten"]);
     // The fried egg brings eggs and milk that the dish itself does not have.
     expect(allergensIn(lines([entry(25, 1, ["regular", "egg"])], withSizes), withSizes)).toEqual(["eggs", "gluten", "milk"]);
+  });
+
+  it("says whether an item's card carries the Allergens mark: its own, or one only a choice brings", () => {
+    expect(listsAllergens(dish(81, 390, { allergens: ["eggs"] }))).toBe(true);
+    // Nothing of its own, but the fried egg it can be taken with brings eggs and milk.
+    expect(listsAllergens(dish(7, 500, { options: SIZES }))).toBe(true);
+    expect(listsAllergens(dish(7, 500, { options: [SIZES[0]] }))).toBe(false);
+    expect(listsAllergens(dish(5, 300))).toBe(false);
   });
 
   it("reads a stored basket defensively, one saved before options included", () => {

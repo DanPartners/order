@@ -1,10 +1,10 @@
 "use client";
 
-import { Menu as MenuIcon, Search } from "lucide-react";
+import { Info, Menu as MenuIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { countOf, extrasFor, MAX_QTY, plain, plainLineOf } from "@/lib/basket";
+import { countOf, extrasFor, listsAllergens, MAX_QTY, plain, plainLineOf } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
 import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
@@ -561,7 +561,9 @@ function MenuSection({
  * One item on the menu, as on the website's demo (DAN-114): its picture, its
  * number, its name and price, and a plus. How it is taken, what a set
  * includes and the allergens it lists are on its sheet, which a tap on the
- * card opens. The allergens themselves are on that sheet and at the checkout.
+ * card opens; an item that lists any allergen, or has a choice that brings
+ * one, carries a small "Allergens" mark (DAN-114, back with DAN-188). The
+ * allergens themselves are on that sheet and at the checkout.
  * The plus adds a plain item, one a tap; an item with choices opens its sheet.
  * A plain item already on the bill shows − qty + on the card.
  */
@@ -643,6 +645,13 @@ function Dish({
       </button>
     );
 
+  const mark = listsAllergens(item) ? (
+    <span className="flex items-center gap-1 text-[0.7rem] leading-4 font-medium tracking-wide text-ink-soft uppercase" data-testid={`allergens-${item.number}`}>
+      <Info className="size-3 shrink-0" strokeWidth={2.25} aria-hidden />
+      {t("allergens")}
+    </span>
+  ) : null;
+
   // What it carries from the shop's own groups (DAN-69): an age limit, say. Said here, and confirmed at checkout.
   const carries = ownLabels(carried(item), constraintGroups, locale).map((group) => (
     <p key={group.id} className="mt-1 text-[0.7rem] tracking-wide text-accent-ink uppercase" data-testid={`constraints-${item.number}`}>
@@ -662,6 +671,8 @@ function Dish({
     ) : null;
 
   const dim = item.soldOut ? "opacity-70" : "";
+  // − qty + is on the card in place of the +.
+  const stepping = simple && qty > 0 && !item.soldOut && canOrder;
 
   if (layout === "row") {
     return (
@@ -675,11 +686,14 @@ function Dish({
             </p>
             {shown.secondary ? <p className={`${secondaryZh(shown)} text-ink-soft`}>{shown.secondary}</p> : null}
             {item.descriptionEn ? <p className="clamp-2 mt-1 type-hint text-ink-soft">{item.descriptionEn}</p> : null}
+            {mark ? <p className="mt-1.5">{mark}</p> : null}
             {carries}
             {inOrder ? <p className="mt-2">{inOrder}</p> : null}
           </div>
           <div className="relative z-10 flex shrink-0 flex-col items-end justify-between gap-3">
-            <span className={`font-display text-lg whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`}>{price}</span>
+            <span className={`font-display text-lg whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
+              {price}
+            </span>
             {item.soldOut ? <span className="rounded-full bg-tint-2 px-2.5 py-0.5 type-tag whitespace-nowrap text-ink">{t("soldOut")}</span> : plus}
           </div>
         </article>
@@ -708,9 +722,18 @@ function Dish({
           </p>
           {shown.secondary ? <p className={`mt-0.5 ${secondaryZh(shown)} text-sm text-ink-soft`}>{shown.secondary}</p> : null}
           {carries}
-          <div className="mt-auto flex items-end justify-between gap-2 pt-3">
-            <span className={`min-w-0 font-display text-[1.05rem] whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`}>{price}</span>
-            <span className="pointer-events-auto relative z-10">{plus}</span>
+          {/* The mark has a line of its own, so it never meets the control. The price and the + share the last line. − qty +
+              is wider than the +: where the two do not fit on one line, on a phone, it goes under the price and covers
+              nothing (DAN-188). While it shows, a tap on the foot's own space is not a tap on the card: the + has just
+              moved, and a second tap where it was would otherwise open the item's sheet. */}
+          <div className={`mt-auto pt-3 ${stepping ? "pointer-events-auto" : ""}`}>
+            {mark ? <p className="mb-0.5">{mark}</p> : null}
+            <div className={`flex items-end justify-between gap-x-2 gap-y-1.5 ${stepping ? "flex-wrap" : ""}`}>
+              <span className={`min-w-0 font-display text-[1.05rem] whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
+                {price}
+              </span>
+              <span className="pointer-events-auto relative z-10 ml-auto">{plus}</span>
+            </div>
           </div>
         </div>
       </article>
@@ -788,6 +811,12 @@ function AgainCard({
             {shown.primary}
           </p>
           {shown.secondary ? <p className={`mt-0.5 text-xs text-ink-soft ${secondaryZh(shown)}`}>{shown.secondary}</p> : null}
+          {listsAllergens(item) ? (
+            <p className="mt-1 flex items-center gap-1 text-[0.65rem] font-medium tracking-wide text-ink-soft uppercase" data-testid={`again-allergens-${item.number}`}>
+              <Info className="size-3 shrink-0" strokeWidth={2.25} aria-hidden />
+              {t("allergens")}
+            </p>
+          ) : null}
           <div className="mt-auto flex items-end justify-between gap-2 pt-2">
             <span className="font-display text-sm">{price}</span>
             {canOrder ? (

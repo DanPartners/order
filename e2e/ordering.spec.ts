@@ -142,7 +142,8 @@ test("a sold-out item cannot be added", async ({ page, request }) => {
   await expect(sheet.getByTestId("chooser-add")).toHaveCount(0);
   await sheet.getByRole("button", { name: "Close" }).first().click();
   await expect(sheet).toBeHidden();
-  await expect(page.getByTestId("allergens-1")).toHaveCount(0);
+  // The card says there are allergens; the sheet says which.
+  await expect(page.getByTestId("allergens-1")).toHaveText("Allergens");
   await page.getByTestId("dish-1").getByRole("button").first().click();
   await expect(page.getByTestId("dish-chooser").getByTestId("chooser-allergens")).toBeVisible();
   await page.getByTestId("dish-chooser").getByRole("button", { name: "Close" }).first().click();

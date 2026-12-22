@@ -141,6 +141,15 @@ export function total(basketLines: BasketLine[]): number {
   return basketLines.reduce((sum, line) => sum + line.unitPence * line.qty, 0);
 }
 
+/**
+ * Whether an item's card carries the small "Allergens" mark (DAN-114, back
+ * with DAN-188): it lists an allergen of its own, or a choice it can be taken
+ * with brings one. What they are is on the item's sheet and at the checkout.
+ */
+export function listsAllergens(item: MenuItem): boolean {
+  return item.allergens.length > 0 || (item.options ?? []).some((group) => group.choices.some((choice) => choice.allergens.length > 0));
+}
+
 /** Every allergen in the order: the dishes, the dishes of a set meal, and the choices taken. */
 export function allergensIn(basketLines: BasketLine[], items: MenuItem[]): Allergen[] {
   const found = new Set<Allergen>();

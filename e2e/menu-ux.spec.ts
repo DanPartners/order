@@ -162,6 +162,99 @@ test.describe("a plain item's quantity on its card", () => {
   });
 });
 
+test.describe("the foot of a card on a phone", () => {
+  test.skip(!menuUxOn, menuUxSkip);
+
+  type Box = { x: number; y: number; width: number; height: number };
+  const apart = (a: Box, b: Box) => a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
+  const within = (inner: Box, outer: Box) => inner.x >= outer.x - 0.5 && inner.y >= outer.y - 0.5 && inner.x + inner.width <= outer.x + outer.width + 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5;
+
+  /** Where an element's words are drawn: words that run out of a squeezed box are measured too, as the box alone would not show them. */
+  const drawn = (words: ReturnType<Page["getByTestId"]>): Promise<Box | null> =>
+    words.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const rect = range.getBoundingClientRect();
+      return rect.width > 0 ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+    });
+
+  // 390 is a current iPhone, 360 most Android phones, 320 the narrowest still in use.
+  for (const width of [390, 360, 320]) {
+    test(`Mill Lane Café at ${width} wide: the Allergens mark, the price and − qty + each keep their own place`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/mill-lane");
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await expect(page.getByTestId("shop-hero")).toBeVisible();
+      // A plain item that lists an allergen: its card carries the mark, and its + adds one a tap.
+      const card = page
+        .locator("li[data-testid^=dish-]")
+        .filter({ has: page.locator("[data-testid^=allergens-]") })
+        .filter({ has: page.getByRole("button", { name: /^Add: / }) })
+        .first();
+      await expect(card).toBeVisible();
+      const number = ((await card.getAttribute("data-testid")) ?? "").replace("dish-", "");
+      const mark = page.getByTestId(`allergens-${number}`);
+      const price = page.getByTestId(`price-${number}`);
+      await expect(mark).toHaveText("Allergens");
+
+      const placed = async (control: ReturnType<Page["getByTestId"]>) => {
+        const [cardBox, markBox, priceBox, controlBox] = await Promise.all([card.boundingBox(), drawn(mark), drawn(price), control.boundingBox()]);
+        if (!cardBox || !markBox || !priceBox || !controlBox) return "not drawn";
+        if (![markBox, priceBox, controlBox].every((box) => within(box, cardBox))) return "outside the card";
+        if (!apart(markBox, priceBox) || !apart(markBox, controlBox) || !apart(priceBox, controlBox)) return "on top of each other";
+        return "apart";
+      };
+
+      // Before it is added: the mark, the price and the +.
+      await expect.poll(() => placed(page.getByTestId(`add-${number}`))).toBe("apart");
+      // Once it is on the bill, − qty + takes more room than the + did, and still covers nothing.
+      // Two taps on one spot of the screen, as a thumb makes them: the page is brought to rest first, so it is not
+      // scrolled between them.
+      await card.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+      const was = (await page.getByTestId(`add-${number}`).boundingBox())!;
+      const spot = { x: was.x + was.width / 2, y: was.y + was.height / 2 };
+      await page.mouse.click(spot.x, spot.y);
+      const stepper = page.getByTestId(`stepper-${number}`);
+      await expect(stepper).toBeVisible();
+      await expect.poll(() => placed(stepper)).toBe("apart");
+      // The control is wider than the + was, so the + may have moved: a second tap where it was adds one more or does
+      // nothing, and never opens the item's sheet instead.
+      await page.mouse.click(spot.x, spot.y);
+      await expect(page.getByTestId(`qty-${number}`)).toHaveText(/^[12]$/);
+      await expect(page.getByTestId("dish-chooser")).toHaveCount(0);
+      // And a tap on the card's picture still opens it.
+      await page.getByTestId(`photo-${number}`).click({ position: { x: 20, y: 40 }, force: true });
+      await expect(page.getByTestId("dish-chooser")).toBeVisible();
+    });
+  }
+
+  test("Mill Lane Café at 390 wide: the + stays on the price's line, as before it is added", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/mill-lane");
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await expect(page.getByTestId("shop-hero")).toBeVisible();
+    const card = page
+      .locator("li[data-testid^=dish-]")
+      .filter({ has: page.locator("[data-testid^=allergens-]") })
+      .filter({ has: page.getByRole("button", { name: /^Add: / }) })
+      .first();
+    await expect(card).toBeVisible();
+    const number = ((await card.getAttribute("data-testid")) ?? "").replace("dish-", "");
+    await expect
+      .poll(async () => {
+        const priceBox = await drawn(page.getByTestId(`price-${number}`));
+        const addBox = await page.getByTestId(`add-${number}`).boundingBox();
+        if (!priceBox || !addBox) return false;
+        // The middle of the price is level with the button: they share the card's last line.
+        const middle = priceBox.y + priceBox.height / 2;
+        return middle > addBox.y && middle < addBox.y + addBox.height && priceBox.x + priceBox.width <= addBox.x;
+      })
+      .toBe(true);
+  });
+});
+
 test.describe("sold-out items stay on the menu", () => {
   test.skip(!menuUxOn, menuUxSkip);
 

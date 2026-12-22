@@ -110,8 +110,8 @@ test.describe("the demo shops", () => {
   test("Takoyaki Party: the wallet before sending, paid at once, and the cloud moves the order to Ready", async ({ page, baseURL }) => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "demo", "Takoyaki Party");
-    // What the allergens are is on the item's sheet, not as a mark on every card.
-    await expect(page.getByTestId("allergens-1")).toHaveCount(0);
+    // The card carries a mark; what the allergens are is on the item's sheet (DAN-114, back with DAN-188).
+    await expect(page.getByTestId("allergens-1")).toHaveText("Allergens");
     await expect(page.getByTestId("menu-search-open")).toBeVisible();
     // The photos are the demo's own, served by the cloud like any shop's.
     const photo = new RegExp(`^${cloudOrigin()}/shops/demo/images/[0-9a-f]{64}/thumb\\.jpg$`);
@@ -309,7 +309,7 @@ test.describe("the demo shops", () => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "pearl-party", "Pearl Party");
     await expect(page.getByTestId("photo-1")).toHaveAttribute("src", new RegExp(`^${cloudOrigin()}/shops/pearl-party/images/[0-9a-f]{64}/thumb\\.jpg$`));
-    await expect(page.getByTestId("allergens-8")).toHaveCount(0);
+    await expect(page.getByTestId("allergens-8")).toHaveText("Allergens");
 
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
     await page.getByTestId("choose-3").click();
