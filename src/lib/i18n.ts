@@ -304,6 +304,8 @@ const en = {
   menuEmptyLede: "This shop is still setting up. Please look again soon.",
   // Menus by time of day (DAN-166): what is served now, and what came off an order when its hours ended.
   servedUntil: "{name} until {time}",
+  servedUntilMidnight: "{name} until midnight",
+  nothingServedShort: "Nothing served now",
   nothingServed: "Nothing is being served right now.",
   orderingStartsAt: "Ordering starts again at {time}.",
   orderingStartsTomorrow: "Ordering starts again tomorrow at {time}.",
@@ -763,6 +765,8 @@ const zhHant: { [K in CopyKey]: string } = {
   menuEmptyTitle: "餐牌即將推出",
   menuEmptyLede: "店舖仍在準備中，請稍後再來。",
   servedUntil: "{name}供應至 {time}",
+  servedUntilMidnight: "{name}供應至午夜",
+  nothingServedShort: "現時沒有供應",
   nothingServed: "現時沒有供應。",
   orderingStartsAt: "{time} 重新接受點餐。",
   orderingStartsTomorrow: "明天 {time} 重新接受點餐。",

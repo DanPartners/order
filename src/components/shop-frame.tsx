@@ -22,6 +22,7 @@ import { brandLogo } from "@/lib/brand";
 import { clearTableCalls, setTableCalls } from "@/lib/calls";
 import { clearTableCart, setTableCart } from "@/lib/table-cart";
 import type { Menu, Shop } from "@/lib/types";
+import { nothingServedNow } from "@/lib/serving";
 import { CallStaff } from "./call-staff";
 import { DemoRibbon, DemoTable } from "./demo";
 import { DanMark } from "./mark";
@@ -48,6 +49,8 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
   const table = seat?.name ?? null;
   const tableNotice = useTableNotice();
   const offer = state.status === "ready" ? offerFor(state.shop.ordering, table, seat?.status === "paying") : null;
+  // Menus by time of day (DAN-166): open, with nothing served at this time. The menu says when ordering starts again.
+  const nothingServed = state.status === "ready" && nothingServedNow(state.menu);
   const ordering = !offer
     ? t("collectionOnly")
     : offer.reason === "table_paying"
@@ -56,10 +59,12 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
       ? t(offer.reason === "paused" ? "closedForNow" : "orderingClosed")
       : offer.ways.includes("eat_in")
         ? `${t("eatInAt")} ${table}`
-        : offer.ways.includes("delivery")
-          ? t(offer.ways.includes("collection") ? "collectionOrDelivery" : "deliveryOnly")
-          : t("collectionOnly");
-  const open = Boolean(offer?.open);
+        : nothingServed
+          ? t("nothingServedShort")
+          : offer.ways.includes("delivery")
+            ? t(offer.ways.includes("collection") ? "collectionOrDelivery" : "deliveryOnly")
+            : t("collectionOnly");
+  const open = Boolean(offer?.open) && !nothingServed;
   // The table layout (search, a large table name, call staff by the bill) is only while ordering at a table.
   const atTable = orderingAtTable(offer?.ways ?? []);
   const largeText = useLargeText();

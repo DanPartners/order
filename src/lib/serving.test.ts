@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lines } from "./basket";
 import { COPY, errorKey, type CopyKey } from "./i18n";
-import { mergeTakenOff, namedItems, readAgainIn, readServing, refusedNumbers, servingLine, startsAgain, stoppedServing, takenOffText, toTell, withServed, without } from "./serving";
+import { mergeTakenOff, namedItems, nothingServedNow, readAgainIn, readServing, refusedNumbers, servingLine, startsAgain, stoppedServing, takenOffText, toTell, withServed, without } from "./serving";
 import type { Category, MenuItem } from "./types";
 
 const en = (key: CopyKey) => COPY.en[key];
@@ -47,6 +47,17 @@ describe("menus by time of day on the ordering site (DAN-166)", () => {
     expect(servingLine(breakfast, "Breakfast", en)).toBe("Breakfast until 11:30");
     expect(servingLine(breakfast, "早餐", zh)).toBe("早餐供應至 11:30");
     expect(servingLine({ ...breakfast, until: null }, "Breakfast", en)).toBe("Breakfast");
+    // The end of the day is said as midnight, not as a time no clock shows.
+    expect(servingLine({ ...breakfast, until: "24:00" }, "Dinner", en)).toBe("Dinner until midnight");
+    expect(servingLine({ ...breakfast, until: "24:00" }, "晚餐", zh)).toBe("晚餐供應至午夜");
+  });
+
+  it("knows when the hours leave nothing to order, and not for a menu that is empty for another reason", () => {
+    const nothing = readServing({ nothing: true, menus: [], next: null });
+    expect(nothingServedNow({ items: [], serving: nothing })).toBe(true);
+    expect(nothingServedNow({ items: [item(1, "a")], serving: nothing })).toBe(false);
+    expect(nothingServedNow({ items: [], serving: null })).toBe(false);
+    expect(nothingServedNow({ items: [] })).toBe(false);
   });
 
   it("says when ordering starts again: today, tomorrow, or on its weekday", () => {
@@ -147,7 +158,7 @@ describe("menus by time of day on the ordering site (DAN-166)", () => {
     // Items the menu could not name are said without a list.
     expect(takenOffText([{ number: 50, nameEn: "", nameZh: "" }], en, "en")).toBe("Something in your order is no longer served at this time, so it was taken off.");
     expect(errorKey("not_served")).toBe("errNotServed");
-    for (const key of ["servedUntil", "nothingServed", "orderingStartsAt", "orderingStartsTomorrow", "orderingStartsDay", "takenOff", "takenOffSome", "errNotServed"] as const) {
+    for (const key of ["servedUntil", "servedUntilMidnight", "nothingServed", "nothingServedShort", "orderingStartsAt", "orderingStartsTomorrow", "orderingStartsDay", "takenOff", "takenOffSome", "errNotServed"] as const) {
       expect(en(key)).not.toContain("\u2014");
       expect(zh(key)).not.toBe(en(key));
     }

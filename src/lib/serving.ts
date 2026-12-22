@@ -59,9 +59,16 @@ export function withServed<T extends { categories: Category[]; items: MenuItem[]
   return { ...catalog, items: catalog.items.map((item) => (listed.has(item.categoryId) ? item : { ...item, notServed: true })) };
 }
 
-/** "Breakfast until 11:30": a menu being served, and when it ends. A menu with no end is its name alone. */
+/** The hours of the shop's menus leave nothing to order now. */
+export function nothingServedNow(menu: { items: MenuItem[]; serving?: Serving | null }): boolean {
+  return menu.items.length === 0 && Boolean(menu.serving?.nothing);
+}
+
+/** "Breakfast until 11:30", or "Dinner until midnight": a menu being served, and when it ends. A menu with no end is its name alone. */
 export function servingLine(menu: ServingMenu, name: string, t: (key: CopyKey) => string): string {
-  return menu.until ? t("servedUntil").replace("{name}", name).replace("{time}", menu.until) : name;
+  if (!menu.until) return name;
+  if (menu.until === "24:00") return t("servedUntilMidnight").replace("{name}", name);
+  return t("servedUntil").replace("{name}", name).replace("{time}", menu.until);
 }
 
 /** The weekday of a moment in the shop's time (UK time), in the page's language. */

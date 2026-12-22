@@ -11,7 +11,7 @@ import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
 import { offerFor, type Way } from "@/lib/ordering";
-import { servingLine, startsAgain } from "@/lib/serving";
+import { nothingServedNow, servingLine, startsAgain } from "@/lib/serving";
 import { useSitting } from "@/lib/sitting";
 import { heroKind, menuSlices, orderingAtTable } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
@@ -79,13 +79,13 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const billUp = checkingOut && !wide;
 
   // Menus by time of day (DAN-166): the hours leave nothing to order now. The shop is open; ordering starts again with its next menu.
-  if (menu.items.length === 0 && menu.serving?.nothing) {
+  if (nothingServedNow(menu)) {
     return (
       <>
         <Hero shop={shop} open={false} ways={offer.ways} compact={orderingAtTable(offer.ways)} />
         {/* What was on the order when the hours ended came off it. */}
         <TakenOffNote className="mt-4" />
-        <NothingServed next={menu.serving.next} />
+        <NothingServed next={menu.serving?.next ?? null} />
       </>
     );
   }
