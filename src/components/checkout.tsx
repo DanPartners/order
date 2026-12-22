@@ -1076,7 +1076,7 @@ function PayingBy({ pay, icon, title, hint, change, busy, changeLabel }: { pay: 
     <div className="mt-3 flex min-h-16 items-center gap-3.5 rounded-card border border-rule bg-card p-3.5" data-testid="paying-by" data-pay={pay}>
       <ChoiceGlyph icon={icon} />
       <span className="min-w-0 flex-1">
-        <span className="block type-sub">{title}</span>
+        <span className="block type-sub" data-testid="paying-by-title">{title}</span>
         <span className="block type-hint text-ink-soft">{hint}</span>
       </span>
       {change ? (

@@ -144,14 +144,16 @@ export function IconButton({
 
 /**
  * A second action: a way back, or something offered beside the main button.
- * Filled, so it reads as a control, not as words on the paper.
+ * Filled, so it reads as a control, not as words on the paper. Its words are
+ * one size wherever it is, a step under the page's, so the pill takes little
+ * room from what it sits beside (DAN-189).
  */
 export function LinkButton({ className = "", ...props }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
   return (
     <button
       type="button"
       {...props}
-      className={`press inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-full border border-rule bg-card px-3 font-medium text-ink hover:bg-card-tint disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`press inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-full border border-rule bg-card px-3 text-sm font-medium text-ink hover:bg-card-tint disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
     />
   );
 }

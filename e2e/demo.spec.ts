@@ -437,6 +437,23 @@ test.describe("the demo shops", () => {
     await expect(mine.getByTestId("my-details-change")).toHaveText("Change");
   });
 
+  test("beside the bill on a computer, the pay card's title keeps one line next to Change, which is the size of Back (DAN-189)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await fresh(page, "pearl-party", "Pearl Party");
+    await page.getByTestId("choose-3").click();
+    await page.getByTestId("chooser-add").click();
+    await expect(page.getByTestId("checkout-step")).toBeVisible();
+    await onToPay(page, "", "", "card");
+    // A second action is one size wherever it is: the way back above, and Change in the card.
+    const size = (id: string) => page.getByTestId(id).evaluate((element) => getComputedStyle(element).fontSize);
+    expect(await size("change-pay")).toBe(await size("checkout-back"));
+    // The pill leaves the title its line. Wider, it pushed "Pay now by card" onto two in the bill's 328px.
+    const lines = await page.getByTestId("paying-by-title").evaluate((element) => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)));
+    expect(lines).toBe(1);
+    // Still a thumb's height.
+    expect((await page.getByTestId("change-pay").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
   test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {
     await page.goto("/?table=5");
     await expect(page).toHaveURL(/\/demo$/);
