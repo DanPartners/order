@@ -3,6 +3,7 @@
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { buttonClass, pillClass, type ButtonVariant } from "./button-style";
 
 export function Kicker({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return <p className={`type-label text-ink-soft ${className}`}>{children}</p>;
@@ -12,14 +13,14 @@ export function Kicker({ children, className = "" }: { children: React.ReactNode
  * The pieces below are the design tokens as components, with the same names
  * and props as the dashboard's: a page builds from these and from the type-*,
  * notice and field classes in globals.css, and does not write a label, a
- * field or a notice out by hand. Their look is the ordering site's own
- * (DAN-100): round, soft and in the shop's colour.
+ * field or a notice out by hand. Their shapes are the card sheet's (RK, 22 Dec
+ * 2026, DAN-191), the same as the dashboard's, in the shop's colour (DAN-100).
  *
  * This site is used by thumb, so its buttons and text boxes are a step taller
  * than the least a control may be (min-h-control), with larger words.
  */
 
-/** The small capital label over a field or a group. For a field, pass the field's id. */
+/** The quiet label over a field or a group. For a field, pass the field's id. */
 export function Label({ htmlFor, className = "", children }: { htmlFor?: string; className?: string; children: React.ReactNode }) {
   const style = `type-label text-ink-soft ${className}`;
   return htmlFor ? (
@@ -41,10 +42,11 @@ export function Hint({ id, className = "", children }: { id?: string; className?
 }
 
 /**
- * A message in the page's flow, for errors and notes. Plain is a quiet note;
- * `alert` is something wrong (it is read out at once), `warn` is a state to
- * know before going on (the shop is closed), `strong` is what must not be
- * missed, and `ok` is something that went well.
+ * A message in the page's flow, for errors and notes: words on a soft tile.
+ * Plain is a quiet note; `alert` is something wrong (red, and read out at
+ * once), `warn` is a state to know before going on (amber: the shop is
+ * closed), `strong` is what must not be missed, and `ok` is something that
+ * went well (green).
  */
 export function Notice({
   tone = "plain",
@@ -52,7 +54,7 @@ export function Notice({
   children,
   ...props
 }: React.HTMLAttributes<HTMLParagraphElement> & { tone?: "plain" | "alert" | "warn" | "strong" | "ok" }) {
-  const style = { plain: "notice border-l-rule text-ink-soft", alert: "notice border-l-bad text-bad-ink", warn: "notice border-l-warn text-ink", strong: "notice-strong", ok: "notice border-l-ok" }[tone];
+  const style = { plain: "notice text-ink-soft", alert: "notice-bad", warn: "notice-warn", strong: "notice-strong", ok: "notice-ok" }[tone];
   return (
     <p role={tone === "alert" ? "alert" : tone === "plain" ? undefined : "status"} {...props} className={`${style} type-hint ${className}`}>
       {children}
@@ -62,7 +64,7 @@ export function Notice({
 
 /**
  * A choice of a few, side by side: the language (DAN-114, after the website's
- * hero demo and the dashboard's switch). A track in the 6.5% tint, 2px from
+ * hero demo and the dashboard's switch). A track in the 6.5% tint, 4px from
  * its segments; the chosen one sits on the surface with a ring and a small
  * shadow, and that highlight slides to a new choice. The segments are
  * `Segment`s; the one pressed is the one chosen.
@@ -100,8 +102,8 @@ export function Segmented({ label, className = "", children, ...props }: React.H
     return () => resized.disconnect();
   });
   return (
-    <div ref={track} role="group" aria-label={label} {...props} className={`relative inline-flex rounded-full bg-tint-2 p-0.5 ${className}`}>
-      <span ref={mark} aria-hidden className="segment-mark pointer-events-none absolute top-0 left-0 rounded-full bg-card opacity-0 shadow-knob" />
+    <div ref={track} role="group" aria-label={label} {...props} className={`relative inline-flex rounded-control bg-tint-2 p-1 ${className}`}>
+      <span ref={mark} aria-hidden className="segment-mark pointer-events-none absolute top-0 left-0 rounded-small bg-card opacity-0 shadow-knob" />
       {children}
     </div>
   );
@@ -118,7 +120,7 @@ export function Segment({
       type="button"
       aria-pressed={pressed}
       {...props}
-      className={`press relative z-10 min-h-9 cursor-pointer rounded-full px-3.5 font-display text-sm after:absolute after:inset-x-0 after:-inset-y-1 ${pressed ? "text-ink" : "text-ink-soft hover:text-ink"} ${className}`}
+      className={`press relative z-10 min-h-9 min-w-control cursor-pointer rounded-small px-3 font-display text-sm after:absolute after:inset-x-0 after:-inset-y-1 ${pressed ? "text-ink" : "text-ink-soft hover:text-ink"} ${className}`}
     />
   );
 }
@@ -135,27 +137,16 @@ export function IconButton({
       type="button"
       aria-label={label}
       {...props}
-      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-ink text-paper hover:bg-ink-deep disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-ink text-paper hover:bg-ink-deep disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${className}`}
     >
       {children}
     </button>
   );
 }
 
-/**
- * A second action: a way back, or something offered beside the main button.
- * Filled, so it reads as a control, not as words on the paper. Its words are
- * one size wherever it is, a step under the page's, so the pill takes little
- * room from what it sits beside (DAN-189).
- */
+/** A second action, a small bordered button (`pillClass`). */
 export function LinkButton({ className = "", ...props }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
-  return (
-    <button
-      type="button"
-      {...props}
-      className={`press inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-full border border-rule bg-card px-3 text-sm font-medium text-ink hover:bg-card-tint disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
-    />
-  );
+  return <button type="button" {...props} className={pillClass(className)} />;
 }
 
 /** A filled − or + for a quantity, large enough for a thumb. */
@@ -172,31 +163,16 @@ export function QtyButton({
       type="button"
       aria-label={label}
       {...props}
-      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full ${fill} disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full ${fill} disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${className}`}
     >
       {children}
     </button>
   );
 }
 
-export function Button({
-  variant = "ink",
-  className = "",
-  ...props
-}: React.ComponentProps<"button"> & { variant?: "ink" | "accent" | "line" | "ghost" }) {
-  // A filled button keeps its colour under the pointer, one step darker, never grey (DAN-114).
-  const styles = {
-    ink: "bg-ink text-paper hover:bg-ink-deep",
-    accent: "bg-accent text-on-accent hover:bg-accent-deep",
-    line: "border border-rule bg-card text-ink hover:bg-card-tint",
-    ghost: "border border-rule bg-card text-ink hover:bg-card-tint",
-  }[variant];
-  return (
-    <button
-      {...props}
-      className={`press inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-center font-display text-[1.0625rem] leading-none disabled:cursor-not-allowed disabled:opacity-40 ${styles} ${className}`}
-    />
-  );
+/** A button with words (`buttonClass`). */
+export function Button({ variant = "ink", className = "", ...props }: React.ComponentProps<"button"> & { variant?: ButtonVariant }) {
+  return <button {...props} className={buttonClass(variant, className)} />;
 }
 
 export function Field({

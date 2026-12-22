@@ -7,7 +7,7 @@ describe("the shop's colour and logo (DAN-92), in the site's own look (DAN-100)"
     expect(brandTheme(null)).toEqual(vermilion);
     expect(brandTheme({ colour: null, logo: null })).toEqual(vermilion);
     const theme = brandTheme({ colour: "#1F6F4A", logo: null });
-    expect(theme).toEqual({ preset: "custom", custom: { paper: "#f8f4ee", ink: "#1f1a16", accent: "#1f6f4a", chrome: "paper" }, typeface: "plex" });
+    expect(theme).toEqual({ preset: "custom", custom: { paper: "#f4efe4", ink: "#1b1916", accent: "#1f6f4a", chrome: "paper" }, typeface: "plex" });
   });
 
   it("takes only a hex colour and only a logo the cloud wrote, a demo shop's too", () => {

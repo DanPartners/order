@@ -8,12 +8,13 @@ import { BRAND, DEFAULT_TYPEFACE, type ThemeChoice } from "./theme";
 export type Brand = { colour: string | null; logo: string | null };
 
 /**
- * The ordering site's own look (RK, 2 Dec 2026, DAN-100): a warm, light paper
- * and a warm near-black, with the shop's colour leading. The theme's rules
- * (`theme.ts`) derive every other colour from these and keep text readable on
- * the shop's colour, whatever it is.
+ * The ordering site's own look (RK, 2 Dec 2026, DAN-100), with the shop's
+ * colour leading. Its canvas and its ink are Dan's, as the dashboard's are, so
+ * a card stands out on the page with no line round it (RK, 22 Dec 2026,
+ * DAN-191). The theme's rules (`theme.ts`) derive every other colour from
+ * these and keep text readable on the shop's colour, whatever it is.
  */
-export const SITE = { paper: "#f8f4ee", ink: "#1f1a16", accent: BRAND.vermilion } as const;
+export const SITE = { paper: BRAND.canvas, ink: BRAND.ink, accent: BRAND.vermilion } as const;
 
 /** The site's look in the shop's colour, or in Dan's vermilion without one. */
 export function brandTheme(brand: Brand | null | undefined): ThemeChoice {

@@ -185,7 +185,7 @@ describe("public API client", () => {
     expect(String(modern.seen[0].init.body)).toContain("brand { colour logo }");
     expect(now.shop.brand?.logo).toBe(`images/${hash}`);
     // In the site's own look (DAN-100): its warm paper, led by the shop's colour.
-    expect(now.shop.theme).toMatchObject({ preset: "custom", typeface: "plex", custom: { accent: "#1f6f4a", paper: "#f8f4ee" } });
+    expect(now.shop.theme).toMatchObject({ preset: "custom", typeface: "plex", custom: { accent: "#1f6f4a", paper: "#f4efe4" } });
     const seen: string[] = [];
     const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
       const { query } = JSON.parse(String(init?.body)) as { query: string };

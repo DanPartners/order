@@ -19,10 +19,21 @@ import { SHOP_HOST, SHOP_SEGMENT, orderHost } from "./site";
 
 export const BRAND = {
   vermilion: "#b83a2e",
+  /** The page behind everything, on the dashboard and here (DAN-112, DAN-191). */
+  canvas: "#f4efe4",
   ivory: "#f5eedc",
   ink: "#1b1916",
   white: "#ffffff",
 } as const;
+
+/**
+ * Dan's own neutrals on the canvas, picked by hand (DAN-112; the wiki's UI and
+ * motion standard): the surface a card is made of, and the secondary ink. Any
+ * other paper derives its own below.
+ */
+const DAN_NEUTRALS: Record<string, { raised: string; soft: string }> = {
+  [BRAND.canvas]: { raised: "#fffdf8", soft: "#645f56" },
+};
 
 export const PRESET_IDS = ["dan", "seal", "ink", "jade", "porcelain", "contrast"] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
@@ -55,9 +66,9 @@ export type ThemeChoice = {
 };
 
 export const PRESETS: Record<PresetId, ThemeSpec> = {
-  dan: { paper: BRAND.ivory, ink: BRAND.ink, accent: BRAND.vermilion, chrome: "paper" },
-  seal: { paper: BRAND.ivory, ink: BRAND.ink, accent: BRAND.vermilion, chrome: "accent" },
-  ink: { paper: BRAND.ink, ink: BRAND.ivory, accent: BRAND.vermilion, chrome: "paper" },
+  dan: { paper: BRAND.canvas, ink: BRAND.ink, accent: BRAND.vermilion, chrome: "paper" },
+  seal: { paper: BRAND.canvas, ink: BRAND.ink, accent: BRAND.vermilion, chrome: "accent" },
+  ink: { paper: BRAND.ink, ink: BRAND.canvas, accent: BRAND.vermilion, chrome: "paper" },
   jade: { paper: "#f2f0e3", ink: "#18201b", accent: "#2e6b4f", chrome: "paper" },
   porcelain: { paper: "#f6f7f4", ink: "#141c2b", accent: "#1f4e9b", chrome: "paper" },
   contrast: { paper: "#ffffff", ink: "#000000", accent: "#9e2a1f", chrome: "ink" },
@@ -200,12 +211,13 @@ export function surface(paper: string, wantedInk: string, wantedAccent: string):
   const accent = ensureContrast(wantedAccent, paper, CONTRAST.fill);
   const onWhite = contrast(BRAND.white, accent);
   const onInk = contrast(BRAND.ink, accent);
+  const tuned = ink === BRAND.ink ? DAN_NEUTRALS[paper] : undefined;
   return {
     paper,
-    "paper-raised": dark ? mix(paper, ink, 0.06) : mix(paper, BRAND.white, 0.5),
-    "paper-deep": mix(paper, ink, 0.1),
+    "paper-raised": tuned?.raised ?? (dark ? mix(paper, ink, 0.06) : mix(paper, BRAND.white, 0.85)),
+    "paper-deep": mix(paper, ink, 0.065),
     ink,
-    "ink-soft": ensureContrast(mix(ink, paper, 0.34), paper, CONTRAST.soft),
+    "ink-soft": ensureContrast(tuned?.soft ?? mix(ink, paper, 0.34), paper, CONTRAST.soft),
     accent,
     "accent-deep": luminance(accent) < 0.03 ? mix(accent, BRAND.white, 0.22) : mix(accent, "#000000", 0.22),
     "accent-ink": ensureContrast(accent, paper, CONTRAST.accentText),

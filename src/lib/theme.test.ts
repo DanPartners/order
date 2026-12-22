@@ -24,15 +24,22 @@ import {
 } from "./theme";
 
 describe("the default theme", () => {
-  it("is the brand: ivory paper, near-black ink, vermilion", () => {
+  it("is the brand: Dan's canvas, near-black ink, vermilion", () => {
     const { page, scheme, adjusted } = resolveTheme(PRESETS.dan);
-    expect(page.paper).toBe(BRAND.ivory);
+    expect(page.paper).toBe(BRAND.canvas);
     expect(page.ink).toBe(BRAND.ink);
     expect(page.accent).toBe(BRAND.vermilion);
     expect(page["accent-ink"]).toBe(BRAND.vermilion);
     expect(page["on-accent"]).toBe(BRAND.white);
     expect(scheme).toBe("light");
     expect(adjusted).toEqual({ ink: false, accent: false });
+  });
+
+  it("has the dashboard's neutrals: the surface a card is made of, the secondary ink and 10% lines (DAN-191)", () => {
+    const { page } = resolveTheme(PRESETS.dan);
+    expect(page["paper-raised"]).toBe("#fffdf8");
+    expect(page["ink-soft"]).toBe("#645f56");
+    expect(page.rule).toBe("#1b19161a");
   });
 
   it("matches the fallback values in globals.css, so nothing shifts when scripts load", () => {
@@ -119,7 +126,7 @@ describe("what storage is allowed to carry", () => {
 
   it("replaces a tampered colour with the default", () => {
     const spec = normalizeSpec({ paper: "#000000;}body{display:none", ink: "#FFFFFF", accent: "expression(1)", chrome: "top" });
-    expect(spec).toEqual({ paper: BRAND.ivory, ink: "#ffffff", accent: BRAND.vermilion, chrome: "paper" });
+    expect(spec).toEqual({ paper: BRAND.canvas, ink: "#ffffff", accent: BRAND.vermilion, chrome: "paper" });
   });
 
   it("falls back to Dan for an unknown preset", () => {

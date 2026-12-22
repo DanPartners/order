@@ -33,44 +33,46 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
   return (
     <section aria-labelledby="bill-title" className="space-y-stack" data-testid="bill">
       <div className="torn-wrap">
-        <div className="torn rounded-t-[1.25rem] bg-slip px-5 pt-5 text-slip-ink">
-          <p className="font-display text-xl leading-tight">{model.shopName}</p>
-          <p className="text-sm opacity-70">{model.shopLines.join(" · ")}</p>
-          <div className="mt-3 border-t-2 border-slip-ink pt-3">
-            <h2 id="bill-title" className="type-label opacity-70">
-              {model.title}
-            </h2>
-            <p className="font-display text-2xl leading-tight tabular-nums">{model.order}</p>
-            <p className="text-sm opacity-70">
+        <div className="torn rounded-t-panel bg-slip px-5 pt-5 text-slip-ink">
+          <h2 id="bill-title" className="type-section">
+            {model.title}
+          </h2>
+          <p className="mt-0.5 type-hint text-ink-soft">
+            {model.shopName}
+            {model.shopLines.length > 0 ? <span className="block">{model.shopLines.join(" · ")}</span> : null}
+          </p>
+          <div className="mt-3.5 bill-rule pt-3.5">
+            <p className="type-sub tabular-nums">{model.order}</p>
+            <p className="type-hint text-ink-soft">
               {model.when}
               <span className="block">{model.how}</span>
             </p>
-            {model.cancelled ? <p className="text-sm font-medium">{model.cancelled}</p> : null}
+            {model.cancelled ? <p className="type-hint font-semibold">{model.cancelled}</p> : null}
           </div>
-          <ul className="mt-3 divide-y divide-slip-ink/15 border-y border-slip-ink/15">
+          <ul className="mt-2">
             {model.rows.map((row, at) => (
               // The same item taken two ways is two rows: its place tells them apart.
-              <li key={at} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2 leading-snug" data-testid="bill-row">
+              <li key={at} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-1.5 leading-snug" data-testid="bill-row">
                 <span className="min-w-0">
                   {row.label}
                   {row.notes.map((note, index) => (
-                    <span key={index} className="block text-sm opacity-70">
+                    <span key={index} className="block type-hint text-ink-soft">
                       {note}
                     </span>
                   ))}
                 </span>
-                <span className="text-right tabular-nums">{row.amount}</span>
+                <span className="text-right font-display tabular-nums">{row.amount}</span>
               </li>
             ))}
           </ul>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="type-label opacity-70">{model.totalLabel}</span>
-            <span className="font-display text-2xl tabular-nums" data-testid="bill-total">
+          <div className="mt-2.5 flex items-baseline justify-between gap-4 bill-rule pt-3">
+            <span className="text-ink-soft">{model.totalLabel}</span>
+            <span className="type-figure" data-testid="bill-total">
               {model.total}
             </span>
           </div>
           {model.notProof ? (
-            <p className="mt-2 text-xs opacity-70" data-testid="bill-not-proof">
+            <p className="mt-1 type-hint text-ink-soft" data-testid="bill-not-proof">
               {model.notProof}
             </p>
           ) : null}
@@ -78,12 +80,14 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
       </div>
 
       {model.payment ? (
-        <div className="rounded-card border border-rule bg-card p-4" data-testid="bill-payment">
-          <h2 className="type-label text-ink-soft">{model.payment.title}</h2>
-          <p className="mt-1">{model.payment.method}</p>
-          <p className="flex items-baseline justify-between text-ink-soft">
-            <span>{model.payment.amountLabel}</span>
-            <span className="font-display text-lg text-ink tabular-nums">{model.payment.amount}</span>
+        <div className="card p-5" data-testid="bill-payment">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <h2 className="type-sub">{model.payment.title}</h2>
+            <p className="rounded-small bg-ok-soft px-3 py-1 type-tag text-ok-ink">{model.payment.method}</p>
+          </div>
+          <p className="mt-2 flex items-baseline justify-between gap-3">
+            <span className="text-ink-soft">{model.payment.amountLabel}</span>
+            <span className="font-display text-xl tabular-nums">{model.payment.amount}</span>
           </p>
           {model.payment.refunded ? <p className="mt-1 font-medium">{model.payment.refunded}</p> : null}
         </div>

@@ -31,8 +31,8 @@ export function stripeAppearance(choice: ThemeChoice) {
       colorText: page.ink,
       colorTextSecondary: page["ink-soft"],
       colorDanger: page["accent-ink"],
-      // The site's soft corners (DAN-100).
-      borderRadius: "12px",
+      // The corners of the site's own text boxes (DAN-191).
+      borderRadius: "10px",
     },
   };
 }

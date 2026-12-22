@@ -11,6 +11,7 @@ import type { Shop } from "@/lib/types";
 import { useSitePath } from "@/lib/use-site-path";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { people } from "./book-table";
+import { buttonClass } from "./button-style";
 import { BACK } from "./page-transition";
 import { ShopFrame } from "./shop-frame";
 import { ArrowIcon, Button, Notice } from "./ui";
@@ -83,10 +84,10 @@ function BookingStatus({ shop }: { shop: Shop }) {
 
   if (problem) {
     return (
-      <div className="arrive mx-auto max-w-read space-y-stack rounded-sheet border border-rule bg-card p-6 text-center" data-testid="booking-problem">
+      <div className="arrive mx-auto card max-w-read space-y-stack p-6 text-center" data-testid="booking-problem">
         <p className="type-sub">{t(bookingErrorKey(problem))}</p>
         {shop.phone ? (
-          <a className="press inline-flex min-h-12 items-center rounded-full border border-rule px-5 font-display" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
+          <a className={buttonClass("line")} href={`tel:${shop.phone.replace(/\s/g, "")}`}>
             {shop.phone}
           </a>
         ) : null}
@@ -99,7 +100,7 @@ function BookingStatus({ shop }: { shop: Shop }) {
         <p className="sr-only" role="status">
           {t("bookingLoading")}
         </p>
-        <div aria-hidden className="shimmer h-64 rounded-sheet" />
+        <div aria-hidden className="shimmer h-64 rounded-panel" />
       </div>
     );
   }
@@ -108,12 +109,12 @@ function BookingStatus({ shop }: { shop: Shop }) {
   const where = [shop.address, shop.city].filter(Boolean).join(", ");
   return (
     <div className="arrive mx-auto max-w-read space-y-4 pb-10">
-      <section className="space-y-4 rounded-sheet border border-rule bg-card p-6" aria-labelledby="booking-title" data-testid="booking-status" data-state={booking.state}>
+      <section className="card space-y-4 p-6" aria-labelledby="booking-title" data-testid="booking-status" data-state={booking.state}>
         <div>
-          <p className="type-label text-ink-soft">{t("bookedNumber").replace("{n}", bookingLabel(booking.number))}</p>
-          <h1 id="booking-title" className="mt-1 type-page">
+          <h1 id="booking-title" className="type-page">
             {t("bookingTitle")}
           </h1>
+          <p className="mt-1 text-ink-soft">{t("bookedNumber").replace("{n}", bookingLabel(booking.number))}</p>
         </div>
         <p className={`type-sub ${cancelled ? "text-ink-soft line-through" : ""}`}>
           {bookingWhen(booking.start, locale, today)} · {people(booking.party, t)}
@@ -141,7 +142,7 @@ function BookingStatus({ shop }: { shop: Shop }) {
 
         {booking.canCancel ? (
           asking ? (
-            <div className="space-y-3 rounded-card border border-rule p-4" data-testid="booking-cancel-sure">
+            <div className="space-y-3 tile p-4" data-testid="booking-cancel-sure">
               <p className="type-sub">{t("bookingCancelSure")}</p>
               <div className="flex flex-wrap gap-3">
                 <Button variant="ink" onClick={() => void cancel()} disabled={busy} data-testid="booking-cancel-yes">
@@ -160,12 +161,12 @@ function BookingStatus({ shop }: { shop: Shop }) {
         ) : null}
       </section>
       <div className="flex flex-wrap gap-3">
-        <Link href={path("/")} prefetch={false} transitionTypes={BACK} className="press inline-flex min-h-12 items-center gap-2 rounded-full border border-rule bg-card px-5 font-display hover:bg-card-tint">
+        <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("line")}>
           <ArrowIcon back />
           {primaryName(shop.name, shop.nameZh, locale)}
         </Link>
         {cancelled && shop.bookings?.offered ? (
-          <Link href={path("/book")} prefetch={false} className="press inline-flex min-h-12 items-center gap-2 rounded-full px-5 font-display hover:bg-tint-1" data-testid="booking-again">
+          <Link href={path("/book")} prefetch={false} className={buttonClass("line")} data-testid="booking-again">
             {t("bookAnother")}
           </Link>
         ) : null}

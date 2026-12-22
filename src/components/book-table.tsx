@@ -23,6 +23,7 @@ import { useI18n, type CopyKey } from "@/lib/i18n";
 import type { Shop } from "@/lib/types";
 import { useSitePath } from "@/lib/use-site-path";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { buttonClass } from "./button-style";
 import { BACK } from "./page-transition";
 import { ShopFrame } from "./shop-frame";
 import { ArrowIcon, Button, Field, Hint, Kicker, Label, Notice, TickIcon } from "./ui";
@@ -121,10 +122,10 @@ function BookTable({ shop }: { shop: Shop }) {
 
   if (!offer?.offered) {
     return (
-      <div className="arrive mx-auto max-w-read space-y-stack rounded-sheet border border-rule bg-card p-6 text-center" data-testid="book-off">
+      <div className="arrive mx-auto card max-w-read space-y-stack p-6 text-center" data-testid="book-off">
         <p className="type-sub">{t("errBookingsOff")}</p>
         {shop.phone ? (
-          <a className="press inline-flex min-h-12 items-center rounded-full border border-rule px-5 font-display" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
+          <a className={buttonClass("line")} href={`tel:${shop.phone.replace(/\s/g, "")}`}>
             {shop.phone}
           </a>
         ) : null}
@@ -180,14 +181,14 @@ function BookTable({ shop }: { shop: Shop }) {
   }
 
   return (
-    <form className="arrive mx-auto max-w-form space-y-section pb-6" onSubmit={submit} noValidate data-testid="book-form">
-      <header>
+    <form className="arrive mx-auto max-w-form space-y-4 pb-6" onSubmit={submit} noValidate data-testid="book-form">
+      <header className="px-1 pb-2">
         <Kicker>{shopName}</Kicker>
         <h1 className="mt-1 type-page">{t("bookTitle")}</h1>
         <p className="mt-2 type-lede text-ink-soft">{t("bookIntro")}</p>
       </header>
 
-      <section className="space-y-stack">
+      <section className="card space-y-stack p-5">
         <div>
           <Label htmlFor="book-party">{t("bookParty")}</Label>
           <select
@@ -253,7 +254,7 @@ function BookTable({ shop }: { shop: Shop }) {
                       type="button"
                       aria-pressed={picked}
                       onClick={() => setPicked(time)}
-                      className={`press min-h-11 cursor-pointer rounded-full border font-display tabular-nums ${picked ? "border-ink bg-ink text-paper" : "border-rule bg-card text-ink hover:bg-card-tint"}`}
+                      className={`press min-h-control cursor-pointer rounded-control font-display tabular-nums transition-colors duration-150 ${picked ? "bg-ink text-paper" : "bg-tint-2 text-ink hover:bg-tint-4"}`}
                       data-testid="book-time"
                     >
                       {londonTime(time)}
@@ -269,7 +270,7 @@ function BookTable({ shop }: { shop: Shop }) {
         ) : null}
       </section>
 
-      <section className="space-y-stack" aria-labelledby="book-details">
+      <section className="card space-y-stack p-5" aria-labelledby="book-details">
         <h2 id="book-details" className="type-section">
           {t("bookDetails")}
         </h2>
@@ -290,7 +291,7 @@ function BookTable({ shop }: { shop: Shop }) {
         <Field id="book-note" label={t("bookNote")} value={note} onChange={(event) => setNote(event.target.value)} maxLength={200} hint={t("bookNoteHint")} error={show("note")} data-testid="book-note" />
       </section>
 
-      <div className="space-y-stack">
+      <div className="space-y-stack pt-1">
         <Collapse open={Boolean(refusal)}>
           {refusal ? (
             <div className="pb-1">
@@ -300,7 +301,7 @@ function BookTable({ shop }: { shop: Shop }) {
             </div>
           ) : null}
         </Collapse>
-        <p className="type-hint text-ink-soft" data-testid="book-privacy">
+        <p className="px-1 type-hint text-ink-soft" data-testid="book-privacy">
           {t("bookPrivacy").replace("{shop}", shopName)}
         </p>
         <Button type="submit" variant="accent" className="w-full" disabled={busy} data-testid="book-submit">
@@ -318,17 +319,17 @@ function BookedView({ shop, booked, today, onAnother, path }: { shop: Shop; book
   const where = [shop.address, shop.city].filter(Boolean).join(", ");
   return (
     <div className="arrive mx-auto max-w-read space-y-4 pb-10">
-      <section className="space-y-4 rounded-sheet border border-rule bg-card p-6" aria-labelledby="booked-title" data-testid="booked">
+      <section className="card space-y-4 p-6" aria-labelledby="booked-title" data-testid="booked">
         <span className="grid size-12 place-items-center rounded-full bg-ok text-white" aria-hidden>
           <TickIcon className="size-6" />
         </span>
         <div>
-          <p className="type-label text-ink-soft" data-testid="booked-number">
-            {t("bookedNumber").replace("{n}", bookingLabel(booking.number))}
-          </p>
-          <h1 id="booked-title" className="mt-1 type-page">
+          <h1 id="booked-title" className="type-page">
             {t("bookedTitle")}
           </h1>
+          <p className="mt-1 text-ink-soft" data-testid="booked-number">
+            {t("bookedNumber").replace("{n}", bookingLabel(booking.number))}
+          </p>
         </div>
         <p className="type-sub">
           {bookingWhen(booking.start, locale, today)} · {people(booking.party, t)}
@@ -348,7 +349,7 @@ function BookedView({ shop, booked, today, onAnother, path }: { shop: Shop; book
         <Link
           href={path(`/booking/${booked.token}`)}
           prefetch={false}
-          className="press inline-flex min-h-12 items-center gap-2 rounded-full bg-accent px-6 font-display text-on-accent hover:bg-accent-deep"
+          className={buttonClass("accent", "w-full")}
           data-testid="booked-link"
         >
           {t("bookedLink")}
@@ -356,7 +357,7 @@ function BookedView({ shop, booked, today, onAnother, path }: { shop: Shop; book
         </Link>
       </section>
       <div className="flex flex-wrap gap-3">
-        <Link href={path("/")} prefetch={false} transitionTypes={BACK} className="press inline-flex min-h-12 items-center gap-2 rounded-full border border-rule bg-card px-5 font-display hover:bg-card-tint">
+        <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("line")}>
           <ArrowIcon back />
           {primaryName(shop.name, shop.nameZh, locale)}
         </Link>

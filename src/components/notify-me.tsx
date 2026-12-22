@@ -6,7 +6,7 @@ import { useI18n, type CopyKey } from "@/lib/i18n";
 import { allow, forget, isOn, thisBrowser } from "@/lib/notify";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
-import { Button, Hint, Kicker, Notice } from "./ui";
+import { Button, Hint, Notice } from "./ui";
 
 /**
  * Where the card is: not offered; offered; the browser is being asked; set
@@ -76,16 +76,15 @@ export function NotifyMe({ token, waiting, over }: { token: string; waiting: boo
     <Collapse open={open} className="grid-cols-1">
       {open ? (
         <div className="pt-4">
-          <section className="rounded-sheet border border-rule bg-card p-5" data-testid="notify-me" data-state={stage}>
-            <Kicker>{t("notifyKicker")}</Kicker>
+          <section className="card p-5" data-testid="notify-me" data-state={stage} aria-label={t("notifyKicker")}>
             {stage === "on" ? (
-              <div className="mt-1" role="status" data-testid="notify-on">
+              <div role="status" data-testid="notify-on">
                 <p className="type-sub">{t("notifyOn")}</p>
                 <Hint className="mt-1">{t("notifyOnHint")}</Hint>
               </div>
             ) : (
               <>
-                <h2 className="mt-1 type-section">{t("notifyTitle")}</h2>
+                <h2 className="type-section">{t("notifyTitle")}</h2>
                 <Hint className="mt-1">{t("notifyHint")}</Hint>
                 <Collapse open={failed}>
                   {failed ? (

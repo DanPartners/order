@@ -28,7 +28,7 @@ export function TakenOffNote({ float = false, className = "" }: { float?: boolea
   const gone = useGone();
   if (gone.length === 0) return null;
   const note = (
-    <div className={`flex items-start gap-2 ${float ? "rounded-card border border-rule bg-card p-2 shadow-lg" : className}`} data-testid="taken-off-note" data-numbers={gone.map((item) => item.number).join(",")}>
+    <div className={`flex items-start gap-2 ${float ? "rounded-tile bg-card p-1.5 shadow-float" : className}`} data-testid="taken-off-note" data-numbers={gone.map((item) => item.number).join(",")}>
       <Notice tone="alert" className="min-w-0 flex-1" data-testid="taken-off">
         {takenOffText(gone, t, locale)}
       </Notice>

@@ -545,23 +545,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
       ) : null}
     </Collapse>
   );
-  // The bill's paper header: the shop, and that it is not sent yet.
-  const receipt = (
-    <div className="pb-1 text-center">
-      <p className="font-display text-xl leading-tight">{primaryName(shop.name, shop.nameZh, locale)}</p>
-      <p className="mt-0.5 type-label text-ink-soft">
-        {t("billTitle")} · {t("billNotSent")}
-      </p>
-    </div>
-  );
   return (
     // One step at a time, each the whole bill (DAN-76, DAN-101). The gaps between a step's parts are each part's own, so a part that opens (the delivery address, an error) brings its gap with it.
     <form ref={form} onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4" inert={!billOpen || undefined}>
-        {/* The way back and where the customer is, said once (DAN-114). These stay while the step under them changes: the way back fades in, and the step's number rolls. */}
-        <div className="flex min-h-control items-center justify-between gap-4">
+        {/* The way back and where the customer is, said once (DAN-114). These stay while the step under them changes: the way back fades in, and the step's number rolls. With nothing to go back to, the step is said at the left; it moves over for the way back. */}
+        <div className="relative flex min-h-14 items-center pt-3">
           <LinkButton
-            className={`text-sm transition-opacity duration-200 ${before ? "" : "pointer-events-none opacity-0"}`}
+            className={`absolute bottom-0 left-0 transition-opacity duration-200 ${before ? "delay-75" : "pointer-events-none opacity-0"}`}
             disabled={Boolean(before) && busy}
             tabIndex={before ? undefined : -1}
             aria-hidden={!before || undefined}
@@ -571,7 +562,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
             <ArrowIcon back />
             {t("back")}
           </LinkButton>
-          <p id="checkout-progress" className="rounded-full bg-tint-2 px-3 py-1 type-label text-ink-soft" data-testid="checkout-progress">
+          <span aria-hidden className={`transition-[flex-grow] duration-300 ease-(--ease-travel) ${before ? "grow" : "grow-0"}`} />
+          <p id="checkout-progress" className="type-label text-ink-soft" data-testid="checkout-progress">
             <Roll>{t("stepOf").replace("{n}", String(place.number)).replace("{count}", String(place.of))}</Roll>
           </p>
         </div>
@@ -581,8 +573,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
         {/* Keyed by the step, so each one arrives as a page of its own, from the side it is on, as the one before hands over to it. */}
         <StepPage key={shown} how={arrival} data-testid="checkout-step" data-step={shown}>
-          {current.kind === "order" ? <div className="mt-4">{receipt}</div> : null}
-          <h2 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className={`${current.kind === "order" ? "sr-only" : "mt-3 type-section"} outline-none`}>
+          <h2 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className={`${current.kind === "order" ? "sr-only" : "mt-4 type-section"} outline-none`}>
             {title}
           </h2>
           {/* What the shop said when it refused the order, on the step that fixes it. */}
@@ -639,7 +630,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
           {current.kind === "order" ? (
             <>
               {shared ? <TableGuestName token={shared.token} you={you} /> : null}
-              <ul className="mt-3 divide-y divide-dashed divide-slip-ink/20 border-y border-dashed border-slip-ink/25" data-testid="checkout-lines">
+              <ul data-testid="checkout-lines">
                 {rows.map(({ key, item: line, leaving }) => {
                   const { item, qty, entry } = line;
                   // The shop's line, where it has priced the order: the add-ons on the item are its to say.
@@ -650,21 +641,25 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                     // A line printed on: it feeds out (DAN-101). Going, it fades as its space closes, and is not to be used.
                     <li key={key} className={leaving ? "line-leaving" : "print-in"} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
                       <Collapse open={!leaving}>
-                        <div className="flex gap-3 py-3">
+                        <div className="flex gap-3 py-2.5">
                           {thumb ? (
                             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
-                            <img src={thumb} alt="" className="size-12 shrink-0 rounded-xl object-cover" />
+                            <img src={thumb} alt="" className="h-[3.25rem] w-11 shrink-0 rounded-small object-cover" />
                           ) : (
-                            <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-xl bg-accent-tint font-display text-lg text-accent-ink tabular-nums">
+                            <span aria-hidden className="grid h-[3.25rem] w-11 shrink-0 place-items-center rounded-small bg-accent-tint font-display text-lg text-accent-tint-ink tabular-nums">
                               {item.number}
                             </span>
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-3">
-                              <span className="min-w-0">
-                                <span className="block leading-snug">
-                                  <span className="font-display tabular-nums">{qty} ×</span> {primaryName(item.nameEn, item.nameZh, locale)}
-                                </span>
+                              <span className="min-w-0 leading-snug font-semibold">{primaryName(item.nameEn, item.nameZh, locale)}</span>
+                              <span className="shrink-0 text-right font-display tabular-nums">
+                                <Figure value={quoteKey ? (shops?.totalPence != null ? formatPence(shops.totalPence) : null) : formatPence(line.unitPence * qty)} align="end" testId="line-total" />
+                              </span>
+                            </div>
+                            {/* What it is, and how many of it: the count is changed where it is read (DAN-191). */}
+                            <div className="mt-0.5 flex flex-wrap items-end gap-x-3">
+                              <span className="min-w-0 flex-1 basis-28">
                                 {secondaryName(item.nameEn, item.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</span> : null}
                                 {line.choices.length > 0 ? (
                                   <span className="block type-hint text-ink-soft" data-testid="line-choices">
@@ -683,21 +678,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                                   </span>
                                 ) : null}
                               </span>
-                              <span className="shrink-0 text-right font-display tabular-nums">
-                                <Figure value={quoteKey ? (shops?.totalPence != null ? formatPence(shops.totalPence) : null) : formatPence(line.unitPence * qty)} align="end" testId="line-total" />
+                              <span className="mt-1 ml-auto flex shrink-0 items-center gap-1">
+                                <QtyButton label={`${t("remove")}: ${item.number}`} className="size-10" disabled={locked} onClick={() => change(entry, -1)}>
+                                  <MinusIcon className="size-4" />
+                                </QtyButton>
+                                <span className="w-7 text-center font-display">
+                                  <Figure value={String(qty)} live testId="line-qty" />
+                                </span>
+                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked} onClick={() => change(entry, 1)}>
+                                  <PlusIcon className="size-4" />
+                                </QtyButton>
                               </span>
                             </div>
-                            <span className="mt-1.5 flex items-center justify-end gap-1">
-                              <QtyButton label={`${t("remove")}: ${item.number}`} className="size-10" disabled={locked} onClick={() => change(entry, -1)}>
-                                <MinusIcon className="size-4" />
-                              </QtyButton>
-                              <span className="w-7 text-center font-display">
-                                <Figure value={String(qty)} live />
-                              </span>
-                              <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked} onClick={() => change(entry, 1)}>
-                                <PlusIcon className="size-4" />
-                              </QtyButton>
-                            </span>
                           </div>
                         </div>
                       </Collapse>
@@ -706,18 +698,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                 })}
               </ul>
               {billAddons.length > 0 ? (
-                <fieldset className="divide-y divide-dashed divide-slip-ink/20 border-b border-dashed border-slip-ink/25" data-testid="checkout-addons">
+                <fieldset className="mt-1" data-testid="checkout-addons">
                   <legend className="sr-only">{t("billAddOns")}</legend>
                   {billAddons.map((addon) => {
                     const applied = priced?.addons.find((entry) => entry.id === addon.id);
                     const ticked = addon.required || billIds.includes(addon.id);
                     return (
-                      <label key={addon.id} className={`flex min-h-14 items-center gap-3 py-2 ${addon.required ? "" : "cursor-pointer"}`}>
+                      <label key={addon.id} className={`flex min-h-control items-center gap-3 py-1.5 ${addon.required ? "" : "cursor-pointer"}`}>
                         {/* A required add-on is a line of the bill, not a choice. */}
                         {addon.required ? null : (
                           <input
                             type="checkbox"
-                            className="size-5 shrink-0"
                             checked={ticked}
                             onChange={() => setBillTicked(ticked ? billIds.filter((id) => id !== addon.id) : [...billIds, addon.id])}
                             data-testid={`bill-addon-${addon.id}`}
@@ -739,7 +730,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
               {/* The code on the bill, after the shop's charges and discounts: what it takes off the food (DAN-67). */}
               <Collapse open={Boolean(applied)}>
                 {applied ? (
-                  <div className="flex items-baseline justify-between gap-3 border-b border-dashed border-slip-ink/25 py-3" data-testid="checkout-promo-line">
+                  <div className="flex items-baseline justify-between gap-3 py-2.5" data-testid="checkout-promo-line">
                     <span className="min-w-0">
                       {t("promoLine").replace("{code}", applied.code)}
                       {promoRate(applied) ? <span className="ml-2 type-hint text-ink-soft">{promoRate(applied)}</span> : null}
@@ -756,7 +747,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                     <div className="flex min-h-control items-center justify-between gap-3">
                       <span>
                         <span className="type-label text-ink-soft">{t("promoCode")}</span>{" "}
-                        <strong className="font-display tracking-wide" data-testid="promo-applied">
+                        <strong className="font-display" data-testid="promo-applied">
                           {promo}
                         </strong>
                       </span>
@@ -770,7 +761,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                       <div className="mt-1.5 flex items-stretch gap-2">
                         <input
                           id="promo-code"
-                          className="field min-h-12 min-w-0 flex-1 text-lg uppercase outline-none"
+                          className="field min-w-0 flex-1 text-lg uppercase outline-none"
                           value={promoText}
                           onChange={(event) => setPromoText(event.target.value)}
                           // Enter applies the code; it does not confirm the bill.
@@ -837,7 +828,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
           {current.kind === "way" ? (
             <>
               {offer.ways.length > 1 ? (
-                <fieldset className="mt-3 space-y-2">
+                <fieldset className="mt-3 grid choice-track gap-1">
                   <legend className="sr-only">{t("howToGet")}</legend>
                   {offer.ways.map((option) => (
                     <Choice
@@ -863,7 +854,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
               {/* Opens its own height when delivery is picked, and closes when it is not; closed, nothing of it is there to reach. */}
               <Collapse open={way === "delivery"} inert={way !== "delivery"}>
                 {way === "delivery" ? (
-                  <div className="mt-5 space-y-stack rounded-card border border-rule bg-card p-4" data-testid="delivery-address">
+                  <div className="mt-3 space-y-stack tile p-4" data-testid="delivery-address">
                     <Field id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
                     <Field id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
                     {quoted ? (
@@ -905,7 +896,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
               {names.length ? (
                 <ul className="mb-2.5 flex flex-wrap gap-1.5">
                   {names.map((entry) => (
-                    <li key={entry} className="rounded-full bg-accent-tint px-3 py-1 font-medium text-accent-ink">
+                    <li key={entry} className="rounded-small bg-accent-tint px-3 py-1 font-medium text-accent-tint-ink">
                       {entry}
                     </li>
                   ))}
@@ -913,15 +904,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
               ) : isAllergens ? (
                 <p className="mb-3 text-ink-soft">{t("allergenCheckNone")}</p>
               ) : null}
-              <label className="flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border border-rule bg-card px-3.5 py-3 transition-colors has-checked:border-accent has-checked:bg-accent-tint">
+              <label className="flex cursor-pointer items-center gap-4 tile p-4">
+                <span className="min-w-0 flex-1">{isAllergens ? t("allergenConfirm") : sentenceOf(checking, locale)}</span>
                 <input
                   type="checkbox"
-                  className="mt-0.5 size-5 shrink-0"
+                  className="size-8 rounded-small"
                   checked={agreed}
                   onChange={(event) => setConfirmed((ids) => (event.target.checked ? [...ids.filter((id) => id !== checking.id), checking.id] : ids.filter((id) => id !== checking.id)))}
                   data-testid={isAllergens ? "allergen-confirm" : `constraint-confirm-${checking.id}`}
                 />
-                <span>{isAllergens ? t("allergenConfirm") : sentenceOf(checking, locale)}</span>
               </label>
               <Collapse open={missing}>
                 {missing ? (
@@ -935,7 +926,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
           {current.kind === "method" ? (
             <>
-              <fieldset className="mt-3 space-y-2">
+              <fieldset className="mt-3 grid choice-track gap-1">
                 <legend className="sr-only">{t("payWith")}</legend>
                 {payWays.map((pay) => (
                   <PayOption key={pay} value={pay} current={payWith} onChange={setPayWith} {...payText(pay)} />
@@ -945,7 +936,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
           ) : null}
 
           {current.kind === "details" ? (
-            <div className="mt-3 space-y-stack rounded-card border border-rule bg-card p-4">
+            <div className="mt-3 space-y-stack">
               <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
               <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
             </div>
@@ -966,7 +957,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
           ) : null}
           {last ? (
             // A note for the shop, on the last step for every order, above the button that sends it (RK, 17 Dec 2026, DAN-165).
-            <div className="mt-3 rounded-card border border-rule bg-card p-4">
+            <div className="mt-5">
               <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
             </div>
           ) : null}
@@ -1042,14 +1033,10 @@ type ChoiceIcon = "card" | "collect" | "bank" | "delivery";
 
 const CHOICE_ICONS = { card: CreditCard, collect: ShoppingBag, bank: Landmark, delivery: Truck } as const;
 
-/** An icon for each way to pay or to get the order, from the one set (DAN-114). */
+/** An icon for each way to pay or to get the order, from the one set (DAN-114): plain, in ink (DAN-191). */
 function ChoiceGlyph({ icon }: { icon: ChoiceIcon }) {
   const Icon = CHOICE_ICONS[icon];
-  return (
-    <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-tint text-accent-ink">
-      <Icon className="size-5" strokeWidth={2} />
-    </span>
-  );
+  return <Icon aria-hidden className="size-6 shrink-0" strokeWidth={1.75} />;
 }
 
 function PayOption({
@@ -1070,17 +1057,17 @@ function PayOption({
   return <Choice name="pay" testId={`pay-${value}`} checked={current === value} onChange={() => onChange(value)} icon={icon} title={title} hint={hint} />;
 }
 
-/** The way to pay chosen, as a card like the choice it was, with "Change" back to how to pay when there was a choice (DAN-165). */
+/** The way to pay chosen, on a tile like the choice it was, with "Change" back to how to pay when there was a choice (DAN-165). */
 function PayingBy({ pay, icon, title, hint, change, busy, changeLabel }: { pay: PayWith; icon: ChoiceIcon; title: string; hint: string; change: (() => void) | null; busy: boolean; changeLabel: string }) {
   return (
-    <div className="mt-3 flex min-h-16 items-center gap-3.5 rounded-card border border-rule bg-card p-3.5" data-testid="paying-by" data-pay={pay}>
+    <div className="mt-3 flex min-h-16 items-center gap-3.5 tile px-4 py-3" data-testid="paying-by" data-pay={pay}>
       <ChoiceGlyph icon={icon} />
       <span className="min-w-0 flex-1">
-        <span className="block type-sub" data-testid="paying-by-title">{title}</span>
+        <span className="block leading-snug font-semibold" data-testid="paying-by-title">{title}</span>
         <span className="block type-hint text-ink-soft">{hint}</span>
       </span>
       {change ? (
-        <LinkButton className="min-h-0 shrink-0 text-ink" disabled={busy} onClick={change} data-testid="change-pay">
+        <LinkButton className="shrink-0" disabled={busy} onClick={change} data-testid="change-pay">
           {changeLabel}
         </LinkButton>
       ) : null}
@@ -1088,18 +1075,21 @@ function PayingBy({ pay, icon, title, hint, change, busy, changeLabel }: { pay: 
   );
 }
 
-/** One of several, as a card: its icon, its name and what it means. The chosen one has a line and a 1px ring in the shop's colour, not a fill (DAN-114). */
+/**
+ * One of several, a row of its soft track: its icon, its name and what it
+ * means. The chosen one is raised onto the card with a line round it in ink
+ * (DAN-191). The whole row is the button: its round mark is there for a
+ * screen reader, not drawn.
+ */
 function Choice({ name, testId, checked, onChange, icon, title, hint }: { name: string; testId: string; checked: boolean; onChange: () => void; icon: ChoiceIcon; title: string; hint: string }) {
   return (
-    <label
-      className={`press flex min-h-16 cursor-pointer items-center gap-3.5 rounded-card border bg-card p-3.5 ${checked ? "border-accent ring-1 ring-accent" : "border-rule hover:border-ink/25"}`}
-    >
+    <label className="choice flex min-h-[3.875rem] items-center gap-3.5 px-3.5 py-2.5">
       <ChoiceGlyph icon={icon} />
       <span className="min-w-0 flex-1">
-        <span className="block type-sub">{title}</span>
+        <span className="block leading-snug font-semibold">{title}</span>
         <span className="block type-hint text-ink-soft">{hint}</span>
       </span>
-      <input type="radio" name={name} className="size-5 shrink-0" checked={checked} onChange={onChange} data-testid={testId} />
+      <input type="radio" name={name} className="choice-whole" checked={checked} onChange={onChange} data-testid={testId} />
     </label>
   );
 }

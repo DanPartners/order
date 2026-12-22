@@ -161,7 +161,7 @@ export function CardPayment({
       {!ready ? <Hint>{t("paymentLoading")}</Hint> : null}
       {failed ? <Notice tone="alert">{failed}</Notice> : null}
       {formId ? null : (
-        <Button type="submit" variant="accent" className="bill-button min-h-14 w-full text-lg" disabled={!ready} aria-busy={paying || undefined} data-state={paying ? "busy" : "idle"} data-testid="pay-button">
+        <Button type="submit" variant="accent" className="bill-button w-full text-lg" disabled={!ready} aria-busy={paying || undefined} data-state={paying ? "busy" : "idle"} data-testid="pay-button">
           <States value={paying ? "busy" : "idle"} states={{ idle: t("payNow"), busy: <Spinner size={22} /> }} />
         </Button>
       )}

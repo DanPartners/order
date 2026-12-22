@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 /**
  * What can be read on the page and runs out of the box it sits in, is cut off by it, or runs off the page.
- * Each as the words and how far. A box is anything with a colour or a border of its own: a card, a pill, a button.
+ * Each as the words and how far. A box is anything with a colour or a border of its own: a card, a tag, a button.
  */
 export function spills(page: Page): Promise<string[]> {
   return page.evaluate(() => {

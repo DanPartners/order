@@ -3,7 +3,7 @@ import type { BillModel } from "./bill";
 /**
  * The bill as a picture (DAN-66), drawn on the phone itself: nothing is sent
  * anywhere to make it, and the phone's own fonts draw Chinese names. Laid out
- * like the slip on the page, at three times the size so it stays sharp when
+ * like the slip on the page (DAN-191), at three times the size so it stays sharp when
  * it is zoomed or forwarded. The slip is paper out of a printer: its colours
  * do not follow the shop's theme.
  */
@@ -13,11 +13,11 @@ const SCALE = 3;
 const PAPER = "#fffef8";
 const INK = "#1a1612";
 const SOFT = "#6b665d";
-const RULE = "#d9d3c3";
+const RULE = "#d3cfc4";
 
 type Op =
-  | { kind: "text"; text: string; x: number; y: number; font: string; color: string; align: CanvasTextAlign; spacing?: number }
-  | { kind: "rule"; y: number; strong?: boolean };
+  | { kind: "text"; text: string; x: number; y: number; font: string; color: string; align: CanvasTextAlign }
+  | { kind: "rule"; y: number };
 
 /** Breaks text to fit a width: at spaces where there are any, anywhere for Chinese or one long word. */
 export function wrap(measure: (text: string) => number, text: string, max: number): string[] {
@@ -54,17 +54,17 @@ export function drawBill(model: BillModel, family: string): HTMLCanvasElement {
   const ops: Op[] = [];
   let y = PAD;
 
-  const lines = (text: string, size: number, color: string, options: { weight?: number; gap?: number; width?: number; spacing?: number } = {}) => {
+  const lines = (text: string, size: number, color: string, options: { weight?: number; gap?: number; width?: number } = {}) => {
     ctx.font = font(size, options.weight);
     for (const line of wrap((value) => ctx.measureText(value).width, text, options.width ?? inner)) {
       y += size * 1.35;
-      ops.push({ kind: "text", text: line, x: PAD, y: y - size * 0.3, font: font(size, options.weight), color, align: "left", spacing: options.spacing });
+      ops.push({ kind: "text", text: line, x: PAD, y: y - size * 0.3, font: font(size, options.weight), color, align: "left" });
     }
     y += options.gap ?? 0;
   };
-  const rule = (strong = false) => {
+  const rule = () => {
     y += 12;
-    ops.push({ kind: "rule", y, strong });
+    ops.push({ kind: "rule", y });
     y += 12;
   };
   /** A label on the left, wrapped, with an amount held on the right of its first line. */
@@ -78,29 +78,29 @@ export function drawBill(model: BillModel, family: string): HTMLCanvasElement {
     y = Math.max(y, top + amountSize * 1.35);
   };
 
-  lines(model.shopName, 22, INK, { weight: 600 });
-  for (const line of model.shopLines) lines(line, 13, SOFT);
-  rule(true);
-  lines(model.title.toUpperCase(), 11, SOFT, { spacing: 2 });
-  lines(model.order, 26, INK, { weight: 600, gap: 2 });
-  lines(model.when, 13, SOFT);
-  lines(model.how, 13, SOFT);
-  if (model.cancelled) lines(model.cancelled, 13, INK, { weight: 600 });
+  lines(model.title, 21, INK, { weight: 600, gap: 2 });
+  lines(model.shopName, 14, SOFT);
+  for (const line of model.shopLines) lines(line, 14, SOFT);
   rule();
+  lines(model.order, 18, INK, { weight: 600 });
+  lines(model.when, 14, SOFT);
+  lines(model.how, 14, SOFT);
+  if (model.cancelled) lines(model.cancelled, 14, INK, { weight: 600 });
+  y += 10;
   model.rows.forEach((row, at) => {
-    if (at > 0) y += 6;
+    if (at > 0) y += 8;
     pair(row.label, row.amount, 15);
-    for (const note of row.notes) lines(note, 12, SOFT, { width: inner - 70 });
+    for (const note of row.notes) lines(note, 13, SOFT, { width: inner - 70 });
   });
   rule();
-  pair(model.totalLabel.toUpperCase(), model.total, 12, { amountSize: 24, color: SOFT });
+  pair(model.totalLabel, model.total, 15, { amountSize: 32, color: SOFT });
   if (model.notProof) {
-    y += 8;
-    lines(model.notProof, 11, SOFT);
+    y += 4;
+    lines(model.notProof, 13, SOFT);
   }
   if (model.payment) {
-    rule(true);
-    lines(model.payment.title.toUpperCase(), 11, SOFT, { spacing: 2, gap: 2 });
+    rule();
+    lines(model.payment.title, 18, INK, { weight: 600, gap: 2 });
     lines(model.payment.method, 15, INK);
     pair(model.payment.amountLabel, model.payment.amount, 13, { amountSize: 18, color: SOFT });
     if (model.payment.refunded) lines(model.payment.refunded, 14, INK, { weight: 600 });
@@ -115,15 +115,19 @@ export function drawBill(model: BillModel, family: string): HTMLCanvasElement {
   ctx.textBaseline = "alphabetic";
   for (const op of ops) {
     if (op.kind === "rule") {
-      ctx.fillStyle = op.strong ? INK : RULE;
-      ctx.fillRect(PAD, op.y, inner, op.strong ? 2 : 1);
+      // The bill's dashes, as on the page.
+      ctx.strokeStyle = RULE;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PAD, op.y);
+      ctx.lineTo(WIDTH - PAD, op.y);
+      ctx.stroke();
       continue;
     }
     ctx.font = op.font;
     ctx.fillStyle = op.color;
     ctx.textAlign = op.align;
-    // Spaced capitals for the small headings, where the browser can.
-    (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = op.spacing ? `${op.spacing}px` : "0px";
     ctx.fillText(op.text, op.x, op.y);
   }
   return canvas;

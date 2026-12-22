@@ -7,7 +7,7 @@ import { detailProblems } from "@/lib/ordering";
 import type { PublicOrder } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
-import { Button, Field, Kicker, LinkButton, Notice } from "./ui";
+import { Button, Field, LinkButton, Notice } from "./ui";
 
 /** Why the shop would not take the details, in the customer's words. */
 const REFUSALS: Record<string, CopyKey> = {
@@ -69,10 +69,9 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
   }
 
   return (
-    <section className="rounded-sheet border border-rule bg-card p-5" data-testid="my-details" data-given={given ? "yes" : "no"}>
-      <Kicker>{t("myDetailsKicker")}</Kicker>
+    <section className="card p-5" data-testid="my-details" data-given={given ? "yes" : "no"}>
       {open ? (
-        <form className="mt-1 space-y-stack" onSubmit={(event) => void save(event)} noValidate data-testid="my-details-form">
+        <form className="space-y-stack" onSubmit={(event) => void save(event)} noValidate data-testid="my-details-form">
           <div>
             <h2 className="type-section">{t(given ? "myDetailsChangeTitle" : "myDetailsTitle")}</h2>
             {given ? null : <p className="mt-1 type-hint text-ink-soft">{t("myDetailsHint")}</p>}
@@ -115,12 +114,15 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
           </div>
         </form>
       ) : (
-        <div className="mt-1 flex items-start gap-3">
-          <p className="min-w-0 flex-1" data-testid="my-details-shown">
-            <span className="block type-sub">{order.customerName}</span>
-            <span className="block text-ink-soft">{order.phone}</span>
-          </p>
-          <LinkButton className="min-h-0 shrink-0" onClick={change} data-testid="my-details-change">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="type-sub">{t("myDetailsKicker")}</h2>
+            <p className="mt-0.5 text-ink-soft" data-testid="my-details-shown">
+              <span className="block">{order.customerName}</span>
+              <span className="block">{order.phone}</span>
+            </p>
+          </div>
+          <LinkButton className="shrink-0" onClick={change} data-testid="my-details-change">
             {t("myDetailsChange")}
           </LinkButton>
         </div>

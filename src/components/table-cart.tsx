@@ -46,13 +46,13 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
   };
 
   return (
-    <div className="mt-3 rounded-card border border-dashed border-slip-ink/25 px-3 py-2" data-testid="table-guest">
-      <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate type-hint">
+    <div className="mt-2 mb-2 tile py-2 pr-2 pl-3.5" data-testid="table-guest">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="min-w-0 flex-1 basis-28 truncate">
           {t("youAre")} <strong className="font-display" data-testid="table-guest-name">{label}</strong>
         </p>
         {editing ? null : (
-          <LinkButton className="shrink-0 text-sm" onClick={open} data-testid="table-guest-edit">
+          <LinkButton className="shrink-0" onClick={open} data-testid="table-guest-edit">
             {t(you.name ? "changeName" : "addYourName")}
           </LinkButton>
         )}
@@ -83,7 +83,7 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
               <Button type="button" variant="line" className="min-h-control px-4 text-sm" disabled={busy} onClick={() => void save()} data-testid="table-guest-save">
                 {t("saveName")}
               </Button>
-              <LinkButton className="text-sm" onClick={() => setEditing(false)}>
+              <LinkButton onClick={() => setEditing(false)}>
                 {t("cancel")}
               </LinkButton>
             </div>
@@ -124,7 +124,7 @@ export function TableSentNote() {
   if (!sent || shut === sent.at) return null;
   return (
     <div className="rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" data-testid="cart-sent-note">
-      <div className="flex items-center gap-2 rounded-card border border-rule bg-card p-2 shadow-lg">
+      <div className="flex items-center gap-2 rounded-tile bg-card p-1.5 shadow-float">
         <TableSent sent={sent} you={cart?.you ?? null} className="min-w-0 flex-1" />
         <IconButton label={t("close")} onClick={() => setShut(sent.at)} data-testid="cart-sent-close">
           <CloseIcon className="size-4" />

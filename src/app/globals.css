@@ -4,9 +4,11 @@
  * The ordering site's own look (RK, 2 Dec 2026, DAN-100). It keeps the
  * dashboard's colour roles and token names, so a shop's colour still flows
  * through the same contrast rules (src/lib/theme.ts, the dashboard's file),
- * but its typefaces and shapes are its own: warm paper, white cards and the
- * shop's colour leading. Its depth and motion follow the UI and Motion
- * Standard (DAN-114), as the dashboard's do.
+ * but its typefaces are its own and the shop's colour leads. Its shapes, its
+ * depth and its motion are the card sheet's (RK, 22 Dec 2026, DAN-191), the
+ * same as the dashboard's: one idea a card, soft round shapes, and space and
+ * soft tiles in place of lines and boxes. The wiki's UI and Motion Standard
+ * says where each is used.
  *
  * Colour.
  *
@@ -28,10 +30,12 @@
   --color-on-accent: var(--dan-on-accent);
   --color-rule: var(--dan-rule);
 
-  /* The site's own surfaces (DAN-100), from the roles above. A card sits on the paper; a wash and a tint carry the shop's colour quietly. */
+  /* The site's own surfaces (DAN-100), from the roles above. A card sits on the canvas; a wash and a tint carry the shop's
+     colour quietly: the tint is where a picture stands, and its own words are the shop's colour, darker. */
   --color-card: var(--dan-paper-raised);
-  --color-accent-wash: color-mix(in oklab, var(--dan-accent) 7%, var(--dan-paper));
+  --color-accent-wash: color-mix(in oklab, var(--dan-accent) 7%, var(--dan-paper-raised));
   --color-accent-tint: color-mix(in oklab, var(--dan-accent) 14%, var(--dan-paper-raised));
+  --color-accent-tint-ink: color-mix(in oklab, var(--dan-accent-ink) 78%, var(--dan-ink));
   /* A card under the pointer, and an ink button under it: one step on, never grey (DAN-114). */
   --color-card-tint: color-mix(in srgb, var(--dan-ink) 4%, var(--dan-paper-raised));
   --color-ink-deep: color-mix(in srgb, var(--dan-ink) 62%, #000);
@@ -57,15 +61,24 @@
   /*
    * Status (DAN-85). Not themed: green, amber and red mean the same in every
    * shop, whatever its colours. Use them for a state, never for decoration.
+   * Green is on, paid and done (RK, 22 Dec 2026, DAN-191), and the same green
+   * as the dashboard's.
    */
-  --color-ok: #2f7d4f;
+  --color-ok: #1c7f45;
   --color-warn: #c98a1b;
   --color-bad: #d7372a;
-  /* The red as words: something went wrong. Never the shop's colour, which may be any (DAN-114). */
+  /* A state as a tag or a tile: a soft ground and its own dark words (6.0, 6.5 and 6.5). */
+  --color-ok-soft: #e2f0e6;
+  --color-ok-ink: #17663a;
+  --color-warn-soft: #f8e7c4;
+  --color-warn-ink: #6e4a05;
+  --color-bad-soft: #fbebe5;
+  --color-bad-deep: #a32116;
+  /* The red as words on the canvas or a card: something went wrong. Never the shop's colour, which may be any (DAN-114). */
   --color-bad-ink: #c02b1f;
 
-  /* Ink tints (DAN-114): a hover, a chosen pill, a switch's track, a quiet pill. */
-  --color-tint-1: color-mix(in srgb, var(--dan-ink) 4%, transparent);
+  /* Ink tints (DAN-114): 1 a hover and a tile inside a card, 2 a switch's track and a quiet tag, 3 a pressed row, 4 and 5 darker still. */
+  --color-tint-1: color-mix(in srgb, var(--dan-ink) 4.5%, transparent);
   --color-tint-2: color-mix(in srgb, var(--dan-ink) 6.5%, transparent);
   --color-tint-3: color-mix(in srgb, var(--dan-ink) 9%, transparent);
   --color-tint-4: color-mix(in srgb, var(--dan-ink) 12%, transparent);
@@ -92,24 +105,37 @@
   --container-list: 48rem;
   /* The menu with its order beside it, on a wide screen (DAN-100). */
   --container-shop: 76rem;
-  /* The small capital label over a field or a figure. */
-  --text-label: 0.72rem;
-  --tracking-label: 0.14em;
-  /* A short word in capitals that says a state: PREPARING, DEMO, DRAFT. */
-  --tracking-tag: 0.12em;
+  /* The quiet label over a field or a figure: 14px, plain words (DAN-191; small capitals before). */
+  --text-label: 0.875rem;
+  /* The drawn edge of a field and of a second button. */
+  --color-edge: color-mix(in srgb, var(--dan-ink) 16%, transparent);
 
-  /* Shapes (DAN-100): soft corners. */
-  --radius-field: 0.875rem;
-  --radius-card: 1.25rem;
-  --radius-sheet: 1.75rem;
   /*
-   * Depth (DAN-114). A card sits flat on the paper, on a 1px line. What floats
+   * Corners (RK, 22 Dec 2026, DAN-191: soft, not round). A card 16px, a
+   * button or a track 12px, a tile, a row or a text box 10px, a chip, a small
+   * photo or a choice on its track 8px. An inner corner is never rounder than
+   * the one it sits in. Only a button that is a picture alone, a dot and an
+   * on and off switch are round.
+   */
+  --radius-small: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-row: 0.625rem;
+  --radius-tile: 0.625rem;
+  --radius-control: 0.75rem;
+  --radius-panel: 1rem;
+  /*
+   * Depth (DAN-114, DAN-191). A card has a soft, low shadow and no line; under
+   * the pointer the shadow deepens and the card stays where it is. What floats
    * over the page (a sheet, the wallet) has the one floating shadow. Paper (the
    * bill) has the slip's shadow, which follows its torn edge: --slip-shadow
-   * below. The chosen segment of a switch has a small one.
+   * below. The chosen segment of a switch has a small one. A strip along the
+   * foot of a sheet or the screen casts its shadow up.
    */
+  --shadow-card: 0 1px 1px rgb(74 52 28 / 0.04), 0 14px 34px -18px rgb(74 52 28 / 0.2);
+  --shadow-card-over: 0 1px 2px rgb(74 52 28 / 0.07), 0 18px 36px -16px rgb(74 52 28 / 0.34);
   --shadow-float: 0 0 0 1px rgb(27 25 22 / 0.05), 0 16px 32px -12px rgb(74 52 28 / 0.3), 0 4px 10px -4px rgb(27 25 22 / 0.12);
-  --shadow-knob: 0 0 0 1px rgb(27 25 22 / 0.08), 0 1px 2px rgb(27 25 22 / 0.12);
+  --shadow-knob: 0 0 0 1px rgb(27 25 22 / 0.06), 0 1px 3px rgb(27 25 22 / 0.12);
+  --shadow-dock: 0 -8px 24px -16px rgb(74 52 28 / 0.35);
 }
 
 /*
@@ -125,10 +151,10 @@
   --dan-font-zh: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
 }
 
-/* What is read at a glance is set heavier. A weight utility still wins. */
+/* What is read at a glance is set a step heavier: 600, as on the card sheet (DAN-191). A weight utility still wins. */
 @layer base {
   .font-display {
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.01em;
   }
 }
@@ -139,50 +165,54 @@
  * section's heading or a notice looks like. None sets a colour, so a page
  * still says text-ink-soft or text-accent-ink beside it.
  */
-/* The small capital label over a field, a figure or a group. */
+/* The quiet label over a field, a figure or a group: plain words (DAN-191; small capitals before). */
 @utility type-label {
-  font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 500;
   font-size: var(--text-label);
-  line-height: 1.5;
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
+  line-height: 1.45;
 }
-/* A short word in capitals that says a state. */
+/* A short word that says a state: Sold out, Demo. */
 @utility type-tag {
   font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 0.8125rem;
+  font-weight: 600;
+  font-size: 0.875rem;
   line-height: 1.25rem;
-  letter-spacing: var(--tracking-tag);
-  text-transform: uppercase;
 }
 /* A page's title: one to a page. */
 @utility type-page {
   font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 1.875rem;
-  line-height: 1.05;
+  font-weight: 650;
+  font-size: 1.75rem;
+  line-height: 1.1;
   letter-spacing: -0.025em;
   @variant md {
-    font-size: 2.5rem;
+    font-size: 2.25rem;
   }
 }
 /* A section's heading. */
 @utility type-section {
   font-family: var(--font-display);
-  font-weight: 750;
-  font-size: 1.375rem;
+  font-weight: 600;
+  font-size: 1.3125rem;
   line-height: 1.2;
   letter-spacing: -0.015em;
 }
 /* A heading inside a section, or a row's name. */
 @utility type-sub {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 1.125rem;
-  line-height: 1.35;
+  line-height: 1.3;
   letter-spacing: -0.01em;
+}
+/* The one figure a whole card is about: the bill's total, the order's number. 34px. */
+@utility type-figure {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 2.125rem;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
 }
 /* The sentence under a title that says what the page is for. */
 @utility type-lede {
@@ -194,30 +224,109 @@
   font-size: 0.875rem;
   line-height: 1.45;
 }
-/* Something to notice: a soft box with a rule down its side, the words beside it. */
+/*
+ * A card: one idea on the surface, 16px corners, a soft shadow and no line
+ * (RK, 22 Dec 2026, DAN-191). It says its own padding: 20px, or 8px round a
+ * picture.
+ */
+@utility card {
+  border-radius: var(--radius-panel);
+  background-color: var(--color-card);
+  box-shadow: var(--shadow-card);
+}
+/* A soft tile: what belongs together inside a card. A tint, no line. */
+@utility tile {
+  border-radius: var(--radius-tile);
+  background-color: var(--color-tint-1);
+}
+/* A choice of one, laid out as rows or in columns on a soft tile: the choices sit 4px inside it. */
+@utility choice-track {
+  border-radius: var(--radius-control);
+  background-color: var(--color-tint-1);
+  padding: 0.25rem;
+}
+/* One choice on that tile. Taken, it is raised onto the card with a line round it in ink, so it is not told by its shade
+   alone. The input covers it (.choice-whole) where only one can be taken: the whole choice is the button. */
+@layer components {
+  .choice {
+    position: relative;
+    border-radius: var(--radius-small);
+    color: var(--dan-ink-soft);
+    cursor: pointer;
+    transition:
+      background-color 0.2s ease,
+      box-shadow 0.2s ease,
+      color 0.2s ease;
+  }
+  .choice:hover {
+    color: var(--dan-ink);
+  }
+  .choice:has(:checked) {
+    background-color: var(--color-card);
+    box-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--dan-ink) 60%, transparent),
+      0 1px 3px rgb(27 25 22 / 0.12);
+    color: var(--dan-ink);
+  }
+  .choice:has(:focus-visible) {
+    outline: 2.5px solid var(--dan-accent-ink);
+    outline-offset: 3px;
+  }
+  .choice:has(:disabled) {
+    cursor: default;
+  }
+  .choice-whole:is(input) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--radius-small);
+    opacity: 0;
+  }
+  @media (forced-colors: active) {
+    .choice:has(:checked) {
+      outline: 2px solid;
+    }
+  }
+}
+/* Something to notice: words on a soft tile (DAN-191; a rule down the side before). Grey for news; notice-bad, notice-ok and notice-warn say more. */
 @utility notice {
-  /* Longhand, so a colour beside it (border-ok, border-l-warn) still wins. */
-  border-left-width: 3px;
-  border-left-style: solid;
-  border-left-color: var(--color-accent);
-  border-radius: 0.75rem;
-  background-color: color-mix(in oklab, var(--color-ink) 4%, transparent);
+  border-radius: var(--radius-field);
+  background-color: var(--color-tint-1);
   padding: 0.625rem 0.875rem;
 }
-/* Something that must not be missed: a heavier rule, on the shop's tint. */
+/* Something went wrong. */
+@utility notice-bad {
+  border-radius: var(--radius-field);
+  background-color: var(--color-bad-soft);
+  padding: 0.625rem 0.875rem;
+  color: var(--color-bad-deep);
+}
+/* Something went well. */
+@utility notice-ok {
+  border-radius: var(--radius-field);
+  background-color: var(--color-ok-soft);
+  padding: 0.625rem 0.875rem;
+  color: var(--color-ok-ink);
+}
+/* A state to know before going on: the shop is closed. */
+@utility notice-warn {
+  border-radius: var(--radius-field);
+  background-color: var(--color-warn-soft);
+  padding: 0.625rem 0.875rem;
+  color: var(--color-warn-ink);
+}
+/* Something that must not be missed: on the shop's tint, full ink. */
 @utility notice-strong {
-  border-left-width: 4px;
-  border-left-style: solid;
-  border-left-color: var(--color-accent);
-  border-radius: 0.75rem;
-  background-color: color-mix(in oklab, var(--color-accent) 12%, transparent);
+  border-radius: var(--radius-field);
+  background-color: var(--color-accent-tint);
   padding: 0.75rem 0.875rem;
 }
 /* A text box, a select or a text area. */
 @utility field {
   min-height: var(--spacing-control);
   width: 100%;
-  border: 1px solid var(--color-rule);
+  border: 1px solid var(--color-edge);
   border-radius: var(--radius-field);
   background-color: var(--color-card);
   padding-inline: 0.875rem;
@@ -239,22 +348,22 @@
 }
 
 :root {
-  --dan-paper: #f5eedc;
-  --dan-paper-raised: #faf7ee;
-  --dan-paper-deep: #dfd9c8;
+  --dan-paper: #f4efe4;
+  --dan-paper-raised: #fffdf8;
+  --dan-paper-deep: #e6e1d7;
   --dan-ink: #1b1916;
-  --dan-ink-soft: #656159;
+  --dan-ink-soft: #645f56;
   --dan-accent: #b83a2e;
   --dan-accent-deep: #902d24;
   --dan-accent-ink: #b83a2e;
   --dan-on-accent: #ffffff;
   --dan-rule: #1b19161a;
 
-  --dan-chrome-paper: #f5eedc;
-  --dan-chrome-paper-raised: #faf7ee;
-  --dan-chrome-paper-deep: #dfd9c8;
+  --dan-chrome-paper: #f4efe4;
+  --dan-chrome-paper-raised: #fffdf8;
+  --dan-chrome-paper-deep: #e6e1d7;
   --dan-chrome-ink: #1b1916;
-  --dan-chrome-ink-soft: #656159;
+  --dan-chrome-ink-soft: #645f56;
   --dan-chrome-accent: #b83a2e;
   --dan-chrome-accent-deep: #902d24;
   --dan-chrome-accent-ink: #b83a2e;
@@ -316,9 +425,88 @@ body {
   outline-offset: 2px;
 }
 
-input[type="checkbox"],
-input[type="radio"] {
-  accent-color: var(--dan-accent);
+/*
+ * A box to tick, and a round one for one of a few: drawn here, so each is the
+ * same on every phone (DAN-191). A 2px line when empty; when chosen, the
+ * shop's colour with the mark drawn in. Forced colours keep the phone's own.
+ */
+@layer base {
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--dan-accent);
+  }
+
+  @media (forced-colors: none) {
+    input[type="checkbox"],
+    input[type="radio"] {
+      appearance: none;
+      position: relative;
+      flex: none;
+      width: 1.5rem;
+      height: 1.5rem;
+      border-radius: 0.375rem;
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dan-ink) 45%, transparent);
+      cursor: pointer;
+      transition:
+        background-color 0.18s ease,
+        box-shadow 0.18s ease;
+    }
+
+    input[type="radio"] {
+      border-radius: 9999px;
+    }
+
+    input[type="checkbox"]:checked,
+    input[type="radio"]:checked {
+      background-color: var(--dan-accent);
+      box-shadow: inset 0 0 0 2px var(--dan-accent);
+    }
+
+    input[type="checkbox"]::before,
+    input[type="radio"]::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      opacity: 0;
+      transition:
+        opacity 0.15s ease,
+        clip-path 0.26s var(--ease-travel);
+    }
+
+    /* The tick: two sides of a turned box, drawn from left to right. */
+    input[type="checkbox"]::before {
+      width: 34%;
+      height: 60%;
+      translate: 0 -8%;
+      rotate: 45deg;
+      border: solid var(--dan-on-accent);
+      border-width: 0 0.15rem 0.15rem 0;
+      clip-path: inset(100% 0 0 0);
+    }
+
+    input[type="checkbox"]:checked::before {
+      opacity: 1;
+      clip-path: inset(0);
+    }
+
+    input[type="radio"]::before {
+      width: 38%;
+      height: 38%;
+      border-radius: 9999px;
+      background-color: var(--dan-on-accent);
+    }
+
+    input[type="radio"]:checked::before {
+      opacity: 1;
+    }
+
+    input[type="checkbox"]:disabled,
+    input[type="radio"]:disabled {
+      cursor: not-allowed;
+      opacity: 0.4;
+    }
+  }
 }
 
 button,
@@ -331,19 +519,19 @@ textarea {
 
 /*
  * The torn edge from the icon, where the last stroke of 單 becomes a receipt.
- * .torn cuts the teeth; .torn-wrap draws the hairline that follows them.
+ * .torn cuts the teeth; .torn-wrap casts the soft shadow that follows them.
  */
 .torn {
-  --tooth: 0.75rem;
-  padding-bottom: calc(var(--tooth) / 2 + 0.75rem);
+  --tooth: 0.875rem;
+  padding-bottom: calc(var(--tooth) / 2 + 1rem);
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
 }
 
 /* Paper drops the slip's shadow (DAN-114), the same on every slip; a bill that rises from the foot of the screen casts it upwards. */
 :root {
-  --slip-shadow: drop-shadow(0 1px 0 rgb(27 25 22 / 0.16)) drop-shadow(0 5px 9px rgb(74 52 28 / 0.09));
-  --slip-shadow-up: drop-shadow(0 -1px 0 rgb(27 25 22 / 0.16)) drop-shadow(0 -5px 9px rgb(74 52 28 / 0.09));
+  --slip-shadow: drop-shadow(0 1px 1px rgb(74 52 28 / 0.06)) drop-shadow(0 12px 16px rgb(74 52 28 / 0.09));
+  --slip-shadow-up: drop-shadow(0 -1px 1px rgb(74 52 28 / 0.1)) drop-shadow(0 -8px 16px rgb(74 52 28 / 0.12));
 }
 
 .torn-wrap {
@@ -398,10 +586,12 @@ textarea {
   animation-delay: calc(min(var(--i, 0), 12) * 45ms);
 }
 
-/* A sentence in the kit's States (the order's status): it may wrap, so the stack is as wide as its line and each sentence is a block. */
+/* A sentence in the kit's States (the order's status): it may wrap, so the stack is as wide as its line and each sentence is a block,
+   begun on the first line of the stack's room. */
 .words.ss-states {
   display: grid;
   width: 100%;
+  align-items: start;
 }
 
 .words > .ss-states__item {
@@ -456,14 +646,14 @@ textarea {
   transform: scale(0.96);
 }
 
-/* A card answers the pointer, where there is one: its line darkens. It does not move or grow (DAN-114). */
+/* A card answers the pointer, where there is one: its shadow deepens. It does not move or grow (DAN-114). */
 @media (hover: hover) {
   .lift {
-    transition: border-color 0.15s ease;
+    transition: box-shadow 0.2s ease;
   }
 
   .lift:hover {
-    border-color: color-mix(in srgb, var(--dan-ink) 24%, transparent);
+    box-shadow: var(--shadow-card-over);
   }
 }
 
@@ -506,22 +696,29 @@ html {
   transition: --site-bar 0.28s var(--ease-travel);
 }
 
-/* Category tabs: a fade at either end when more tabs sit off-screen. */
-.tab-fade {
-  pointer-events: none;
+/* Category tabs: the words fade at either end of the track when more tabs sit out of sight. The track itself stays whole. */
+.tab-row {
+  --fade-left: 0px;
+  --fade-right: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+}
+.tab-row[data-fade-left] {
+  --fade-left: 2rem;
+}
+.tab-row[data-fade-right] {
+  --fade-right: 2rem;
+}
+
+/* What scrolls under the tabs fades out under them, with no line drawn. */
+.menu-tabs::after {
+  content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 15;
-  width: 1.75rem;
-}
-.tab-fade-left {
-  left: 0;
-  background: linear-gradient(to right, var(--dan-paper), transparent);
-}
-.tab-fade-right {
-  right: 0;
-  background: linear-gradient(to left, var(--dan-paper), transparent);
+  inset-inline: 0;
+  top: 100%;
+  height: 0.75rem;
+  background: linear-gradient(var(--dan-paper), transparent);
+  pointer-events: none;
 }
 
 /* A brief tick on + after a plain item is added. No bounce, nothing flies. */
@@ -574,7 +771,7 @@ html[data-large-text] {
   padding-bottom: calc(10rem + env(safe-area-inset-bottom));
 }
 
-/* The menu's tabs: the one for the section in view has a pill that slides to it. */
+/* The menu's tabs: a white highlight slides to the one for the section in view. */
 .tab-pill {
   transition:
     transform 0.22s var(--ease-travel),
@@ -602,8 +799,8 @@ dialog.sheet {
   max-height: calc(100dvh - 2.5rem);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  background: var(--dan-paper);
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  background: var(--dan-paper-raised);
   color: var(--dan-ink);
   overflow: hidden;
   box-shadow: var(--shadow-float);
@@ -622,7 +819,7 @@ dialog.sheet[data-closing] {
   dialog.sheet {
     margin: auto;
     width: min(34rem, calc(100% - 2rem));
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-panel);
   }
 
   dialog.sheet[open] {
@@ -777,33 +974,59 @@ dialog:not(.sheet)[open]::backdrop {
   }
 }
 
-/* The estimate's ring counts down as a stroke that shortens. */
-.wait-ring {
-  transition: stroke-dashoffset 0.9s var(--ease-travel);
-}
-
 /*
  * The paper bill (DAN-101). The basket is a bill: paper with a torn top edge
  * that peeks from the bottom of the menu on a phone, slides up to be read,
  * confirmed and paid, and slides away up when it is sent.
  */
 .torn-top {
-  --tooth: 0.9rem;
+  --tooth: 0.875rem;
   padding-top: calc(var(--tooth) / 2 + 0.25rem);
   -webkit-mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
   mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
 }
 
-/* The bill beside the menu on a wide screen: torn at the top and at the foot, a whole slip. */
-.torn-both {
-  --tooth: 0.9rem;
-  padding-block: calc(var(--tooth) / 2 + 0.25rem);
-  -webkit-mask:
-    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--tooth) 51% repeat-x,
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) 51% repeat-x;
-  mask:
-    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--tooth) 51% repeat-x,
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) 51% repeat-x;
+/* The bill beside the menu on a wide screen: a card at the top, torn at the foot (DAN-191). */
+.torn-foot {
+  --tooth: 0.875rem;
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  padding-top: 1.25rem;
+  padding-bottom: calc(var(--tooth) / 2 + 0.25rem);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
+}
+
+/* The bill's dashes (DAN-191): under its head and over its total, and nowhere between. */
+.bill-rule {
+  border-top: 1.5px dashed color-mix(in srgb, var(--color-slip-ink) 18%, transparent);
+}
+
+/* The foot of the bill: what it comes to, large, over the one button. On a short screen the two sit side by side, so the
+   order above them keeps its room. */
+.bill-foot {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.bill-foot-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+@media (max-height: 43rem) {
+  .bill-foot {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 1.25rem;
+  }
+  .bill-foot-total {
+    display: block;
+  }
+  .bill-foot-total .type-figure {
+    font-size: 1.5rem;
+  }
 }
 
 /* The bill on a phone: away, peeking with its total, up, or sent. Its shadow follows the torn edge. */
@@ -946,20 +1169,20 @@ dialog:not(.sheet)[open]::backdrop {
   top: 30%;
   left: 50%;
   z-index: 5;
-  padding: 0.35rem 1.1rem 0.25rem;
-  border: 5px double currentColor;
-  border-radius: 0.6rem;
+  padding: 0.4rem 1.1rem 0.45rem;
+  border: 4px solid currentColor;
+  border-radius: 0.5rem;
   color: var(--dan-accent);
   font-family: var(--font-display);
-  font-size: 3rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
+  font-size: 2.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   line-height: 1;
   white-space: nowrap;
   text-transform: uppercase;
   mix-blend-mode: multiply;
   opacity: 0.88;
-  transform: translate(-50%, -50%) rotate(-14deg);
+  transform: translate(-50%, -50%) rotate(-8deg);
   animation: dan-stamp 0.4s var(--ease-arrive) backwards;
   pointer-events: none;
 }
@@ -968,7 +1191,7 @@ dialog:not(.sheet)[open]::backdrop {
 @keyframes dan-stamp {
   from {
     opacity: 0;
-    transform: translate(-50%, -50%) rotate(-14deg) scale(1.35);
+    transform: translate(-50%, -50%) rotate(-8deg) scale(1.35);
   }
 }
 
@@ -1001,9 +1224,11 @@ dialog:not(.sheet)[open]::backdrop {
   animation: dan-dim-out 0.28s ease forwards;
 }
 
-/* The line the order's stations stand on fills as the order moves along. */
+/* The bar of a stage fills as the order reaches it (DAN-191), and turns green once the order is ready. */
 .rail-fill {
-  transition: width 0.7s var(--ease-travel);
+  transition:
+    transform 0.7s var(--ease-travel),
+    background-color 0.4s ease;
 }
 
 /* The website kit's label fade (its Roll, variant "fade") and its spinner's turn, which the kit keeps in a file this site does not carry. */

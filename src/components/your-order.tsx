@@ -75,17 +75,17 @@ export function YourOrder({ hold = false }: { hold?: boolean }) {
             href={path(`/order/${token}`)}
             prefetch={false}
             transitionTypes={FORWARD}
-            className={`press flex min-h-control items-center justify-between gap-3 rounded-card border px-4 py-3 ${ready ? "border-transparent bg-accent text-on-accent hover:bg-accent-deep" : "border-rule bg-card hover:bg-card-tint"}`}
+            className={`press flex items-center justify-between gap-3 rounded-panel px-5 py-4 transition-colors duration-200 ${ready ? "bg-accent text-on-accent hover:bg-accent-deep" : "bg-card shadow-card hover:bg-card-tint"}`}
             data-testid="your-order"
             data-status={order.status}
           >
             <span className="flex min-w-0 items-center gap-3">
               <span className={`live-dot shrink-0 ${ready ? "text-on-accent" : "text-ok"}`} aria-hidden />
               <span className="min-w-0">
-                <span className={`block type-label transition-colors duration-150 ${ready ? "text-on-accent/85" : "text-ink-soft"}`}>{t("yourOrder")}</span>
-                <span className="block truncate font-display text-lg tabular-nums">
+                <span className="block truncate type-sub tabular-nums">
                   <Roll variant="fade">{`${order.number != null ? `${orderLabel(order.number)} · ` : ""}${t(say)}`}</Roll>
                 </span>
+                <span className={`block type-hint transition-colors duration-150 ${ready ? "" : "text-ink-soft"}`}>{t("yourOrder")}</span>
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-1.5 font-display">

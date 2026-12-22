@@ -176,7 +176,7 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
       aria-pressed={largeText}
       onClick={() => setLargeText(!largeText)}
       data-testid="large-text"
-      className={`press min-h-11 shrink-0 rounded-full border px-3 font-display text-sm ${largeText ? "border-ink bg-ink text-paper" : "border-rule bg-card text-ink"}`}
+      className={`press min-h-11 shrink-0 rounded-control border px-3.5 font-display text-sm ${largeText ? "border-ink bg-ink text-paper" : "border-edge bg-card text-ink"}`}
     >
       {t("largeText")}
     </button>
@@ -184,14 +184,14 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-card focus:px-4 focus:py-2 focus:shadow-float">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2 focus:shadow-float">
         {t("skip")}
       </a>
       {/* Whether it is a demo is known once the shop has loaded: the strip opens its own space then, and the page moves down with it. */}
       <Collapse open={demo} solid className="grid-cols-1">
         {demo ? <DemoRibbon /> : null}
       </Collapse>
-      <header ref={bar} className="site-bar sticky top-0 z-30 border-b border-rule bg-paper" data-hidden={hideBar || undefined} data-testid="site-bar" style={{ viewTransitionName: "site-bar" }}>
+      <header ref={bar} className="site-bar sticky top-0 z-30 bg-paper" data-hidden={hideBar || undefined} data-testid="site-bar" style={{ viewTransitionName: "site-bar" }}>
         {atTable && table && state.status === "ready" ? (
           <div className="mx-auto max-w-shop px-4 py-2">
             <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-2 rounded-xl">
@@ -222,32 +222,35 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
           </div>
         ) : (
           <div className="mx-auto flex min-h-16 max-w-shop items-center justify-between gap-3 px-4 py-1.5">
-            <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
-              {state.status === "ready" ? (
-                <>
-                  <ShopLogo shop={state.shop} />
-                  <span className="min-w-0">
-                    <span className="block font-display text-[1.0625rem] leading-tight">
-                      {primaryName(state.shop.name, state.shop.nameZh, locale)}
-                    </span>
-                    {secondaryName(state.shop.name, state.shop.nameZh, locale) ? (
-                      <span className="mt-0.5 block font-zh text-sm font-normal leading-tight text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
-                    ) : null}
-                    <span className="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-ink-soft">
-                      <span className={open ? "live-dot text-ok" : "inline-block size-2 rounded-full bg-ink-soft/50"} aria-hidden />
-                      <span className="truncate" data-testid="ordering-for">
-                        {ordering}
-                      </span>
+            {state.status === "ready" ? (
+              <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
+                <ShopLogo shop={state.shop} />
+                <span className="min-w-0">
+                  <span className="block font-display text-[1.0625rem] leading-tight">
+                    {primaryName(state.shop.name, state.shop.nameZh, locale)}
+                  </span>
+                  {secondaryName(state.shop.name, state.shop.nameZh, locale) ? (
+                    <span className="mt-0.5 block font-zh text-sm font-normal leading-tight text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
+                  ) : null}
+                  <span className="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-ink-soft">
+                    <span className={open ? "live-dot text-ok" : "inline-block size-2 rounded-full bg-ink-soft/50"} aria-hidden />
+                    <span className="truncate" data-testid="ordering-for">
+                      {ordering}
                     </span>
                   </span>
-                </>
-              ) : (
-                <span className="flex items-center gap-3" aria-hidden>
-                  <span className="shimmer size-11 rounded-xl" />
-                  <span className="shimmer h-4 w-32 rounded-full" />
                 </span>
-              )}
-            </Link>
+              </Link>
+            ) : (
+              // No link until it has a name to give it. Where there is no shop, nothing is on its way either.
+              <span className="flex items-center gap-3" aria-hidden>
+                {state.status === "loading" ? (
+                  <>
+                    <span className="shimmer size-11 rounded-field" />
+                    <span className="shimmer h-4 w-32 rounded-full" />
+                  </>
+                ) : null}
+              </span>
+            )}
             {language}
           </div>
         )}
@@ -256,7 +259,7 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
       <main id="main" className="mx-auto w-full max-w-shop flex-1 px-4 pt-4 pb-10">
         {state.status === "loading" ? <Loading label={t("loading")} /> : null}
         {state.status === "error" ? (
-          <div className="mx-auto max-w-form space-y-stack rounded-card border border-rule bg-card p-6 text-center" role="alert" data-testid="shop-error">
+          <div className="mx-auto max-w-form space-y-stack card p-6 text-center" role="alert" data-testid="shop-error">
             <p className="type-sub">{t(errorKey(state.code))}</p>
             {state.code !== "not_configured" && state.code !== "no_shop" ? (
               <Button variant="line" onClick={retryShop}>
@@ -343,17 +346,17 @@ function Loading({ label }: { label: string }) {
         {label}
       </p>
       <div aria-hidden className="space-y-4">
-        <div className="shimmer h-44 rounded-sheet" />
+        <div className="shimmer h-44 rounded-panel" />
         <div className="flex gap-2">
           {[0, 1, 2].map((key) => (
-            <span key={key} className="shimmer h-10 w-28 rounded-full" />
+            <span key={key} className="shimmer h-11 w-28 rounded-control" />
           ))}
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((key) => (
-            <div key={key} className="overflow-hidden rounded-card border border-rule bg-card">
-              <div className="shimmer aspect-[4/3]" />
-              <div className="space-y-2 p-3">
+            <div key={key} className="card p-2">
+              <div className="shimmer aspect-square rounded-tile sm:aspect-[5/4]" />
+              <div className="space-y-2 p-2 pt-3">
                 <div className="shimmer h-4 w-3/4 rounded-full" />
                 <div className="shimmer h-3 w-1/2 rounded-full" />
               </div>
@@ -366,7 +369,7 @@ function Loading({ label }: { label: string }) {
 }
 
 /**
- * The shop's logo beside its name (DAN-92), on a white square so any logo
+ * The shop's logo beside its name (DAN-92), on a white tile so any logo
  * reads on the page. Kept by the Dan cloud like an item photo. Without one,
  * the first letter of the shop's name, in its colour.
  */
@@ -375,7 +378,7 @@ export function ShopLogo({ shop, size = "size-11" }: { shop: Shop; size?: string
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || failed === src) {
     return (
-      <span aria-hidden className={`${size} grid shrink-0 place-items-center rounded-xl bg-accent font-display text-lg text-on-accent`}>
+      <span aria-hidden className={`${size} grid shrink-0 place-items-center rounded-field bg-accent font-display text-lg text-on-accent`}>
         {(shop.name || shop.nameZh).trim().charAt(0).toUpperCase()}
       </span>
     );
@@ -383,7 +386,7 @@ export function ShopLogo({ shop, size = "size-11" }: { shop: Shop; size?: string
   return (
     // The cloud's own photo address, already sized.
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt="" className={`${size} shrink-0 rounded-xl border border-rule bg-white object-contain`} onError={() => setFailed(src)} data-testid="shop-logo" />
+    <img src={src} alt="" className={`${size} shrink-0 rounded-field bg-white object-contain`} onError={() => setFailed(src)} data-testid="shop-logo" />
   );
 }
 
@@ -395,12 +398,12 @@ export function ShopLogo({ shop, size = "size-11" }: { shop: Shop; size?: string
  */
 function LanguagePicker({ locale, reading, offered }: { locale: Locale; reading: MenuLanguage | null; offered: MenuLanguage[] }) {
   return (
-    <label className="relative inline-flex shrink-0 items-center rounded-full bg-tint-2">
+    <label className="relative inline-flex shrink-0 items-center rounded-control bg-tint-2">
       <span className="sr-only">Language</span>
       <select
         value={reading ?? locale}
         onChange={(event) => chooseLanguage(event.target.value as Locale | MenuLanguage)}
-        className="press min-h-11 max-w-36 cursor-pointer appearance-none truncate rounded-full bg-transparent py-1 pr-8 pl-3.5 font-display text-sm text-ink"
+        className="press min-h-11 max-w-36 cursor-pointer appearance-none truncate rounded-control bg-transparent py-1 pr-8 pl-3.5 font-display text-sm text-ink"
         data-testid="language-picker"
       >
         <option value="en">English</option>

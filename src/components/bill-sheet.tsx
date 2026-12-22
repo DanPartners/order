@@ -40,7 +40,8 @@ import { ArrowIcon, DownIcon, LinkButton, Notice } from "./ui";
  *
  * What is added is printed on the bill, as on the website's demo (DAN-114):
  * "+ 1 × name" for a moment, and the count rolls. The total is said once: on
- * the peeking bill, and at the foot of the open one.
+ * the peeking bill, and at the foot of the open one. The head says once whose
+ * bill it is and how far it has gone (DAN-191).
  */
 
 /** Whether the bill is up: the address names a step of the checkout. */
@@ -326,11 +327,20 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const billSum = placed ? placed.order.totalPence : sum;
   const counted = `${billItems} ${t(billItems === 1 ? "item" : "items")}`;
   const label = `${t("yourBill")} · ${counted}`;
+  // Whose bill it is, and that it is not sent yet or has no number yet. An empty bill is only the shop's. Where the two do
+  // not fit, it is the shop's name that is cut.
+  const stands = placed ? t("awaitingNumber") : items > 0 ? t("billNotSent") : "";
+  const about = (
+    <span className="flex min-w-0">
+      <span className="truncate">{primaryName(shop.name, shop.nameZh, locale)}</span>
+      {stands ? <span className="shrink-0 whitespace-pre"> · {stands}</span> : null}
+    </span>
+  );
   // The bill's name and how much is on it; under it, what was just added, in place of the hint. With `total`, what it comes to: the peeking bill only.
   const summary = (total: boolean) => (
     <span className="flex w-full items-center justify-between gap-3">
       <span className="min-w-0 flex-1">
-        <span className={`block font-display leading-tight ${total ? "text-base" : "text-lg"}`}>
+        <span className={`block font-display leading-tight ${total ? "text-[1.0625rem]" : "text-lg"}`}>
           {t("yourBill")}
           {/* An empty bill says so once, in its body. */}
           {billItems > 0 ? (
@@ -340,7 +350,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
             </>
           ) : null}
         </span>
-        <span className={`block type-hint text-ink-soft ${total ? "h-4" : "h-5"}`}>
+        <span className={`block type-hint text-ink-soft ${total ? "h-4" : "mt-0.5 h-5"}`}>
           <States
             className="fill"
             align="start"
@@ -351,7 +361,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                   {t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN")))}
                 </span>
               ) : (
-                <span className="block truncate">{wide ? "" : t("billPeekHint")}</span>
+                total ? <span className="block truncate">{t("billPeekHint")}</span> : about
               ),
               added: (
                 <span key={ticker?.id} className={`ticker block truncate font-medium ${ticker?.alert ? "text-bad-ink" : "text-accent-ink"}`} role={ticker?.alert ? "alert" : undefined} data-testid={ticker?.alert ? "cart-problem" : "bill-ticker"}>
@@ -363,7 +373,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
         </span>
       </span>
       {total && billSum !== null ? (
-        <span className="shrink-0 font-display text-xl tabular-nums" data-testid="basket-total">
+        <span className="shrink-0 font-display text-2xl tracking-[-0.02em] tabular-nums" data-testid="basket-total">
           <Roll>{formatPence(billSum)}</Roll>
         </span>
       ) : null}
@@ -382,11 +392,13 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 
   if (wide) {
     return (
-      <aside className="sticky top-[calc(var(--site-bar,4rem)+1rem)]" aria-label={t("yourBill")}>
+      // Level with the tabs beside it, before the page scrolls and after.
+      <aside className="sticky top-[calc(var(--site-bar,4rem)+0.5rem)] mt-2" aria-label={t("yourBill")}>
         <div ref={slip} style={{ filter: "var(--slip-shadow)" }} data-testid="bill" data-bill-state={placed ? "paying" : "open"}>
-          <div ref={panel} className="torn-both relative flex max-h-[var(--bill-room,calc(100dvh-6.5rem))] flex-col bg-slip text-slip-ink">
-            <div ref={handle} className="px-5 pb-2" data-testid={items > 0 && !placed ? "basket-bar" : undefined}>
+          <div ref={panel} className="torn-foot relative flex max-h-[var(--bill-room,calc(100dvh-6.5rem))] flex-col bg-slip text-slip-ink">
+            <div ref={handle} className="px-5" data-testid={items > 0 && !placed ? "basket-bar" : undefined}>
               {summary(false)}
+              <div aria-hidden className="bill-rule mt-3.5" />
             </div>
             {body}
             {stamped}
@@ -425,9 +437,9 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                   <span className="block" inert={up || undefined}>
                     <button
                       type="button"
-                      className="block w-full cursor-pointer text-left"
+                      className="relative block w-full cursor-pointer text-left after:absolute after:-inset-x-5 after:-top-3 after:-bottom-2"
                       aria-expanded={false}
-                      aria-label={billSum === null ? label : `${label}, ${formatPence(billSum)}`}
+                      aria-label={[label, payingBy ? t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN"))) : t("billPeekHint"), billSum === null ? "" : formatPence(billSum)].filter(Boolean).join(", ")}
                       onClick={() => {
                         // A drag that ended here is not a tap.
                         if (dragged.current) {
@@ -444,9 +456,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                 ),
                 up: (
                   <span className="flex min-h-control items-center justify-between gap-3" inert={!up || undefined}>
-                    <span className="font-display text-lg">{t("yourBill")}</span>
+                    <span className="min-w-0">
+                      <span className="block font-display text-lg leading-tight">{t("yourBill")}</span>
+                      <span className="mt-0.5 block type-hint text-ink-soft">{about}</span>
+                    </span>
                     {stamp ? null : (
-                      <button type="button" aria-label={t("closeBill")} className="press grid size-control cursor-pointer place-items-center rounded-full bg-ink text-paper hover:bg-ink-deep" onClick={closeBill} data-testid="bill-close">
+                      <button type="button" aria-label={t("closeBill")} className="press grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-ink text-paper hover:bg-ink-deep" onClick={closeBill} data-testid="bill-close">
                         <DownIcon />
                       </button>
                     )}
@@ -455,7 +470,10 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
               }}
             />
           </div>
-          <div className="bill-body flex min-h-0 flex-1 flex-col">{body}</div>
+          <div className="bill-body flex min-h-0 flex-1 flex-col">
+            <div aria-hidden className="bill-rule mx-5 mt-1.5 shrink-0" />
+            {body}
+          </div>
           {stamped}
         </div>
       </div>
@@ -539,17 +557,13 @@ function PayingView({
   return (
     <>
       <div className="arrive min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5" data-testid="bill-paying">
-        <div className="pt-2 text-center">
-          <p className="font-display text-xl leading-tight">{primaryName(shop.name, shop.nameZh, locale)}</p>
-          <p className="mt-0.5 type-label text-ink-soft">
-            {t("billTitle")} · {t("awaitingNumber")}
-          </p>
-        </div>
-        <ul className="mt-3 divide-y divide-dashed divide-slip-ink/20 border-y border-dashed border-slip-ink/25">
+        <ul className="pt-1.5">
           {order.lines.map((line, at) => (
-            <li key={at} className="flex items-start justify-between gap-3 py-2.5">
+            <li key={at} className="flex items-start justify-between gap-3 py-2">
               <span className="min-w-0">
-                <span className="font-display tabular-nums">{line.qty} ×</span> {primaryName(line.nameEn, line.nameZh, locale)}
+                <span className="font-semibold">
+                  <span className="font-display tabular-nums">{line.qty} ×</span> {primaryName(line.nameEn, line.nameZh, locale)}
+                </span>
                 {line.options?.length ? <span className="block type-hint text-ink-soft">{line.options.map((option) => primaryName(option.nameEn, option.nameZh, locale)).join(" · ")}</span> : null}
               </span>
               <span className="shrink-0 font-display tabular-nums">{formatPence(line.totalPence ?? line.unitPricePence * line.qty)}</span>
@@ -562,7 +576,7 @@ function PayingView({
             ...(order.promo ? [{ key: "promo", label: t("promoLine").replace("{code}", order.promo.code), rate: promoRate(order.promo), amount: signedPence(order.promo.amountPence) }] : []),
             ...(order.deliveryFeePence ? [{ key: "fee", label: t("deliveryFee"), rate: "", amount: formatPence(order.deliveryFeePence) }] : []),
           ].map((row) => (
-            <li key={row.key} className="flex items-start justify-between gap-3 py-2.5" data-testid={`bill-paying-${row.key}`}>
+            <li key={row.key} className="flex items-start justify-between gap-3 py-2" data-testid={`bill-paying-${row.key}`}>
               <span className="min-w-0">
                 {row.label}
                 {row.rate ? <span className="ml-2 type-hint text-ink-soft">{row.rate}</span> : null}
@@ -574,7 +588,7 @@ function PayingView({
         {/* Only a card order still to be paid has a way to pay here: a bank transfer's details are on the order's own page, and an order paid at the shop is paid there. */}
         {toPay ? (
           <>
-            <p className="mt-3 mb-4 type-hint text-ink-soft">{t("payToSend")}</p>
+            <p className="mt-2 mb-4 type-hint text-ink-soft">{t("payToSend")}</p>
             {/* Paid: the way to pay steps back, and the stamp has the bill. */}
             <div className={`transition-opacity duration-300 ${stamp || timeUp ? "pointer-events-none opacity-15" : ""}`} inert={stamp !== null || timeUp || undefined}>
               <PayStep

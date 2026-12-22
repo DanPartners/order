@@ -447,7 +447,7 @@ test.describe("the demo shops", () => {
     // A second action is one size wherever it is: the way back above, and Change in the card.
     const size = (id: string) => page.getByTestId(id).evaluate((element) => getComputedStyle(element).fontSize);
     expect(await size("change-pay")).toBe(await size("checkout-back"));
-    // The pill leaves the title its line. Wider, it pushed "Pay now by card" onto two in the bill's 328px.
+    // The tag leaves the title its line. Wider, it pushed "Pay now by card" onto two in the bill's 328px.
     const lines = await page.getByTestId("paying-by-title").evaluate((element) => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)));
     expect(lines).toBe(1);
     // Still a thumb's height.

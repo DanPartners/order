@@ -7,18 +7,19 @@ import { Button, TickIcon } from "./ui";
 
 /**
  * The foot of the paper bill (DAN-66, DAN-101, DAN-114): the total, said
- * here and nowhere else on the open bill, and beside it the one button that
- * takes the bill on. The checkout and the bill once it is placed both end in
- * this foot, so the button keeps its place from "Confirm" to "Paid".
+ * here and nowhere else on the open bill, and under it the one button that
+ * takes the bill on, as wide as the bill (DAN-191). The checkout and the bill
+ * once it is placed both end in this foot, so the button keeps its place from
+ * "Confirm" to "Paid".
  */
 export function BillFoot({ total, children, ...props }: { total: React.ReactNode; children: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   const { t } = useI18n();
   return (
-    <div {...props} className="border-t border-dashed border-slip-ink/25 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-      <div className="flex items-center gap-4">
-        <div className="shrink-0">
-          <p className="type-label leading-tight text-ink-soft">{t("stickyTotal")}</p>
-          <p className="font-display text-2xl leading-tight font-extrabold">{total}</p>
+    <div {...props} className="px-5 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+      <div className="bill-rule bill-foot pt-3.5">
+        <div className="bill-foot-total">
+          <p className="text-ink-soft">{t("stickyTotal")}</p>
+          <p className="type-figure">{total}</p>
         </div>
         {children}
       </div>
@@ -48,7 +49,7 @@ export function BillButton({
       {...props}
       aria-busy={state === "busy" || undefined}
       data-state={state}
-      className={`bill-button min-h-14 min-w-0 flex-1 text-lg ${className}`}
+      className={`bill-button w-full min-w-0 text-lg ${className}`}
       onClick={(event) => {
         // Busy or done, a press (or Enter in a field of its form) sends nothing a second time.
         if (state !== "idle") event.preventDefault();

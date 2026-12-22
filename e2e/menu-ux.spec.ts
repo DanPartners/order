@@ -93,7 +93,7 @@ test.describe("menu UX on a phone", () => {
       .toBe(true);
   });
 
-  test("after a search, the lit tab keeps its pill under it", async ({ page }) => {
+  test("after a search, the lit tab keeps its highlight under it", async ({ page }) => {
     // A first visit, as a customer makes it: the page is opened once and not loaded again.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/demo");
@@ -269,5 +269,25 @@ test.describe("sold-out items stay on the menu", () => {
     await expect(sold).toBeVisible();
     await expect(sold).toContainText("Sold out");
     await expect(sold.getByRole("button", { name: /^Add/ })).toHaveCount(0);
+  });
+});
+
+/** On a computer the bill stands beside the menu, and stays in view for as long as the menu is (DAN-101). */
+test.describe("menu UX on a computer", () => {
+  test.skip(!menuUxOn, menuUxSkip);
+
+  test("the bill stays in view beside the menu as the page scrolls", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/pearl-party");
+    const bill = page.getByTestId("bill");
+    await expect(bill).toBeVisible();
+    await expect(page.getByTestId("dish-1")).toBeVisible();
+    const from = (await bill.boundingBox())!.y;
+    await page.evaluate(() => window.scrollTo(0, 700));
+    // It goes up with the page only as far as the shop's bar, and all of it shows.
+    await expect.poll(async () => {
+      const box = await bill.boundingBox();
+      return box ? { up: box.y < from, under: box.y > 0, whole: box.y + box.height <= 900 } : null;
+    }).toEqual({ up: true, under: true, whole: true });
   });
 });
