@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { payingWith, toPay } from "./checkout";
 import { cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, type CloudShop } from "./cloud-shop";
 
 /**
@@ -9,13 +10,6 @@ import { cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, type CloudSho
  * another, and the order that reaches the shop is that bill to the penny.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
-
-/** Presses "Continue" until the checkout is on this step (DAN-76): one section at a time, each the whole page. */
-async function onTo(page: Page, step: string) {
-  const shown = page.getByTestId("checkout-step");
-  for (let pressed = 0; pressed < 8 && (await shown.getAttribute("data-step")) !== step; pressed++) await page.getByTestId("checkout-next").click();
-  await expect(shown).toHaveAttribute("data-step", step);
-}
 
 const SET_ADDONS = "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }";
 const SET_OPTIONS = "mutation($id: ID!, $p: ItemPatch!) { updateItem(id: $id, patch: $p) { number } }";
@@ -105,21 +99,14 @@ test("a customer chooses how an item is taken, ticks add-ons, and pays the bill 
   await expect(page.getByTestId("checkout-total")).toHaveText("£26.56");
   await addons.getByTestId("bill-addon-web").uncheck();
   await expect(page.getByTestId("checkout-total")).toHaveText("£27.82");
-  // The cheese's milk is in the allergen check, which is the next page (DAN-76).
-  await onTo(page, "check-allergens");
+  // The cheese's milk is in the allergen check, under the bill (DAN-218).
   await expect(page.getByTestId("allergen-check")).toContainText("Milk");
 
+  // Paid at the counter, so the name and phone are asked for with it (DAN-165). The total is said again where the order is sent.
   const name = `Options ${Date.now()}`;
-  await page.getByTestId("allergen-confirm").check();
-  // How to pay, with name and phone on the same step.
-  await onTo(page, "method");
-  await page.getByTestId("pay-at_shop").check();
-  await page.getByLabel("Name").fill(name);
-  await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
-  // The bill is said again where the order is sent.
-  await onTo(page, "pay");
+  await toPay(page, { payWith: "at_shop", name, phone: `07700 9${String(Date.now()).slice(-5)}` });
   await expect(page.getByTestId("checkout-total")).toHaveText("£27.82");
-  await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "at_shop");
+  await expect(payingWith(page, "at_shop")).toHaveCount(1);
   await page.getByTestId("send-order").click();
   // Sent from the bill: stamped, then the order's own page, with the bill printed on it (DAN-101).
   const status = page.getByTestId("order-status");

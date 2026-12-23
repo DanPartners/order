@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { payingWith, toPay } from "./checkout";
 import { cloud } from "./cloud-shop";
 
 /**
@@ -76,33 +77,9 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("checkout-step")).toBeVisible();
   }
 
-  /** On through the bill's steps to paying: the allergen check ticked, the way to pay chosen where there is a choice (DAN-165), and the details given on the way. */
-  async function onToPay(page: Page, name: string, phone: string, payWith: "card" | "at_shop" = "card") {
-    const shown = page.getByTestId("checkout-step");
-    for (let pressed = 0; pressed < 8; pressed++) {
-      const step = await shown.getAttribute("data-step");
-      if (step === "pay") break;
-      if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
-      if (step === "method") {
-        await page.getByTestId(`pay-${payWith}`).check();
-        if (await page.getByLabel("Name").count()) {
-          await page.getByLabel("Name").fill(name);
-          await page.getByLabel("Phone number").fill(phone);
-        }
-      }
-      if (step === "details") {
-        await page.getByLabel("Name").fill(name);
-        await page.getByLabel("Phone number").fill(phone);
-      }
-      await page.getByTestId("checkout-next").click();
-      await expect(shown).not.toHaveAttribute("data-step", step ?? "");
-    }
-    await expect(shown).toHaveAttribute("data-step", "pay");
-  }
-
   /** Sends a card order on a demo: the pretend wallet comes up first, and the order goes once it is confirmed. */
   async function payWithWallet(page: Page) {
-    await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "card");
+    await expect(payingWith(page, "card")).toHaveCount(1);
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toBeVisible();
     await page.getByTestId("wallet-confirm").click();
@@ -141,7 +118,8 @@ test.describe("the demo shops", () => {
     await openBill(page);
     await expect(page.getByTestId("checkout-total")).toHaveText("£17.00");
     await expect(page.getByTestId("checkout-line")).toHaveCount(1);
-    await onToPay(page, "Mei", phone());
+    await toPay(page);
+    // The one way to pay a stall takes, said and not asked.
     await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "card");
     await expect(page.getByTestId("checkout-step")).toContainText("nothing is charged");
 
@@ -193,8 +171,7 @@ test.describe("the demo shops", () => {
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);
-    await onToPay(page, "Sam", phone(), "at_shop");
-    await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "at_shop");
+    await toPay(page, { payWith: "at_shop", name: "Sam", phone: phone() });
     await expect(page.getByTestId("checkout-step")).toContainText("Pay at the counter");
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toHaveCount(0);
@@ -285,7 +262,7 @@ test.describe("the demo shops", () => {
     await expect(bill).toHaveAttribute("data-bill-state", "away");
   });
 
-  test("on a phone the bill stays up at every step, how to pay included (DAN-165)", async ({ page }) => {
+  test("on a phone the bill stays up on both pages, and the browser's back goes from paying to the order, then to the menu (DAN-165, DAN-218)", async ({ page }) => {
     // A phone's size on any project, so the bill is a sheet over the menu and not beside it.
     await page.setViewportSize({ width: 390, height: 844 });
     await fresh(page, "pearl-party", "Pearl Party");
@@ -294,20 +271,26 @@ test.describe("the demo shops", () => {
     await openBill(page);
     const bill = page.getByTestId("bill");
     const shown = page.getByTestId("checkout-step");
-    const seen: string[] = [];
-    for (let pressed = 0; pressed < 8; pressed++) {
-      const step = (await shown.getAttribute("data-step")) ?? "";
-      seen.push(step);
-      await expect(bill, step).toHaveAttribute("data-bill-state", "open");
-      if (step === "pay") break;
-      if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
-      if (step === "method") await page.getByTestId("pay-card").check();
-      await page.getByTestId("checkout-next").click();
-      await expect(shown).not.toHaveAttribute("data-step", step);
-    }
-    // Paid by card as it is placed: no details step, they are added on the order page after (DAN-165).
-    expect(seen).toEqual(["order", "check-allergens", "method", "pay"]);
-    await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "card");
+    await expect(shown).toHaveAttribute("data-step", "order");
+    await expect(page.getByTestId("checkout-progress")).toHaveText("Step 1 of 2");
+    await expect(bill).toHaveAttribute("data-bill-state", "open");
+    await toPay(page, { payWith: "card" });
+    await expect(page.getByTestId("checkout-progress")).toHaveText("Step 2 of 2");
+    await expect(bill).toHaveAttribute("data-bill-state", "open");
+    await page.goBack();
+    await expect(shown).toHaveAttribute("data-step", "order");
+    await expect(bill).toHaveAttribute("data-bill-state", "open");
+    await expect(page.getByTestId("allergen-confirm")).toBeChecked();
+    await page.goBack();
+    await expect(bill).toHaveAttribute("data-bill-state", "peek");
+    await expect(page.getByTestId("shop-hero")).toBeVisible();
+    // A name from the longer checkout before (DAN-76), as a page left open since then has: the bill comes up, at the page that asks it now.
+    await page.evaluate(() => {
+      window.location.hash = "details";
+    });
+    await expect(bill).toHaveAttribute("data-bill-state", "open");
+    await expect(shown).toHaveAttribute("data-step", "pay");
+    await expect(page).toHaveURL(/#pay$/);
   });
 
   test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order", async ({ page, baseURL }) => {
@@ -350,7 +333,7 @@ test.describe("the demo shops", () => {
     const lines = page.getByTestId("checkout-line");
     await expect(lines).toHaveCount(2);
     for (const named of ["Large", "50% sugar", "Less ice", "Pearls", "Egg pudding"]) await expect(lines.first()).toContainText(named);
-    await onToPay(page, "Mei", phone());
+    await toPay(page, { payWith: "card" });
     await payWithWallet(page);
 
     const status = page.getByTestId("order-status");
@@ -372,57 +355,40 @@ test.describe("the demo shops", () => {
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);
-    // On to how to pay, which comes before any details.
-    const shown = page.getByTestId("checkout-step");
-    for (let pressed = 0; pressed < 6 && (await shown.getAttribute("data-step")) !== "method"; pressed++) {
-      const step = await shown.getAttribute("data-step");
-      expect(step).not.toBe("details");
-      if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
-      await page.getByTestId("checkout-next").click();
-      await expect(shown).not.toHaveAttribute("data-step", step ?? "");
-    }
-    await expect(shown).toHaveAttribute("data-step", "method");
+    await toPay(page);
     await expect(page.getByTestId("pay-card")).toBeVisible();
     await expect(page.getByTestId("pay-at_shop")).toBeVisible();
-
-    // Paying at the counter: the details are a must, on the same step, before the order goes.
-    await page.getByTestId("pay-at_shop").check();
-    await expect(page.getByLabel("Name")).toBeVisible();
-    await expect(page.getByTestId("skip-details")).toHaveCount(0);
-    await expect(page.getByLabel("Note for the shop")).toBeVisible();
-    await page.getByTestId("checkout-next").click();
-    await expect(page.getByText("Enter your name.")).toBeVisible();
-    await expect(shown).toHaveAttribute("data-step", "method");
-
-    // Pay by card: no name or phone. The last step says they can be added after. The note stays on how to pay.
-    await page.getByTestId("pay-card").check();
-    await expect(page.getByLabel("Name")).toHaveCount(0);
-    await page.getByLabel("Note for the shop").fill("Less sweet please");
-    await page.getByTestId("checkout-next").click();
-    await expect(shown).toHaveAttribute("data-step", "pay");
-    await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "card");
-    await expect(page.getByTestId("details-later")).toHaveText("No name or phone needed now. You can add them on your order page after sending.");
+    // A note for the shop, under the ways to pay: a line to tap, which opens its field, ready to type in.
     await expect(page.getByLabel("Note for the shop")).toHaveCount(0);
+    await page.getByTestId("add-note").click();
+    const note = page.getByLabel("Note for the shop");
+    await expect(note).toBeFocused();
+    await page.keyboard.type("Less sweet please");
 
-    // Changed to pay at the counter on the last step: the details are asked for before the order can go.
-    await page.getByTestId("change-pay").click();
-    await expect(shown).toHaveAttribute("data-step", "method");
+    // Paying at the counter: the details are a must, asked for under it before the order goes.
     await page.getByTestId("pay-at_shop").check();
-    await expect(page.getByLabel("Name")).toBeVisible();
-    await page.getByTestId("checkout-next").click();
-    await expect(shown).toHaveAttribute("data-step", "method");
-    // An address naming the last step still stops where the details are asked.
-    await page.evaluate(() => {
-      window.location.hash = "pay";
+    await expect(page.getByTestId("checkout-details")).toBeVisible();
+    await expect(page.getByTestId("details-later")).toHaveCount(0);
+    let asked = 0;
+    page.on("request", (request) => {
+      if ((request.postData() ?? "").includes("placeOrder")) asked += 1;
     });
-    await expect(shown).toHaveAttribute("data-step", "method");
+    await page.getByTestId("send-order").click();
+    await expect(page.getByText("Enter your name.")).toBeInViewport();
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
+    expect(asked).toBe(0);
 
-    // By card again, a note for the shop, and paid with the wallet: sent with no name or phone, and paid.
+    // By card, they close again: the page says they can be added after.
     await page.getByTestId("pay-card").check();
-    await page.getByLabel("Note for the shop").fill("Less sweet please");
-    await page.getByTestId("checkout-next").click();
-    await expect(shown).toHaveAttribute("data-step", "pay");
-    await page.screenshot({ path: test.info().outputPath("pay-step-details-later.png") });
+    await expect(page.getByTestId("checkout-details")).toHaveCount(0);
+    await expect(page.getByTestId("details-later")).toHaveText("No name or phone needed now. You can add them on your order page after sending.");
+
+    // Back to the order and on again, the note is there still. Paid with the wallet: sent with no name or phone, and paid.
+    await page.getByTestId("checkout-back").click();
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
+    await toPay(page, { payWith: "card" });
+    await expect(note).toHaveValue("Less sweet please");
+    await page.screenshot({ path: test.info().outputPath("pay-details-later.png") });
     const sent = page.waitForRequest((request) => request.url().includes("/graphql") && (request.postData() ?? "").includes("placeOrder"));
     await payWithWallet(page);
     const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string; notes: string } } }).variables.input;
@@ -442,21 +408,46 @@ test.describe("the demo shops", () => {
     await expect(mine.getByTestId("my-details-change")).toHaveText("Change");
   });
 
-  test("beside the bill on a computer, the pay card's title keeps one line next to Change, which is the size of Back (DAN-189)", async ({ page }) => {
+  test("an allergen that comes with something added after the tick asks for it again, and paying waits for it (DAN-218)", async ({ page }) => {
+    // Beside the menu, where the order can change with the bill on the screen.
     await page.setViewportSize({ width: 1280, height: 900 });
     await fresh(page, "pearl-party", "Pearl Party");
-    await page.getByTestId("choose-3").click();
-    await page.getByTestId("chooser-add").click();
-    await expect(page.getByTestId("checkout-step")).toBeVisible();
-    await onToPay(page, "", "", "card");
-    // A second action is one size wherever it is: the way back above, and Change in the card.
-    const size = (id: string) => page.getByTestId(id).evaluate((element) => getComputedStyle(element).fontSize);
-    expect(await size("change-pay")).toBe(await size("checkout-back"));
-    // The tag leaves the title its line. Wider, it pushed "Pay now by card" onto two in the bill's 328px.
-    const lines = await page.getByTestId("paying-by-title").evaluate((element) => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)));
-    expect(lines).toBe(1);
-    // Still a thumb's height.
-    expect((await page.getByTestId("change-pay").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const sheet = page.getByTestId("dish-chooser");
+    const add = async (pudding: boolean) => {
+      await page.getByTestId("choose-3").click();
+      if (pudding) await sheet.getByTestId("choice-pudding").check();
+      await sheet.getByTestId("chooser-add").click();
+      await expect(sheet).toBeHidden();
+    };
+    // Taro Milk Tea: milk, and no eggs.
+    await add(false);
+    const check = page.getByTestId("allergen-check");
+    const tick = page.getByTestId("allergen-confirm");
+    const shown = page.getByTestId("checkout-step");
+    await expect(check).toContainText("Milk");
+    await expect(check).not.toContainText("Eggs");
+    await tick.check();
+    // More of the same is nothing new to read.
+    await add(false);
+    await expect(page.getByTestId("line-qty")).toHaveText("2");
+    await expect(tick).toBeChecked();
+    await page.getByTestId("checkout-next").click();
+    await expect(shown).toHaveAttribute("data-step", "pay");
+
+    // One with egg pudding, from the menu beside: back to the order, where the tick is asked for again, and why.
+    await add(true);
+    await expect(shown).toHaveAttribute("data-step", "order");
+    await expect(check).toContainText("Eggs");
+    await expect(tick).not.toBeChecked();
+    await expect(page.getByTestId("confirm-problem")).toHaveText("Your order has changed. Please read this and tick it again.");
+    await page.getByTestId("checkout-next").click();
+    await expect(shown).toHaveAttribute("data-step", "order");
+    await expect(page.getByTestId("confirm-problem")).toBeInViewport();
+    await expect(page.getByTestId("confirm-problem")).toHaveAttribute("role", "alert");
+    await tick.check();
+    await expect(page.getByTestId("confirm-problem")).toHaveCount(0);
+    await page.getByTestId("checkout-next").click();
+    await expect(shown).toHaveAttribute("data-step", "pay");
   });
 
   test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {

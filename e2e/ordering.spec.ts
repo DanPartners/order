@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
+import { toPay } from "./checkout";
 import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, STRIPE_STUB, type CloudShop } from "./cloud-shop";
 
 /**
@@ -27,16 +28,9 @@ async function freshMenu(page: Page, path = site()) {
   await expect(page.getByTestId("dish-1")).toBeVisible();
 }
 
-/** Presses "Continue" until the checkout is on this step (DAN-76). */
-async function onTo(page: Page, step: string) {
-  const shown = page.getByTestId("checkout-step");
-  for (let pressed = 0; pressed < 8 && (await shown.getAttribute("data-step")) !== step; pressed++) await page.getByTestId("checkout-next").click();
-  await expect(shown).toHaveAttribute("data-step", step);
-}
-
 /**
- * One duck and two egg fried rice, on the bill, through every step to sending the order. The details are asked for
- * only where the order needs them (DAN-165): paying at the counter for collection. Otherwise it goes without them.
+ * One duck and two egg fried rice, on the bill, through its two pages to sending the order (DAN-218). The details are
+ * asked for only where the order needs them (DAN-165): paying at the counter for collection. Otherwise it goes without them.
  */
 async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer", name: string, details = payWith === "at_shop") {
   await page.getByRole("button", { name: /^Add: 1 / }).click();
@@ -44,39 +38,44 @@ async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await expect(page.getByTestId("basket-bar")).toContainText("3 items");
   await page.getByTestId("basket-bar").click();
-  // One step at a time (DAN-76): the order first.
-  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
-  await expect(page.getByTestId("checkout-progress")).toHaveText(/^Step 1 of \d$/);
-  // The allergen check has its own page, and is not passed without its tick.
-  await onTo(page, "check-allergens");
+  // The order first, with what it contains: paying is not reached without the tick.
+  const shown = page.getByTestId("checkout-step");
+  await expect(shown).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("checkout-progress")).toHaveText("Step 1 of 2");
   await expect(page.getByTestId("allergen-check")).toContainText("Gluten");
   await page.getByTestId("checkout-next").click();
-  await expect(page.getByText("Tick the allergen check")).toBeVisible();
-  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "check-allergens");
+  await expect(page.getByText("Tick the allergen check to go on.")).toBeInViewport();
+  await expect(shown).toHaveAttribute("data-step", "order");
   await page.getByTestId("allergen-confirm").check();
-  // How to pay, with name and phone on the same step when the order needs them.
-  await onTo(page, "method");
+  await page.getByTestId("checkout-next").click();
+  // Then paying for it. How to pay comes before the details (DAN-165).
+  await expect(shown).toHaveAttribute("data-step", "pay");
+  await expect(page.getByTestId("checkout-progress")).toHaveText("Step 2 of 2");
   await page.getByTestId(`pay-${payWith}`).check();
-  await expect(page.getByLabel("Note for the shop")).toBeVisible();
   if (details) {
-    await expect(page.getByLabel("Name")).toBeVisible();
+    // Asked for under the way to pay, and the order does not go without them.
+    await page.getByTestId("send-order").click();
+    await expect(page.getByText("Enter your name.")).toBeInViewport();
     await page.getByLabel("Name").fill(name);
     await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
-    // "Back" keeps what was typed.
+    // "Back" keeps what was ticked, chosen and typed.
     await page.getByTestId("checkout-back").click();
-    await expect(page.getByTestId("checkout-step")).not.toHaveAttribute("data-step", "method");
-    await onTo(page, "method");
+    await expect(shown).toHaveAttribute("data-step", "order");
+    await expect(page.getByTestId("allergen-confirm")).toBeChecked();
+    await page.getByTestId("checkout-next").click();
+    await expect(shown).toHaveAttribute("data-step", "pay");
+    await expect(page.getByTestId(`pay-${payWith}`)).toBeChecked();
     await expect(page.getByLabel("Name")).toHaveValue(name);
-  } else {
-    await expect(page.getByLabel("Name")).toHaveCount(0);
   }
-  await onTo(page, "pay");
-  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
-  // Without a name and phone, the last step says they can be added on the order page.
+  // Without them, the page says they can be added on the order page.
   await expect(page.getByTestId("details-later")).toHaveCount(details ? 0 : 1);
-  await expect(page.getByLabel("Note for the shop")).toHaveCount(0);
-  await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", payWith);
   await page.getByTestId("send-order").click();
+}
+
+/** A caller of its own, as in demo.spec.ts: the cloud takes 5 orders from one address in 10 minutes, and this file sends more. */
+async function ownCaller(page: Page) {
+  const caller = `10.111.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+  await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
 }
 
 /** Moves an order on, as the owner does from the board. */
@@ -151,6 +150,39 @@ test("a sold-out item cannot be added", async ({ page, request }) => {
   await expect(page.getByTestId("dish-chooser").getByTestId("chooser-allergens")).toBeVisible();
   await page.getByTestId("dish-chooser").getByRole("button", { name: "Close" }).first().click();
   await call(request, "mutation($id: ID!) { updateItem(id: $id, patch: { soldOut: false }) { id } }", { id });
+});
+
+test("an item that sells out while the customer is paying: they are taken back to the order, told by it, and the rest can be sent (DAN-218)", async ({ page, request }) => {
+  const id = await itemId(request, shop, 81);
+  const soldOut = (is: boolean) => call(request, "mutation($id: ID!, $is: Boolean!) { updateItem(id: $id, patch: { soldOut: $is }) { id } }", { id, is });
+  await ownCaller(page);
+  await freshMenu(page);
+  await page.getByRole("button", { name: /^Add: 1 / }).click();
+  await page.getByRole("button", { name: /^Add: 81 / }).click();
+  await page.getByTestId("basket-bar").click();
+  await expect(page.getByTestId("checkout-line")).toHaveCount(2);
+  await toPay(page, { payWith: "at_shop", name: `Late ${Date.now()}`, phone: `07700 9${String(Date.now()).slice(-5)}` });
+  // The page has not heard of it: the shop says so when the order is sent.
+  await soldOut(true);
+  try {
+    await page.getByTestId("send-order").click();
+    const refused = page.getByTestId("checkout-refused");
+    await expect(refused).toHaveText("An item in your order has just sold out. Check your order and try again.");
+    await expect(refused).toHaveAttribute("data-at", "items");
+    await expect(refused).toBeInViewport();
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
+    // It is off the order, and what is left can go: the tick still stands, as nothing new is in it.
+    await expect(page.getByTestId("checkout-line")).toHaveCount(1);
+    await expect(page.getByTestId("allergen-confirm")).toBeChecked();
+    await page.getByTestId("checkout-next").click();
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
+    await expect(refused).toHaveCount(0);
+    await expect(page.getByTestId("checkout-total")).toHaveText("£11.80");
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+  } finally {
+    await soldOut(false);
+  }
 });
 
 test("a pay-at-the-counter order waits to be paid, then is followed live until it is collected", async ({ page, request }) => {
@@ -427,32 +459,20 @@ test("at a table the order goes to the kitchen without the details, even paying 
     const tableId = laid.saveFloorPlan.tables[0].id;
     const codes = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
     const code = codes.tableCodes.find((entry) => entry.tableId === tableId)!.code;
-    // A caller of its own, as in demo.spec.ts: the cloud takes 5 orders from one address in 10 minutes, and this file sends more.
-    const caller = `10.111.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
-    await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
+    await ownCaller(page);
     await freshMenu(page);
     await page.goto(`${site()}/t/${code}`);
     await expect(page.getByTestId("ordering-for")).toHaveText(/Eat in · Table Window 7/);
     await page.getByRole("button", { name: /^Add: 81 / }).click();
     await page.getByTestId("basket-bar").click();
 
-    // How to pay first: paying at the counter.
-    const shown = page.getByTestId("checkout-step");
-    for (let pressed = 0; pressed < 6 && (await shown.getAttribute("data-step")) !== "method"; pressed++) {
-      const step = await shown.getAttribute("data-step");
-      if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
-      await page.getByTestId("checkout-next").click();
-      await expect(shown).not.toHaveAttribute("data-step", step ?? "");
-    }
-    await page.getByTestId("pay-at_shop").check();
-    await page.getByTestId("checkout-next").click();
-
-    // The order is brought to the table, so no name or phone: the note for the shop is on how to pay, then send.
-    await expect(page.getByLabel("Note for the shop")).toBeVisible();
+    // Paying at the counter, with a note for the shop.
+    await toPay(page, { payWith: "at_shop" });
+    await page.getByTestId("add-note").click();
     await page.getByLabel("Note for the shop").fill("No onions please");
-    await page.getByTestId("checkout-next").click();
-    await expect(shown).toHaveAttribute("data-step", "pay");
-    await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "at_shop");
+
+    // The order is brought to the table, so no details are asked for: only to send it.
+    await expect(page.getByTestId("checkout-details")).toHaveCount(0);
     await expect(page.getByTestId("details-later")).toBeVisible();
     const sent = page.waitForRequest((asked) => asked.url().includes("/graphql") && (asked.postData() ?? "").includes("placeOrder"));
     await page.getByTestId("send-order").click();
