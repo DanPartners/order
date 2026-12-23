@@ -70,6 +70,16 @@ test("Stripe is asked what the shop accepts before the pay page is opened, and i
   await expect(page.getByTestId("checkout-method")).toContainText("Bank transfer (manual)");
   const send = page.getByTestId("send-order");
   await expect(send).toContainText("Pay £7.80");
+  // Over Stripe's form, a line says that there are others under it, and leads to them by a tap or by the keyboard. It chooses nothing (DAN-255).
+  const also = page.getByTestId("also-pay");
+  await expect(also).toHaveText("You can also pay at the counter or by bank transfer.");
+  expect((await also.boundingBox())!.y).toBeLessThan((await methods.boundingBox())!.y);
+  for (const go of [() => also.click(), () => also.press("Enter")]) {
+    await go();
+    await expect(page.getByTestId("pay-at_shop")).toBeFocused();
+    await expect(page.getByTestId("pay-bank_transfer")).toBeInViewport({ ratio: 1 });
+  }
+  await expect(payingWith(page, "card")).toHaveCount(1);
   // The note for the shop is under the ways to pay.
   const [ways, note] = [(await page.getByTestId("checkout-method").boundingBox())!, (await page.getByTestId("note").boundingBox())!];
   expect(note.y).toBeGreaterThanOrEqual(ways.y + ways.height);
@@ -113,6 +123,7 @@ test("a payment Stripe refuses is paid again on the same page, for the same orde
   await expect(page.getByTestId("stub-card-form")).toBeVisible();
   await expect(page.getByLabel("Note for the shop")).toHaveValue("No onions please");
   await expect(page.getByTestId("note")).toHaveAttribute("inert", "");
+  await expect(page.getByTestId("also-pay")).toHaveCount(0);
   await expect(page.getByTestId("checkout-back")).toHaveCount(0);
   const send = page.getByTestId("send-order");
   await expect(send).toContainText("Pay £7.80");
@@ -223,6 +234,8 @@ test("the wallet does not open while something the order needs is missing", asyn
     await rice(page);
     await page.getByRole("radio", { name: /^Delivery/ }).check();
     await toPay(page);
+    // No cash on this shop's deliveries, so the line names the bank transfer alone (DAN-255).
+    await expect(page.getByTestId("also-pay")).toHaveText("You can also pay by bank transfer.");
     await page.getByTestId("wallet-buttons").getByRole("button").click();
     await expect.poll(async () => (await seen(page)).wallet).toEqual(["rejected"]);
     await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
@@ -239,6 +252,7 @@ test("Stripe does not load: the page says so, another way still works, and it ca
   await rice(page);
   await toPay(page);
   await expect(page.getByTestId("stripe-failed")).toContainText("The payment form did not load. Check your connection and try again.");
+  await expect(page.getByTestId("also-pay")).toBeVisible();
   await expect(page.getByTestId("send-order")).toBeDisabled();
   await page.getByTestId("pay-at_shop").check();
   await expect(page.getByTestId("send-order")).toBeEnabled();

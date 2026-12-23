@@ -15,7 +15,7 @@ import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cancelTablePayment, guestLabel, newSendKey, reloadTableCart, sameGuest } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, type PromoRefusal } from "@/lib/promo";
-import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight, takesStripe, type Way } from "@/lib/ordering";
+import { alsoPay, detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight, takesStripe, type Way } from "@/lib/ordering";
 import type { DeliveryQuote, Menu, PayWith, PublicOrder, Quote, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { notePlaced } from "@/lib/placed";
@@ -398,6 +398,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
     setFlagged([]);
   }
 
+  /** The line over Stripe's form: on to the other ways to pay, with the keyboard at the one chosen or the first. Nothing is chosen by it (DAN-255). */
+  function toOtherWays() {
+    const tiles = [...(form.current?.querySelectorAll<HTMLInputElement>("input[name='pay']") ?? [])];
+    const tile = tiles.find((one) => one.checked) ?? tiles[0];
+    tile?.focus({ preventScroll: true });
+    tile?.closest("fieldset")?.scrollIntoView({ block: "center", behavior: prefersStill() ? "auto" : "smooth" });
+  }
+
   /** "Go to payment": on to paying, once the order has what its page asks for (DAN-218). */
   function advance() {
     const here = problems.filter((problem) => stepOfProblem(problem) === "order");
@@ -648,6 +656,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
           };
   // The ways to pay that are Dan's to show: all of them, or those beside Stripe's own.
   const otherWays = byStripe ? payWays.filter((pay) => pay !== "card") : payWays;
+  // Stripe's form can fill a phone's screen, so a line over it says there are others under it (DAN-255).
+  const also = byStripe && way ? alsoPay(otherWays, way) : null;
   const place = placeOf(shown);
   const paying = shown === "pay";
   // The order is placed and only its payment is left: what it was sent with is not to be changed.
@@ -1062,6 +1072,16 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                   {/* Under the address it has a heading of its own. Alone, the page's heading says it. */}
                   {parts.includes("address") ? <h3 className="type-sub">{t("payWith")}</h3> : null}
                   {refusedAt("method")}
+                  {also ? (
+                    // 44px to tap, 12 of them over the space Stripe's form keeps above it. Gone once the order is placed: it can only be paid in the form then.
+                    <Collapse open={!settled} inert={settled || undefined}>
+                      {settled ? null : (
+                        <button type="button" className="press -mb-3 min-h-control cursor-pointer self-start py-3 text-left type-hint text-ink-soft underline underline-offset-4 hover:text-ink" onClick={toOtherWays} data-testid="also-pay">
+                          {t(also)}
+                        </button>
+                      )}
+                    </Collapse>
+                  ) : null}
                   {byStripe ? (
                     <>
                       <StripeMethods

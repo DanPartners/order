@@ -105,6 +105,17 @@ export function takesStripe(shop: Pick<Shop, "demo" | "stripePublishableKey" | "
 }
 
 /**
+ * The words of the line over Stripe's form that names the ways to pay under
+ * it, only those this order can use (DAN-255). Null: Stripe's are the only ones.
+ */
+export function alsoPay(ways: PayWay[], way: Way): "alsoCounter" | "alsoCash" | "alsoBank" | "alsoCounterOrBank" | "alsoCashOrBank" | null {
+  const bank = ways.includes("bank_transfer");
+  if (!ways.includes("at_shop")) return bank ? "alsoBank" : null;
+  if (way === "delivery") return bank ? "alsoCashOrBank" : "alsoCash";
+  return bank ? "alsoCounterOrBank" : "alsoCounter";
+}
+
+/**
  * The delivery fee to show: the shop's fixed fee, or for Uber the quote for
  * this address (free over the shop's amount). Null: not known until quoted.
  */
