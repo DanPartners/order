@@ -29,6 +29,9 @@ export const cloud = process.env.DAN_E2E_CLOUD ?? "";
 const cloudBin = process.env.DAN_E2E_CLOUD_BIN ?? "";
 export const fakeStripe = process.env.DAN_E2E_FAKE_STRIPE ?? "";
 export const webhookSecret = process.env.DAN_E2E_STRIPE_WEBHOOK_SECRET ?? "";
+/** The stand-in Square (e2e/fake-square.mjs), where the test cloud has one: only e2e/square.spec.ts needs it. */
+export const fakeSquare = process.env.DAN_E2E_FAKE_SQUARE ?? "";
+export const squareSkip = "Needs a local Dan cloud with the stand-in Square too: see the README, Tests.";
 export const cloudShopOn = Boolean(cloud && cloudBin && fakeStripe && webhookSecret);
 export const cloudShopSkip = "Needs a local Dan cloud with the stand-in Stripe: see e2e/cloud-shop.ts.";
 
@@ -209,4 +212,61 @@ window.Stripe = function () {
   };
 };
 window.Stripe.version = 3;
+`;
+
+/**
+ * Puts a shop on Square (DAN-243), as its owner does on the dashboard: Square as the POS, Dan allowed on the
+ * stand-in's page, and the High Street location. The seller's id there.
+ */
+export async function onSquare(request: APIRequestContext, shop: CloudShop): Promise<string> {
+  await owner(request, shop.token, 'mutation { setTill(till: "square") { till } }');
+  const { connectSquare } = await owner<{ connectSquare: string }>(request, shop.token, 'mutation { connectSquare(returnTo: "http://localhost:3000/shop/settings/integrations/square") }');
+  const merchant = `ML_${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+  const asked = await (await request.get(`${connectSquare}&seller=${merchant}`)).text();
+  const allow = /id="allow" href="([^"]+)"/.exec(asked)![1].replaceAll("&amp;", "&");
+  const back = (await request.get(allow, { maxRedirects: 0 })).headers().location;
+  const key = new URL(back).searchParams.get("squareKey");
+  await owner(request, shop.token, "mutation($k: String!) { finishSquare(key: $k) { squareConnected } }", { k: key });
+  const { setSquareLocation } = await owner<{ setSquareLocation: { squareReady: boolean } }>(
+    request, shop.token, "mutation($l: String!) { setSquareLocation(locationId: $l) { squareReady } }", { l: `L1_${merchant}` },
+  );
+  expect(setSquareLocation.squareReady, "the shop takes cards on the stand-in Square").toBe(true);
+  return merchant;
+}
+
+/**
+ * Square's Web Payments SDK, stood in for: a card form that is only a box, and Google Pay on a phone that has it.
+ * `window.squareAnswers` is what the next taps give, one each; then a card that is charged. What the form was told
+ * about the payment is kept in `window.squareTold`.
+ */
+export const SQUARE_STUB = `
+window.squareAnswers = [];
+window.squareTold = [];
+window.squareForms = 0;
+window.Square = {
+  payments: function (applicationId, locationId) {
+    var next = function (details) {
+      window.squareTold.push({ applicationId: applicationId, locationId: locationId, details: details || null });
+      return Promise.resolve(window.squareAnswers.shift() || { status: "OK", token: "cnon:ok" });
+    };
+    var box = function (words, id) {
+      return function (target) {
+        var part = document.createElement(id === "stub-google-pay" ? "button" : "div");
+        part.type = "button";
+        part.textContent = words;
+        part.setAttribute("data-testid", id);
+        target.appendChild(part);
+        this.gone = function () { part.remove(); };
+        return Promise.resolve();
+      };
+    };
+    var destroy = function () { if (this.gone) this.gone(); return Promise.resolve(true); };
+    return {
+      paymentRequest: function (request) { window.squareRequest = request; return request; },
+      applePay: function () { return Promise.reject(new Error("Not on this browser.")); },
+      googlePay: function () { return Promise.resolve({ attach: box("Google Pay", "stub-google-pay"), tokenize: function () { return next(); }, destroy: destroy }); },
+      card: function () { window.squareForms += 1; return Promise.resolve({ attach: box("Test card form", "stub-square-card"), tokenize: next, destroy: destroy }); },
+    };
+  },
+};
 `;

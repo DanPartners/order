@@ -483,7 +483,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   // Each way to pay as the customer reads it: on how to pay, and again where the order is sent.
   const payText = (pay: PayWith): { icon: ChoiceIcon; title: string; hint: string } =>
     pay === "card"
-      ? { icon: "card", title: t("payCard"), hint: shop.demo ? t("demoCardNote") : t("payCardHint") }
+      ? { icon: "card", title: t("payCard"), hint: shop.demo ? t("demoCardNote") : t(shop.squareApplicationId ? "payCardHintSquare" : "payCardHint") }
       : pay === "bank_transfer"
         ? { icon: "bank", title: t("payBank"), hint: t("payBankHint") }
         : {

@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
 import type { ConstraintGroup } from "./constraints";
+import { onlyStripeFrames } from "./frames";
 import { readAgainIn, stoppedServing, without } from "./serving";
 import { readLocal, writeLocal } from "./storage";
 import { sayTakenOff } from "./taken-off";
@@ -40,6 +41,7 @@ async function refresh() {
   try {
     const { shop, menu, groups } = await loadShop();
     applyTheme(shop.theme);
+    if (!shop.squareApplicationId) onlyStripeFrames();
     // The menu moved on with the time of day: what this phone's own order had of what is no longer served comes off.
     if (state.status === "ready") {
       const basket = readLocal().basket;

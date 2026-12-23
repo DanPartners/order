@@ -110,7 +110,23 @@ describe("the shared ordering host", () => {
     const policy = response.headers.get("content-security-policy") ?? "";
     expect(policy).toContain("https://api.stripe.com");
     // Stripe's wallet buttons and frames on its other origins (DAN-101), and the phone's wallet sheet from them.
-    expect(policy).toMatch(/frame-src https:\/\/js\.stripe\.com https:\/\/\*\.js\.stripe\.com https:\/\/hooks\.stripe\.com/);
-    expect(response.headers.get("permissions-policy")).toContain('payment=(self "https://js.stripe.com" "https://*.js.stripe.com")');
+    expect(policy).toMatch(/frame-src https: https:\/\/js\.stripe\.com https:\/\/\*\.js\.stripe\.com https:\/\/hooks\.stripe\.com/);
+    expect(response.headers.get("permissions-policy")).toContain('payment=(self "https://js.stripe.com" "https://*.js.stripe.com"');
+  });
+
+  it("lets Square's card form in, with its wallets and the bank's check, and no other script (DAN-243)", () => {
+    const response = proxy(new NextRequest(`https://${shared}/goldendragon`, { headers: { host: shared } }));
+    const rule = (name: string) => (response.headers.get("content-security-policy") ?? "").split("; ").find((part) => part.startsWith(`${name} `)) ?? "";
+    for (const host of ["https://web.squarecdn.com", "https://sandbox.web.squarecdn.com"]) {
+      for (const name of ["script-src", "style-src", "img-src", "connect-src"]) expect(rule(name)).toContain(host);
+      expect(response.headers.get("permissions-policy")).toContain(`"${host}"`);
+    }
+    expect(rule("connect-src")).toContain("https://pci-connect.squareup.com https://pci-connect.squareupsandbox.com");
+    expect(rule("font-src")).toContain("https://square-fonts-production-f.squarecdn.com https://cash-f.squarecdn.com");
+    expect(rule("form-action")).toBe("form-action 'self' https:");
+    // Scripts stay as strict as they were: named, and with this request's nonce.
+    expect(rule("script-src")).toMatch(/'nonce-[^']+' 'strict-dynamic'/);
+    expect(rule("script-src")).not.toMatch(/ https:( |$)|unsafe-inline/);
+    expect(rule("frame-ancestors")).toBe("frame-ancestors 'none'");
   });
 });
