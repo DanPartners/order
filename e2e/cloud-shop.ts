@@ -167,6 +167,25 @@ export async function cardPaid(request: APIRequestContext, shop: CloudShop) {
 export const standInStripe = (page: Page) =>
   page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
 
+/**
+ * The line drops as an order is answered (DAN-257): the order reaches the cloud, and the page never hears so. The
+ * first `times` tries go that way, the ones after them as usual. `caller` is the page's own address, as each spec
+ * gives it one. Gives what each try sent.
+ */
+export async function loseAnswers(page: Page, caller: string, times = 1) {
+  const sent: { sendKey?: string; tableCart?: { version: number; sendKey: string } }[] = [];
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    const asked = route.request().postData() ?? "";
+    if (!asked.includes("placeOrder")) return route.fallback();
+    sent.push((JSON.parse(asked) as { variables: { input: (typeof sent)[number] } }).variables.input);
+    if (sent.length > times) return route.fallback();
+    const answer = await route.fetch({ headers: { ...route.request().headers(), origin: new URL(page.url()).origin, "do-connecting-ip": caller } });
+    expect(await answer.json(), "the shop took the order").toMatchObject({ data: { placeOrder: { token: expect.any(String) } } });
+    await route.abort("connectionreset");
+  });
+  return sent;
+}
+
 /** Waits until the page has asked Stripe (`STRIPE_STUB`) for a payment, so that the shop's latest payment is this order's. */
 export const cardAsked = (page: Page, times = 1) =>
   expect.poll(() => page.evaluate(() => (window as unknown as { stubStripe?: { confirms: unknown[] } }).stubStripe?.confirms.length ?? 0), { timeout: 10_000 }).toBe(times);

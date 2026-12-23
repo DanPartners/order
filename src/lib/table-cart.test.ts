@@ -126,14 +126,6 @@ describe("a table's shared cart (DAN-136)", () => {
     expect(call.mock.calls.map((args) => (args[1] as { version: number }).version)).toEqual([0, 1]);
   });
 
-  it("makes a send key of 32 hex digits, a new one each time", async () => {
-    const { newSendKey } = await cartModule();
-    expect(newSendKey((bytes) => bytes.fill(171))).toBe("ab".repeat(16));
-    const one = newSendKey();
-    expect(one).toMatch(/^[0-9a-f]{32}$/);
-    expect(newSendKey()).not.toBe(one);
-  });
-
   it("says each refusal of the cart in English and Chinese", () => {
     for (const code of ["cart_changed", "cart_sending", "cart_paying", "cart_sent", "cart_empty", "cart_full", "already_paid"]) {
       expect(errorKey(code), code).not.toBe("errGeneric");

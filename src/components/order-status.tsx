@@ -11,6 +11,7 @@ import { followOrder } from "@/lib/follow";
 import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
+import { paidBeforeStart } from "@/lib/ordering";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
 import { dropHanded, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
@@ -182,8 +183,10 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const atTable = order.fulfilment === "eat_in";
   const delivering = order.fulfilment === "delivery";
   const say = (key: CopyKey) => t((atTable && TABLE_LABELS[key]) || (delivering && DELIVERY_LABELS[key]) || key);
-  // Sent to pay at the counter, not yet marked Paid (DAN-118): the order's card says what to pay.
+  // Sent to pay at the counter, not yet marked Paid (DAN-118): the order's card says what to pay, and whether the shop
+  // starts it first (DAN-239).
   const counter = toPayAtCounter(order);
+  const payFirst = paidBeforeStart(shop.ordering, order.fulfilment);
   // A demo's card order is paid when it is sent (DAN-110): it never waits here, and Stripe is never loaded for it.
   const paying =
     order.status === "awaiting_payment" &&
@@ -271,7 +274,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
               </span>
             </div>
             <p className="mt-1 text-[1.0625rem] leading-snug">
-              <Words value={counter && order.status === "new" ? "statusToPay" : order.status === "cancelled" && order.rejected ? "statusTurnedDown" : STATUS_COPY[order.status]} ahead={AHEAD} say={say} testId="order-message" />
+              <Words value={counter && payFirst && order.status === "new" ? "statusToPay" : order.status === "cancelled" && order.rejected ? "statusTurnedDown" : STATUS_COPY[order.status]} ahead={AHEAD} say={say} testId="order-message" />
             </p>
             {atTable && order.table ? (
               <p className="mt-0.5 text-ink-soft" data-testid="order-table">
@@ -303,7 +306,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           {counter ? (
             <div className="pt-4">
               <p className="notice-strong flex min-h-[4.25rem] items-center justify-between gap-4 rounded-tile px-3.5 py-3" data-testid="pay-at-counter">
-                <span className="min-w-0 font-semibold">{t("payAtCounter")}</span>
+                <span className="min-w-0 font-semibold">{t(payFirst ? "payAtCounter" : "payAtCounterLeaving")}</span>
                 <span className="shrink-0 type-figure">{formatPence(order.totalPence)}</span>
               </p>
             </div>

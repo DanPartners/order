@@ -264,8 +264,3 @@ export function cancelTablePayment(token: string): Promise<void> {
 export function reloadTableCart(token: string): Promise<void> {
   return inTurn(() => refresh(token)).then(() => undefined);
 }
-
-/** A key of this phone's own for one send of the cart: 32 hex digits. The same key again makes no second order. */
-export function newSendKey(random: (bytes: Uint8Array) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
-  return [...random(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}

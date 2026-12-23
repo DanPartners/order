@@ -79,6 +79,12 @@ export type Ordering = {
   /** The shop has a promo code customers could use today (DAN-67): checkout shows the code field. Left out by a cloud from before. */
   promoCodes?: boolean;
   /**
+   * When a table that pays at the counter pays (DAN-239): true, before the
+   * guests leave; false, before the shop starts. Left out by a cloud from
+   * before: before the shop starts.
+   */
+  tablePaysAtEnd?: boolean;
+  /**
    * The payments of each way of ordering (DAN-63): a table may pay
    * afterwards while collection pays first. A cloud from before sends none:
    * every way takes what the four switches above say.
@@ -330,10 +336,12 @@ export type PlaceOrderInput = {
   tableToken?: string;
   /**
    * Sends the table's shared cart as the order (DAN-136), with `tableToken`
-   * and no `lines`: the cart's version as this phone saw it, and a key of
-   * this phone's own for the send, so a second tap makes no second order.
+   * and no `lines`: the cart's version as this phone saw it, and the send's
+   * key (`send-key.ts`), so a second tap makes no second order.
    */
   tableCart?: { version: number; sendKey: string };
+  /** The same for this phone's own order (DAN-257). Left out for a cloud from before. */
+  sendKey?: string;
   /** Without a table: collection (the default) or delivery, with the address. */
   fulfilment?: "collection" | "delivery";
   address?: string;

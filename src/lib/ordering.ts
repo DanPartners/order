@@ -48,6 +48,15 @@ export type PayWay = "card" | "at_shop" | "bank_transfer";
 export const PAID_WHEN_PLACED: readonly PayWay[] = ["card", "bank_transfer"];
 
 /**
+ * Whether an order to pay at the counter waits for its payment before the
+ * shop starts it (DAN-239): every one, but a table's where the owner has
+ * tables pay at the end. A cloud from before that choice: every one.
+ */
+export function paidBeforeStart(ordering: Ordering, way: Way): boolean {
+  return !(way === "eat_in" && ordering.tablePaysAtEnd === true);
+}
+
+/**
  * Whether an order may go without the customer's details (name and phone,
  * DAN-117), for the way to pay they chose (RK, 17 Dec 2026, DAN-165): always
  * on a table order, which is brought to the table; on collection only when it

@@ -53,11 +53,12 @@ export function paidAtShop(order: Pick<PublicOrder, "payment">): boolean {
 
 /**
  * Still to pay at the counter (DAN-118): sent to pay in person and not yet
- * marked Paid, collected or eaten in. Not once it is over. A delivery to pay
- * in cash, from before cash on delivery was switched off, is not this.
+ * marked Paid, collected or eaten in. Not once it is over, but for a table's:
+ * served, it is still to pay before the guests leave (DAN-239). A delivery to
+ * pay in cash, from before cash on delivery was switched off, is not this.
  */
 export function toPayAtCounter(order: Pick<PublicOrder, "payment" | "status" | "fulfilment">): boolean {
-  const open = order.status === "new" || order.status === "preparing" || order.status === "ready";
+  const open = order.status === "new" || order.status === "preparing" || order.status === "ready" || (order.status === "completed" && order.fulfilment === "eat_in");
   return open && order.fulfilment !== "delivery" && order.payment.method === "at_shop" && order.payment.status === "due";
 }
 

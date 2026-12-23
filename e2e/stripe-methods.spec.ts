@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, serving, standInStripe, STRIPE_STUB, type CloudShop } from "./cloud-shop";
+import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, loseAnswers, makeCloudShop, owner, serving, standInStripe, STRIPE_STUB, type CloudShop } from "./cloud-shop";
 
 /**
  * Stripe's own ways to pay on the checkout's last step (DAN-242), against a
@@ -34,11 +34,12 @@ const intents = async (request: APIRequestContext) =>
 const mine = async (request: APIRequestContext) => (await intents(request)).intents.filter((entry) => entry.account === shop.account);
 
 /** A phone of its own, as the cloud takes 5 orders from one address in 10 minutes; Stripe.js stood in for. */
-async function phone(page: Page, { stripe = true } = {}) {
+async function phone(page: Page, { stripe = true } = {}): Promise<string> {
   const caller = `10.112.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
   await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
   if (stripe) await standInStripe(page);
   await page.setViewportSize({ width: 390, height: 844 });
+  return caller;
 }
 
 /** Two egg fried rice (£7.80) on the bill, and the bill up. */
@@ -141,6 +142,31 @@ test("a payment Stripe refuses is paid again on the same page, for the same orde
   const { confirms } = await seen(page);
   expect(confirms).toHaveLength(2);
   expect(new Set(confirms).size).toBe(1);
+});
+
+test("a card order whose answer is lost is paid for on the second press, once (DAN-257)", async ({ page, request }) => {
+  const caller = await phone(page);
+  const sent = await loseAnswers(page, caller);
+  await rice(page);
+  await toPay(page);
+  const before = (await mine(request)).length;
+  const send = page.getByTestId("send-order");
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByText("The shop could not be reached.")).toBeVisible();
+  // The shop is waiting for its payment, and nothing was charged.
+  expect(await mine(request)).toHaveLength(before + 1);
+  expect((await seen(page)).confirms).toHaveLength(0);
+  await expect(send).toBeEnabled();
+  await send.click();
+  await cardAsked(page);
+  await cardPaid(request, shop);
+  await expect(page.getByTestId("bill-stamp")).toHaveAttribute("data-kind", "paid", { timeout: 15_000 });
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "new", { timeout: 15_000 });
+  // One order and one payment, sent for with one key.
+  expect(await mine(request)).toHaveLength(before + 1);
+  expect(sent).toHaveLength(2);
+  expect(sent[1].sendKey).toBe(sent[0].sendKey);
 });
 
 test("nobody is charged a total they were not shown", async ({ page, request }) => {

@@ -4,7 +4,7 @@ import type { StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js
 import { CreditCard, Landmark, ShoppingBag, Truck } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ApiError, deliveryQuote, knowsConstraints, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
+import { ApiError, deliveryQuote, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
 import { allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -12,11 +12,13 @@ import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { writeLocal } from "@/lib/storage";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
-import { cancelTablePayment, guestLabel, newSendKey, reloadTableCart, sameGuest } from "@/lib/table-cart";
+import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
+import { cancelTablePayment, guestLabel, reloadTableCart, sameGuest } from "@/lib/table-cart";
+import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, type PromoRefusal } from "@/lib/promo";
-import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
-import type { DeliveryQuote, Menu, PayWith, PublicOrder, Quote, QuoteInput, Shop } from "@/lib/types";
+import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
+import type { DeliveryQuote, Menu, PayWith, PlaceOrderInput, PublicOrder, Quote, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { notePlaced } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
@@ -250,8 +252,6 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   const [squarePaying, setSquarePaying] = useState(false);
   const square = useRef<SquarePay>(null);
   const [payFailed, setPayFailed] = useState<string | null>(null);
-  // At a table, this phone's key for sending the cart at the version it shows (DAN-136): sent again after a lost answer, it makes no second order.
-  const sendKey = useRef<{ version: number; key: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownBefore = useRef<Step | null>(null);
@@ -358,6 +358,19 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
     window.addEventListener("pageshow", back);
     return () => window.removeEventListener("pageshow", back);
   }, []);
+
+  // At a table, a cart that went to the shop with its answer lost: the order is found by itself once the line is back,
+  // and the bill goes on with it as if the answer had come (DAN-257).
+  useLostSend({
+    table: now.table,
+    idle: !busy && !unpaid,
+    billOpen,
+    onFound: (found) => {
+      notePlaced(found.token);
+      onPlaced({ ...found, ...(now.table ? { table: now.table.token } : {}) });
+      goToStep("pay");
+    },
+  });
 
   if (order.length === 0) {
     return (
@@ -543,32 +556,35 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   async function placeWith(pay: PayWith, inPage: (order: PublicOrder) => boolean): Promise<Placed | null> {
     if (!way) return null;
     const bare = optionalFor(pay) && detailProblems.length > 0;
-    if (cart && sendKey.current?.version !== cart.version) sendKey.current = { version: cart.version, key: newSendKey() };
-    const tableCart = shared && cart && sendKey.current ? { version: cart.version, sendKey: sendKey.current.key } : null;
+    const wants: PlaceOrderInput = {
+      // An order that may go without them (DAN-165): sent without, unless they were given whole on the way here
+      // (for pay at the counter, before another way was chosen after all). The customer adds them on the order page.
+      customerName: bare ? "" : name.trim(),
+      phone: bare ? "" : phone.trim(),
+      notes: notes.trim(),
+      // The table's cart is the order: the cloud takes its lines as they are now (DAN-136).
+      lines: shared ? [] : wanted,
+      ...(billAddons.length > 0 ? { addons: billIds } : {}),
+      payWith: pay,
+      // Every group asked was ticked, or the form would not have got here; the shop checks it again.
+      allergensConfirmed: asked.some((group) => group.id === ALLERGENS_GROUP),
+      ...(knowsConstraints() ? { confirmed: asked.map((group) => group.id) } : {}),
+      // At a table, the phone's token says which (DAN-130); its name never goes.
+      table: null,
+      ...(way === "eat_in" && seat ? { tableToken: seat.token } : {}),
+      fulfilment: way === "delivery" ? "delivery" : "collection",
+      ...(way === "delivery" ? { address: address.trim(), postcode: postcode.trim() } : {}),
+      ...(currentQuote ? { deliveryQuote: currentQuote.token } : {}),
+      // The code the bill was worked out with: the shop checks it again (DAN-67).
+      ...(applied ? { promoCode: applied.code } : {}),
+    };
+    // With the key of this order, or of the table's cart as it is now: pressed again after its answer was lost, it opens
+    // the order the shop already has, and makes no other (DAN-257).
+    const tableCart = shared && cart ? { version: cart.version, sendKey: cartKey(shared.token, cart.version) } : null;
+    const once = tableCart ? { tableCart } : knowsSendKeys() ? { sendKey: orderKey(wants) } : {};
     try {
-      const placed = await placeOrder({
-        // An order that may go without them (DAN-165): sent without, unless they were given whole on the way here
-        // (for pay at the counter, before another way was chosen after all). The customer adds them on the order page.
-        customerName: bare ? "" : name.trim(),
-        phone: bare ? "" : phone.trim(),
-        notes: notes.trim(),
-        // The table's cart is the order: the cloud takes its lines as they are now (DAN-136).
-        lines: tableCart ? [] : wanted,
-        ...(tableCart ? { tableCart } : {}),
-        ...(billAddons.length > 0 ? { addons: billIds } : {}),
-        payWith: pay,
-        // Every group asked was ticked, or the form would not have got here; the shop checks it again.
-        allergensConfirmed: asked.some((group) => group.id === ALLERGENS_GROUP),
-        ...(knowsConstraints() ? { confirmed: asked.map((group) => group.id) } : {}),
-        // At a table, the phone's token says which (DAN-130); its name never goes.
-        table: null,
-        ...(way === "eat_in" && seat ? { tableToken: seat.token } : {}),
-        fulfilment: way === "delivery" ? "delivery" : "collection",
-        ...(way === "delivery" ? { address: address.trim(), postcode: postcode.trim() } : {}),
-        ...(currentQuote ? { deliveryQuote: currentQuote.token } : {}),
-        // The code the bill was worked out with: the shop checks it again (DAN-67).
-        ...(applied ? { promoCode: applied.code } : {}),
-      });
+      const placed = await placeOrder({ ...wants, ...once });
+      sendAnswered();
       // To be paid here: this page stays up, as it is, before the basket under it is emptied.
       const here = inPage(placed.order);
       const next: Placed = { ...placed, ...(tableCart && shared ? { table: shared.token } : {}), here };
@@ -588,6 +604,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
       return next;
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
+      // Refused, there is no order of the table's cart to ask the shop about.
+      if (tableCart && !noAnswer(error)) cartRefused();
       // A dish sold out after the menu loaded: show the menu as it is now.
       if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
       if (code === "not_served") {
@@ -671,6 +689,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
       // The bill takes it from here: stamped, and sent up (DAN-101).
       stop();
       onPlaced(next);
+      // A table's cart can empty itself, and put a phone's bill down, before this answer comes: up again, for its stamp.
+      goToStep("pay");
     } else if (totalMoved(next)) stop();
     else await charge(next, card, sheet);
   }
@@ -703,7 +723,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
         : {
             icon: "collect",
             title: way === "delivery" ? t("payCashOnDelivery") : way === "eat_in" ? t("payAtCounter") : t("payAtShop"),
-            hint: way === "delivery" ? t("payCashOnDeliveryHint") : way === "eat_in" ? t("payAtCounterHint") : t("payAtShopHint"),
+            hint: way === "delivery" ? t("payCashOnDeliveryHint") : way === "eat_in" ? t(paidBeforeStart(ordering, way) ? "payAtCounterHint" : "payAtCounterEndHint") : t("payAtShopHint"),
           };
   const place = placeOf(shown);
   const paying = shown === "pay";

@@ -128,7 +128,19 @@ test("an order on its way: to pay at the counter, in the queue, being prepared, 
   await expect(status(page)).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
   await nothingSpills(page, "collected");
 
-  // Three orders finished: the shop can now say about when. The ring, the time, and the orders ahead.
+  // Accepted before it is paid (DAN-239): it is being prepared, and still says to pay.
+  const early = await place(request);
+  await openOrder(page, early.token);
+  const earlyId = await idOf(request, early.number);
+  await move(request, earlyId, "preparing");
+  await expect(status(page)).toHaveAttribute("data-status", "preparing", { timeout: 15_000 });
+  await expect(page.getByTestId("pay-at-counter")).toHaveText(/^Pay at the counter\s*£3\.90$/);
+  await nothingSpills(page, "being prepared, still to pay");
+  await paid(request, earlyId);
+  await expect(page.getByTestId("pay-at-counter")).toHaveCount(0, { timeout: 15_000 });
+  for (const to of ["ready", "completed"]) await move(request, earlyId, to);
+
+  // Enough orders finished: the shop can now say about when. The ring, the time, and the orders ahead.
   await queued(request);
   await queued(request);
   const later = await queued(request);
@@ -273,8 +285,9 @@ test("a table's order: its own words, and in large text", async ({ page, request
     const id = await idOf(request, order.number);
     await openOrder(page, order.token);
     await expect(page.getByTestId("order-table")).toContainText("Terrace 12");
-    await nothingSpills(page, "a table's order, to pay at the counter");
-    await paid(request, id);
+    // It pays at the end (DAN-239).
+    await expect(page.getByTestId("pay-at-counter")).toHaveText(/^Pay at the counter before you leave\s*£3\.90$/);
+    await nothingSpills(page, "a table's order, to pay before they leave");
     for (const to of ["preparing", "ready"]) await move(request, id, to);
     await expect(page.getByTestId("order-ready")).toBeVisible({ timeout: 15_000 });
     await nothingSpills(page, "a table's order on its way");
@@ -285,7 +298,10 @@ test("a table's order: its own words, and in large text", async ({ page, request
     await page.getByTestId("large-text").click();
     await move(request, id, "completed");
     await expect(status(page)).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
-    await nothingSpills(page, "a table's order, served");
+    await nothingSpills(page, "a table's order, served, to pay before they leave");
+    await paid(request, id);
+    await expect(page.getByTestId("pay-at-counter")).toHaveCount(0, { timeout: 15_000 });
+    await nothingSpills(page, "a table's order, served and paid");
     await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: tableId });
   } finally {
     await settings(request, base);

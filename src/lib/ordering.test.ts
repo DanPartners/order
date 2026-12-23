@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryFeeFor, detailProblems, detailsOptional, offerFor, payWaysFor, postcodeLooksRight, takesSquare, takesStripe } from "./ordering";
+import { deliveryFeeFor, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe } from "./ordering";
 import type { Ordering } from "./types";
 
 const basic: Ordering = {
@@ -83,6 +83,18 @@ describe("ways to pay", () => {
     expect(postcodeLooksRight("wd17 1ab")).toBe(true);
     expect(postcodeLooksRight("M1 1AE")).toBe(true);
     expect(postcodeLooksRight("12345")).toBe(false);
+  });
+});
+
+describe("when an order to pay at the counter is paid (DAN-239)", () => {
+  it("is before the shop starts it, but for a table where the owner has tables pay at the end", () => {
+    const atEnd = { ...basic, tablePaysAtEnd: true };
+    expect(paidBeforeStart(atEnd, "eat_in")).toBe(false);
+    expect(paidBeforeStart(atEnd, "collection")).toBe(true);
+    expect(paidBeforeStart(atEnd, "delivery")).toBe(true);
+    expect(paidBeforeStart({ ...basic, tablePaysAtEnd: false }, "eat_in")).toBe(true);
+    // A cloud from before the choice has every order paid first.
+    expect(paidBeforeStart(basic, "eat_in")).toBe(true);
   });
 });
 

@@ -1,13 +1,14 @@
 import crypto from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cloud, cloudShopOn, cloudShopSkip, fakeSquare, itemId, makeCloudShop, onSquare, owner, SQUARE_STUB, squareSkip, type CloudShop } from "./cloud-shop";
+import { cloud, cloudShopOn, cloudShopSkip, fakeSquare, itemId, loseAnswers, makeCloudShop, onSquare, owner, SQUARE_STUB, squareSkip, type CloudShop } from "./cloud-shop";
 
 /**
  * Paying by card at a shop that takes cards on its own Square account
  * (DAN-98, DAN-243): Square's form on the checkout's last step, with the way
- * back to choose again (DAN-218), a card that is refused, a payment whose
- * answer is lost, the phone's wallet, and the order moved on by Square. With the stand-in Square (e2e/fake-square.mjs), never the real one.
+ * back to choose again (DAN-218), a card that is refused, an order or a
+ * payment whose answer is lost, the phone's wallet, and the order moved on by
+ * Square. With the stand-in Square (e2e/fake-square.mjs), never the real one.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 test.skip(!fakeSquare, squareSkip);
@@ -112,6 +113,24 @@ test("a card on Square: refused, then paid once for the whole bill, and Square m
   const noticed = await request.post(`${cloud}/square/webhook`, { headers: { "x-square-hmacsha256-signature": signature, "content-type": "application/json" }, data: body });
   expect(noticed.status()).toBe(200);
   await expect(status).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
+});
+
+test("a card order whose answer is lost is paid for on Square on the second press, once (DAN-257)", async ({ page, request }) => {
+  const sent = await loseAnswers(page, "10.113.25.7");
+  await toPayAtSquare(page);
+  const before = Object.keys((await taken(request)).payments).length;
+  const pay = page.getByTestId("send-order");
+  await pay.click();
+  await expect(page.getByText("The shop could not be reached.")).toBeVisible();
+  // The shop is waiting for its payment, and nothing was charged.
+  expect(Object.keys((await taken(request)).payments)).toHaveLength(before);
+  await expect(pay).toHaveAttribute("data-state", "idle");
+  await pay.click();
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 20_000 });
+  // One payment, for the order that was sent for twice with one key.
+  expect(Object.keys((await taken(request)).payments)).toHaveLength(before + 1);
+  expect(sent).toHaveLength(2);
+  expect(sent[1].sendKey).toBe(sent[0].sendKey);
 });
 
 test("gone back from while the bank is still asking, a card is not charged and no order is placed", async ({ page, request }) => {

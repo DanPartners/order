@@ -138,6 +138,10 @@ describe("a customer's bill", () => {
     expect(toPayAtCounter({ ...due, payment: { method: "card", status: "due" } })).toBe(false);
     // Over: nothing to pay for here.
     for (const status of ["completed", "cancelled", "expired", "rejected"] as const) expect(toPayAtCounter({ ...due, status }), status).toBe(false);
+    // A table that pays at the end is served first (DAN-239): still to pay, until the shop marks it Paid.
+    expect(toPayAtCounter({ ...due, status: "completed", fulfilment: "eat_in" })).toBe(true);
+    expect(toPayAtCounter({ ...due, status: "completed", fulfilment: "eat_in", payment: { method: "at_shop", status: "paid" } })).toBe(false);
+    expect(toPayAtCounter({ ...due, status: "cancelled", fulfilment: "eat_in" })).toBe(false);
     // A cash delivery from before cash on delivery was switched off is paid to the driver, not at the counter.
     expect(toPayAtCounter({ ...due, fulfilment: "delivery" })).toBe(false);
   });
