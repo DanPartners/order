@@ -91,6 +91,21 @@ export function applying(groups: ConstraintGroup[], refs: string[]): ConstraintG
   return groups.filter((group) => group.on && (group.ask === "every_order" || refs.some((ref) => groupOf(ref) === group.id)));
 }
 
+/** What the order carries of one group, as `group/entry`: what the customer reads before ticking it. */
+export function carriedOf(group: Pick<ConstraintGroup, "id">, refs: string[]): string[] {
+  return refs.filter((ref) => groupOf(ref) === group.id);
+}
+
+/**
+ * Whether a group's tick still stands (DAN-218). A tick is for what was listed
+ * when it was given (`ticked`; none, not ticked). The order can still change
+ * beside it, so something new on the list, an allergen that came with another
+ * dish, asks for the tick again. With that dish off again, it stands.
+ */
+export function stillTicked(ticked: string[] | undefined, listed: string[]): boolean {
+  return ticked !== undefined && listed.every((ref) => ticked.includes(ref));
+}
+
 export const nameOf = (named: { nameEn: string; nameZh: string }, locale: string) => (locale === "zh-Hant" ? named.nameZh || named.nameEn : named.nameEn || named.nameZh);
 export const sentenceOf = (group: ConstraintGroup, locale: string) => (locale === "zh-Hant" ? group.confirmZh || group.confirmEn : group.confirmEn || group.confirmZh);
 

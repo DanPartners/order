@@ -1,10 +1,11 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { STEPS, type Step } from "./checkout-steps";
 
 /**
  * Where the checkout is, kept in the page's address after "#" (DAN-76):
- * `/checkout#details`, and on the shared host `/goldendragon/checkout#details`.
+ * `/checkout#pay`, and on the shared host `/goldendragon/checkout#pay`.
  *
  * Only what follows "#" is ever written, so the path stays whatever it is
  * (the shop's part included) and nothing is asked of the server: the proxy
@@ -79,8 +80,8 @@ export function clearStep() {
 }
 
 /** Whether the address names a step of the checkout, so the bill is up (DAN-101). */
-export function isStepName(name: string): boolean {
-  return /^(order|way|method|details|pay|check-[^\s]+)$/.test(name);
+export function isStepName(name: string): name is Step {
+  return (STEPS as readonly string[]).includes(name);
 }
 
 /** Where this entry of the history was come from: "" when the bill was opened from the menu. */

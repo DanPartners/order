@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allergensGroup, applying, carried, carriedIn, namesIn, normalizeGroups, ownLabels, sentenceOf, type ConstraintGroup } from "./constraints";
+import { allergensGroup, applying, carried, carriedIn, carriedOf, namesIn, normalizeGroups, ownLabels, sentenceOf, stillTicked, type ConstraintGroup } from "./constraints";
 import type { MenuItem, OptionChoice } from "./types";
 
 const legal: ConstraintGroup = {
@@ -64,5 +64,31 @@ describe("the groups a customer confirms", () => {
       ["g-legal", true],
     ]);
     expect(normalizeGroups([{ ...allergensGroup(false) }, legal])[0].on).toBe(false);
+  });
+});
+
+describe("a group's tick (DAN-218)", () => {
+  const allergens = allergensGroup(true);
+  const milk = ["allergens/milk", "g-legal/e-18"];
+  const nuts = ["allergens/milk", "g-legal/e-18", "allergens/nuts"];
+
+  it("is for what the order carried of the group when it was ticked", () => {
+    expect(carriedOf(allergens, nuts)).toEqual(["allergens/milk", "allergens/nuts"]);
+    expect(stillTicked(undefined, [])).toBe(false);
+    expect(stillTicked(carriedOf(allergens, milk), carriedOf(allergens, milk))).toBe(true);
+  });
+
+  it("is asked again when a dish added since brings an allergen that was not listed", () => {
+    expect(stillTicked(carriedOf(allergens, milk), carriedOf(allergens, nuts))).toBe(false);
+    // Ticked when nothing was listed, and now something is.
+    expect(stillTicked([], ["allergens/milk"])).toBe(false);
+    // The shop's own group has nothing new to read, so its tick stands.
+    expect(stillTicked(carriedOf(legal, milk), carriedOf(legal, nuts))).toBe(true);
+  });
+
+  it("stands when more of the same is added, and when what was new comes off again", () => {
+    expect(stillTicked(["allergens/milk", "allergens/nuts"], ["allergens/milk"])).toBe(true);
+    expect(stillTicked(["allergens/milk"], ["allergens/milk"])).toBe(true);
+    expect(stillTicked([], [])).toBe(true);
   });
 });
