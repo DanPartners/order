@@ -20,7 +20,7 @@ import { notePlaced } from "@/lib/placed";
 import { useLeaving } from "@/lib/use-leaving";
 import { prefersStill } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, nameOf, namesIn, sentenceOf } from "@/lib/constraints";
-import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForError, stepNamed, stepOfProblem, stepsFor, type Problem } from "@/lib/checkout-steps";
+import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForAddress, stepForError, stepOfProblem, stepsFor, type Problem } from "@/lib/checkout-steps";
 import { backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
@@ -55,8 +55,9 @@ export type BillHost = {
 /**
  * The checkout, on the paper bill (DAN-76, DAN-101): one section at a time,
  * each the whole bill. The bill first (its lines, the charges on it, the
- * total), then how to get it, the checks, the customer's details and how to
- * pay. Which steps there are, and where a problem or a refusal belongs, is
+ * total), then how to get it, the checks, how to pay with the customer's
+ * details and a note for the shop when those belong there, then sending.
+ * Which steps there are, and where a problem or a refusal belongs, is
  * worked out in `checkout-steps.ts`; the step is in the page's address after
  * "#", so the phone's back goes to the step before, and from the first step
  * closes the bill.
@@ -258,7 +259,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   if (!optional) found.push(...detailProblems);
   // The step shown: the one the address names, unless a step before it still has something to do. An address
   // that names something else (the link that skips to the page's content) leaves the step where it is.
-  const inAddress = stepNamed(steps, named)?.id ?? null;
+  // `#details` still lands where name and phone are asked, now on how to pay when that step is there.
+  const inAddress = stepForAddress(steps, named)?.id ?? null;
   const current = reachable(steps, named ? (inAddress ?? lastStep) : null, found);
   if (current.id !== lastStep) setLastStep(current.id);
   const shown = current.id;
@@ -281,8 +283,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   // Not once there is no order to step through: the one just sent has emptied the basket, and the page is leaving.
   const stepping = order.length > 0 && way !== null;
   useEffect(() => {
-    if (stepping && inAddress && inAddress !== shown) replaceStep(shown);
-  }, [stepping, inAddress, shown]);
+    if (stepping && inAddress && (inAddress !== shown || named !== shown)) replaceStep(shown);
+  }, [stepping, inAddress, shown, named]);
   // A new step is a new page of the bill: it starts at its top, and its heading is where a keyboard or a screen reader is.
   useEffect(() => {
     const was = shownBefore.current;
@@ -338,7 +340,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
   /** "Continue": on to the next step, once this one has what it asks for (DAN-76). */
   function advance() {
-    const giving = current.kind === "details";
+    const giving = current.kind === "details" || (current.kind === "method" && !optional);
     const here = found.filter((problem) => stepOfProblem(steps, problem).id === shown);
     setFlagged(here);
     if (here.length) return showProblem(form.current);
@@ -346,7 +348,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
     setPromoNote(null);
     // A code is checked for how the order is had once that is settled, and for the phone number once it is given (DAN-67).
     if (current.kind === "way") setWaySettled(true);
-    if (giving) setPromoPhone(phone.trim());
+    if (giving || ((current.kind === "method" || current.kind === "details") && phone.trim())) setPromoPhone(phone.trim());
     const next = nextStep(steps, shown);
     if (next) goToStep(next.id);
   }
@@ -932,6 +934,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                   <PayOption key={pay} value={pay} current={payWith} onChange={setPayWith} {...payText(pay)} />
                 ))}
               </fieldset>
+              {/* A note for the shop, under the ways to pay. */}
+              <div className="mt-5">
+                <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
+              </div>
+              {/* Name and phone, when this way to pay needs them, on the same step as the choice (the details step folded in). */}
+              {!optional ? (
+                <div className="mt-5 space-y-stack" data-testid="checkout-details">
+                  <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
+                  <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
+                </div>
+              ) : null}
             </>
           ) : null}
 
@@ -955,8 +968,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
               {feeLine}
             </>
           ) : null}
-          {last ? (
-            // A note for the shop, on the last step for every order, above the button that sends it (RK, 17 Dec 2026, DAN-165).
+          {last && !steps.some((step) => step.kind === "method") ? (
+            // A note for the shop: on how to pay when that step is there, otherwise on the last step above the button that sends the order.
             <div className="mt-5">
               <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
             </div>

@@ -9,11 +9,12 @@ import type { Way } from "./ordering";
  * 2. `way`: collection or delivery, with the delivery address.
  * 3. `check`: one group the customer confirms (allergens, an age limit), a
  *    page for each group.
- * 4. `method`: how to pay, when there is more than one way.
- * 5. `details`: name and phone, only where the order needs them (RK, 17 Dec
- *    2026, DAN-165). After how to pay, as the way to pay says whether it does.
- *    An order that may go without them goes to the kitchen first, and the
- *    customer adds them on the order page after.
+ * 4. `method`: how to pay, when there is more than one way. Name and phone
+ *    sit on this step when the order needs them, as the way to pay says
+ *    whether it does (RK, 17 Dec 2026, DAN-165).
+ * 5. `details`: name and phone, only where the order needs them and there
+ *    was no choice of how to pay. An order that may go without them goes to
+ *    the kitchen first, and the customer adds them on the order page after.
  * 6. `pay`: the way to pay chosen, the total, and the button that sends the order.
  *
  * A step with nothing to ask is left out. Nothing here knows the page: it
@@ -41,7 +42,9 @@ export type Step = {
  *
  * How to get it is asked when there is a choice to make, or an address to
  * give. A table's order, or a shop with collection alone, has nothing to ask.
- * How to pay is asked when there is a choice to make.
+ * How to pay is asked when there is a choice to make. Name and phone, when
+ * the order needs them, are asked on how to pay when that step is there, and
+ * otherwise on a details step of their own.
  */
 export function stepsFor({
   ways,
@@ -58,7 +61,7 @@ export function stepsFor({
   if (ways.length > 1 || ways.includes("delivery")) steps.push({ kind: "way", id: "way" });
   for (const group of [...new Set(checks)]) steps.push({ kind: "check", id: `check-${group}`, group });
   if (payChoices > 1) steps.push({ kind: "method", id: "method" });
-  if (details) steps.push({ kind: "details", id: "details" });
+  else if (details) steps.push({ kind: "details", id: "details" });
   steps.push({ kind: "pay", id: "pay" });
   return steps;
 }
@@ -66,6 +69,18 @@ export function stepsFor({
 /** The step of that name, or null: the address may name a step this basket no longer has. */
 export function stepNamed(steps: Step[], id: string | null | undefined): Step | null {
   return steps.find((step) => step.id === id) ?? null;
+}
+
+/**
+ * The step an address names. `#details` still opens the bill: when name and
+ * phone are asked on how to pay, that is the step; when they are not asked
+ * at all, the last step.
+ */
+export function stepForAddress(steps: Step[], id: string | null | undefined): Step | null {
+  const named = stepNamed(steps, id);
+  if (named) return named;
+  if (id !== "details") return null;
+  return firstOf(steps, "method") ?? lastOf(steps);
 }
 
 /** The step after this one, or null on the last. */
@@ -106,7 +121,8 @@ const firstOf = (steps: Step[], kind: StepKind) => steps.find((step) => step.kin
  */
 export function stepOfProblem(steps: Step[], problem: Problem): Step {
   if (problem.startsWith("confirm:")) return stepNamed(steps, `check-${problem.slice("confirm:".length)}`) ?? lastOf(steps);
-  const kind: StepKind = problem === "price" || problem === "size" ? "order" : problem === "name" || problem === "phone" ? "details" : "way";
+  if (problem === "name" || problem === "phone") return firstOf(steps, "details") ?? firstOf(steps, "method") ?? lastOf(steps);
+  const kind: StepKind = problem === "price" || problem === "size" ? "order" : "way";
   return firstOf(steps, kind) ?? lastOf(steps);
 }
 
@@ -124,7 +140,7 @@ export function firstProblemStep(steps: Step[], problems: Problem[]): Step | nul
  * is the first step.
  */
 export function reachable(steps: Step[], wanted: string | null | undefined, problems: Problem[]): Step {
-  const index = Math.max(0, steps.findIndex((step) => step.id === wanted));
+  const index = Math.max(0, steps.findIndex((step) => step.id === (stepForAddress(steps, wanted)?.id ?? wanted)));
   const stuck = firstProblemStep(steps, problems);
   const gate = stuck ? steps.indexOf(stuck) : steps.length;
   return steps[Math.min(index, gate)];
@@ -149,7 +165,7 @@ const ABOUT_DETAILS = ["phone", "details_needed", "promo_needs_phone"];
  * - A way of ordering switched off, the address, the delivery price or minimum: how to get it.
  * - A check not confirmed: the allergens' own page for `allergens_unconfirmed`,
  *   otherwise the first check not ticked (the shop does not say which), or the first check.
- * - A phone number the courier cannot call, details needed to pay on collection or for delivery, or a promo code that needs the phone number: your details.
+ * - A phone number the courier cannot call, details needed to pay on collection or for delivery, or a promo code that needs the phone number: your details, or how to pay when they are asked there.
  * - A way to pay the shop no longer takes: how to pay, to choose another.
  * - Anything else (the shop is busy, the line dropped): the last step, to send again.
  *
@@ -159,7 +175,7 @@ export function stepForError(code: string, steps: Step[], unticked: string[] = [
   const last = lastOf(steps);
   if (ABOUT_ORDER.includes(code)) return firstOf(steps, "order") ?? last;
   if (ABOUT_WAY.includes(code)) return firstOf(steps, "way") ?? last;
-  if (ABOUT_DETAILS.includes(code)) return firstOf(steps, "details") ?? last;
+  if (ABOUT_DETAILS.includes(code)) return firstOf(steps, "details") ?? firstOf(steps, "method") ?? last;
   if (ABOUT_PAY.includes(code)) return firstOf(steps, "method") ?? last;
   if (ABOUT_CHECKS.includes(code)) {
     const checks = steps.filter((step) => step.kind === "check");
