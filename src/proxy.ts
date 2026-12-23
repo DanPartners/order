@@ -1,13 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { STRIPE_FRAMES } from "./lib/frames";
 import { DAN_SITE, orderHost, SHOP_SEGMENT } from "./lib/site";
 
 /**
  * Security headers for every page, with a fresh nonce per request so that the
- * only scripts that can run are this site's own and Stripe's card form.
+ * only scripts that can run are this site's own, and Stripe's or Square's
+ * card form.
  *
- * - Scripts: only those carrying this request's nonce, and what they load (Stripe.js).
- * - Connections: this site, the Dan cloud (HTTPS and its live WebSocket), and Stripe.
- * - Frames: Stripe's card form only. Nobody may frame this site.
+ * - Scripts: only those carrying this request's nonce, and what they load (Stripe.js, Square's, Google Pay's).
+ * - Connections: this site, the Dan cloud (HTTPS and its live WebSocket), Stripe, Square and Google Pay.
+ * - Frames: a card form and the bank's check behind it, narrowed to Stripe's on a shop that is not on Square
+ *   (`lib/frames.ts`). Nobody may frame this site.
  * - Workers: this site's own service worker only.
  * - No referrer is sent, so an order's private link never leaks to another site.
  */
@@ -34,6 +37,18 @@ export function apiOrigins(configured: string | undefined): string[] {
     return [];
   }
 }
+
+/**
+ * What Square's card form and its wallets need (DAN-98, DAN-243): Square's own
+ * list, for its test system and the real one, as the shop's cloud says which;
+ * and Google's for its button and sheet.
+ */
+const SQUARE = {
+  scripts: "https://web.squarecdn.com https://sandbox.web.squarecdn.com",
+  connect:
+    "https://web.squarecdn.com https://sandbox.web.squarecdn.com https://pci-connect.squareup.com https://pci-connect.squareupsandbox.com https://o160250.ingest.sentry.io https://pay.google.com https://google.com/pay https://www.google.com/pay",
+  fonts: "https://square-fonts-production-f.squarecdn.com https://cash-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net",
+};
 
 /** Where the shared ordering host sends a visitor with no shop in the address. */
 export const HOME_ADDRESS = DAN_SITE;
@@ -90,22 +105,25 @@ export function proxy(request: NextRequest) {
   const policy = [
     "default-src 'self'",
     // Stripe.js, and the frames it may start on its own other origins (Stripe's security guide).
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com https://*.js.stripe.com${dev ? " 'unsafe-eval'" : ""}`,
-    "style-src 'self' 'unsafe-inline'",
-    // Dish photos and the shop's logo come from the Dan cloud.
-    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com https://*.link.com`,
-    "font-src 'self'",
-    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).join(" ")} https://api.stripe.com https://*.stripe.com https://link.com https://*.link.com${dev ? " ws:" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com https://*.js.stripe.com ${SQUARE.scripts} https://pay.google.com${dev ? " 'unsafe-eval'" : ""}`,
+    `style-src 'self' 'unsafe-inline' ${SQUARE.scripts}`,
+    // Dish photos and the shop's logo come from the Dan cloud; the card forms bring their own icons.
+    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com https://*.link.com ${SQUARE.scripts} https://www.gstatic.com`,
+    `font-src 'self' ${SQUARE.fonts}`,
+    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).join(" ")} https://api.stripe.com https://*.stripe.com https://link.com https://*.link.com ${SQUARE.connect}${dev ? " ws:" : ""}`,
     // Stripe's payment form and its wallet buttons (Apple Pay, Google Pay, DAN-101), a bank's 3-D Secure check, and Link,
     // Stripe's own fast checkout, which signs the customer in from its own address (DAN-242, Stripe's security guide).
-    "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://link.com https://*.link.com",
+    // Square's script opens a bank's check on this page from whichever bank it is (DAN-243): narrowed on every other
+    // shop, see lib/frames.ts.
+    `frame-src https: ${STRIPE_FRAMES}`,
     // The site's own service worker (public/sw.js), for the notification when an order is ready (DAN-187).
     // Named, so a worker can only ever come from this site: left out, a worker falls back to the scripts' rule,
     // where 'strict-dynamic' lets a running script start one from anywhere, and browsers have not always agreed on that.
     "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
-    "form-action 'self'",
+    // Square's script sends the bank's check a form too.
+    "form-action 'self' https:",
     "frame-ancestors 'none'",
     // Only when the visitor came over HTTPS: a local `next start` may be opened over plain HTTP to test it.
     ...(!dev && visited.secure ? ["upgrade-insecure-requests"] : []),
@@ -130,8 +148,8 @@ export function proxy(request: NextRequest) {
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
-  // The phone's wallet sheet is opened from Stripe's frames, wherever Stripe serves them (DAN-101).
-  response.headers.set("Permissions-Policy", 'camera=(), microphone=(), geolocation=(), payment=(self "https://js.stripe.com" "https://*.js.stripe.com")');
+  // The phone's wallet sheet is opened from Stripe's, Square's or Google's frames, wherever they serve them (DAN-101, DAN-243).
+  response.headers.set("Permissions-Policy", 'camera=(), microphone=(), geolocation=(), payment=(self "https://js.stripe.com" "https://*.js.stripe.com" "https://web.squarecdn.com" "https://sandbox.web.squarecdn.com" "https://pay.google.com")');
   return response;
 }
 

@@ -22,7 +22,8 @@ const SquarePayment = lazy(() => import("./square-payment").then((module) => ({ 
 
 /**
  * Paying for a placed card order (DAN-101), on the bill or on the order's
- * own page: Stripe's form. Whether it went through comes back on the order's
+ * own page: Stripe's form, or Square's for a shop that takes cards there
+ * (DAN-98). Whether it went through comes back on the order's
  * live channel; `onPaid` lets the page ask the shop to check with Stripe at
  * once. A demo shop's card order is paid before it is sent, with the
  * wallet's stand-in (`WalletSheet`), so it never comes here; if one did,
@@ -52,6 +53,9 @@ export function PayStep({
           applicationId={shop.squareApplicationId}
           locationId={shop.squareLocationId}
           environment={shop.squareEnvironment}
+          theme={shop.theme}
+          label={shop.name}
+          order={order}
           token={token}
           onPaid={() => onPaid?.()}
           formId={formId}

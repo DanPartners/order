@@ -379,7 +379,7 @@ test("a card order the shop turns down: the customer is told it could not be tak
     await expect(page.getByTestId("order-message")).toHaveText("Sorry, the shop could not take your order this time.");
     const refund = page.getByTestId("order-refund");
     await expect(refund).toHaveAttribute("data-refund", "pending", { timeout: 30_000 });
-    await expect(refund).toHaveText("Your card payment is being refunded in full. Stripe is still sending it, which can take a few days.");
+    await expect(refund).toHaveText("Your card payment is being refunded in full. The refund is still on its way, which can take a few days.");
 
     // Stripe makes it: its notice reaches the cloud, and the page says so.
     await refundSettled(request, shop, "succeeded");
