@@ -1,4 +1,4 @@
-import type { Ordering } from "./types";
+import type { Ordering, Shop } from "./types";
 
 export type Way = "eat_in" | "collection" | "delivery";
 
@@ -92,6 +92,16 @@ export function payWaysFor(ordering: Ordering, way: Way): PayWay[] {
   if (takes.inPerson) ways.push("at_shop");
   if (takes.bankTransfer) ways.push("bank_transfer");
   return ways;
+}
+
+/**
+ * Whether the shop's cards go through Stripe, so the checkout shows Stripe's
+ * own ways to pay (DAN-242). A Square shop's go through its Square account
+ * (DAN-98), and a demo's card is pretend, with Stripe never loaded (DAN-110):
+ * both keep Dan's Card choice.
+ */
+export function takesStripe(shop: Pick<Shop, "demo" | "stripePublishableKey" | "squareApplicationId" | "squareLocationId">): boolean {
+  return !shop.demo && Boolean(shop.stripePublishableKey) && !(shop.squareApplicationId && shop.squareLocationId);
 }
 
 /**

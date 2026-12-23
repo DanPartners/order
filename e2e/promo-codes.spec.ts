@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { toPay } from "./checkout";
-import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, type CloudShop } from "./cloud-shop";
+import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * Promo codes at checkout (RK, 10 Dec 2026, DAN-67), against a real Dan
@@ -46,6 +46,7 @@ async function withCodes(request: APIRequestContext, shop: CloudShop, codes: Rec
 
 /** The shop's menu with nothing kept from before, the duck in the basket (and the rice too, when asked), and the bill open. */
 async function billWith(page: Page, shop: CloudShop, rice: boolean) {
+  await standInStripe(page);
   await page.goto(`/${shop.address}`);
   await page.evaluate(() => localStorage.clear());
   await page.reload();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailProblems, detailsOptional, deliveryFeeFor, offerFor, payWaysFor, postcodeLooksRight } from "./ordering";
+import { deliveryFeeFor, detailProblems, detailsOptional, offerFor, payWaysFor, postcodeLooksRight, takesStripe } from "./ordering";
 import type { Ordering } from "./types";
 
 const basic: Ordering = {
@@ -133,5 +133,22 @@ describe("the customer's name and phone, checked before they go (DAN-165)", () =
     expect(detailProblems("Sam", "123456")).toEqual(["phone"]);
     expect(detailProblems("Sam", "1234567890123456")).toEqual(["phone"]);
     expect(detailProblems("Sam", "1234567")).toEqual([]);
+  });
+});
+
+describe("whose cards go through Stripe, and see Stripe's own ways to pay (DAN-242)", () => {
+  const shop = { demo: false, stripePublishableKey: "pk_test_1", squareApplicationId: null, squareLocationId: null };
+
+  it("is a shop with Stripe connected", () => {
+    expect(takesStripe(shop)).toBe(true);
+    expect(takesStripe({ ...shop, stripePublishableKey: null })).toBe(false);
+  });
+
+  it("is not a Square shop, even where the cloud still names a Stripe key", () => {
+    expect(takesStripe({ ...shop, squareApplicationId: "sq0idp-1", squareLocationId: "L1" })).toBe(false);
+  });
+
+  it("is never a demo, whose card is pretend", () => {
+    expect(takesStripe({ ...shop, demo: true })).toBe(false);
   });
 });

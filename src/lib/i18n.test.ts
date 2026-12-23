@@ -23,6 +23,11 @@ describe("the copy", () => {
     expect(COPY["zh-Hant"].stepPreparing).toBe("準備中");
   });
 
+  it("marks the bank transfer the customer makes by hand, apart from Stripe's Pay By Bank App (DAN-242)", () => {
+    expect(COPY.en.payBank).toBe("Bank transfer (manual)");
+    expect(COPY["zh-Hant"].payBank).toBe("銀行轉賬（手動）");
+  });
+
   it("asks for a note for the shop, not the kitchen", () => {
     expect(COPY.en.notes).toBe("Note for the shop");
     expect(COPY["zh-Hant"].notes).toBe("給店舖的備註");
