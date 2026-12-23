@@ -2,7 +2,8 @@
  * Which pages this site may show inside its own, and send a form to: part of
  * its content security policy (`src/proxy.ts`).
  *
- * Stripe keeps a bank's check inside its own frame. Square's script opens the
+ * Stripe keeps a bank's check inside its own frame, and Link, its fast
+ * checkout, comes from an address of its own (DAN-242). Square's script opens the
  * bank's page itself, in a frame on this page with a form sent to it, and any
  * bank may be behind a card (DAN-243). The site does not know yet which shop
  * it is for when it sends the policy, so the policy allows any secure page,
@@ -10,7 +11,7 @@
  * soon as it has loaded (`onlyStripeFrames`). What scripts may run is not
  * widened by any of this.
  */
-export const STRIPE_FRAMES = "https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com";
+export const STRIPE_FRAMES = "https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://link.com https://*.link.com";
 
 let narrowed = false;
 

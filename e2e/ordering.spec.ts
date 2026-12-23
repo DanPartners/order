@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
-import { toPay } from "./checkout";
-import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, STRIPE_STUB, type CloudShop } from "./cloud-shop";
+import { payingWith, toPay } from "./checkout";
+import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * The ordering site against a real Dan cloud, on a shop of its own made for
@@ -22,6 +22,8 @@ const site = () => `/${shop.address}`;
 const call = <T>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
 
 async function freshMenu(page: Page, path = site()) {
+  // Stripe's own script is replaced by a stand-in; its form is Stripe's to test.
+  await standInStripe(page);
   await page.goto(path);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
@@ -51,7 +53,9 @@ async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer
   // Then paying for it. How to pay comes before the details (DAN-165).
   await expect(shown).toHaveAttribute("data-step", "pay");
   await expect(page.getByTestId("checkout-progress")).toHaveText("Step 2 of 2");
-  await page.getByTestId(`pay-${payWith}`).check();
+  // By card it is Stripe's own form (DAN-242), which is what the page opens on.
+  if (payWith !== "card") await page.getByTestId(`pay-${payWith}`).check();
+  await expect(payingWith(page, payWith)).toHaveCount(1);
   if (details) {
     // Asked for under the way to pay, and the order does not go without them.
     await page.getByTestId("send-order").click();
@@ -297,21 +301,15 @@ test("a bank transfer order: each detail on a row of its own, copied as a bank a
 });
 
 test("a card order is paid on the bill and reaches the shop once Stripe says so", async ({ page, request }) => {
-  // Stripe's own script is replaced by a stand-in; the card form is Stripe's to test.
-  await page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
   await freshMenu(page);
   await checkout(page, "card", `Card ${Date.now()}`);
-  // The bill waits for the payment, with the card form on it (DAN-101).
-  await expect(page.getByTestId("bill-paying")).toBeVisible();
-  // Stripe's two parts are both stand-ins here: Apple Pay and Google Pay's buttons (DAN-101), with no wallet on this browser, and the card form.
-  await expect(page.getByTestId("stub-card-form").last()).toBeVisible();
-  // The bill has one Pay button, at its foot (DAN-114): the amount, a spinner while Stripe has the payment, then "Paid".
-  const pay = page.getByTestId("pay-button");
-  await expect(pay).toHaveCount(1);
-  await expect(pay).toHaveAttribute("data-state", "idle");
-  await expect(pay).toContainText(/Pay £\d/);
-  await pay.click();
+  // One press sends the order and pays for it, on the page the way to pay was chosen on (DAN-242): no page after it asks again.
+  const pay = page.getByTestId("send-order");
   await expect(pay).toHaveAttribute("data-state", "busy");
+  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
+  await expect(page.getByTestId("stub-card-form")).toBeVisible();
+  await expect(page.getByTestId("bill-paying")).toHaveCount(0);
+  await cardAsked(page);
 
   // Stripe confirms: its signed notice reaches the cloud, and the order goes to the shop.
   await cardPaid(request, shop);
@@ -363,13 +361,12 @@ test("a card order is paid on the bill and reaches the shop once Stripe says so"
 test("a card order the shop turns down: the customer is told it could not be taken, and follows the refund until Stripe makes it (DAN-131)", async ({ page, request }) => {
   // The cloud refunds a cancelled order every ten seconds.
   test.setTimeout(120_000);
-  await page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
   // Stripe holds this shop's refunds as pending for now, as when its balance is short.
   await request.post(`${fakeStripe}/__refunds/pending?account=${shop.account}`);
   try {
     await freshMenu(page);
     await checkout(page, "card", `Turned down ${Date.now()}`);
-    await page.getByTestId("pay-button").click();
+    await cardAsked(page);
     await cardPaid(request, shop);
     const status = page.getByTestId("order-status");
     await expect(status).toHaveAttribute("data-status", "new", { timeout: 15_000 });

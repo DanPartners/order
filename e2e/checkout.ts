@@ -2,8 +2,9 @@ import { expect, type Page } from "@playwright/test";
 
 type PayWay = "card" | "at_shop" | "bank_transfer";
 
-/** The way to pay the order goes with: the one chosen, or the only one the shop takes. */
-export const payingWith = (page: Page, way: PayWay) => page.locator(`[data-testid="pay-${way}"]:checked, [data-testid="paying-by"][data-pay="${way}"]`);
+/** The way to pay the order goes with: the one chosen, or the only one the shop takes. By card, it may be Stripe's own form (DAN-242). */
+export const payingWith = (page: Page, way: PayWay) =>
+  page.locator(`[data-testid="pay-${way}"]:checked, [data-testid="paying-by"][data-pay="${way}"]${way === "card" ? ', [data-testid="stripe-methods"][data-chosen]' : ""}`);
 
 /**
  * From the order to paying for it, the checkout's two pages (DAN-218): the

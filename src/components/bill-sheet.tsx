@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ApiError, loadOrder } from "@/lib/api";
+import { loadOrder } from "@/lib/api";
 import { count, lines, total } from "@/lib/basket";
 import { followOrder } from "@/lib/follow";
 import { formatPence, primaryName, signedPence } from "@/lib/format";
@@ -15,7 +15,7 @@ import type { Menu, PublicOrder, Shop } from "@/lib/types";
 import { cameFrom, clearStep, goToStep, isStepName, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
-import { cancelTablePayment, guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
+import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { States } from "@/stageshow/kit/motion/States";
@@ -24,7 +24,8 @@ import type { CardState } from "./card-payment";
 import { Checkout } from "./checkout";
 import { FORWARD } from "./page-transition";
 import { PayStep } from "./pay";
-import { ArrowIcon, DownIcon, LinkButton, Notice } from "./ui";
+import { TablePaymentBack } from "./table-payment-back";
+import { DownIcon } from "./ui";
 
 /**
  * The paper bill (RK, 2 Dec 2026, DAN-101). The basket is a bill: on a phone
@@ -49,8 +50,11 @@ export function useBillOpen(): boolean {
   return isStepName(useStepName());
 }
 
-/** An order placed from the bill. `table`: the phone's table token, when it was the table's shared cart (DAN-145). */
-type Placed = { token: string; order: PublicOrder; table?: string };
+/**
+ * An order placed from the bill. `table`: the phone's table token, when it was the table's shared cart (DAN-145).
+ * `here`: it is being paid on the checkout's own page, in Stripe's form there (DAN-242), which stays up until it is.
+ */
+export type Placed = { token: string; order: PublicOrder; table?: string; here?: boolean };
 
 export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop; menu: Menu; wide: boolean; startOpen?: boolean }) {
   const { t, locale } = useI18n();
@@ -73,6 +77,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const [leaving, setLeaving] = useState(false);
   // The order as its live channel last gave it: what its own page starts from.
   const latest = useRef<PublicOrder | null>(null);
+  // Each checkout is its own: one left with a payment not made (the bill closed, or a table's payment given up) is not carried into the next.
+  const [visit, setVisit] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
@@ -99,9 +105,10 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const closeBill = useCallback(() => {
     // A card payment left for later is paid from the order's own page; the menu leads back to it.
     setPlaced(null);
+    if (placed) setVisit((n) => n + 1);
     if (cameFrom() === "") window.history.back();
     else clearStep();
-  }, []);
+  }, [placed]);
 
   // Up on a phone: the menu under it stays where it is, and Escape closes it (the wallet's sheet takes its own Escape).
   useEffect(() => {
@@ -146,6 +153,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   // At a table, the guest paying gave the payment up (DAN-145): the table's cart is as it was, on the bill's first page.
   const backToBill = useCallback(() => {
     setPlaced(null);
+    setVisit((n) => n + 1);
     setLapsed(false);
     replaceStep("order");
   }, []);
@@ -379,10 +387,15 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       ) : null}
     </span>
   );
-  const body = placed ? (
+  const body = placed && !placed.here ? (
     <PayingView shop={shop} placed={placed} stamp={stamp} lapsed={lapsed} onBack={backToBill} onPaidAfterAll={paidAfterAll} />
   ) : (
-    <Checkout shop={shop} menu={menu} bill={{ open: state === "open", seen: wide || state === "open", scroller, onPlaced }} />
+    <Checkout
+      key={visit}
+      shop={shop}
+      menu={menu}
+      bill={{ open: state === "open", seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, onBack: backToBill, onPaidAfterAll: paidAfterAll }}
+    />
   );
   const stamped = stamp ? (
     <div className="bill-stamp" data-kind={stamp} data-testid="bill-stamp" role="status">
@@ -482,11 +495,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 }
 
 /**
- * The bill once the order is placed: what it is for, and for a card order
- * still to be paid the way to pay (Stripe's form). Its foot is the
+ * The bill once the order is placed: what it is for, and for a Square shop's
+ * card order the way to pay (Square's form, DAN-98). One paid through Stripe
+ * is paid on the checkout's own page instead (DAN-242). Its foot is the
  * checkout's, carried on (DAN-114): the total, and the one button, which is
- * "Pay" for a card still to be paid, turns to a spinner while Stripe takes
- * the payment, and to "Paid" on green once it has; an order sent to be paid
+ * "Pay" for a card still to be paid, turns to a spinner while the card is
+ * taken, and to "Paid" on green once it has; an order sent to be paid
  * another way says "Sent". Then the bill is stamped and sent up. A demo
  * shop's card order was paid before it was sent (DAN-110), so it has no way
  * to pay here.
@@ -515,34 +529,7 @@ function PayingView({
   const { t, locale } = useI18n();
   const { order, token, table } = placed;
   const toPay = order.status === "awaiting_payment" && order.payment.method === "card";
-  // Going back to the bill from a table's payment: on its way, or why it did not.
-  const [back, setBack] = useState<"busy" | "failed" | "paid" | null>(null);
   const timeUp = Boolean(table) && lapsed && !stamp;
-  const goBack = async () => {
-    if (!table || back === "busy") return;
-    setBack("busy");
-    try {
-      await cancelTablePayment(table);
-      onBack();
-      return;
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : "error";
-      if (code === "already_paid" || code === "not_paying") {
-        // Ended already: paid (stamped here too) or lapsed (back to the bill).
-        const now = await loadOrder(token).catch(() => null);
-        if (now?.status === "expired") {
-          onBack();
-          return;
-        }
-        if (code === "already_paid" || (now && now.status !== "awaiting_payment")) {
-          setBack("paid");
-          onPaidAfterAll(now);
-          return;
-        }
-      }
-      setBack("failed");
-    }
-  };
   const formId = useId();
   const [card, setCard] = useState<CardState>({ ready: false, paying: false });
   // The button arrives as the checkout's left it, turning; its next state hands over from that a frame on.
@@ -604,31 +591,7 @@ function PayingView({
               />
             </div>
             {/* At a table: the time ran out, or the guest goes back to the bill, giving the payment up (DAN-145). */}
-            {table && !stamp ? (
-              <div className="mt-4" data-testid="pay-table-back">
-                {timeUp ? (
-                  <Notice tone="warn" className="mb-2" data-testid="pay-lapsed">
-                    {t("payLapsed")}
-                  </Notice>
-                ) : null}
-                {back === "failed" ? (
-                  <Notice tone="alert" className="mb-2" data-testid="pay-back-failed">
-                    {t("backToBillFailed")}
-                  </Notice>
-                ) : null}
-                {back === "paid" ? (
-                  <Notice tone="ok" className="mb-2">
-                    {t("errAlreadyPaid")}
-                  </Notice>
-                ) : null}
-                {back === "paid" ? null : (
-                  <LinkButton disabled={back === "busy" || taken} onClick={() => void goBack()} data-testid="pay-back-to-bill">
-                    <ArrowIcon back />
-                    {t("backToBill")}
-                  </LinkButton>
-                )}
-              </div>
-            ) : null}
+            {table && !stamp ? <TablePaymentBack token={token} table={table} timeUp={timeUp} taken={taken} onBack={onBack} onPaidAfterAll={onPaidAfterAll} /> : null}
           </>
         ) : null}
       </div>

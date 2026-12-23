@@ -111,6 +111,11 @@ describe("the shared ordering host", () => {
     expect(policy).toContain("https://api.stripe.com");
     // Stripe's wallet buttons and frames on its other origins (DAN-101), and the phone's wallet sheet from them.
     expect(policy).toMatch(/frame-src https: https:\/\/js\.stripe\.com https:\/\/\*\.js\.stripe\.com https:\/\/hooks\.stripe\.com/);
+    // Link, in Stripe's payment form (DAN-242): its sign-in, its calls and its pictures, and never its scripts.
+    const of = (name: string) => policy.split("; ").find((rule) => rule.startsWith(`${name} `)) ?? "";
+    for (const rule of ["frame-src", "connect-src"]) expect(of(rule), rule).toContain("https://link.com https://*.link.com");
+    expect(of("img-src")).toContain("https://*.link.com");
+    expect(of("script-src")).not.toContain("link.com");
     expect(response.headers.get("permissions-policy")).toContain('payment=(self "https://js.stripe.com" "https://*.js.stripe.com"');
   });
 

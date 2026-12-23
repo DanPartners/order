@@ -108,11 +108,13 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com https://*.js.stripe.com ${SQUARE.scripts} https://pay.google.com${dev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'unsafe-inline' ${SQUARE.scripts}`,
     // Dish photos and the shop's logo come from the Dan cloud; the card forms bring their own icons.
-    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com ${SQUARE.scripts} https://www.gstatic.com`,
+    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com https://*.link.com ${SQUARE.scripts} https://www.gstatic.com`,
     `font-src 'self' ${SQUARE.fonts}`,
-    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).join(" ")} https://api.stripe.com https://*.stripe.com ${SQUARE.connect}${dev ? " ws:" : ""}`,
-    // The card form and its wallet buttons (Apple Pay, Google Pay, DAN-101), and a bank's 3-D Secure check, which
-    // Square's script opens on this page from whichever bank it is. Narrowed on every other shop: see lib/frames.ts.
+    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).join(" ")} https://api.stripe.com https://*.stripe.com https://link.com https://*.link.com ${SQUARE.connect}${dev ? " ws:" : ""}`,
+    // Stripe's payment form and its wallet buttons (Apple Pay, Google Pay, DAN-101), a bank's 3-D Secure check, and Link,
+    // Stripe's own fast checkout, which signs the customer in from its own address (DAN-242, Stripe's security guide).
+    // Square's script opens a bank's check on this page from whichever bank it is (DAN-243): narrowed on every other
+    // shop, see lib/frames.ts.
     `frame-src https: ${STRIPE_FRAMES}`,
     // The site's own service worker (public/sw.js), for the notification when an order is ready (DAN-187).
     // Named, so a worker can only ever come from this site: left out, a worker falls back to the scripts' rule,

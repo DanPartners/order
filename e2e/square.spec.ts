@@ -46,7 +46,7 @@ async function toPayAtSquare(page: Page) {
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await page.getByTestId("basket-bar").click();
   await toPay(page, { payWith: "card" });
-  await expect(page.getByTestId("checkout-step")).toContainText("through Square");
+  await expect(page.getByTestId("checkout-step")).toContainText("Through Square");
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("stub-square-card")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("pay-button")).toHaveAttribute("data-state", "idle");

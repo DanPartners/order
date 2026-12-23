@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { expect, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 /*
  * A shop of its own in a local Dan cloud, for these specs (DAN-95). There is
@@ -161,6 +161,17 @@ export async function cardPaid(request: APIRequestContext, shop: CloudShop) {
 }
 
 /**
+ * Stands in for Stripe.js on a page. Every checkout of a shop that takes cards asks Stripe what it accepts before
+ * the customer comes to pay (DAN-242), so a spec that opens one never reaches the real Stripe, however it pays.
+ */
+export const standInStripe = (page: Page) =>
+  page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
+
+/** Waits until the page has asked Stripe (`STRIPE_STUB`) for a payment, so that the shop's latest payment is this order's. */
+export const cardAsked = (page: Page, times = 1) =>
+  expect.poll(() => page.evaluate(() => (window as unknown as { stubStripe?: { confirms: unknown[] } }).stubStripe?.confirms.length ?? 0), { timeout: 10_000 }).toBe(times);
+
+/**
  * Stripe makes (or fails) the shop's latest refund, which it held as pending
  * (DAN-131): the stand-in agrees, and the cloud gets Stripe's own notice,
  * signed as Stripe signs it. Only that shop's Stripe account is looked at.
@@ -185,30 +196,94 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
   expect(noticed.status()).toBe(200);
 }
 
-/** Stripe.js, stood in for: a card form that is only a box, and a payment that succeeds. */
+/**
+ * Stripe.js, stood in for: a payment form that is only a box with a tab for
+ * each way to pay, and a payment that succeeds. As Stripe's own does
+ * (looked at on 23 December 2026, DAN-242), it says how it is once it is on
+ * the page, folds to its tabs when told to, and says when a tab is opened.
+ *
+ * What was asked of it is kept in `window.stubStripe`: `made` (each form's
+ * options), `updates`, `submits` and `confirms` (each payment's order, by its
+ * client secret). A test that wants a payment refused sets
+ * `window.stubStripe.decline` to Stripe's words for it. One that wants a phone
+ * with a wallet sets `window.stubWallet` before the page loads: the wallet's
+ * button is there, and its sheet is agreed to as soon as the page lets it open.
+ * One that wants Stripe's form not to load sets `window.stubBroken`: Stripe says
+ * so and destroys it, after which it cannot be put on a page.
+ */
 export const STRIPE_STUB = `
-window.Stripe = function () {
+window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null };
+window.Stripe = function (key, options) {
+  var seen = window.stubStripe;
+  seen.opened.push({ key: key, options: options || null });
   return {
     _registerWrapper: function () {},
-    elements: function () {
+    elements: function (asked) {
+      seen.made.push(asked);
       return {
-        create: function () {
+        update: function (change) { seen.updates.push(change); },
+        submit: function () { seen.submits += 1; return Promise.resolve({}); },
+        create: function (type) {
+          var heard = {};
+          var form = null;
+          var folded = false;
+          var tell = function (event, detail) { (heard[event] || []).slice().forEach(function (callback) { callback(detail || {}); }); };
+          var fold = function (to) {
+            folded = to;
+            if (form) form.setAttribute("data-folded", String(to));
+            tell("change", { collapsed: to, value: { type: "card" } });
+          };
+          var remove = function () { if (form) form.remove(); form = null; };
+          var dead = false;
           return {
-            // Stripe's "ready" names the wallets the browser has: none here.
-            on: function (event, callback) { if (event === "ready") setTimeout(function () { callback({ availablePaymentMethods: undefined }); }, 10); },
-            unmount: function () {},
-            destroy: function () {},
+            on: function (event, callback) { (heard[event] = heard[event] || []).push(callback); },
+            off: function (event, callback) { heard[event] = (heard[event] || []).filter(function (other) { return other !== callback; }); },
+            unmount: remove,
+            destroy: remove,
+            collapse: function () { if (form && !folded) setTimeout(function () { fold(true); }, 5); },
             mount: function (element) {
-              var form = document.createElement("div");
-              form.textContent = "Test card form";
-              form.setAttribute("data-testid", "stub-card-form");
+              if (dead) throw new Error("This Element has already been destroyed. Please create a new one.");
+              if (window.stubBroken) {
+                setTimeout(function () { dead = true; tell("loaderror", { error: { message: "stood in for" } }); }, 10);
+                return;
+              }
+              form = document.createElement("div");
+              if (type === "payment") {
+                form.setAttribute("data-testid", "stub-card-form");
+                ["Card", "Pay By Bank App"].forEach(function (name) {
+                  var tab = document.createElement("button");
+                  tab.type = "button";
+                  tab.textContent = name;
+                  tab.onclick = function () { tell("focus"); fold(false); };
+                  form.appendChild(tab);
+                });
+              }
+              var has = type === "expressCheckout" && window.stubWallet;
+              if (has) {
+                var pay = document.createElement("button");
+                pay.type = "button";
+                pay.textContent = "Stand-in wallet";
+                pay.onclick = function () {
+                  tell("click", {
+                    reject: function () { seen.wallet.push("rejected"); },
+                    resolve: function () { seen.wallet.push("opened"); tell("confirm", { paymentFailed: function () { seen.wallet.push("failed"); } }); },
+                  });
+                };
+                form.appendChild(pay);
+              }
               element.appendChild(form);
+              // Stripe's "ready" names the wallets the browser has: none, unless the test asks for one.
+              setTimeout(function () { if (!form) return; tell("ready", { availablePaymentMethods: has ? { googlePay: true } : undefined }); if (type === "payment") fold(false); }, 10);
             },
           };
         },
       };
     },
-    confirmPayment: function () { return Promise.resolve({ paymentIntent: { status: "succeeded" } }); },
+    confirmPayment: function (asked) {
+      seen.confirms.push(asked.clientSecret || null);
+      if (seen.decline) return Promise.resolve({ error: { type: "card_error", message: seen.decline } });
+      return Promise.resolve({ paymentIntent: { status: "succeeded" } });
+    },
   };
 };
 window.Stripe.version = 3;
