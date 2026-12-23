@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { toPay } from "./checkout";
 import { cloud, cloudShopOn, cloudShopSkip, fakeSquare, makeCloudShop, onSquare, SQUARE_STUB, squareSkip, type CloudShop } from "./cloud-shop";
 
 /**
@@ -38,22 +39,14 @@ type Taken = {
 const taken = async (request: APIRequestContext) => (await (await request.get(`${fakeSquare}/__state?merchant=${merchant}`)).json()) as Taken;
 
 /** Two egg fried rice, on the bill, up to its Pay button. */
-async function toPay(page: Page) {
+async function toPayAtSquare(page: Page) {
   await page.route("https://*.squarecdn.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: SQUARE_STUB }));
   await page.goto(`/${shop.address}`);
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await page.getByTestId("basket-bar").click();
-  const shown = page.getByTestId("checkout-step");
-  for (let pressed = 0; pressed < 10 && (await shown.getAttribute("data-step")) !== "pay"; pressed++) {
-    const step = await shown.getAttribute("data-step");
-    if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
-    if (step === "method") {
-      await expect(page.getByTestId("checkout-step")).toContainText("through Square");
-      await page.getByTestId("pay-card").check();
-    }
-    await page.getByTestId("checkout-next").click();
-  }
+  await toPay(page, { payWith: "card" });
+  await expect(page.getByTestId("checkout-step")).toContainText("through Square");
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("stub-square-card")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("pay-button")).toHaveAttribute("data-state", "idle");
@@ -62,7 +55,7 @@ async function toPay(page: Page) {
 test("a card on Square: refused, then paid once for the whole bill, and Square moves the order on", async ({ page, request }) => {
   test.setTimeout(90_000);
   const before = Object.keys((await taken(request)).payments).length;
-  await toPay(page);
+  await toPayAtSquare(page);
   // One form, however often the page around it draws again.
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => window.squareForms)).toBe(1);
@@ -100,7 +93,7 @@ test("a payment whose answer is lost is never taken twice: the page says to wait
   // The cloud asks Square how it went after a minute.
   test.setTimeout(180_000);
   const before = Object.keys((await taken(request)).payments).length;
-  await toPay(page);
+  await toPayAtSquare(page);
   await page.evaluate(() => window.squareAnswers.push({ status: "OK", token: "cnon:lost" }));
   await page.getByTestId("pay-button").click();
   await expect(page.getByTestId("payment-unsure")).toContainText("Do not pay again", { timeout: 60_000 });
@@ -111,7 +104,7 @@ test("a payment whose answer is lost is never taken twice: the page says to wait
 
 test("Google Pay, on a phone that has it: closing it is no failure, and it pays the bill", async ({ page }) => {
   test.setTimeout(60_000);
-  await toPay(page);
+  await toPayAtSquare(page);
   await expect(page.getByTestId("stub-google-pay")).toBeVisible();
   expect(await page.evaluate(() => window.squareRequest)).toMatchObject({ total: { amount: "7.80", label: shop.name } });
   await page.evaluate(() => window.squareAnswers.push({ status: "Cancel" }));

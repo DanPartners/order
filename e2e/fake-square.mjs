@@ -1,13 +1,13 @@
 // A stand-in for Square's API, for local end-to-end runs only. Never the real Square.
 //
-//   node e2e/fake-square.mjs [port]      (default 9140; the same stand-in as the dashboard's e2e/stand-ins/fake-square.mjs)
+//   node e2e/fake-square.mjs [port]      (default 9170; the same stand-in as the dashboard's e2e/stand-ins/fake-square.mjs)
 //
 // Point the Dan cloud at it (DAN-98, DAN-243), with any made-up values for
 // DAN_SQUARE_APPLICATION_ID, DAN_SQUARE_APPLICATION_SECRET and
 // DAN_SQUARE_WEBHOOK_SIGNATURE_KEY:
 //
-//   DAN_SQUARE_API_BASE=http://127.0.0.1:9140
-//   DAN_SQUARE_OAUTH_BASE=http://127.0.0.1:9140/oauth2
+//   DAN_SQUARE_API_BASE=http://127.0.0.1:9170
+//   DAN_SQUARE_OAUTH_BASE=http://127.0.0.1:9170/oauth2
 //   DAN_CLOUD_PUBLIC_URL=http://localhost:2290     where Square sends the owner back
 //
 // Its page at /oauth2/authorize asks the owner to allow Dan, as Square's does.
@@ -28,7 +28,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 
-const port = Number(process.argv[2] ?? process.env.PORT ?? 9140);
+const port = Number(process.argv[2] ?? process.env.PORT ?? 9170);
 const sellers = new Map();
 const tokens = new Map();
 const keys = new Map();
