@@ -5,10 +5,11 @@ import type { Way } from "./ordering";
  * before that, DAN-76). Each is the whole bill:
  *
  * 1. `order`: what is on it. The basket and the add-ons for the bill, a promo
- *    code, how to get it, every group the customer confirms (allergens, an
- *    age limit), and a note for the shop.
- * 2. `pay`: where a delivery goes, how to pay, the name and phone where this
- *    order needs them (DAN-165), and the button that sends it.
+ *    code, how to get it, and every group the customer confirms (allergens, an
+ *    age limit).
+ * 2. `pay`: where a delivery goes, how to pay, a note for the shop, the name
+ *    and phone where this order needs them (DAN-165), and the button that
+ *    sends it.
  *
  * There are always these two, whatever the shop and the basket, so "Step 1 of
  * 2" never changes on the way. What this visit has no need to ask is left out
@@ -17,6 +18,19 @@ import type { Way } from "./ordering";
  */
 export type Step = "order" | "pay";
 export const STEPS: readonly Step[] = ["order", "pay"];
+
+/** Names the pages had when there were more of them (DAN-76). A page left open since then, or a link kept, may still have one. */
+const BEFORE: ReadonlyMap<string, Step> = new Map([
+  ["way", "order"],
+  ["method", "pay"],
+  ["details", "pay"],
+]);
+
+/** The page a name in the address means, or null when it is no page of the checkout. */
+export function stepNamed(name: string): Step | null {
+  if (name.startsWith("check-")) return "order";
+  return STEPS.find((step) => step === name) ?? BEFORE.get(name) ?? null;
+}
 
 /** Where the customer is: "Step 1 of 2". */
 export function placeOf(step: Step): { number: number; of: number } {

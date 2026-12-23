@@ -466,10 +466,10 @@ test("at a table the order goes to the kitchen without the details, even paying 
     await page.getByRole("button", { name: /^Add: 81 / }).click();
     await page.getByTestId("basket-bar").click();
 
-    // A note for the shop, with the order; then paying at the counter.
+    // Paying at the counter, with a note for the shop.
+    await toPay(page, { payWith: "at_shop" });
     await page.getByTestId("add-note").click();
     await page.getByLabel("Note for the shop").fill("No onions please");
-    await toPay(page, { payWith: "at_shop" });
 
     // The order is brought to the table, so no details are asked for: only to send it.
     await expect(page.getByTestId("checkout-details")).toHaveCount(0);

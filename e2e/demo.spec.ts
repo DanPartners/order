@@ -284,6 +284,13 @@ test.describe("the demo shops", () => {
     await page.goBack();
     await expect(bill).toHaveAttribute("data-bill-state", "peek");
     await expect(page.getByTestId("shop-hero")).toBeVisible();
+    // A name from the longer checkout before (DAN-76), as a page left open since then has: the bill comes up, at the page that asks it now.
+    await page.evaluate(() => {
+      window.location.hash = "details";
+    });
+    await expect(bill).toHaveAttribute("data-bill-state", "open");
+    await expect(shown).toHaveAttribute("data-step", "pay");
+    await expect(page).toHaveURL(/#pay$/);
   });
 
   test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order", async ({ page, baseURL }) => {
@@ -348,15 +355,15 @@ test.describe("the demo shops", () => {
     await page.getByTestId("choose-3").click();
     await page.getByTestId("chooser-add").click();
     await openBill(page);
-    // A note for the shop: a line to tap, which opens its field, ready to type in.
+    await toPay(page);
+    await expect(page.getByTestId("pay-card")).toBeVisible();
+    await expect(page.getByTestId("pay-at_shop")).toBeVisible();
+    // A note for the shop, under the ways to pay: a line to tap, which opens its field, ready to type in.
     await expect(page.getByLabel("Note for the shop")).toHaveCount(0);
     await page.getByTestId("add-note").click();
     const note = page.getByLabel("Note for the shop");
     await expect(note).toBeFocused();
     await page.keyboard.type("Less sweet please");
-    await toPay(page);
-    await expect(page.getByTestId("pay-card")).toBeVisible();
-    await expect(page.getByTestId("pay-at_shop")).toBeVisible();
 
     // Paying at the counter: the details are a must, asked for under it before the order goes.
     await page.getByTestId("pay-at_shop").check();
@@ -376,10 +383,11 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("checkout-details")).toHaveCount(0);
     await expect(page.getByTestId("details-later")).toHaveText("No name or phone needed now. You can add them on your order page after sending.");
 
-    // Back at the order, the note is there still. Paid with the wallet: sent with no name or phone, and paid.
+    // Back to the order and on again, the note is there still. Paid with the wallet: sent with no name or phone, and paid.
     await page.getByTestId("checkout-back").click();
-    await expect(note).toHaveValue("Less sweet please");
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
     await toPay(page, { payWith: "card" });
+    await expect(note).toHaveValue("Less sweet please");
     await page.screenshot({ path: test.info().outputPath("pay-details-later.png") });
     const sent = page.waitForRequest((request) => request.url().includes("/graphql") && (request.postData() ?? "").includes("placeOrder"));
     await payWithWallet(page);

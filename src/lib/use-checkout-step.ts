@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { STEPS, type Step } from "./checkout-steps";
+import { stepNamed } from "./checkout-steps";
 
 /**
  * Where the checkout is, kept in the page's address after "#" (DAN-76):
@@ -80,8 +80,8 @@ export function clearStep() {
 }
 
 /** Whether the address names a step of the checkout, so the bill is up (DAN-101). */
-export function isStepName(name: string): name is Step {
-  return (STEPS as readonly string[]).includes(name);
+export function isStepName(name: string): boolean {
+  return stepNamed(name) !== null;
 }
 
 /** Where this entry of the history was come from: "" when the bill was opened from the menu. */

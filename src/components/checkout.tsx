@@ -21,8 +21,8 @@ import { notePlaced } from "@/lib/placed";
 import { useLeaving } from "@/lib/use-leaving";
 import { prefersStill } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
-import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
-import { backToStep, goToStep, isStepName, replaceStep, useStepName } from "@/lib/use-checkout-step";
+import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
+import { backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
@@ -60,8 +60,8 @@ export type BillHost = {
 /**
  * The checkout, on the paper bill (DAN-101), in two pages (DAN-218), each the
  * whole bill. The order first: its lines and the charges on it, how to get
- * it, what the customer confirms, and a note for the shop. Then paying for
- * it: where a delivery goes, how to pay, and the customer's details where the
+ * it, and what the customer confirms. Then paying for it: where a delivery
+ * goes, how to pay, a note for the shop, and the customer's details where the
  * order needs them. What each page asks, and where a problem or a refusal is
  * said, is worked out in `checkout-steps.ts`; the page is in the address
  * after "#", so the phone's back goes from paying to the order, and from the
@@ -268,7 +268,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   if (!optional) found.push(...detailProblems);
   // The page shown: the one the address names, unless the order still has something to do. An address that
   // names something else (the link that skips to the page's content) leaves the page where it is.
-  const inAddress = isStepName(named) ? named : null;
+  const inAddress = stepNamed(named);
   const shown = reachable(named ? (inAddress ?? lastStep) : null, found);
   if (shown !== lastStep) setLastStep(shown);
   // Which way the customer went, so the page arrives from that side (DAN-100): the next from the right, the one before from the left.
@@ -287,8 +287,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   // Not once there is no order to step through: the one just sent has emptied the basket, and the page is leaving.
   const stepping = order.length > 0 && way !== null;
   useEffect(() => {
-    if (stepping && inAddress && inAddress !== shown) replaceStep(shown);
-  }, [stepping, inAddress, shown]);
+    if (stepping && inAddress && named !== shown) replaceStep(shown);
+  }, [stepping, inAddress, named, shown]);
   // A new page of the bill starts at its top, and its heading is where a keyboard or a screen reader is.
   useEffect(() => {
     const was = shownBefore.current;
@@ -867,21 +867,6 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                   </Collapse>
                 );
               })}
-
-              {/* A note for the shop, for every order (DAN-165): a line to tap, which opens its field (DAN-218). */}
-              <div className="mt-6" data-testid="note">
-                <Collapse open={!noteOpen} inert={noteOpen || undefined}>
-                  {noteOpen ? null : (
-                    <LinkButton className="w-fit" onClick={openNote} data-testid="add-note">
-                      <PlusIcon />
-                      {t("addNote")}
-                    </LinkButton>
-                  )}
-                </Collapse>
-                <Collapse open={noteOpen} inert={!noteOpen || undefined}>
-                  {noteOpen ? <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} /> : null}
-                </Collapse>
-              </div>
             </>
           ) : (
             <>
@@ -954,6 +939,21 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                   ) : null}
                 </div>
               ) : null}
+
+              {/* A note for the shop, for every order, under the ways to pay (RK, 23 Dec 2026): a line to tap, which opens its field (DAN-218). */}
+              <div className="mt-6" data-testid="note">
+                <Collapse open={!noteOpen} inert={noteOpen || undefined}>
+                  {noteOpen ? null : (
+                    <LinkButton className="w-fit" onClick={openNote} data-testid="add-note">
+                      <PlusIcon />
+                      {t("addNote")}
+                    </LinkButton>
+                  )}
+                </Collapse>
+                <Collapse open={noteOpen} inert={!noteOpen || undefined}>
+                  {noteOpen ? <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} /> : null}
+                </Collapse>
+              </div>
 
               {/* Who is ordering, under the way to pay that needs to know (DAN-165): it opens as that way is chosen. */}
               <Collapse open={parts.includes("details")} inert={!parts.includes("details") || undefined}>

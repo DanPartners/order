@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepOf, stepOfProblem, STEPS, type Problem } from "./checkout-steps";
+import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepNamed, stepOf, stepOfProblem, STEPS, type Problem } from "./checkout-steps";
 import { isStepName } from "./use-checkout-step";
 
 // A shop with collection and delivery, delivery chosen, asking allergens and its own age limit.
@@ -15,9 +15,17 @@ describe("the two pages of a checkout (DAN-218)", () => {
   });
 
   it("are each a name the address may hold, so the bill stays up on a phone on both (DAN-165)", () => {
-    for (const step of STEPS) expect(isStepName(step), step).toBe(true);
-    // Not the page's content, nor a page of the longer checkout before (DAN-76).
-    for (const name of ["", "main", "way", "method", "details", "check-allergens"]) expect(isStepName(name), name).toBe(false);
+    for (const step of STEPS) {
+      expect(stepNamed(step), step).toBe(step);
+      expect(isStepName(step), step).toBe(true);
+    }
+    // Not the page's content, nor a word every object has.
+    for (const name of ["", "main", "constructor"]) expect(isStepName(name), name).toBe(false);
+  });
+
+  it("answer to the names of the longer checkout before (DAN-76), each at the page that asks it now", () => {
+    for (const name of ["way", "check-allergens", "check-g-legal"]) expect(stepNamed(name), name).toBe("order");
+    for (const name of ["method", "details"]) expect(stepNamed(name), name).toBe("pay");
   });
 });
 
