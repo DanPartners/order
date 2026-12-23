@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, makeCloudShop, owner, refundSettled, serving, STRIPE_STUB, type CloudShop } from "./cloud-shop";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, makeCloudShop, owner, refundSettled, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
 /**
@@ -138,7 +138,7 @@ test("an order on its way: to pay at the counter, in the queue, being prepared, 
 });
 
 test("a card order: waiting to be paid, then turned down by the shop, with the way to call it, and each word on the refund", async ({ page, request }) => {
-  await page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
+  await standInStripe(page);
   // Stripe holds this shop's refunds as pending for now, as when its balance is short.
   await request.post(`${fakeStripe}/__refunds/pending?account=${shop.account}`);
   try {
@@ -227,7 +227,7 @@ test("an order the shop cancels; and one with no phone number to call", async ({
 });
 
 test("a delivery: its own words, and a long address", async ({ page, request }) => {
-  await page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
+  await standInStripe(page);
   const base = serving("collection");
   // Delivery by the shop's own driver, paid by card.
   await settings(request, { ...base, delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0 });

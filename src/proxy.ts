@@ -93,11 +93,12 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com https://*.js.stripe.com${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     // Dish photos and the shop's logo come from the Dan cloud.
-    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com`,
+    `img-src 'self' data: blob: ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).filter((origin) => origin.startsWith("http")).join(" ")} https://*.stripe.com https://*.link.com`,
     "font-src 'self'",
-    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).join(" ")} https://api.stripe.com https://*.stripe.com${dev ? " ws:" : ""}`,
-    // Stripe's card form and its wallet buttons (Apple Pay, Google Pay, DAN-101), and a bank's 3-D Secure check.
-    "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
+    `connect-src 'self' ${apiOrigins(process.env.NEXT_PUBLIC_DAN_CLOUD_URL).join(" ")} https://api.stripe.com https://*.stripe.com https://link.com https://*.link.com${dev ? " ws:" : ""}`,
+    // Stripe's payment form and its wallet buttons (Apple Pay, Google Pay, DAN-101), a bank's 3-D Secure check, and Link,
+    // Stripe's own fast checkout, which signs the customer in from its own address (DAN-242, Stripe's security guide).
+    "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://link.com https://*.link.com",
     // The site's own service worker (public/sw.js), for the notification when an order is ready (DAN-187).
     // Named, so a worker can only ever come from this site: left out, a worker falls back to the scripts' rule,
     // where 'strict-dynamic' lets a running script start one from anywhere, and browsers have not always agreed on that.

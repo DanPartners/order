@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payingWith, toPay } from "./checkout";
-import { cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, type CloudShop } from "./cloud-shop";
+import { cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * Item options and add-ons, against a real Dan cloud, each test on a shop of
@@ -16,6 +16,7 @@ const SET_OPTIONS = "mutation($id: ID!, $p: ItemPatch!) { updateItem(id: $id, pa
 
 /** A fresh shop's menu, with nothing kept from before. */
 async function freshMenu(page: Page, shop: CloudShop) {
+  await standInStripe(page);
   await page.goto(`/${shop.address}`);
   await page.evaluate(() => localStorage.clear());
   await page.reload();

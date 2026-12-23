@@ -3,10 +3,12 @@
 import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js";
 import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "@/lib/apply-theme";
+import { closeParts, paymentMethods, stripeLocale, walletButtons } from "@/lib/stripe-form";
 import { useI18n } from "@/lib/i18n";
 import type { ThemeChoice } from "@/lib/theme";
 import { States } from "@/stageshow/kit/motion/States";
 import { Spinner } from "@/stageshow/kit/parts/Spinner";
+import { OrAnotherWay } from "./stripe-methods";
 import { Button, Hint, Notice } from "./ui";
 
 /** How the card form stands, for a Pay button kept outside it: whether Stripe's form is ready, and whether a payment is going through. */
@@ -68,15 +70,8 @@ export function CardPayment({
     const back = returnUrl ?? window.location.href;
     void loadStripe(publishableKey, stripeAccount ? { stripeAccount } : undefined).then((stripe) => {
       if (cancelled || !stripe || !mountRef.current || !expressRef.current) return;
-      const elements = stripe.elements({ clientSecret, appearance: stripeAppearance(theme), locale: locale === "zh-Hant" ? "zh-HK" : "en-GB" });
-      // The phone's wallet: Apple Pay or Google Pay only. Link, PayPal and the rest are not offered.
-      const express = elements.create("expressCheckout", {
-        paymentMethods: { applePay: "auto", googlePay: "auto", link: "never", paypal: "never", amazonPay: "never", klarna: "never" },
-        buttonType: { applePay: "plain", googlePay: "plain" },
-        buttonTheme: { applePay: "black", googlePay: "black" },
-        buttonHeight: 52,
-        layout: { maxColumns: 1, maxRows: 2, overflow: "never" },
-      });
+      const elements = stripe.elements({ clientSecret, appearance: stripeAppearance(theme), locale: stripeLocale(locale) });
+      const express = walletButtons(elements);
       express.on("ready", (event) => setWallets(Boolean(event.availablePaymentMethods)));
       express.on("confirm", (event) => {
         setFailed(null);
@@ -90,21 +85,12 @@ export function CardPayment({
         });
       });
       express.mount(expressRef.current);
-      const element = elements.create("payment", { layout: "tabs", wallets: { applePay: "never", googlePay: "never" } });
+      const element = paymentMethods(elements);
       element.on("ready", () => setReady(true));
       element.mount(mountRef.current);
       stripeRef.current = { stripe, elements };
-      // A new theme or language mounts a fresh form: the old one goes first. Taken off the page (going back to a table's
-      // bill, DAN-145), Stripe may have destroyed it already, and says so by throwing: nothing is left to do then.
-      destroy = () => {
-        for (const part of [express, element]) {
-          try {
-            part.destroy();
-          } catch {
-            // Already destroyed.
-          }
-        }
-      };
+      // A new theme or language mounts a fresh form: the old one goes first.
+      destroy = () => closeParts(express, element);
     });
     return () => {
       cancelled = true;
@@ -154,9 +140,7 @@ export function CardPayment({
     >
       {/* Hidden until Stripe says the phone has a wallet, so nothing jumps when it has none. */}
       <div ref={expressRef} className={wallets ? "" : "pointer-events-none absolute h-0 overflow-hidden opacity-0"} data-testid="wallet-buttons" aria-hidden={!wallets || undefined} />
-      {wallets ? (
-        <p className="flex items-center gap-3 type-hint text-ink-soft before:h-px before:flex-1 before:bg-rule after:h-px after:flex-1 after:bg-rule">{t("orPayByCard")}</p>
-      ) : null}
+      {wallets ? <OrAnotherWay /> : null}
       <div ref={mountRef} />
       {!ready ? <Hint>{t("paymentLoading")}</Hint> : null}
       {failed ? <Notice tone="alert">{failed}</Notice> : null}
