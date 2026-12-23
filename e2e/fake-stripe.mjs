@@ -16,10 +16,13 @@
 //                            so specs on other shops are not affected.
 //   POST /__refunds/settle?id=re_…&status=succeeded   a pending refund made (or failed)
 //   GET  /v1/refunds/re_…    a refund as it is now
+//   GET  /v1/refunds?payment_intent=pi_…   the refunds of one payment
 //   POST /__payouts/hold?account=acct_…   that account has payouts on hold
 //   POST /__payouts/ok?account=acct_…     its payouts are on again (the default)
 //
 // Dan's card fee (DAN-41): the Free plan's price with the fee in its metadata.
+// Asked back on a payment that had none, the whole refund is refused, as Stripe
+// does (DAN-207).
 //
 // It takes no card and moves no money. A test that needs a payment to have
 // succeeded sends the cloud Stripe's own notice (payment_intent.succeeded),
@@ -99,6 +102,8 @@ http
         const before = key ? state.refunds.find((refund) => refund.key === key) : null;
         if (before) return send(res, 200, refundBody(before));
         const paid = state.intents.find((entry) => entry.id === form.payment_intent);
+        if (form.refund_application_fee === "true" && !paid?.fee)
+          return send(res, 400, { error: { type: "invalid_request_error", message: `Attempting to refund_application_fee on ${form.payment_intent}, but it has no application fee` } });
         const refund = {
           id: `re_e2e${state.refunds.length + 1}`,
           key,
@@ -110,6 +115,11 @@ http
         };
         state.refunds.push(refund);
         return send(res, 200, refundBody(refund));
+      }
+      // The cloud looks for a refund the owner made by hand, once its own failed (DAN-208).
+      if (path === "/v1/refunds" && req.method === "GET") {
+        const payment = new URL(req.url, "http://x").searchParams.get("payment_intent");
+        return send(res, 200, { data: state.refunds.filter((refund) => refund.paymentIntent === payment).map(refundBody) });
       }
       // The cloud looks again at a refund still pending (DAN-131).
       const looked = path.match(/^\/v1\/refunds\/([^/]+)$/);
