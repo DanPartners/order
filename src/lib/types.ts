@@ -37,6 +37,10 @@ export type Shop = {
   stripePublishableKey: string | null;
   /** With Stripe Connect, the shop's own Stripe account. */
   stripeAccount?: string | null;
+  /** For Square's Web Payments SDK, when the shop takes cards on Square (DAN-98). */
+  squareApplicationId?: string | null;
+  squareLocationId?: string | null;
+  squareEnvironment?: string | null;
   /** A customer can have their bill emailed (DAN-66). Missing from an older cloud: no. */
   emailBills?: boolean;
   /** The shop's colour and logo (DAN-92). Missing from an older cloud: its theme is used. */
@@ -271,6 +275,8 @@ export type PublicOrder = {
   /** What was taken, for an order paid online by card (DAN-66). Missing from an older cloud. */
   paidPence?: number | null;
   clientSecret: string | null;
+  /** True while a Square card payment is waiting (DAN-98). Missing from an older cloud. */
+  squarePayment?: boolean;
   payBy: string | null;
   /** The Uber courier bringing it, once booked. */
   courier?: { status: string; trackingUrl: string; dropoffEta: string } | null;

@@ -209,7 +209,7 @@ describe("public API client", () => {
     const now = await loadShop({ fetchImpl: modern.fetchImpl, base: "https://api.shop.example", shop: "demo" });
     expect(modern.seen).toHaveLength(1);
     expect(modern.seen[0].url).toBe("https://api.shop.example/graphql?shop=demo");
-    expect(String(modern.seen[0].init.body)).toContain(" demo }");
+    expect(String(modern.seen[0].init.body)).toContain(" demo ");
     expect(now.shop.demo).toBe(true);
     // A real shop's answer says false; one without the field is a real shop.
     const real = fake({ data: { shop: { ...shop, demo: false }, catalog: { categories: [], items: [] }, addons: [] } });
@@ -219,7 +219,7 @@ describe("public API client", () => {
     const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
       const { query } = JSON.parse(String(init?.body)) as { query: string };
       seen.push(query);
-      const body = query.includes(" demo }") ? { data: null, errors: [{ message: 'Unknown field "demo" on type "PublicShop".' }] } : { data: { shop: before, catalog: { categories: [], items: [] }, addons: [] } };
+      const body = query.includes(" demo") ? { data: null, errors: [{ message: 'Unknown field "demo" on type "PublicShop".' }] } : { data: { shop: before, catalog: { categories: [], items: [] }, addons: [] } };
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     };
     const older = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "demo" });
