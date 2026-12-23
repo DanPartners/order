@@ -8,22 +8,17 @@ export function orderingAtTable(ways: readonly string[]): boolean {
 }
 
 /**
- * Which sentence the shop banner uses. A table that can be paid from the
- * phone (card or bank transfer) keeps the pay-from-the-table line. A table
- * that is only paid in person at the end says so. Collection and delivery
- * keep their own lines.
+ * The one sentence a guest at a table reads in the shop's banner, or null
+ * when they are not at a table: anyone else's banner has the shop's name, that
+ * it is open and where it is, and nothing more, so the food starts higher
+ * (DAN-219). It says they can pay from the phone where they can. It never says
+ * when an order paid in person is paid: that is the checkout's to say.
  */
-export type HeroKind = "table" | "tableLater" | "delivery" | "collect";
-
-export function heroKind(ordering: Ordering, ways: readonly Way[]): HeroKind {
-  if (ways.includes("eat_in")) {
-    const pays = payWaysFor(ordering, "eat_in");
-    const fromPhone = pays.includes("card") || pays.includes("bank_transfer");
-    if (pays.includes("at_shop") && !fromPhone) return "tableLater";
-    return "table";
-  }
-  if (ways.includes("delivery")) return "delivery";
-  return "collect";
+export function tableLine(ordering: Ordering, ways: readonly Way[]): "heroTablePay" | "heroTable" | null {
+  if (!orderingAtTable(ways)) return null;
+  const pays = payWaysFor(ordering, "eat_in");
+  const inPersonOnly = pays.includes("at_shop") && !pays.includes("card") && !pays.includes("bank_transfer");
+  return inPersonOnly ? "heroTable" : "heroTablePay";
 }
 
 /** Large text changes the page only while ordering at a table, and only when the guest asked. */

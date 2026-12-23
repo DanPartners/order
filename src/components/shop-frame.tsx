@@ -373,7 +373,7 @@ function Loading({ label }: { label: string }) {
         {label}
       </p>
       <div aria-hidden className="space-y-4">
-        <div className="shimmer h-44 rounded-panel" />
+        <div className="shimmer h-28 rounded-panel sm:h-35" />
         <div className="flex gap-2">
           {[0, 1, 2].map((key) => (
             <span key={key} className="shimmer h-11 w-28 rounded-control" />

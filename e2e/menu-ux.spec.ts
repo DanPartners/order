@@ -27,6 +27,35 @@ test.describe("menu UX on a phone", () => {
     await expect(page.locator(".ss-collapse[data-open]:not([data-moving])").filter({ has: page.getByTestId("demo-ribbon") })).toBeVisible();
   }
 
+  /** Each demo shop, its address, and the first of its dishes. */
+  const DEMOS = [
+    ["demo", "Takoyaki Party", ""],
+    ["pearl-party", "Pearl Party", ""],
+    ["mill-lane", "Mill Lane Café", "14 Mill Lane, Bristol"],
+    ["the-oak-room", "The Oak Room", "8 Queen Square, Bristol"],
+    ["elm-and-co", "Elm & Co", "22 Elm Street, Manchester"],
+  ] as const;
+  for (const [address, name, where] of DEMOS) {
+    test(`the food at ${name} starts on a phone's first screen, under a short banner (DAN-219)`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`/${address}`);
+      const hero = page.getByTestId("shop-hero");
+      // The name, that it is open and where it is, and no sentence.
+      await expect(hero.getByRole("heading", { level: 1 })).toHaveText(name);
+      await expect(hero.getByTestId("open-now")).toHaveText("Open now");
+      if (where) await expect(hero).toContainText(where);
+      await expect(hero).not.toContainText("skip the queue");
+      // Each opens its own space as the shop arrives: measured once the page has come to rest.
+      const dish = page.locator("li[data-testid^=dish-]").first();
+      await expect(dish).toBeVisible();
+      await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
+      expect((await hero.boundingBox())!.height).toBeLessThan(150);
+      const box = (await dish.boundingBox())!;
+      // Enough of the first dish to see what it is: its photo, or its name and price.
+      expect(844 - box.y).toBeGreaterThan(220);
+    });
+  }
+
   test("collection menus can be searched, and the shop bar hides on a scroll down", async ({ page }) => {
     await openDemo(page);
     await expect(page.getByTestId("menu-search-open")).toBeVisible();

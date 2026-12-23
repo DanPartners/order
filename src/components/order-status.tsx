@@ -182,7 +182,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const atTable = order.fulfilment === "eat_in";
   const delivering = order.fulfilment === "delivery";
   const say = (key: CopyKey) => t((atTable && TABLE_LABELS[key]) || (delivering && DELIVERY_LABELS[key]) || key);
-  // Sent to pay at the counter, not yet marked Paid (DAN-118): what to do now, at the top.
+  // Sent to pay at the counter, not yet marked Paid (DAN-118): the order's card says what to pay.
   const counter = toPayAtCounter(order);
   // A demo's card order is paid when it is sent (DAN-110): it never waits here, and Stripe is never loaded for it.
   const paying = order.status === "awaiting_payment" && Boolean(order.clientSecret) && !shop.demo && Boolean(shop.stripePublishableKey);
@@ -227,28 +227,6 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
               {/* Paying later, from the order's own page: the same as on the bill (DAN-101). */}
               {/* Ask the cloud to check with Stripe now; the live channel then brings the result. */}
               <PayStep shop={shop} order={order} token={token} onPaid={() => void loadOrder(token).then(setOrder).catch(() => undefined)} />
-            </section>
-          </div>
-        ) : null}
-      </Collapse>
-
-      {/* Still to pay at the counter: what to do now. Marked paid by the shop, its space closes and the bill below says how it was paid. */}
-      <Collapse open={counter} className="grid-cols-1">
-        {counter ? (
-          <div className="pb-4">
-            <section className="card p-5" aria-labelledby="counter-title" data-testid="pay-at-counter">
-              <div className="flex items-start justify-between gap-4">
-                <h2 id="counter-title" className="min-w-0 pt-1 type-section">
-                  {t("payAtCounter")}
-                </h2>
-                <p className="shrink-0 type-figure">{formatPence(order.totalPence)}</p>
-              </div>
-              <div className="-mx-3 mt-3.5 -mb-3 notice-strong rounded-tile px-3.5 py-3">
-                <p className="font-semibold" data-testid="counter-next">
-                  {t("counterNext")}
-                </p>
-                <Hint className="mt-0.5">{t("counterNextHint")}</Hint>
-              </div>
             </section>
           </div>
         ) : null}
@@ -313,6 +291,18 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                   {t("callShop")} <span className="whitespace-nowrap tabular-nums">{shop.phone}</span>
                 </span>
               </a>
+            </div>
+          ) : null}
+        </Collapse>
+        {/* Still to pay at the counter: what it comes to, under the number, so the two things the counter asks for are on one
+            card (DAN-219). Marked paid by the shop, its space closes and the bill below says how it was paid. */}
+        <Collapse open={counter} className="-mx-3 grid-cols-1">
+          {counter ? (
+            <div className="pt-4">
+              <p className="notice-strong flex min-h-[4.25rem] items-center justify-between gap-4 rounded-tile px-3.5 py-3" data-testid="pay-at-counter">
+                <span className="min-w-0 font-semibold">{t("payAtCounter")}</span>
+                <span className="shrink-0 type-figure">{formatPence(order.totalPence)}</span>
+              </p>
             </div>
           ) : null}
         </Collapse>
@@ -386,7 +376,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         <Bill shop={shop} order={order} token={token} />
       </div>
 
-      {/* A bank transfer, or a cash delivery from before DAN-118: how it is paid, said plainly beside the bill. Paid by card or at the shop, the bill says so; still to pay at the counter, the top does. */}
+      {/* A bank transfer, or a cash delivery from before DAN-118: how it is paid, said plainly beside the bill. Paid by card or at the shop, the bill says so; still to pay at the counter, the order's card does. */}
       {order.payment.method === "bank_transfer" || (order.payment.method === "at_shop" && order.payment.status === "due" && delivering) ? (
         <p className="mt-4 px-5 type-hint text-ink-soft" data-testid="order-payment">
           {order.payment.method === "at_shop" ? t("payOnDelivery") : order.payment.status === "paid" ? t("paidByBank") : t("statusAwaiting")}

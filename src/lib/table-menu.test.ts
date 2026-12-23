@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Ordering } from "./types";
-import { dishesFromLines, heroKind, itemMatches, largeTextApplies, menuSlices, mergeSitting, orderingAtTable, queryText } from "./table-menu";
+import { dishesFromLines, itemMatches, largeTextApplies, menuSlices, mergeSitting, orderingAtTable, queryText, tableLine } from "./table-menu";
 
 const basic: Ordering = {
   acceptingOrders: true,
@@ -15,7 +15,7 @@ const basic: Ordering = {
   bankTransfer: false,
 };
 
-const payAtEnd: Ordering = {
+const payInPerson: Ordering = {
   ...basic,
   payments: {
     table: { inPerson: true, card: false, bankTransfer: false },
@@ -25,7 +25,7 @@ const payAtEnd: Ordering = {
 };
 
 const payFromTable: Ordering = {
-  ...payAtEnd,
+  ...payInPerson,
   payments: {
     table: { inPerson: true, card: true, bankTransfer: false },
     collection: { inPerson: false, card: true, bankTransfer: false },
@@ -55,14 +55,14 @@ describe("the table menu", () => {
     expect(orderingAtTable([])).toBe(false);
   });
 
-  it("uses a pay-at-the-end banner only for a table that cannot be paid from the phone", () => {
-    expect(heroKind(payAtEnd, ["eat_in"])).toBe("tableLater");
-    expect(heroKind(payFromTable, ["eat_in"])).toBe("table");
-    expect(heroKind(basic, ["eat_in"])).toBe("table");
-    // Collection keeps its own sentence, including at a shop whose tables pay at the end.
-    expect(heroKind(payAtEnd, ["collection"])).toBe("collect");
-    expect(heroKind(payAtEnd, ["collection", "delivery"])).toBe("delivery");
-    expect(heroKind({ ...payAtEnd, payments: { ...payAtEnd.payments!, table: { inPerson: false, card: false, bankTransfer: true } } }, ["eat_in"])).toBe("table");
+  it("gives the banner a sentence only at a table, and says the phone pays only where it does (DAN-219)", () => {
+    expect(tableLine(payInPerson, ["eat_in"])).toBe("heroTable");
+    expect(tableLine(payFromTable, ["eat_in"])).toBe("heroTablePay");
+    expect(tableLine(basic, ["eat_in"])).toBe("heroTablePay");
+    expect(tableLine({ ...payInPerson, payments: { ...payInPerson.payments!, table: { inPerson: false, card: false, bankTransfer: true } } }, ["eat_in"])).toBe("heroTablePay");
+    // Collection and delivery have none, including at a shop with tables.
+    expect(tableLine(payInPerson, ["collection"])).toBeNull();
+    expect(tableLine(payInPerson, ["collection", "delivery"])).toBeNull();
   });
 
   it("makes the type larger only at a table, and only when asked", () => {

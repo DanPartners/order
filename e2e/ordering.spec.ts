@@ -157,9 +157,11 @@ test("a pay-at-the-counter order waits to be paid, then is followed live until i
   const status = page.getByTestId("order-status");
   await expect(status).toBeVisible({ timeout: 10_000 });
   await expect(status).toHaveAttribute("data-status", "new");
-  // Paid first (DAN-118): what to do now is go to the counter; nothing says it is paid yet.
-  await expect(page.getByTestId("counter-next")).toHaveText("Go to the counter and complete your payment.");
-  await expect(page.getByTestId("order-message")).toContainText("Pay at the counter and the shop will start it.");
+  // Paid first (DAN-118): one card has the number, what to pay and one sentence (DAN-219); nothing says it is paid yet.
+  const card = page.getByRole("region", { name: "Order", exact: true });
+  await expect(card.getByTestId("pay-at-counter")).toHaveText(/^Pay at the counter\s*£\d+\.\d{2}$/);
+  await expect(card.getByTestId("order-message")).toHaveText("Sent. The shop starts it once you have paid.");
+  await expect(status.getByText("Pay at the counter")).toHaveCount(1);
   await expect(page.getByTestId("bill-payment")).toHaveCount(0);
   await expect(page.getByTestId("order-payment")).toHaveCount(0);
   // The cloud numbers an order as it is placed (DAN-94).
@@ -181,7 +183,8 @@ test("a pay-at-the-counter order waits to be paid, then is followed live until i
   // The shop marks it paid: the page shows it as a card payment is shown, paid, with the payment on the bill.
   await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id });
   await expect(status).toHaveAttribute("data-payment", "paid", { timeout: 5000 });
-  await expect(page.getByTestId("counter-next")).toHaveCount(0);
+  await expect(page.getByTestId("pay-at-counter")).toHaveCount(0);
+  await expect(page.getByTestId("order-message")).toHaveText("Sent. Waiting for the shop to accept it.");
   await expect(page.getByTestId("bill-payment")).toContainText("Paid at the shop");
   const step = async (next: string, words: string) => {
     await move(request, id, next);
@@ -392,9 +395,9 @@ test("a table's card joins the table, its order is brought there, and the table 
     const placed = await orderNumbered(request, number);
     expect(placed).toMatchObject({ fulfilment: "eat_in", table: "Patio 2" });
     // A table pays at the counter first too (DAN-118): told so, and started once the shop marks it paid.
-    await expect(page.getByTestId("counter-next")).toHaveText("Go to the counter and complete your payment.");
+    await expect(page.getByTestId("pay-at-counter")).toContainText("Pay at the counter");
     await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id: placed.id });
-    await expect(page.getByTestId("counter-next")).toHaveCount(0, { timeout: 5000 });
+    await expect(page.getByTestId("pay-at-counter")).toHaveCount(0, { timeout: 5000 });
     for (const [next, words] of [["preparing", "being prepared"], ["ready", "on its way to your table"], ["completed", "Served"]] as const) {
       await move(request, placed.id, next);
       await expect(page.getByTestId("order-message")).toContainText(words, { timeout: 5000 });

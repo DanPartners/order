@@ -13,7 +13,7 @@ import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-lang
 import { offerFor, type Way } from "@/lib/ordering";
 import { nothingServedNow, servingLine, startsAgain } from "@/lib/serving";
 import { useSitting } from "@/lib/sitting";
-import { heroKind, menuSlices, orderingAtTable } from "@/lib/table-menu";
+import { menuSlices, orderingAtTable, tableLine } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
 import { useSeat } from "@/lib/table";
@@ -82,7 +82,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   if (nothingServedNow(menu)) {
     return (
       <>
-        <Hero shop={shop} open={false} ways={offer.ways} compact={orderingAtTable(offer.ways)} />
+        <Hero shop={shop} open={false} ways={offer.ways} />
         {/* What was on the order when the hours ended came off it. */}
         <TakenOffNote className="mt-4" />
         <NothingServed next={menu.serving?.next ?? null} />
@@ -94,7 +94,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   if (menu.items.length === 0) {
     return (
       <>
-        <Hero shop={shop} open={offer.open} ways={offer.ways} compact={orderingAtTable(offer.ways)} />
+        <Hero shop={shop} open={offer.open} ways={offer.ways} />
         <div className="mt-6 card px-6 py-12 text-center" data-testid="menu-empty">
           <h2 className="type-page">{t("menuEmptyTitle")}</h2>
           <p className="mt-2 type-lede text-ink-soft">{t("menuEmptyLede")}</p>
@@ -105,7 +105,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
 
   return (
     <div className={`menu-list ${atTable ? "menu-list-table" : ""}`}>
-      <Hero shop={shop} open={offer.open} ways={offer.ways} compact={atTable} serving={menu.serving ?? null} />
+      <Hero shop={shop} open={offer.open} ways={offer.ways} serving={menu.serving ?? null} />
       <div className="mt-3">
         <YourOrder hold={checkingOut} />
       </div>
@@ -168,59 +168,59 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
 }
 
 /**
- * The shop at the top of its menu (DAN-100): its name large on its own
- * colour, that it is open, and what to expect. The colour is plain, with one
- * soft light on it, so nothing crosses the words (DAN-191).
+ * The shop at the top of its menu (DAN-100): its name on its own colour, that
+ * it is open, and where it is, kept short so the food starts on the first
+ * screen of a phone (DAN-219; before, it was twice as tall, with a sentence
+ * about ordering ahead). The colour is plain, with one soft light on it, so
+ * nothing crosses the words (DAN-191).
  * A shop not taking orders says so once, above this panel (DAN-114): the
- * panel then keeps to the shop's name and where it is, and invites no order.
- * At a table the panel is shorter, so the menu starts higher, and a table
- * that is paid only at the end says so.
+ * panel then keeps to the shop's name and where it is.
+ * A guest at a table also reads that the order is brought to them.
  */
-function Hero({ shop, open, ways, compact, serving = null }: { shop: Shop; open: boolean; ways: Way[]; compact: boolean; serving?: Serving | null }) {
+function Hero({ shop, open, ways, serving = null }: { shop: Shop; open: boolean; ways: Way[]; serving?: Serving | null }) {
   const { t, locale } = useI18n();
   // The menus being served now, and when each ends (DAN-166): "Breakfast until 11:30".
-  const served = (serving?.menus ?? []).map((menu) => ({ id: menu.id, line: servingLine(menu, primaryName(menu.nameEn, menu.nameZh, locale), t) }));
+  const served = open ? (serving?.menus ?? []).map((menu) => ({ id: menu.id, line: servingLine(menu, primaryName(menu.nameEn, menu.nameZh, locale), t) })) : [];
   const path = useSitePath();
-  const kind = heroKind(shop.ordering, ways);
-  const lede = kind === "tableLater" ? t("heroTableLater") : kind === "table" ? t("heroTable") : kind === "delivery" ? t("heroDelivery") : t("heroCollect");
+  const line = open ? tableLine(shop.ordering, ways) : null;
+  const other = secondaryName(shop.name, shop.nameZh, locale);
   const where = [shop.address, shop.city].filter(Boolean).join(", ");
   // Book a table (DAN-157), where the cloud says the shop takes bookings online.
   const booking = shop.bookings?.offered === true;
   return (
-    <section className="relative isolate overflow-hidden rounded-panel bg-accent text-on-accent" aria-labelledby="shop-title" data-testid="shop-hero" data-compact={compact ? "table" : "full"}>
+    <section className="relative isolate overflow-hidden rounded-panel bg-accent text-on-accent" aria-labelledby="shop-title" data-testid="shop-hero">
       <span aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(85%_130%_at_100%_0%,rgb(255_255_255/0.2),transparent_62%)]" />
-      <div className={compact ? "relative px-5 py-4" : "relative p-5 sm:px-8 sm:pt-10 sm:pb-9"}>
-        {open ? (
-          <p className={`arrive inline-flex items-center gap-2 rounded-small bg-black/20 font-medium ${compact ? "mb-2 px-2.5 py-0.5 text-xs" : "mb-2.5 px-3 py-1 text-sm"}`} data-testid="open-now">
-            <span className="live-dot text-[#86efac]" aria-hidden />
-            {t("openNow")}
+      <div className="relative px-5 py-4 sm:px-7 sm:py-6">
+        {/* Both names on one line where there is room for them. */}
+        <div className="arrive flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h1 id="shop-title" className="font-display text-[1.75rem] leading-tight font-[650] tracking-[-0.03em] sm:text-[2.5rem]">
+            {primaryName(shop.name, shop.nameZh, locale)}
+          </h1>
+          {other ? <p className="font-zh opacity-90 sm:text-xl">{other}</p> : null}
+        </div>
+        {line ? (
+          <p className="arrive mt-1 text-sm leading-relaxed opacity-95 sm:text-base" style={{ animationDelay: "60ms" }}>
+            {t(line)}
           </p>
         ) : null}
-        <h1 id="shop-title" className={`arrive font-display font-[650] tracking-[-0.03em] ${compact ? "text-2xl leading-tight" : "max-w-[16ch] text-[2.125rem] leading-none sm:text-[3.5rem]"}`} style={{ animationDelay: "60ms" }}>
-          {primaryName(shop.name, shop.nameZh, locale)}
-        </h1>
-        {secondaryName(shop.name, shop.nameZh, locale) ? (
-          <p className={`arrive font-zh opacity-90 ${compact ? "mt-0.5 text-base" : "mt-1 text-lg sm:text-xl"}`} style={{ animationDelay: "100ms" }}>
-            {secondaryName(shop.name, shop.nameZh, locale)}
-          </p>
-        ) : null}
-        {open ? (
-          <p className={`arrive max-w-md leading-relaxed opacity-95 ${compact ? "mt-1.5 text-sm" : "mt-2 text-[0.95rem] sm:mt-3 sm:text-[0.98rem]"}`} style={{ animationDelay: "140ms" }}>
-            {lede}
-          </p>
-        ) : null}
-        {open && served.length > 0 ? (
-          <ul className={`arrive flex flex-wrap items-center gap-2 font-medium ${compact ? "mt-2 text-xs" : "mt-2 text-sm sm:mt-3"}`} style={{ animationDelay: "160ms" }} data-testid="serving-now">
-            {served.map((menu) => (
-              <li key={menu.id} className="rounded-small bg-black/20 px-3 py-1" data-testid="serving-menu">
-                {menu.line}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {where || shop.phone || booking ? (
-          <p className="arrive mt-3 flex flex-wrap items-center gap-2 text-sm sm:mt-4" style={{ animationDelay: "180ms" }}>
-            {where ? <span className="rounded-small bg-black/15 px-3 py-1">{where}</span> : null}
+        {open || where || shop.phone || booking ? (
+          <div className="arrive mt-3 flex flex-wrap items-center gap-2 text-sm" style={{ animationDelay: "100ms" }}>
+            {open ? (
+              <p className="inline-flex items-center gap-2 rounded-small bg-black/20 px-3 py-1 font-medium" data-testid="open-now">
+                <span className="live-dot text-[#86efac]" aria-hidden />
+                {t("openNow")}
+              </p>
+            ) : null}
+            {served.length > 0 ? (
+              <ul className="flex flex-wrap items-center gap-2 font-medium" data-testid="serving-now">
+                {served.map((menu) => (
+                  <li key={menu.id} className="rounded-small bg-black/20 px-3 py-1" data-testid="serving-menu">
+                    {menu.line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {where ? <p className="rounded-small bg-black/15 px-3 py-1">{where}</p> : null}
             {shop.phone ? (
               <a className="press relative rounded-small bg-white/15 px-3 py-1 font-medium underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-2 hover:underline" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
                 {shop.phone}
@@ -231,7 +231,7 @@ function Hero({ shop, open, ways, compact, serving = null }: { shop: Shop; open:
                 {t("bookTable")}
               </Link>
             ) : null}
-          </p>
+          </div>
         ) : null}
       </div>
     </section>

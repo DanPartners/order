@@ -196,10 +196,9 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "due", { timeout: 10_000 });
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
 
-    // Sent, and what to do now: go to the counter. Nothing says it is paid yet.
-    await expect(page.getByTestId("pay-at-counter")).toBeVisible();
-    await expect(page.getByTestId("counter-next")).toHaveText("Go to the counter and complete your payment.");
-    await expect(page.getByTestId("order-message")).toContainText("Pay at the counter and the shop will start it.");
+    // Sent, and what to do now: pay at the counter, on the order's own card (DAN-219). Nothing says it is paid yet.
+    await expect(page.getByTestId("pay-at-counter")).toContainText("Pay at the counter");
+    await expect(page.getByTestId("order-message")).toHaveText("Sent. The shop starts it once you have paid.");
     await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "new");
     await expect(page.getByTestId("bill-payment")).toHaveCount(0);
     await expect(page.getByTestId("order-payment")).toHaveCount(0);
