@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { payingWith, toPay } from "./checkout";
+import { payingWith, toCheck, toPay } from "./checkout";
 import { cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
@@ -100,7 +100,8 @@ test("a customer chooses how an item is taken, ticks add-ons, and pays the bill 
   await expect(page.getByTestId("checkout-total")).toHaveText("£26.56");
   await addons.getByTestId("bill-addon-web").uncheck();
   await expect(page.getByTestId("checkout-total")).toHaveText("£27.82");
-  // The cheese's milk is in the allergen check, under the bill (DAN-218).
+  // The cheese's milk is in the allergen check, on the next step (DAN-218).
+  await toCheck(page);
   await expect(page.getByTestId("allergen-check")).toContainText("Milk");
 
   // Paid at the counter, so the name and phone are asked for with it (DAN-165). The total is said again where the order is sent.

@@ -104,15 +104,9 @@ export function takesStripe(shop: Pick<Shop, "demo" | "stripePublishableKey" | "
   return !shop.demo && Boolean(shop.stripePublishableKey) && !(shop.squareApplicationId && shop.squareLocationId);
 }
 
-/**
- * The words of the line over Stripe's form that names the ways to pay under
- * it, only those this order can use (DAN-255). Null: Stripe's are the only ones.
- */
-export function alsoPay(ways: PayWay[], way: Way): "alsoCounter" | "alsoCash" | "alsoBank" | "alsoCounterOrBank" | "alsoCashOrBank" | null {
-  const bank = ways.includes("bank_transfer");
-  if (!ways.includes("at_shop")) return bank ? "alsoBank" : null;
-  if (way === "delivery") return bank ? "alsoCashOrBank" : "alsoCash";
-  return bank ? "alsoCounterOrBank" : "alsoCounter";
+/** Whether the shop's cards go through its Square account, so the checkout has Square's own form (DAN-98). Never a demo's. */
+export function takesSquare(shop: Pick<Shop, "demo" | "squareApplicationId" | "squareLocationId">): boolean {
+  return !shop.demo && Boolean(shop.squareApplicationId && shop.squareLocationId);
 }
 
 /**

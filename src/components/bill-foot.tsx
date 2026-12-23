@@ -10,9 +10,10 @@ import { Button, TickIcon } from "./ui";
  * here and nowhere else on the open bill, and under it the one button that
  * takes the bill on, as wide as the bill (DAN-191). The checkout and the bill
  * once it is placed both end in this foot, so the button keeps its place from
- * "Confirm" to "Paid".
+ * "Confirm" to "Paid". Among the ways to pay, which are the buttons there, it is
+ * the total alone.
  */
-export function BillFoot({ total, children, ...props }: { total: React.ReactNode; children: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+export function BillFoot({ total, children, ...props }: { total: React.ReactNode; children?: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   const { t } = useI18n();
   return (
     <div {...props} className="px-5 pb-[calc(env(safe-area-inset-bottom)+1rem)]">

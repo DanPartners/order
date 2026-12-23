@@ -55,8 +55,9 @@ export function PayStep({
           environment={shop.squareEnvironment}
           theme={shop.theme}
           label={shop.name}
-          order={order}
-          token={token}
+          amountPence={order.totalPence}
+          customer={order}
+          place={() => Promise.resolve(token)}
           onPaid={() => onPaid?.()}
           formId={formId}
           onState={onState}

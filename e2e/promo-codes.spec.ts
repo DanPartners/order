@@ -101,8 +101,9 @@ test("a customer's code is refused in their words, then taken off the food on th
   await toPay(page, { payWith: "card" });
   await expect(page.getByTestId("checkout-details")).toBeVisible();
   await expect(page.getByTestId("details-later")).toHaveCount(0);
-  // Paid at the counter.
-  await page.getByTestId("pay-at_shop").check();
+  // Paid at the counter, after all.
+  await page.getByTestId("checkout-back").click();
+  await toPay(page, { payWith: "at_shop" });
   const name = `Promo ${Date.now()}`;
   const phone = `07700 9${String(Date.now()).slice(-5)}`;
   await page.getByLabel("Name").fill(name);

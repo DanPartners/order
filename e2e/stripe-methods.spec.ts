@@ -1,12 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { payingWith, toPay } from "./checkout";
+import { toCheck, toPay } from "./checkout";
 import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, serving, standInStripe, STRIPE_STUB, type CloudShop } from "./cloud-shop";
 
 /**
- * Stripe's own ways to pay on the checkout's pay page (DAN-242), against a
+ * Stripe's own ways to pay on the checkout's last step (DAN-242), against a
  * real Dan cloud with Stripe stood in for, in the browser (`STRIPE_STUB`) and
- * at the cloud (e2e/fake-stripe.mjs): asked for before the page is opened, one
- * choice among the others, and paid from the button that sends the order.
+ * at the cloud (e2e/fake-stripe.mjs): asked for before the step is opened, one
+ * button among the ways to pay (DAN-218), and paid from the button that sends
+ * the order.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 
@@ -49,7 +50,7 @@ async function rice(page: Page, path = `/${shop.address}`) {
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
 }
 
-test("Stripe is asked what the shop accepts before the pay page is opened, and its form is one choice among the others", async ({ page }) => {
+test("Stripe is asked what the shop accepts before the last step is opened, and Back leads to the ways to pay to choose again", async ({ page }) => {
   await phone(page);
   await rice(page);
   // Still on the order: Stripe has the shop's account, the amount and the currency already, for its form and for the wallet's buttons.
@@ -58,61 +59,61 @@ test("Stripe is asked what the shop accepts before the pay page is opened, and i
   expect((await seen(page)).made[0]).toMatchObject({ mode: "payment", amount: 780, currency: "gbp" });
   expect((await seen(page)).opened[0].options).toEqual({ stripeAccount: shop.account });
   await expect(page.getByTestId("stub-card-form")).toHaveCount(0);
+  // Nothing to go back to: the way back is not seen, not even faintly.
+  await expect(page.locator("button[aria-hidden]", { hasText: "Back" })).toHaveCSS("opacity", "0");
+
+  // A button for each way: everything Stripe takes is one, and the bank transfer says it is by hand.
+  await toCheck(page);
+  const ways = page.getByTestId("checkout-method").getByRole("button");
+  await expect(ways).toHaveCount(3);
+  for (const [at, name] of ["Pay online", "Pay at the counter", "Bank transfer (manual)"].entries()) await expect(ways.nth(at)).toContainText(name);
+  // They are the way on: the bill's foot has the total alone.
+  await expect(page.getByTestId("checkout-bar").getByRole("button")).toHaveCount(0);
+  await expect(page.getByTestId("checkout-total")).toContainText("£7.80");
 
   await toPay(page);
-  await expect(page.getByTestId("checkout-progress")).toHaveText("Step 2 of 2");
+  await expect(page.getByTestId("checkout-step").getByRole("heading", { level: 2 })).toHaveText("Pay online");
   const methods = page.getByTestId("stripe-methods");
   await expect(methods.getByRole("button", { name: "Card" })).toBeVisible();
   await expect(methods.getByRole("button", { name: "Pay By Bank App" })).toBeVisible();
-  await expect(payingWith(page, "card")).toHaveCount(1);
-  // Dan's own Card choice is not there; the ways that are not Stripe's are, and the bank transfer says it is by hand.
-  await expect(page.getByTestId("pay-card")).toHaveCount(0);
-  await expect(page.getByTestId("checkout-method")).toContainText("Bank transfer (manual)");
   const send = page.getByTestId("send-order");
   await expect(send).toContainText("Pay £7.80");
-  // Over Stripe's form, a line says that there are others under it, and leads to them by a tap or by the keyboard. It chooses nothing (DAN-255).
-  const also = page.getByTestId("also-pay");
-  await expect(also).toHaveText("You can also pay at the counter or by bank transfer.");
-  expect((await also.boundingBox())!.y).toBeLessThan((await methods.boundingBox())!.y);
-  for (const go of [() => also.click(), () => also.press("Enter")]) {
-    await go();
-    await expect(page.getByTestId("pay-at_shop")).toBeFocused();
-    await expect(page.getByTestId("pay-bank_transfer")).toBeInViewport({ ratio: 1 });
-  }
-  await expect(payingWith(page, "card")).toHaveCount(1);
-  // The note for the shop is under the ways to pay.
-  const [ways, note] = [(await page.getByTestId("checkout-method").boundingBox())!, (await page.getByTestId("note").boundingBox())!];
-  expect(note.y).toBeGreaterThanOrEqual(ways.y + ways.height);
 
-  // Another way chosen: Stripe's form folds to its tabs. A tab opened takes the choice back.
-  await page.getByTestId("pay-bank_transfer").check();
-  await expect(page.getByTestId("stub-card-form")).toHaveAttribute("data-folded", "true");
-  await expect(payingWith(page, "card")).toHaveCount(0);
+  // Another way: Back, and its button. The bank transfer says how it works, and sends the order.
+  await page.getByTestId("checkout-back").click();
+  await toPay(page, { payWith: "bank_transfer" });
+  await expect(page.getByTestId("stripe-methods")).toHaveCount(0);
+  await expect(page.getByTestId("checkout-step")).toContainText("You will see the shop's bank details and a reference.");
   await expect(send).toContainText("Send");
-  await methods.getByRole("button", { name: "Pay By Bank App" }).click();
-  await expect(payingWith(page, "card")).toHaveCount(1);
-  await expect(page.getByTestId("pay-bank_transfer")).not.toBeChecked();
-  await expect(send).toContainText("Pay £7.80");
 
-  // Back to the order and one more: the same form, for the new amount. The way chosen stays chosen.
-  await page.getByTestId("pay-at_shop").check();
+  // Back to the order and one more: the same form of Stripe's, for the new amount.
+  await page.getByTestId("checkout-back").click();
   await page.getByTestId("checkout-back").click();
   await page.getByTestId("checkout-line").getByRole("button", { name: "Add: 81" }).click();
   await expect(page.getByTestId("checkout-total")).toContainText("£11.70");
-  await page.getByTestId("checkout-next").click();
-  await expect(page.getByTestId("pay-at_shop")).toBeChecked();
-  await expect(page.getByTestId("stub-card-form")).toHaveAttribute("data-folded", "true");
-  await expect(page.getByTestId("pay-at_shop")).toBeChecked();
+  await toPay(page);
+  await expect(page.getByTestId("stub-card-form")).toBeVisible();
+  await expect(send).toContainText("Pay £11.70");
   expect((await seen(page)).made).toHaveLength(2);
   expect((await seen(page)).updates.filter((change) => change.amount).at(-1)).toEqual({ amount: 1170 });
+});
+
+test("on a short screen, ticking the allergens brings the ways to pay up", async ({ page }) => {
+  await phone(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/${shop.address}`);
+  await page.getByRole("button", { name: /^Add: 81 / }).click();
+  await page.getByTestId("checkout-next").click();
+  const first = page.getByTestId("checkout-method").getByRole("button").first();
+  await expect(first).not.toBeInViewport();
+  await page.getByTestId("allergen-confirm").check();
+  await expect(first).toBeInViewport({ ratio: 1 });
 });
 
 test("a payment Stripe refuses is paid again on the same page, for the same order", async ({ page, request }) => {
   await phone(page);
   await rice(page);
   await toPay(page);
-  await page.getByTestId("add-note").click();
-  await page.getByLabel("Note for the shop").fill("No onions please");
   const before = (await mine(request)).length;
   await expect(page.getByTestId("send-order")).toBeEnabled();
   await decline(page, "Your card was declined.");
@@ -121,9 +122,6 @@ test("a payment Stripe refuses is paid again on the same page, for the same orde
   // The page is where it was, with the form and the total; what the order was sent with can no longer be changed.
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
   await expect(page.getByTestId("stub-card-form")).toBeVisible();
-  await expect(page.getByLabel("Note for the shop")).toHaveValue("No onions please");
-  await expect(page.getByTestId("note")).toHaveAttribute("inert", "");
-  await expect(page.getByTestId("also-pay")).toHaveCount(0);
   await expect(page.getByTestId("checkout-back")).toHaveCount(0);
   const send = page.getByTestId("send-order");
   await expect(send).toContainText("Pay £7.80");
@@ -210,8 +208,6 @@ test("the phone's wallet sends the order and pays for it, with the card form lef
   await toPay(page);
   const before = (await mine(request)).length;
   const wallet = page.getByTestId("wallet-buttons").getByRole("button");
-  // Another way was chosen: the wallet's button takes the choice up by itself.
-  await page.getByTestId("pay-bank_transfer").check();
   await decline(page, "Your bank refused it.");
   await wallet.click();
   await expect(page.getByTestId("pay-failed")).toHaveText("Your bank refused it.");
@@ -234,8 +230,6 @@ test("the wallet does not open while something the order needs is missing", asyn
     await rice(page);
     await page.getByRole("radio", { name: /^Delivery/ }).check();
     await toPay(page);
-    // No cash on this shop's deliveries, so the line names the bank transfer alone (DAN-255).
-    await expect(page.getByTestId("also-pay")).toHaveText("You can also pay by bank transfer.");
     await page.getByTestId("wallet-buttons").getByRole("button").click();
     await expect.poll(async () => (await seen(page)).wallet).toEqual(["rejected"]);
     await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
@@ -252,13 +246,12 @@ test("Stripe does not load: the page says so, another way still works, and it ca
   await rice(page);
   await toPay(page);
   await expect(page.getByTestId("stripe-failed")).toContainText("The payment form did not load. Check your connection and try again.");
-  await expect(page.getByTestId("also-pay")).toBeVisible();
   await expect(page.getByTestId("send-order")).toBeDisabled();
-  await page.getByTestId("pay-at_shop").check();
+  await page.getByTestId("checkout-back").click();
+  await toPay(page, { payWith: "at_shop" });
   await expect(page.getByTestId("send-order")).toBeEnabled();
-  // What is missing is what the customer is taken to, not what Stripe said.
-  await page.getByTestId("send-order").click();
-  await expect(page.getByText("Enter your name.")).toBeInViewport();
+  await page.getByTestId("checkout-back").click();
+  await toPay(page);
   up = true;
   await page.getByTestId("stripe-failed").getByRole("button").click();
   await expect(page.getByTestId("stub-card-form")).toBeVisible({ timeout: 15_000 });
@@ -272,9 +265,7 @@ test("Stripe's form does not load: gone back from and come back to, the page sti
   await toPay(page);
   await expect(page.getByTestId("stripe-failed")).toBeVisible();
   await page.getByTestId("checkout-back").click();
-  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
-  await page.getByTestId("checkout-next").click();
-  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
+  await toPay(page);
   await expect(page.getByTestId("stripe-failed")).toBeVisible();
   await expect(page.getByTestId("send-order")).toBeDisabled();
   await page.evaluate(() => void ((window as unknown as { stubBroken: boolean }).stubBroken = false));
@@ -289,9 +280,12 @@ test("in Chinese: the manual transfer is marked, and Stripe's form is in the pag
   await page.getByRole("button", { name: "中文", exact: true }).click();
   await page.getByRole("button", { name: /^加入.*81 / }).click();
   await page.getByTestId("basket-bar").click();
+  await toCheck(page);
+  await expect(page.getByTestId("checkout-method").getByRole("heading")).toHaveText("選擇付款方式");
+  await expect(page.getByTestId("checkout-method")).toContainText("網上付款");
+  await expect(page.getByTestId("checkout-method")).toContainText("銀行轉賬（手動）");
   await toPay(page);
   await expect(page.getByTestId("stub-card-form")).toBeVisible();
-  await expect(page.getByTestId("checkout-method")).toContainText("銀行轉賬（手動）");
   await expect(page.getByTestId("send-order")).toContainText("£3.90");
   expect((await seen(page)).made.at(-1)).toMatchObject({ locale: "zh-HK", amount: 390 });
 });

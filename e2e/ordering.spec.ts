@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
-import { payingWith, toPay } from "./checkout";
+import { payingWith, toCheck, toPay } from "./checkout";
 import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, makeCloudShop, owner, refundSettled, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
@@ -31,7 +31,7 @@ async function freshMenu(page: Page, path = site()) {
 }
 
 /**
- * One duck and two egg fried rice, on the bill, through its two pages to sending the order (DAN-218). The details are
+ * One duck and two egg fried rice, on the bill, through its three steps to sending the order (DAN-218). The details are
  * asked for only where the order needs them (DAN-165): paying at the counter for collection. Otherwise it goes without them.
  */
 async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer", name: string, details = payWith === "at_shop") {
@@ -40,35 +40,43 @@ async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await expect(page.getByTestId("basket-bar")).toContainText("3 items");
   await page.getByTestId("basket-bar").click();
-  // The order first, with what it contains: paying is not reached without the tick.
+  // The order first.
   const shown = page.getByTestId("checkout-step");
   await expect(shown).toHaveAttribute("data-step", "order");
-  await expect(page.getByTestId("checkout-progress")).toHaveText("Step 1 of 2");
+  await expect(page.getByTestId("checkout-progress")).toHaveText("Step 1 of 3");
+  await expect(page.getByTestId("allergen-check")).toHaveCount(0);
+  await expect(page.getByTestId("checkout-back")).toHaveCount(0);
+  await page.getByTestId("checkout-next").click();
+  // Then what it contains, a note, and a button for each way to pay (RK, 23 Dec 2026), in that order. None goes on without the tick.
+  await expect(shown).toHaveAttribute("data-step", "check");
+  await expect(page.getByTestId("checkout-progress")).toHaveText("Step 2 of 3");
   await expect(page.getByTestId("allergen-check")).toContainText("Gluten");
-  await page.getByTestId("checkout-next").click();
+  await expect(page.getByTestId("checkout-method").getByRole("heading")).toHaveText("Select a payment method");
+  const tops = await Promise.all(["allergen-check", "note", "checkout-method"].map(async (id) => (await page.getByTestId(id).boundingBox())!.y));
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  await page.getByTestId(`pay-${payWith}`).click();
   await expect(page.getByText("Tick the allergen check to go on.")).toBeInViewport();
-  await expect(shown).toHaveAttribute("data-step", "order");
+  await expect(shown).toHaveAttribute("data-step", "check");
   await page.getByTestId("allergen-confirm").check();
-  await page.getByTestId("checkout-next").click();
-  // Then paying for it. How to pay comes before the details (DAN-165).
-  await expect(shown).toHaveAttribute("data-step", "pay");
-  await expect(page.getByTestId("checkout-progress")).toHaveText("Step 2 of 2");
-  // By card it is Stripe's own form (DAN-242), which is what the page opens on.
-  if (payWith !== "card") await page.getByTestId(`pay-${payWith}`).check();
+  await page.getByTestId(`pay-${payWith}`).click();
+  // Then the way tapped, with what it needs. How to pay comes before the details (DAN-165).
+  await expect(page.getByTestId("checkout-progress")).toHaveText("Step 3 of 3");
   await expect(payingWith(page, payWith)).toHaveCount(1);
   if (details) {
-    // Asked for under the way to pay, and the order does not go without them.
+    // Asked for with the way to pay, and the order does not go without them.
     await page.getByTestId("send-order").click();
     await expect(page.getByText("Enter your name.")).toBeInViewport();
     await page.getByLabel("Name").fill(name);
     await page.getByLabel("Phone number").fill(`07700 9${String(Date.now()).slice(-5)}`);
-    // "Back" keeps what was ticked, chosen and typed.
+    // "Back" leads to the ways to pay, and then to the order. What was ticked and typed is kept.
+    await page.getByTestId("checkout-back").click();
+    await expect(shown).toHaveAttribute("data-step", "check");
+    await expect(page.getByTestId("allergen-confirm")).toBeChecked();
     await page.getByTestId("checkout-back").click();
     await expect(shown).toHaveAttribute("data-step", "order");
-    await expect(page.getByTestId("allergen-confirm")).toBeChecked();
     await page.getByTestId("checkout-next").click();
-    await expect(shown).toHaveAttribute("data-step", "pay");
-    await expect(page.getByTestId(`pay-${payWith}`)).toBeChecked();
+    await page.getByTestId(`pay-${payWith}`).click();
+    await expect(payingWith(page, payWith)).toHaveCount(1);
     await expect(page.getByLabel("Name")).toHaveValue(name);
   }
   // Without them, the page says they can be added on the order page.
@@ -177,9 +185,10 @@ test("an item that sells out while the customer is paying: they are taken back t
     await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
     // It is off the order, and what is left can go: the tick still stands, as nothing new is in it.
     await expect(page.getByTestId("checkout-line")).toHaveCount(1);
-    await expect(page.getByTestId("allergen-confirm")).toBeChecked();
     await page.getByTestId("checkout-next").click();
-    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
+    await expect(page.getByTestId("allergen-confirm")).toBeChecked();
+    await page.getByTestId("pay-at_shop").click();
+    await expect(payingWith(page, "at_shop")).toHaveCount(1);
     await expect(refused).toHaveCount(0);
     await expect(page.getByTestId("checkout-total")).toHaveText("£11.80");
     await page.getByTestId("send-order").click();
@@ -492,10 +501,13 @@ test("at a table the order goes to the kitchen without the details, even paying 
     await page.getByRole("button", { name: /^Add: 81 / }).click();
     await page.getByTestId("basket-bar").click();
 
-    // Paying at the counter, with a note for the shop.
-    await toPay(page, { payWith: "at_shop" });
+    // A note for the shop, then paying at the counter. Return in the note sends nothing.
+    await toCheck(page);
     await page.getByTestId("add-note").click();
     await page.getByLabel("Note for the shop").fill("No onions please");
+    await page.getByLabel("Note for the shop").press("Enter");
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "check");
+    await toPay(page, { payWith: "at_shop" });
 
     // The order is brought to the table, so no details are asked for: only to send it.
     await expect(page.getByTestId("checkout-details")).toHaveCount(0);

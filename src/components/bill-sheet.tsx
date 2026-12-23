@@ -52,7 +52,7 @@ export function useBillOpen(): boolean {
 
 /**
  * An order placed from the bill. `table`: the phone's table token, when it was the table's shared cart (DAN-145).
- * `here`: it is being paid on the checkout's own page, in Stripe's form there (DAN-242), which stays up until it is.
+ * `here`: it is being paid on the checkout's last step, in the card form there (Stripe's, DAN-242, or Square's, DAN-218), which stays up until it is.
  */
 export type Placed = { token: string; order: PublicOrder; table?: string; here?: boolean };
 
@@ -495,15 +495,15 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 }
 
 /**
- * The bill once the order is placed: what it is for, and for a Square shop's
- * card order the way to pay (Square's form, DAN-98). One paid through Stripe
- * is paid on the checkout's own page instead (DAN-242). Its foot is the
- * checkout's, carried on (DAN-114): the total, and the one button, which is
- * "Pay" for a card still to be paid, turns to a spinner while the card is
- * taken, and to "Paid" on green once it has; an order sent to be paid
- * another way says "Sent". Then the bill is stamped and sent up. A demo
- * shop's card order was paid before it was sent (DAN-110), so it has no way
- * to pay here.
+ * The bill once the order is placed: what it is for. A card order is paid on
+ * the checkout's own last step instead (DAN-242, DAN-218), and comes here to
+ * be paid only when the shop's cards moved between Stripe and Square while
+ * the page was open. Its foot is the checkout's, carried on (DAN-114): the
+ * total, and the one button, which is "Pay" for a card still to be paid,
+ * turns to a spinner while the card is taken, and to "Paid" on green once it
+ * has; an order sent to be paid another way says "Sent". Then the bill is
+ * stamped and sent up. A demo shop's card order was paid before it was sent
+ * (DAN-110), so it has no way to pay here.
  *
  * At a table (DAN-145), the table's cart waits for the payment, and the
  * guest paying can go back to the bill instead: the shop cancels the

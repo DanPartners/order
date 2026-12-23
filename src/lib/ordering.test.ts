@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alsoPay, deliveryFeeFor, detailProblems, detailsOptional, offerFor, payWaysFor, postcodeLooksRight, takesStripe } from "./ordering";
+import { deliveryFeeFor, detailProblems, detailsOptional, offerFor, payWaysFor, postcodeLooksRight, takesSquare, takesStripe } from "./ordering";
 import type { Ordering } from "./types";
 
 const basic: Ordering = {
@@ -151,19 +151,13 @@ describe("whose cards go through Stripe, and see Stripe's own ways to pay (DAN-2
   it("is never a demo, whose card is pretend", () => {
     expect(takesStripe({ ...shop, demo: true })).toBe(false);
   });
-});
 
-describe("the line over Stripe's form that names the other ways to pay (DAN-255)", () => {
-  it("names only the ways this order can use", () => {
-    expect(alsoPay(["card", "at_shop", "bank_transfer"], "collection")).toBe("alsoCounterOrBank");
-    expect(alsoPay(["card", "at_shop"], "eat_in")).toBe("alsoCounter");
-    expect(alsoPay(["card", "bank_transfer"], "collection")).toBe("alsoBank");
-    // To the shop's own driver it is cash, and there is no counter.
-    expect(alsoPay(["card", "at_shop", "bank_transfer"], "delivery")).toBe("alsoCashOrBank");
-    expect(alsoPay(["card", "at_shop"], "delivery")).toBe("alsoCash");
-  });
-
-  it("is not there with no other way", () => {
-    expect(alsoPay(["card"], "collection")).toBeNull();
+  it("is on Square where the shop's account and its place there are both known (DAN-98), and never both", () => {
+    const square = { ...shop, squareApplicationId: "sq0idp-1", squareLocationId: "L1" };
+    expect(takesSquare(square)).toBe(true);
+    expect(takesStripe(square)).toBe(false);
+    expect(takesSquare(shop)).toBe(false);
+    expect(takesSquare({ ...square, squareLocationId: null })).toBe(false);
+    expect(takesSquare({ ...square, demo: true })).toBe(false);
   });
 });

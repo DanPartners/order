@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepNamed, stepOf, stepOfProblem, STEPS, type Problem } from "./checkout-steps";
+import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Problem } from "./checkout-steps";
 import { isStepName } from "./use-checkout-step";
 
 // A shop with collection and delivery, delivery chosen, asking allergens and its own age limit.
@@ -7,14 +7,21 @@ const full = partsFor({ ways: ["collection", "delivery"], way: "delivery", check
 // A table's order where nothing is confirmed: it may go without the details (DAN-165).
 const short = partsFor({ ways: ["eat_in"], way: "eat_in", checks: 0, free: false, details: false });
 
-describe("the two pages of a checkout (DAN-218)", () => {
-  it("are the order, then paying for it, always", () => {
-    expect(STEPS).toEqual(["order", "pay"]);
-    expect(placeOf("order")).toEqual({ number: 1, of: 2 });
-    expect(placeOf("pay")).toEqual({ number: 2, of: 2 });
+describe("the three steps of a checkout (DAN-218)", () => {
+  it("are the order, what is confirmed with how to pay, then paying, always", () => {
+    expect(STEPS).toEqual(["order", "check", "pay"]);
+    expect(STEPS.map(placeOf)).toEqual([
+      { number: 1, of: 3 },
+      { number: 2, of: 3 },
+      { number: 3, of: 3 },
+    ]);
   });
 
-  it("are each a name the address may hold, so the bill stays up on a phone on both (DAN-165)", () => {
+  it("each lead back to the one before, so a way to pay can be chosen again", () => {
+    expect(STEPS.map(stepBefore)).toEqual([null, "order", "check"]);
+  });
+
+  it("are each a name the address may hold, so the bill stays up on a phone on all of them (DAN-165)", () => {
     for (const step of STEPS) {
       expect(stepNamed(step), step).toBe(step);
       expect(isStepName(step), step).toBe(true);
@@ -23,25 +30,27 @@ describe("the two pages of a checkout (DAN-218)", () => {
     for (const name of ["", "main", "constructor"]) expect(isStepName(name), name).toBe(false);
   });
 
-  it("answer to the names of the longer checkout before (DAN-76), each at the page that asks it now", () => {
-    for (const name of ["way", "check-allergens", "check-g-legal"]) expect(stepNamed(name), name).toBe("order");
-    for (const name of ["method", "details"]) expect(stepNamed(name), name).toBe("pay");
+  it("answer to the names of the longer checkout before (DAN-76), each at the step that asks it now", () => {
+    expect(stepNamed("way")).toBe("order");
+    for (const name of ["method", "check-allergens", "check-g-legal"]) expect(stepNamed(name), name).toBe("check");
+    expect(stepNamed("details")).toBe("pay");
   });
 });
 
-describe("what the pages ask", () => {
-  it("is how to get it and the checks with the order, then the address, how to pay and the details", () => {
+describe("what the steps ask", () => {
+  it("is how to get it with the order, then the checks and how to pay, then the address and the details", () => {
     // How to pay comes before the details (RK, 17 Dec 2026, DAN-165): the way to pay says whether they are needed.
-    expect(full).toEqual(["items", "way", "checks", "address", "method", "details", "send"]);
-    expect(full.filter((part) => stepOf(part) === "order")).toEqual(["items", "way", "checks"]);
-    expect(full.filter((part) => stepOf(part) === "pay")).toEqual(["address", "method", "details", "send"]);
+    expect(full).toEqual(["items", "way", "checks", "method", "address", "details", "send"]);
+    expect(full.filter((part) => stepOf(part) === "order")).toEqual(["items", "way"]);
+    expect(full.filter((part) => stepOf(part) === "check")).toEqual(["checks", "method"]);
+    expect(full.filter((part) => stepOf(part) === "pay")).toEqual(["address", "details", "send"]);
   });
 
   it("leaves out how to get it where there is no choice, and the address where nothing is delivered", () => {
     expect(partsFor({ ways: ["collection"], way: "collection", checks: 1, free: false, details: true })).toEqual(["items", "checks", "method", "details", "send"]);
     expect(partsFor({ ways: ["collection", "delivery"], way: "collection", checks: 1, free: false, details: true })).toEqual(["items", "way", "checks", "method", "details", "send"]);
     // Delivery alone is no choice, but it has an address to ask for.
-    expect(partsFor({ ways: ["delivery"], way: "delivery", checks: 0, free: false, details: true })).toEqual(["items", "address", "method", "details", "send"]);
+    expect(partsFor({ ways: ["delivery"], way: "delivery", checks: 0, free: false, details: true })).toEqual(["items", "method", "address", "details", "send"]);
   });
 
   it("leaves out how to pay when there is nothing to pay, and the details where the order may go without them (DAN-67, DAN-165)", () => {
@@ -51,32 +60,40 @@ describe("what the pages ask", () => {
 });
 
 describe("where a problem is put right", () => {
-  it("is the order for what is on it and what is confirmed, and paying for the address and the details", () => {
-    for (const problem of ["price", "size", "minimum", "confirm:allergens", "confirm:g-legal"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("order");
+  it("is the order for what is on it, the next step for what is confirmed and how to pay, and the last for the address and the details", () => {
+    for (const problem of ["price", "size", "minimum"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("order");
+    for (const problem of ["confirm:allergens", "confirm:g-legal", "method"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("check");
     for (const problem of ["address", "postcode", "quote", "name", "phone"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("pay");
   });
 
-  it("is the order first, when both pages have one", () => {
+  it("is the first step that has one", () => {
     expect(firstProblemStep([])).toBeNull();
-    expect(firstProblemStep(["phone", "confirm:g-legal", "postcode"])).toBe("order");
+    expect(firstProblemStep(["phone", "confirm:g-legal", "minimum"])).toBe("order");
+    expect(firstProblemStep(["phone", "confirm:g-legal", "postcode"])).toBe("check");
     expect(firstProblemStep(["name", "postcode"])).toBe("pay");
   });
 });
 
-describe("the page shown for an address", () => {
-  it("is paying when it is asked for and the order has nothing left to do", () => {
+describe("the step shown for an address", () => {
+  it("is the one asked for when those before it have nothing left to do", () => {
+    expect(reachable("check", [])).toBe("check");
+    expect(reachable("check", ["confirm:allergens", "method", "name"])).toBe("check");
     expect(reachable("pay", [])).toBe("pay");
     expect(reachable("pay", ["address", "name", "phone"])).toBe("pay");
   });
 
-  it("is the order while it has something left: a box not ticked is never passed", () => {
-    expect(reachable("pay", ["confirm:allergens"])).toBe("order");
-    expect(reachable("pay", ["price"])).toBe("order");
-    expect(reachable("pay", ["minimum", "name"])).toBe("order");
+  it("is the first with something left: a box not ticked, or no way to pay chosen, is never passed", () => {
+    expect(reachable("pay", ["confirm:allergens"])).toBe("check");
+    expect(reachable("pay", ["method", "name"])).toBe("check");
+    for (const wanted of ["check", "pay"]) {
+      expect(reachable(wanted, ["price", "method"]), wanted).toBe("order");
+      expect(reachable(wanted, ["minimum", "confirm:allergens"]), wanted).toBe("order");
+    }
   });
 
-  it("is the order for no name, or one that is no page, and never sends the customer forward", () => {
+  it("is the order for no name, or one that is no step, and never sends the customer forward", () => {
     for (const wanted of ["order", "", null, undefined, "main", "details", "check-allergens"]) expect(reachable(wanted, []), String(wanted)).toBe("order");
+    expect(reachable("order", ["confirm:allergens", "method"])).toBe("order");
   });
 });
 
