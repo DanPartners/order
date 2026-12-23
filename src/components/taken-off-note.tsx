@@ -38,5 +38,5 @@ export function TakenOffNote({ float = false, className = "" }: { float?: boolea
     </div>
   );
   if (!float) return note;
-  return <div className={`rise fixed inset-x-4 top-[calc(var(--site-bar,4rem)+0.75rem)] z-20 mx-auto max-w-md ${className}`}>{note}</div>;
+  return <div className={`rise fixed inset-x-4 top-[calc(var(--site-bar,4.5rem)+0.75rem)] z-20 mx-auto max-w-md ${className}`}>{note}</div>;
 }

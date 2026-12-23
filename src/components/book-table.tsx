@@ -29,7 +29,7 @@ import { ShopFrame } from "./shop-frame";
 import { ArrowIcon, Button, Field, Hint, Kicker, Label, Notice, TickIcon } from "./ui";
 
 export function BookTableScreen() {
-  return <ShopFrame>{(shop) => <BookTable shop={shop} />}</ShopFrame>;
+  return <ShopFrame page="bookTable">{(shop) => <BookTable shop={shop} />}</ShopFrame>;
 }
 
 /** "2 people", "1 person" (2 位, 1 位). */

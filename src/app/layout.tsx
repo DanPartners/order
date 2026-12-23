@@ -12,8 +12,9 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "sw
 const bodoni = Bodoni_Moda({ subsets: ["latin"], weight: ["500"], variable: "--font-bodoni", display: "swap", preload: false });
 
 export const metadata: Metadata = {
-  title: "Order for collection",
-  description: "Order from the shop for collection.",
+  // Until the shop has loaded: how it takes orders is the shop's to say.
+  title: "Order online",
+  description: "Order from the shop online.",
   referrer: "no-referrer",
   formatDetection: { telephone: false },
 };

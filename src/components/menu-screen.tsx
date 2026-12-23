@@ -37,7 +37,7 @@ function underBars(): number {
   // 0px while the bar is hidden on a phone: that is a height, not a missing one.
   const read = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-bar"));
   const tabs = document.querySelector<HTMLElement>(".menu-tabs")?.offsetHeight ?? 60;
-  return (Number.isNaN(read) ? 64 : read) + tabs + 24;
+  return (Number.isNaN(read) ? 72 : read) + tabs + 24;
 }
 
 /** Bring a category to just under the bars, as they will stand once the page has moved (DAN-180). */
@@ -47,7 +47,7 @@ function jumpToCategory(id: string) {
   const top = landingY({
     sectionY: section.getBoundingClientRect().top + window.scrollY,
     fromY: window.scrollY,
-    bar: document.querySelector<HTMLElement>(".site-bar")?.offsetHeight ?? 64,
+    bar: document.querySelector<HTMLElement>(".site-bar")?.offsetHeight ?? 72,
     tabs: document.querySelector<HTMLElement>(".menu-tabs")?.offsetHeight ?? 60,
     hides: !window.matchMedia(WIDE).matches,
   });
@@ -386,7 +386,7 @@ function CategoryTabs({
     );
   }
   return (
-    <nav className="menu-tabs sticky top-[var(--site-bar,4rem)] z-20 -mx-4 mb-4 bg-paper px-4 py-2 transition-[top] duration-300 lg:-mx-4 lg:px-4" aria-label={t("menu")} data-testid="category-tabs">
+    <nav className="menu-tabs sticky top-[var(--site-bar,4.5rem)] z-20 -mx-4 mb-4 bg-paper px-4 py-2 transition-[top] duration-300 lg:-mx-4 lg:px-4" aria-label={t("menu")} data-testid="category-tabs">
       <div className="flex items-center gap-2">
         {showList ? (
           <div ref={list} className="relative shrink-0">

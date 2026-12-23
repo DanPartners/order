@@ -393,7 +393,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   if (wide) {
     return (
       // Level with the tabs beside it, before the page scrolls and after.
-      <aside className="sticky top-[calc(var(--site-bar,4rem)+0.5rem)] mt-2" aria-label={t("yourBill")}>
+      <aside className="sticky top-[calc(var(--site-bar,4.5rem)+0.5rem)] mt-2" aria-label={t("yourBill")}>
         <div ref={slip} style={{ filter: "var(--slip-shadow)" }} data-testid="bill" data-bill-state={placed ? "paying" : "open"}>
           <div ref={panel} className="torn-foot relative flex max-h-[var(--bill-room,calc(100dvh-6.5rem))] flex-col bg-slip text-slip-ink">
             <div ref={handle} className="px-5" data-testid={items > 0 && !placed ? "basket-bar" : undefined}>

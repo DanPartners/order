@@ -4,12 +4,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type CopyKey } from "@/lib/i18n";
 import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
 import type { Locale } from "@/lib/storage";
 import { errorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
-import { sitePath } from "@/lib/site";
+import { DAN_SITE, sitePath } from "@/lib/site";
 import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
@@ -25,6 +25,7 @@ import type { Menu, Shop } from "@/lib/types";
 import { nothingServedNow } from "@/lib/serving";
 import { CallStaff } from "./call-staff";
 import { DemoRibbon, DemoTable } from "./demo";
+import { buttonClass } from "./button-style";
 import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
 import { ChevronDown } from "lucide-react";
@@ -37,7 +38,16 @@ import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
  * then the screen; and a quiet credit at the foot. The bar keeps its place
  * while the pages slide under it (`site-bar`).
  */
-export function ShopFrame({ children, home = false }: { children: (shop: Shop, menu: Menu) => React.ReactNode; home?: boolean }) {
+export function ShopFrame({
+  children,
+  home = false,
+  page,
+}: {
+  children: (shop: Shop, menu: Menu) => React.ReactNode;
+  home?: boolean;
+  /** The page's own name, for the browser's tab. The menu has none: its tab says how the shop takes orders now. */
+  page?: CopyKey;
+}) {
   const { t, locale, setLocale } = useI18n();
   // More languages for the menu's names (DAN-137), where the shop offers them.
   const { offered, reading } = useMenuReading();
@@ -106,10 +116,13 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
     });
   }, [seatToken, home, pathname, router]);
 
+  // No shop here: the page has nothing of a shop's to show, and says where to go instead (DAN-217).
+  const noShop = state.status === "error" && state.code === "no_shop";
+  const tab = state.status === "ready" ? `${state.shop.name} · ${page ? t(page) : ordering}` : noShop ? t("noShopTitle") : null;
   useEffect(() => {
-    if (state.status === "ready") document.title = `${state.shop.name} · ${ordering}`;
+    if (tab) document.title = tab;
     document.documentElement.lang = locale === "zh-Hant" ? "zh-Hant" : "en";
-  }, [state, locale, ordering]);
+  }, [tab, locale]);
 
   useEffect(() => {
     const was = document.documentElement.hasAttribute("data-large-text");
@@ -221,7 +234,8 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
             </span>
           </div>
         ) : (
-          <div className="mx-auto flex min-h-16 max-w-shop items-center justify-between gap-3 px-4 py-1.5">
+          // Tall enough for a shop's two names and the line under them from the start, so the page does not move as they arrive (DAN-217).
+          <div className="mx-auto flex min-h-18 max-w-shop items-center justify-between gap-3 px-4 py-1.5">
             {state.status === "ready" ? (
               <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
                 <ShopLogo shop={state.shop} />
@@ -260,8 +274,18 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
         {state.status === "loading" ? <Loading label={t("loading")} /> : null}
         {state.status === "error" ? (
           <div className="mx-auto max-w-form space-y-stack card p-6 text-center" role="alert" data-testid="shop-error">
-            <p className="type-sub">{t(errorKey(state.code))}</p>
-            {state.code !== "not_configured" && state.code !== "no_shop" ? (
+            {noShop ? (
+              <>
+                <h1 className="type-section">{t("noShopTitle")}</h1>
+                <p className="text-ink-soft">{t("noShopBody")}</p>
+                <a href={DAN_SITE} className={buttonClass("line")}>
+                  {t("goToDan")}
+                </a>
+              </>
+            ) : (
+              <p className="type-sub">{t(errorKey(state.code))}</p>
+            )}
+            {state.code !== "not_configured" && !noShop ? (
               <Button variant="line" onClick={retryShop}>
                 {t("retry")}
               </Button>
@@ -328,12 +352,15 @@ export function ShopFrame({ children, home = false }: { children: (shop: Shop, m
         {state.status === "ready" ? children(state.shop, state.menu) : null}
       </main>
 
-      <footer className="site-footer">
-        <p className="mx-auto flex max-w-shop items-center justify-center gap-2 px-4 py-6 type-hint text-ink-soft">
-          <DanMark size={18} />
-          {t("poweredBy")} <span className="font-wordmark text-base text-ink">Dan</span>
-        </p>
-      </footer>
+      {/* Once there is a page to stand under. Drawn while the menu is on its way, it was pushed off the screen as the menu came, and the whole page counted as jumping (DAN-217). */}
+      {state.status === "loading" ? null : (
+        <footer className="site-footer">
+          <p className="mx-auto flex max-w-shop items-center justify-center gap-2 px-4 py-6 type-hint text-ink-soft">
+            <DanMark size={18} />
+            {t("poweredBy")} <span className="font-wordmark text-base text-ink">Dan</span>
+          </p>
+        </footer>
+      )}
     </div>
   );
 }

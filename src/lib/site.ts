@@ -11,6 +11,9 @@
  *   always wins and also means host mode.
  */
 
+/** Dan's own website. */
+export const DAN_SITE = "https://dan.partners";
+
 /** The shared ordering host when none is configured. */
 export const DEFAULT_ORDER_HOST = "order.dan.partners";
 

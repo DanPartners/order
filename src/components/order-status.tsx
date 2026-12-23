@@ -67,7 +67,7 @@ const DELIVERY_LABELS: Partial<Record<CopyKey, CopyKey>> = {
 };
 
 export function OrderStatusScreen() {
-  return <ShopFrame>{(shop, menu) => <OrderStatus shop={shop} menu={menu} />}</ShopFrame>;
+  return <ShopFrame page="yourOrder">{(shop, menu) => <OrderStatus shop={shop} menu={menu} />}</ShopFrame>;
 }
 
 /** The page marks itself, so the bill lifting off it knows it is there (`liftSlip`). */

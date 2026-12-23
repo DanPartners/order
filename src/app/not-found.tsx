@@ -15,7 +15,7 @@ import { useSitePath } from "@/lib/use-site-path";
  * shop at all, the frame says that instead.
  */
 export default function NotFound() {
-  return <ShopFrame>{() => <Missing />}</ShopFrame>;
+  return <ShopFrame page="pageMissingTitle">{() => <Missing />}</ShopFrame>;
 }
 
 function Missing() {

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { orderHost, SHOP_SEGMENT } from "./lib/site";
+import { DAN_SITE, orderHost, SHOP_SEGMENT } from "./lib/site";
 
 /**
  * Security headers for every page, with a fresh nonce per request so that the
@@ -36,7 +36,7 @@ export function apiOrigins(configured: string | undefined): string[] {
 }
 
 /** Where the shared ordering host sends a visitor with no shop in the address. */
-export const HOME_ADDRESS = "https://dan.partners";
+export const HOME_ADDRESS = DAN_SITE;
 
 /** A path no page has, so the app answers it with its not-found page. */
 const NOT_FOUND_PATH = "/_unknown";

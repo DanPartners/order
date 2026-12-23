@@ -17,7 +17,7 @@ import { ShopFrame } from "./shop-frame";
 import { ArrowIcon, Button, Notice } from "./ui";
 
 export function BookingStatusScreen() {
-  return <ShopFrame>{(shop) => <BookingStatus shop={shop} />}</ShopFrame>;
+  return <ShopFrame page="bookingTitle">{(shop) => <BookingStatus shop={shop} />}</ShopFrame>;
 }
 
 /** What the booking's state says to its guest. */

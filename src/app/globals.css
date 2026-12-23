@@ -729,7 +729,7 @@ html {
 /* A section of the menu starts below the bars stuck to the top when it is scrolled to.
    The shop bar's height is measured (`--site-bar`); at a table it is taller. */
 .menu-section {
-  scroll-margin-top: calc(var(--site-bar, 4rem) + 4.75rem);
+  scroll-margin-top: calc(var(--site-bar, 4.5rem) + 4.75rem);
 }
 
 /* Large text, while ordering at a table. Collection does not set this. */
