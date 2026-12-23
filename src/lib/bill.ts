@@ -1,14 +1,14 @@
 import { formatDateTime, formatPence, orderLabel, primaryName, signedPence } from "./format";
 import type { CopyKey } from "./i18n";
 import { promoRate } from "./promo";
-import type { PublicOrder, Shop } from "./types";
+import type { OnlineWay, PublicOrder, Shop } from "./types";
 
 /**
  * A customer's bill (RK, 30 Nov 2026, DAN-66), as the order page shows it,
  * as the saved image draws it and as the shop emails it. Two parts. The bill
  * itself, always: the shop, the order, what was ordered and what it comes to.
  * Unpaid, it says it is not proof of payment. Payment details for an order paid
- * online by card through Dan, and since DAN-118 for one the shop marked Paid
+ * online through Dan, with the way it was paid (DAN-244), and since DAN-118 for one the shop marked Paid
  * at the shop, so paying at the counter reads as paying online does. A bank
  * transfer has no such part.
  */
@@ -33,10 +33,18 @@ export type BillModel = {
   payment: { title: string; method: string; amountLabel: string; amount: string; refunded: string | null } | null;
 };
 
-/** Paid online by card through Dan. */
+/** Paid online through Dan, by card or another way. */
 export function paidOnline(order: Pick<PublicOrder, "payment">): boolean {
   return order.payment.method === "card" && order.payment.status === "paid";
 }
+
+/** How the bill says an order was paid online, and refunded (DAN-244): only one paid by card says card. */
+const PAID_ONLINE: Record<OnlineWay, { paid: CopyKey; refunded: CopyKey }> = {
+  card: { paid: "billPaidCard", refunded: "billRefunded" },
+  pay_by_bank: { paid: "billPaidBankApp", refunded: "billRefundedOnline" },
+  link: { paid: "billPaidOnline", refunded: "billRefundedOnline" },
+  other: { paid: "billPaidOnline", refunded: "billRefundedOnline" },
+};
 
 /** Paid at the counter, and marked Paid by the shop (DAN-118). */
 export function paidAtShop(order: Pick<PublicOrder, "payment">): boolean {
@@ -76,6 +84,8 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
       : order.fulfilment === "eat_in"
         ? `${t("eatInAt")} ${order.table ?? ""}`.trim()
         : t("wayCollection");
+  // One from before the way was kept was paid by card.
+  const online = PAID_ONLINE[order.payment.onlineWay ?? "card"] ?? PAID_ONLINE.other;
   return {
     shopName: name(shop.name, shop.nameZh),
     shopLines: [shop.address, shop.city, shop.phone].filter((line) => line.trim() !== ""),
@@ -95,10 +105,10 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
       : paidOnline(order) || paidAtShop(order)
         ? {
             title: t("billPayment"),
-            method: t(paidOnline(order) ? "billPaidCard" : "billPaidAtShop"),
+            method: t(paidOnline(order) ? online.paid : "billPaidAtShop"),
             amountLabel: t("billAmountPaid"),
             amount: formatPence(order.paidPence ?? order.totalPence),
-            refunded: order.refund === "refunded" ? t("billRefunded") : null,
+            refunded: order.refund === "refunded" ? t(online.refunded) : null,
           }
         : null,
   };

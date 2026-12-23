@@ -242,6 +242,9 @@ export type Menu = {
 
 export type PayWith = "card" | "at_shop" | "bank_transfer";
 
+/** A card (Apple Pay and Google Pay too), the customer's bank app, Stripe's Link, or another way (DAN-244). */
+export type OnlineWay = "card" | "pay_by_bank" | "link" | "other";
+
 export type OrderStatus = "awaiting_payment" | "new" | "preparing" | "ready" | "completed" | "expired" | "rejected" | "cancelled";
 
 export type PublicOrder = {
@@ -270,9 +273,13 @@ export type PublicOrder = {
   totalPence: number;
   /** The promo code used (DAN-67), with what it took off. Already in the total. Missing from an older cloud. */
   promo?: AppliedPromo | null;
-  /** `free`: a promo code took the bill to £0 (DAN-67), so there was nothing to pay. */
-  payment: { method: PayWith; status: "due" | "paid"; free?: boolean };
-  /** What was taken, for an order paid online by card (DAN-66). Missing from an older cloud. */
+  /**
+   * `free`: a promo code took the bill to £0 (DAN-67), so there was nothing to pay.
+   * `onlineWay`: which way it was paid online (DAN-244), where the method is `card` for all of
+   * them. Missing or null for an order from before it was kept, which was by card.
+   */
+  payment: { method: PayWith; status: "due" | "paid"; free?: boolean; onlineWay?: OnlineWay | null };
+  /** What was taken, for an order paid online (DAN-66). Missing from an older cloud. */
   paidPence?: number | null;
   clientSecret: string | null;
   /** True while a Square card payment is waiting (DAN-98). Missing from an older cloud. */

@@ -379,14 +379,43 @@ test("a card order the shop turns down: the customer is told it could not be tak
     await expect(page.getByTestId("order-message")).toHaveText("Sorry, the shop could not take your order this time.");
     const refund = page.getByTestId("order-refund");
     await expect(refund).toHaveAttribute("data-refund", "pending", { timeout: 30_000 });
-    await expect(refund).toHaveText("Your card payment is being refunded in full. The refund is still on its way, which can take a few days.");
+    await expect(refund).toHaveText("Your payment is being refunded in full. The refund is still on its way, which can take a few days.");
 
     // Stripe makes it: its notice reaches the cloud, and the page says so.
     await refundSettled(request, shop, "succeeded");
     await expect(refund).toHaveAttribute("data-refund", "refunded", { timeout: 15_000 });
-    await expect(refund).toHaveText("Your card payment has been refunded in full. It can take a few days to show.");
+    await expect(refund).toHaveText("Your payment has been refunded in full. It can take a few days to show.");
   } finally {
     await request.post(`${fakeStripe}/__refunds/ok?account=${shop.account}`);
+  }
+});
+
+test("an order paid in the customer's bank app says so on its bill, and never says card, refunded too (DAN-244)", async ({ page, request }) => {
+  // The cloud refunds a cancelled order every ten seconds.
+  test.setTimeout(120_000);
+  await request.post(`${fakeStripe}/__way?account=${shop.account}&as=pay_by_bank`);
+  try {
+    await ownCaller(page);
+    await freshMenu(page);
+    await checkout(page, "card", `Bank app ${Date.now()}`);
+    await cardAsked(page);
+    await cardPaid(request, shop);
+    const status = page.getByTestId("order-status");
+    await expect(status).toHaveAttribute("data-status", "new", { timeout: 15_000 });
+    const payment = page.getByTestId("bill-payment");
+    await expect(payment).toContainText("Paid by bank app");
+    await expect(payment).not.toContainText(/card/i);
+    await payment.screenshot({ path: test.info().outputPath("paid-by-bank-app.png") });
+
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    const { id } = await orderNumbered(request, Number((await page.getByTestId("order-number").textContent())?.replace("#", "")));
+    await call(request, "mutation($id: ID!) { cancelOrder(id: $id) { id } }", { id });
+    await expect(page.getByTestId("order-refund")).toHaveAttribute("data-refund", "refunded", { timeout: 30_000 });
+    await expect(page.getByTestId("order-refund")).toHaveText("Your payment has been refunded in full. It can take a few days to show.");
+    await expect(payment).toContainText("Refunded");
+    await expect(payment).not.toContainText(/card/i);
+  } finally {
+    await request.post(`${fakeStripe}/__way?account=${shop.account}&as=card`);
   }
 });
 

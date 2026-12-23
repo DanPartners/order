@@ -450,6 +450,9 @@ describe("public API client", () => {
     expect(String(plain.seen[0].init.body)).not.toContain("promo {");
     expect(orderFields(true)).toContain("promo { code kind value amountPence } payment { free }");
     expect(orderFields(false)).not.toContain("promo {");
+    // Which way it was paid online, with the same newer fields (DAN-244).
+    expect(orderFields(true)).toContain("payment { onlineWay }");
+    expect(orderFields(false)).not.toContain("onlineWay");
   });
 
   it("passes the server's error code through", async () => {

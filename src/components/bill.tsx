@@ -22,8 +22,8 @@ const SEND_ERRORS: Record<string, CopyKey> = {
 /**
  * The order's bill (RK, 30 Nov 2026, DAN-66), in two parts. The bill itself,
  * always: a slip of what was ordered. Unpaid, it says it is not proof of
- * payment, and has no payment details. Paid online by card through Dan, the
- * payment details sit under it. Under them, two ways to keep it: saved as a
+ * payment, and has no payment details. Paid online through Dan, the
+ * payment details sit under it, with the way it was paid (DAN-244). Under them, two ways to keep it: saved as a
  * receipt drawn on this phone, or emailed from the shop's name (the address
  * typed is used once and not kept).
  */

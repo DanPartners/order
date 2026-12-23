@@ -92,6 +92,30 @@ describe("a customer's bill", () => {
     expect(refunded.payment?.refunded).toBe("[billRefunded]");
   });
 
+  it("says card only for a card: a bank app and any other way are said as they are, and so is the refund (DAN-244)", () => {
+    for (const [onlineWay, paid, back] of [
+      // From before the way was kept: by card.
+      [undefined, "billPaidCard", "billRefunded"],
+      [null, "billPaidCard", "billRefunded"],
+      ["card", "billPaidCard", "billRefunded"],
+      ["pay_by_bank", "billPaidBankApp", "billRefundedOnline"],
+      ["link", "billPaidOnline", "billRefundedOnline"],
+      ["other", "billPaidOnline", "billRefundedOnline"],
+    ] as const) {
+      const payment = { method: "card", status: "paid", onlineWay } as const;
+      const bill = billModel(shop, order({ payment }), "en", t);
+      expect(bill.payment?.method, String(onlineWay)).toBe(`[${paid}]`);
+      expect(bill.payment?.refunded, String(onlineWay)).toBeNull();
+      const cancelled = billModel(shop, order({ status: "cancelled", refund: "refunded", payment }), "en", t);
+      expect(cancelled.payment?.refunded, String(onlineWay)).toBe(`[${back}]`);
+    }
+    // A way a newer cloud knows and this page does not: paid online, never by card.
+    const newer = { method: "card", status: "paid", onlineWay: "a_new_one" } as unknown as PublicOrder["payment"];
+    expect(billModel(shop, order({ payment: newer }), "en", t).payment?.method).toBe("[billPaidOnline]");
+    // The counter is the counter, whatever is beside it.
+    expect(billModel(shop, order({ payment: { method: "at_shop", status: "paid", onlineWay: null } }), "en", t).payment?.method).toBe("[billPaidAtShop]");
+  });
+
   it("has the promo code after the shop's charges, and says a free order was free (DAN-67)", () => {
     const coded = order({ promo: { code: "LUNCH10", kind: "percent", value: 1000, amountPence: -121 }, totalPence: 1089 });
     expect(billModel(shop, coded, "en", t).rows.slice(1)).toEqual([
