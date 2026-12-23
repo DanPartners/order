@@ -185,7 +185,10 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Sent to pay at the counter, not yet marked Paid (DAN-118): what to do now, at the top.
   const counter = toPayAtCounter(order);
   // A demo's card order is paid when it is sent (DAN-110): it never waits here, and Stripe is never loaded for it.
-  const paying = order.status === "awaiting_payment" && Boolean(order.clientSecret) && !shop.demo && Boolean(shop.stripePublishableKey);
+  const paying =
+    order.status === "awaiting_payment" &&
+    !shop.demo &&
+    ((Boolean(order.clientSecret) && Boolean(shop.stripePublishableKey)) || (Boolean(order.squarePayment) && Boolean(shop.squareApplicationId)));
   const ready = order.status === "ready";
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
   const waiting = order.status === "new" || order.status === "preparing";

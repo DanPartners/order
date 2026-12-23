@@ -18,6 +18,7 @@ import { Hint, Notice, TickIcon } from "./ui";
  * need (DAN-110).
  */
 const CardPayment = lazy(() => import("./card-payment").then((module) => ({ default: module.CardPayment })));
+const SquarePayment = lazy(() => import("./square-payment").then((module) => ({ default: module.SquarePayment })));
 
 /**
  * Paying for a placed card order (DAN-101), on the bill or on the order's
@@ -44,6 +45,21 @@ export function PayStep({
   onState?: (state: CardState) => void;
 }) {
   const { t } = useI18n();
+  if (!shop.demo && order.squarePayment && shop.squareApplicationId && shop.squareLocationId) {
+    return (
+      <Suspense fallback={<Hint className="text-center">{t("paymentLoading")}</Hint>}>
+        <SquarePayment
+          applicationId={shop.squareApplicationId}
+          locationId={shop.squareLocationId}
+          environment={shop.squareEnvironment}
+          token={token}
+          onPaid={() => onPaid?.()}
+          formId={formId}
+          onState={onState}
+        />
+      </Suspense>
+    );
+  }
   if (!shop.demo && shop.stripePublishableKey && order.clientSecret) {
     return (
       <Suspense fallback={<Hint className="text-center">{t("paymentLoading")}</Hint>}>

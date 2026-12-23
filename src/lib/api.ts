@@ -133,7 +133,7 @@ const PROMO = "promo { code kind value amountPence } payment { free }";
  * the shop turned the order down (DAN-131), and its promo code and whether
  * it was free (DAN-67). A cloud that refuses any is asked again without them.
  */
-export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence" : ""}${withWait ? ` wait { readyBy ahead } rejected ${PROMO}` : ""}`;
+export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected ${PROMO}` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
@@ -158,7 +158,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}${withServing ? `\n      serving { ${SERVING_FIELDS} }` : ""}
-      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
       catalog {
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } } }
@@ -315,6 +315,16 @@ export async function deliveryQuote(
     options,
   );
   return data.deliveryQuote;
+}
+
+/** Takes a Square card payment for a waiting order (DAN-98). `sourceId` is the Web Payments SDK token. */
+export async function paySquareOrder(token: string, sourceId: string, options?: Options): Promise<PublicOrder> {
+  const data = await call<{ paySquareOrder: PublicOrder }>(
+    `mutation PaySquare($token: String!, $sourceId: String!) { paySquareOrder(token: $token, sourceId: $sourceId) { ${orderFields()} } }`,
+    { token, sourceId },
+    options,
+  );
+  return data.paySquareOrder;
 }
 
 export async function loadOrder(token: string, options?: Options): Promise<PublicOrder> {
