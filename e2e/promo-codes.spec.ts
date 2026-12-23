@@ -105,13 +105,11 @@ test("a customer's code is refused in their words, then taken off the food on th
   // which without the code would go to the kitchen first and have them added after (DAN-165).
   await onTo(page, "check-allergens");
   await page.getByTestId("allergen-confirm").check();
-  await onTo(page, "details");
+  await onTo(page, "method");
   await expect(page.getByTestId("paying-by")).toHaveCount(0);
-  // Paid at the counter, chosen on how to pay before the details (DAN-165).
-  await page.getByTestId("checkout-back").click();
-  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "method");
+  // Once per customer: name and phone are asked on how to pay, even by card.
+  await expect(page.getByLabel("Name")).toBeVisible();
   await page.getByTestId("pay-at_shop").check();
-  await onTo(page, "details");
   const name = `Promo ${Date.now()}`;
   const phone = `07700 9${String(Date.now()).slice(-5)}`;
   await page.getByLabel("Name").fill(name);
@@ -139,7 +137,7 @@ test("a customer's code is refused in their words, then taken off the food on th
   await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
   await onTo(page, "check-allergens");
   await page.getByTestId("allergen-confirm").check();
-  await onTo(page, "details");
+  await onTo(page, "method");
   await page.getByLabel("Name").fill(`${name} again`);
   await page.getByLabel("Phone number").fill(phone);
   await page.getByTestId("checkout-next").click();

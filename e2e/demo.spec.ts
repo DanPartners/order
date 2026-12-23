@@ -83,7 +83,13 @@ test.describe("the demo shops", () => {
       const step = await shown.getAttribute("data-step");
       if (step === "pay") break;
       if (step === "check-allergens") await page.getByTestId("allergen-confirm").check();
-      if (step === "method") await page.getByTestId(`pay-${payWith}`).check();
+      if (step === "method") {
+        await page.getByTestId(`pay-${payWith}`).check();
+        if (await page.getByLabel("Name").count()) {
+          await page.getByLabel("Name").fill(name);
+          await page.getByLabel("Phone number").fill(phone);
+        }
+      }
       if (step === "details") {
         await page.getByLabel("Name").fill(name);
         await page.getByLabel("Phone number").fill(phone);
@@ -379,43 +385,43 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("pay-card")).toBeVisible();
     await expect(page.getByTestId("pay-at_shop")).toBeVisible();
 
-    // Paying at the counter: the details are a must, before the order goes.
+    // Paying at the counter: the details are a must, on the same step, before the order goes.
     await page.getByTestId("pay-at_shop").check();
-    await page.getByTestId("checkout-next").click();
-    await expect(shown).toHaveAttribute("data-step", "details");
+    await expect(page.getByLabel("Name")).toBeVisible();
     await expect(page.getByTestId("skip-details")).toHaveCount(0);
+    await expect(page.getByLabel("Note for the shop")).toBeVisible();
     await page.getByTestId("checkout-next").click();
     await expect(page.getByText("Enter your name.")).toBeVisible();
-    await expect(shown).toHaveAttribute("data-step", "details");
-
-    // Back to pay by card: no details step at all. The last step says they can be added after, and has the note.
-    await page.getByTestId("checkout-back").click();
     await expect(shown).toHaveAttribute("data-step", "method");
+
+    // Pay by card: no name or phone. The last step says they can be added after. The note stays on how to pay.
     await page.getByTestId("pay-card").check();
+    await expect(page.getByLabel("Name")).toHaveCount(0);
+    await page.getByLabel("Note for the shop").fill("Less sweet please");
     await page.getByTestId("checkout-next").click();
     await expect(shown).toHaveAttribute("data-step", "pay");
     await expect(page.getByTestId("paying-by")).toHaveAttribute("data-pay", "card");
     await expect(page.getByTestId("details-later")).toHaveText("No name or phone needed now. You can add them on your order page after sending.");
-    await expect(page.getByLabel("Note for the shop")).toBeVisible();
+    await expect(page.getByLabel("Note for the shop")).toHaveCount(0);
 
     // Changed to pay at the counter on the last step: the details are asked for before the order can go.
     await page.getByTestId("change-pay").click();
     await expect(shown).toHaveAttribute("data-step", "method");
     await page.getByTestId("pay-at_shop").check();
+    await expect(page.getByLabel("Name")).toBeVisible();
     await page.getByTestId("checkout-next").click();
-    await expect(shown).toHaveAttribute("data-step", "details");
-    // An address naming the last step still stops at the details.
+    await expect(shown).toHaveAttribute("data-step", "method");
+    // An address naming the last step still stops where the details are asked.
     await page.evaluate(() => {
       window.location.hash = "pay";
     });
-    await expect(shown).toHaveAttribute("data-step", "details");
+    await expect(shown).toHaveAttribute("data-step", "method");
 
     // By card again, a note for the shop, and paid with the wallet: sent with no name or phone, and paid.
-    await page.getByTestId("checkout-back").click();
     await page.getByTestId("pay-card").check();
+    await page.getByLabel("Note for the shop").fill("Less sweet please");
     await page.getByTestId("checkout-next").click();
     await expect(shown).toHaveAttribute("data-step", "pay");
-    await page.getByLabel("Note for the shop").fill("Less sweet please");
     await page.screenshot({ path: test.info().outputPath("pay-step-details-later.png") });
     const sent = page.waitForRequest((request) => request.url().includes("/graphql") && (request.postData() ?? "").includes("placeOrder"));
     await payWithWallet(page);

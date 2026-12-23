@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForError, stepNamed, stepOfProblem, stepsFor } from "./checkout-steps";
+import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForAddress, stepForError, stepNamed, stepOfProblem, stepsFor } from "./checkout-steps";
 import { isStepName } from "./use-checkout-step";
 
 const ids = (steps: { id: string }[]) => steps.map((step) => step.id);
@@ -10,15 +10,15 @@ const full = stepsFor({ ways: ["collection", "delivery"], checks: ["allergens", 
 const short = stepsFor({ ways: ["eat_in"], checks: [], payChoices: 1, details: false });
 
 describe("the steps of a checkout", () => {
-  it("are the order, how to get it, each check on its own page, how to pay, the details and the payment", () => {
-    // How to pay comes before the details (RK, 17 Dec 2026, DAN-165): the way to pay says whether they can be skipped.
-    expect(ids(full)).toEqual(["order", "way", "check-allergens", "check-g-legal", "method", "details", "pay"]);
-    expect(full.map((step) => step.kind)).toEqual(["order", "way", "check", "check", "method", "details", "pay"]);
+  it("are the order, how to get it, each check on its own page, how to pay and the payment", () => {
+    // Name and phone sit on how to pay when there is a choice (RK, 17 Dec 2026, DAN-165): the way to pay says whether they can be skipped.
+    expect(ids(full)).toEqual(["order", "way", "check-allergens", "check-g-legal", "method", "pay"]);
+    expect(full.map((step) => step.kind)).toEqual(["order", "way", "check", "check", "method", "pay"]);
     expect(full[3].group).toBe("g-legal");
   });
 
   it("leave out how to pay when there is one way to pay, or nothing to pay", () => {
-    expect(ids(stepsFor({ ways: ["collection"], checks: [], payChoices: 3 }))).toEqual(["order", "method", "details", "pay"]);
+    expect(ids(stepsFor({ ways: ["collection"], checks: [], payChoices: 3 }))).toEqual(["order", "method", "pay"]);
     expect(ids(stepsFor({ ways: ["collection"], checks: [], payChoices: 1 }))).toEqual(["order", "details", "pay"]);
     expect(ids(stepsFor({ ways: ["collection"], checks: [], payChoices: 0 }))).toEqual(["order", "details", "pay"]);
   });
@@ -38,6 +38,7 @@ describe("the steps of a checkout", () => {
   it("leave out the details where the order may go without them: it goes to the kitchen first (RK, 17 Dec 2026, DAN-165)", () => {
     expect(ids(short)).toEqual(["order", "pay"]);
     expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens"], payChoices: 2, details: false }))).toEqual(["order", "check-allergens", "method", "pay"]);
+    expect(ids(stepsFor({ ways: ["collection"], checks: ["allergens"], payChoices: 2 }))).toEqual(["order", "check-allergens", "method", "pay"]);
   });
 
   it("are each a name the address may hold, so the bill stays up on a phone at every step (DAN-165)", () => {
@@ -55,8 +56,7 @@ describe("moving between steps", () => {
     expect(nextStep(full, "order")?.id).toBe("way");
     expect(nextStep(full, "check-allergens")?.id).toBe("check-g-legal");
     expect(nextStep(full, "pay")).toBeNull();
-    expect(previousStep(full, "pay")?.id).toBe("details");
-    expect(previousStep(full, "details")?.id).toBe("method");
+    expect(previousStep(full, "pay")?.id).toBe("method");
     expect(previousStep(full, "method")?.id).toBe("check-g-legal");
     expect(previousStep(full, "order")).toBeNull();
   });
@@ -72,12 +72,15 @@ describe("moving between steps", () => {
     expect(stepNamed(full, "main")).toBeNull();
     expect(stepNamed(full, "")).toBeNull();
     expect(stepNamed(full, null)).toBeNull();
-    expect(stepNamed(full, "details")?.kind).toBe("details");
+    expect(stepNamed(full, "details")).toBeNull();
+    expect(stepForAddress(full, "details")?.id).toBe("method");
+    expect(stepForAddress(short, "details")?.id).toBe("pay");
+    expect(stepForAddress(full, "method")?.id).toBe("method");
   });
 
   it("says where the customer is", () => {
-    expect(placeIn(full, "order")).toEqual({ number: 1, of: 7 });
-    expect(placeIn(full, "check-g-legal")).toEqual({ number: 4, of: 7 });
+    expect(placeIn(full, "order")).toEqual({ number: 1, of: 6 });
+    expect(placeIn(full, "check-g-legal")).toEqual({ number: 4, of: 6 });
     expect(placeIn(short, "pay")).toEqual({ number: 2, of: 2 });
     expect(placeIn(short, "way")).toEqual({ number: 1, of: 2 });
   });
@@ -92,8 +95,9 @@ describe("where a problem is put right", () => {
     expect(stepOfProblem(full, "postcode").id).toBe("way");
     expect(stepOfProblem(full, "quote").id).toBe("way");
     expect(stepOfProblem(full, "confirm:g-legal").id).toBe("check-g-legal");
-    expect(stepOfProblem(full, "name").id).toBe("details");
-    expect(stepOfProblem(full, "phone").id).toBe("details");
+    expect(stepOfProblem(full, "name").id).toBe("method");
+    expect(stepOfProblem(full, "phone").id).toBe("method");
+    expect(stepOfProblem(stepsFor({ ways: ["collection"], checks: [], payChoices: 1 }), "name").id).toBe("details");
   });
 
   it("is the last step when this visit has no such step", () => {
@@ -105,21 +109,21 @@ describe("where a problem is put right", () => {
     expect(firstProblemStep(full, [])).toBeNull();
     expect(firstProblemStep(full, ["phone", "confirm:g-legal", "postcode"])?.id).toBe("way");
     expect(firstProblemStep(full, ["name", "confirm:g-legal"])?.id).toBe("check-g-legal");
-    expect(firstProblemStep(full, ["name"])?.id).toBe("details");
+    expect(firstProblemStep(full, ["name"])?.id).toBe("method");
   });
 });
 
 describe("the step shown for an address", () => {
   it("is the one named when every step before it is done", () => {
     expect(reachable(full, "pay", []).id).toBe("pay");
-    expect(reachable(full, "details", ["name", "phone"]).id).toBe("details");
+    expect(reachable(full, "method", ["name", "phone"]).id).toBe("method");
     expect(reachable(full, "way", ["address", "name"]).id).toBe("way");
   });
 
   it("is the earliest step with something left to do, when the address names a later one", () => {
-    expect(reachable(full, "pay", ["name"]).id).toBe("details");
+    expect(reachable(full, "pay", ["name"]).id).toBe("method");
     expect(reachable(full, "pay", ["confirm:allergens", "confirm:g-legal", "name", "phone"]).id).toBe("check-allergens");
-    expect(reachable(full, "details", ["price"]).id).toBe("order");
+    expect(reachable(full, "method", ["price"]).id).toBe("order");
   });
 
   it("never sends the customer forward", () => {
@@ -131,6 +135,8 @@ describe("the step shown for an address", () => {
     expect(reachable(full, "", []).id).toBe("order");
     expect(reachable(full, null, []).id).toBe("order");
     expect(reachable(full, "main", []).id).toBe("order");
+    // An old `#details` link: name and phone are on how to pay when that step is there.
+    expect(reachable(full, "details", []).id).toBe("method");
     // A check the basket no longer needs.
     expect(reachable(short, "check-allergens", []).id).toBe("order");
   });
@@ -164,12 +170,13 @@ describe("where a refusal from the shop sends the customer", () => {
   });
 
   it("is your details for a phone number that cannot be called", () => {
-    expect(stepForError("phone", full).id).toBe("details");
-    // An order with no details step: where it is sent.
+    expect(stepForError("phone", full).id).toBe("method");
+    // An order with no details step: where it is sent, unless how to pay is still there to ask them.
     expect(stepForError("details_needed", short).id).toBe("pay");
-    expect(stepForError("details_needed", full).id).toBe("details");
+    expect(stepForError("details_needed", full).id).toBe("method");
+    expect(stepForError("details_needed", stepsFor({ ways: ["collection"], checks: [], payChoices: 1 })).id).toBe("details");
     // A promo code counted by phone number (DAN-67); any other refusal of a code stays where the order is sent.
-    expect(stepForError("promo_needs_phone", full).id).toBe("details");
+    expect(stepForError("promo_needs_phone", full).id).toBe("method");
     expect(stepForError("promo_ended", full).id).toBe(full.at(-1)?.id);
   });
 
