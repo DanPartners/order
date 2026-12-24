@@ -209,6 +209,16 @@ test.describe("the demo shops", () => {
     const sit = page.getByTestId("demo-table-sit");
     await expect(sit).toHaveText("Try ordering at a table");
 
+    // Too many phones on one Wi-Fi (DAN-260): said as such, and the button is there to try again.
+    const limited = (route: import("@playwright/test").Route) =>
+      (route.request().postData() ?? "").includes("joinDemoTable")
+        ? route.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" }, json: { data: null, errors: [{ message: "", extensions: { code: "rate_limited" } }] } })
+        : route.fallback();
+    await page.route("**/graphql**", limited);
+    await sit.click();
+    await expect(page.getByTestId("demo-table-problem")).toHaveText("Too many phones on this Wi-Fi just now. Try again in a few minutes, or use mobile data.");
+    await page.unroute("**/graphql**", limited);
+
     // Seated by the cloud at a table nobody is at: the table's name is up and the offer has gone.
     await sit.click();
     await expect(page.getByTestId("table-name")).toHaveText(/^Table \S+/);

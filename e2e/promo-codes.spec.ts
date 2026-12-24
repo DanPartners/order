@@ -96,6 +96,21 @@ test("a customer's code is refused in their words, then taken off the food on th
   await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
   await picture(page, "2-code-on-the-bill");
 
+  // Too many prices asked for from this Wi-Fi (DAN-260): the total is not known, and a code that is on the bill stays on it.
+  const limited = (route: import("@playwright/test").Route) =>
+    (route.request().postData() ?? "").includes("quote(input")
+      ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: null, errors: [{ message: "", extensions: { code: "rate_limited" } }] } })
+      : route.fallback();
+  await page.route(`${cloud}/graphql**`, limited);
+  await page.getByTestId("checkout-line").first().getByRole("button", { name: /^Add: / }).click();
+  await expect(page.getByTestId("price-failed")).toContainText("We cannot work out the total just now.");
+  await expect(page.getByTestId("promo-applied")).toHaveText("LUNCH10");
+  await page.unroute(`${cloud}/graphql**`, limited);
+  await page.getByTestId("price-failed").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("checkout-promo-line")).toContainText("10%");
+  await page.getByTestId("checkout-line").first().getByRole("button", { name: /^Remove one: / }).click();
+  await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
+
   // Once per customer goes by the phone number: the details are asked for before the order goes, even paying by card,
   // which without the code would go to the kitchen first and have them added after (DAN-165).
   await toPay(page, { payWith: "card" });

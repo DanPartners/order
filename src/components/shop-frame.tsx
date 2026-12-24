@@ -7,10 +7,10 @@ import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
 import type { Locale } from "@/lib/storage";
-import { errorKey } from "@/lib/i18n";
+import { loadErrorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { DAN_SITE, sitePath } from "@/lib/site";
-import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, useSeat, useTableNotice } from "@/lib/table";
+import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, tableToTry, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
@@ -41,10 +41,13 @@ import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
 export function ShopFrame({
   children,
   home = false,
+  joining = false,
   page,
 }: {
   children: (shop: Shop, menu: Menu) => React.ReactNode;
   home?: boolean;
+  /** The page a table's card opens, which is trying the table now: why it was refused before is not said over it (DAN-260). */
+  joining?: boolean;
   /** The page's own name, for the browser's tab. The menu has none: its tab says how the shop takes orders now. */
   page?: CopyKey;
 }) {
@@ -58,6 +61,7 @@ export function ShopFrame({
   const seat = useSeat();
   const table = seat?.name ?? null;
   const tableNotice = useTableNotice();
+  const toTry = tableNotice && typeof window !== "undefined" ? tableToTry(tableNotice, window.location.search) : null;
   const offer = state.status === "ready" ? offerFor(state.shop.ordering, table, seat?.status === "paying") : null;
   // Menus by time of day (DAN-166): open, with nothing served at this time. The menu says when ordering starts again.
   const nothingServed = state.status === "ready" && nothingServedNow(state.menu);
@@ -296,7 +300,7 @@ export function ShopFrame({
                 </a>
               </>
             ) : (
-              <p className="type-sub">{t(errorKey(state.code))}</p>
+              <p className="type-sub">{t(loadErrorKey(state.code))}</p>
             )}
             {state.code !== "not_configured" && !noShop ? (
               <Button variant="line" onClick={retryShop}>
@@ -324,13 +328,13 @@ export function ShopFrame({
           </div>
         ) : null}
         {/* Why the phone is not at a table (DAN-130): it closed, an old card's link, or the shop's refusal. Collection, where the shop offers it, is a tap away. */}
-        {state.status === "ready" && tableNotice && !seat ? (
-          <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-notice" data-notice={tableNotice}>
-            <Notice tone="warn" className="sm:flex-1">
+        {state.status === "ready" && tableNotice && !seat && !joining ? (
+          <div className="mb-4 flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3" data-testid="table-notice" data-notice={tableNotice}>
+            <Notice tone="warn" className="w-full sm:w-auto sm:flex-1">
               {t(tableNoticeCopy(tableNotice, demo, demoTableOffered))}
             </Notice>
-            {["table_not_open", "rate_limited", "unreachable", "error"].includes(tableNotice) && typeof window !== "undefined" && new URLSearchParams(window.location.search).has("k") ? (
-              <Button variant="line" onClick={() => void adoptTableFromAddress(window.location.search)} data-testid="table-retry">
+            {toTry ? (
+              <Button variant="line" onClick={() => (toTry === "link" ? void adoptTableFromAddress(window.location.search) : router.replace(sitePath(toTry.card)))} data-testid="table-retry">
                 {t("retry")}
               </Button>
             ) : null}

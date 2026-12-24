@@ -213,7 +213,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // An order that is placed is the shop's to work out: its code is used by the order itself.
   const isPlaced = unpaid !== null;
   useEffect(() => {
-    if (!quoteKey || isPlaced) return;
+    // Only while the bill is up on this phone (DAN-260): at a table every phone would ask at each dish, and one Wi-Fi counts as one.
+    if (!quoteKey || isPlaced || !billOpen) return;
     let stale = false;
     // A moment's wait, so three quick taps on "+" ask once.
     const timer = window.setTimeout(() => {
@@ -227,8 +228,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           const code = error instanceof ApiError ? error.code : "error";
           // The code was refused, or too many were tried from here: it comes off, the bill is worked out without it, and the
           // reason is said by the field and on the step the customer is on.
-          if (asked.promoCode && (isPromoRefusal(code) || code === "rate_limited")) {
-            const wasOn = readAnswers().priced?.quote?.promo?.code === asked.promoCode;
+          const wasOn = readAnswers().priced?.quote?.promo?.code === asked.promoCode;
+          // One that is on the bill is good: too many prices were asked for from this Wi-Fi, and it stays on (DAN-260).
+          if (asked.promoCode && (isPromoRefusal(code) || (code === "rate_limited" && !wasOn))) {
             setPromo(null);
             setPromoNote({ code, details: error instanceof ApiError ? error.details : {}, away: Boolean(asked.fulfilment || asked.phone), gone: wasOn && isPromoOver(code) });
             // Not paid at a total that has just changed: a demo's wallet closes, and the bill says why.
@@ -247,7 +249,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [quoteKey, attempt, isPlaced, setAnswer, setPromo, setPromoNote]);
+  }, [quoteKey, attempt, isPlaced, billOpen, setAnswer, setPromo, setPromoNote]);
   const payWays = kept ? kept.payWays : way ? payWaysFor(ordering, way) : [];
   // The shop's answer for the bill as it is now.
   const exact = quoteKey && answer?.key === quoteKey ? answer : null;
@@ -1218,7 +1220,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               <Collapse open={Boolean(priceFailed)}>
                 {priceFailed ? (
                   <div className="space-y-2 pt-3" data-testid="price-failed">
-                    <Notice tone="alert">{["sold_out", "unknown_item", "bad_options", "bad_addon", "rate_limited"].includes(priceFailed) ? t(errorKey(priceFailed)) : t("priceFailed")}</Notice>
+                    <Notice tone="alert">{["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(priceFailed) ? t(errorKey(priceFailed)) : t(priceFailed === "rate_limited" ? "priceLimited" : "priceFailed")}</Notice>
                     <Button type="button" variant="line" onClick={() => setAttempt((n) => n + 1)}>
                       {t("retry")}
                     </Button>

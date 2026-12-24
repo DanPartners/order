@@ -308,6 +308,9 @@ const en = {
   errBusy: "The shop has a lot of orders waiting. Try again in a few minutes, or call the shop.",
   errSoldOut: "An item in your order has just sold out. Check your order and try again.",
   errUnknownItem: "An item in your order is no longer on the menu. Check your order and try again.",
+  // A restaurant's own Wi-Fi gives all its phones one address, and the cloud counts by address (DAN-260). What was refused says which words fit.
+  wifiFull: "Too many phones on this Wi-Fi just now. Try again in a few minutes, or use mobile data.",
+  priceLimited: "We cannot work out the total just now. Try again in a few minutes, switch to mobile data, or order with our staff.",
   errLimited: "Too many orders from here. Wait a few minutes and try again.",
   errTooLarge: "For an order this size, please call the shop.",
   errCardUnavailable: "Card payment is not available right now. Choose to pay at the shop.",
@@ -793,6 +796,8 @@ const zhHant: { [K in CopyKey]: string } = {
   errBusy: "店舖現在很多訂單。請幾分鐘後再試，或致電店舖。",
   errSoldOut: "你訂單裡有項目剛剛沽清。請檢查訂單再試。",
   errUnknownItem: "你訂單裡有項目已不在餐牌內。請檢查訂單再試。",
+  wifiFull: "這個 Wi-Fi 現時太多手機連線。請過幾分鐘再試，或改用手機數據。",
+  priceLimited: "暫時未能計算總額。請過幾分鐘再試、改用手機數據，或向店員點餐。",
   errLimited: "這裡送出太多訂單。請等幾分鐘再試。",
   errTooLarge: "這麼大的訂單，請致電店舖。",
   errCardUnavailable: "現在未能用卡付款。請選擇到店付款。",
@@ -1049,6 +1054,9 @@ export function errorKey(code: string): CopyKey {
   };
   return map[code] ?? "errGeneric";
 }
+
+/** Why the menu could not be loaded or a table joined: too many asked for from one address is said of the Wi-Fi, not of orders (DAN-260). */
+export const loadErrorKey = (code: string): CopyKey => (code === "rate_limited" ? "wifiFull" : errorKey(code));
 
 /** The copy in each language. Every shop has the same words (Menu, Item, Items, Being prepared), written into it. */
 export const COPY: Record<Locale, { [K in CopyKey]: string }> = { en, "zh-Hant": zhHant };

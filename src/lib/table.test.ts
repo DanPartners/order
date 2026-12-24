@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { seatAddress, seatFrom, tableCode, tableInAddress, tableNoticeCopy, withoutOldTable } from "./table";
+import { errorKey, loadErrorKey } from "./i18n";
+import { nextTableTry, seatAddress, seatFrom, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable } from "./table";
 
 const KEY = "a".repeat(64);
 
@@ -67,5 +68,33 @@ describe("why the phone is not at a table", () => {
       expect(tableNoticeCopy(notice, true, true)).toBe(tableNoticeCopy(notice, false, false));
     }
     expect(tableNoticeCopy("demo_tables_full", true, true)).toBe("demoTablesFull");
+  });
+
+  it("says of the Wi-Fi, and not of orders, that too many phones asked (DAN-260)", () => {
+    expect(tableNoticeCopy("rate_limited", false, false)).toBe("wifiFull");
+    expect(loadErrorKey("rate_limited")).toBe("wifiFull");
+    expect(loadErrorKey("unreachable")).toBe("unreachable");
+    // An order refused keeps its own words.
+    expect(errorKey("rate_limited")).toBe("errLimited");
+  });
+});
+
+describe("a phone that could not sit down yet (DAN-260)", () => {
+  it("asks every 30 seconds for ten minutes, then once a minute, however long it waits", () => {
+    expect([0, 30_000, 599_999].map(nextTableTry)).toEqual([30_000, 30_000, 30_000]);
+    expect([600_000, 3_600_000, 86_400_000].map(nextTableTry)).toEqual([60_000, 60_000, 60_000]);
+  });
+
+  it("can try the card it scanned again, where that may help", () => {
+    setTableNotice("rate_limited", "abcd2345");
+    expect(tableToTry("rate_limited", "")).toEqual({ card: "/t/abcd2345" });
+    setTableNotice("table_full", "abcd2345");
+    expect(tableToTry("table_full", "")).toBeNull();
+    // Nothing of the card before is left for the next refusal.
+    setTableNotice("rate_limited");
+    expect(tableToTry("rate_limited", "")).toBeNull();
+    expect(tableToTry("rate_limited", "?t=t3&k=abcdefghijklmnop")).toBe("link");
+    expect(tableToTry("table_code_old", "?t=t3&k=abcdefghijklmnop")).toBeNull();
+    setTableNotice(null);
   });
 });
