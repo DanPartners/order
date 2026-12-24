@@ -117,12 +117,25 @@ export function ShopFrame({
   }, [seatToken, home, pathname, router]);
 
   // No shop here: the page has nothing of a shop's to show, and says where to go instead (DAN-217).
-  const noShop = state.status === "error" && state.code === "no_shop";
-  const tab = state.status === "ready" ? `${state.shop.name} · ${page ? t(page) : ordering}` : noShop ? t("noShopTitle") : null;
+  // The ordering address alone, with no shop's name in it, asks which shop (DAN-278).
+  const whichShop = state.status === "error" && state.code === "which_shop";
+  const noShop = state.status === "error" && (state.code === "no_shop" || whichShop);
+  const tab = state.status === "ready" ? `${state.shop.name} · ${page ? t(page) : ordering}` : noShop ? t(whichShop ? "whichShopTitle" : "noShopTitle") : null;
   useEffect(() => {
     if (tab) document.title = tab;
     document.documentElement.lang = locale === "zh-Hant" ? "zh-Hant" : "en";
   }, [tab, locale]);
+  // An address that cannot be a shop's is known before the page's first title has arrived, which would then take the tab back (DAN-278).
+  useEffect(() => {
+    if (!noShop || !tab) return;
+    const keep = () => {
+      if (document.title !== tab) document.title = tab;
+    };
+    keep();
+    const watch = new MutationObserver(keep);
+    watch.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, [noShop, tab]);
 
   useEffect(() => {
     const was = document.documentElement.hasAttribute("data-large-text");
@@ -276,8 +289,8 @@ export function ShopFrame({
           <div className="mx-auto max-w-form space-y-stack card p-6 text-center" role="alert" data-testid="shop-error">
             {noShop ? (
               <>
-                <h1 className="type-section">{t("noShopTitle")}</h1>
-                <p className="text-ink-soft">{t("noShopBody")}</p>
+                <h1 className="type-section">{t(whichShop ? "whichShopTitle" : "noShopTitle")}</h1>
+                <p className="text-ink-soft">{t(whichShop ? "whichShopBody" : "noShopBody")}</p>
                 <a href={DAN_SITE} className={buttonClass("line")}>
                   {t("goToDan")}
                 </a>

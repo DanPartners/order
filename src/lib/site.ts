@@ -20,6 +20,24 @@ export const DEFAULT_ORDER_HOST = "order.dan.partners";
 /** A shop's address name in a path: lowercase letters, digits and hyphens, not starting or ending with a hyphen. */
 export const SHOP_SEGMENT = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
+/**
+ * A shop's address name as a person types it from a leaflet or a friend's message (DAN-278), the way it is written:
+ * small letters, a hyphen for a space or an underscore, and no dot or comma at the end. `segment` is as it stands in the
+ * address, so a space is still "%20". What this gives may still be no address name.
+ */
+export function asWritten(segment: string): string {
+  let typed: string;
+  try {
+    typed = decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+  return typed
+    .replace(/[\s.,]+$/, "")
+    .replace(/[\s_]+/g, "-")
+    .toLowerCase();
+}
+
 /** A shop named by its host (or by `NEXT_PUBLIC_DAN_SHOP`): a plain host name. */
 export const SHOP_HOST = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
 

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { HOME_ADDRESS, apiOrigins, proxy, routeFor, visitedAddress } from "./proxy";
+import { apiOrigins, proxy, routeFor, visitedAddress } from "./proxy";
 
 describe("security policy addresses", () => {
   it("allows the Dan cloud the site was built with, and its live channel", () => {
@@ -52,23 +52,57 @@ describe("the shared ordering host", () => {
     expect(route("/?table=5&utm=a%20b&x")).toEqual({ kind: "redirect", to: "/demo?utm=a%20b&x" });
   });
 
-  it("sends a plain / to the Dan website", () => {
-    expect(route("/")).toEqual({ kind: "redirect", to: HOME_ADDRESS });
-    expect(route("/?utm=x")).toEqual({ kind: "redirect", to: "https://dan.partners" });
+  it("answers a plain / with a page for customers, who are told to add the shop's name (DAN-278)", () => {
+    expect(route("/")).toEqual({ kind: "pass" });
+    expect(route("/?utm=x")).toEqual({ kind: "pass" });
+  });
+
+  it("sends a shop's name typed with a capital, a space or a dot at the end on to the shop, the rest of the address kept (DAN-278)", () => {
+    for (const typed of [
+      "/Golden-Dragon",
+      "/GOLDEN-DRAGON",
+      "/golden dragon",
+      "/golden%20dragon",
+      "/Golden_Dragon",
+      "/golden-dragon.",
+      "/golden-dragon,",
+      "/Golden  Dragon.,",
+      "/golden-dragon%20",
+    ]) {
+      expect(route(typed), typed).toEqual({ kind: "redirect", to: "/golden-dragon" });
+    }
+    // A table's card and a table's own link keep the table.
+    expect(route("/Golden-Dragon/t/K7m2x9ab")).toEqual({ kind: "redirect", to: "/golden-dragon/t/K7m2x9ab" });
+    expect(route("/Golden-Dragon?t=Window%207&k=AbC")).toEqual({ kind: "redirect", to: "/golden-dragon?t=Window%207&k=AbC" });
+    expect(route("/golden%20dragon/Checkout%20x?a=B.")).toEqual({ kind: "redirect", to: "/golden-dragon/Checkout%20x?a=B." });
+    // An address that is right already is not sent anywhere.
+    expect(route("/golden-dragon")).toEqual({ kind: "rewrite", pathname: "/" });
+  });
+
+  it("never sends a visitor off the site by the way an address is typed", () => {
+    for (const odd of ["/%2F%2Fevil.example", "/%5Cevil", "/Evil%2Fx", "/%E0%A4%A", "/./%20", "/,"]) {
+      const to = route(odd);
+      expect(to.kind, odd).not.toBe("redirect");
+    }
+    expect(route("/Shop//evil.example")).toEqual({ kind: "redirect", to: "/shop//evil.example" });
   });
 
   it("never treats _next or files as a shop, and refuses names that are not valid", () => {
     expect(route("/_next/data/x.json")).toEqual({ kind: "pass" });
     expect(route("/robots.txt")).toEqual({ kind: "pass" });
     expect(route("/icon.svg")).toEqual({ kind: "pass" });
+    expect(route("/sw.js")).toEqual({ kind: "pass" });
+    expect(route("/Robots.TXT")).toEqual({ kind: "pass" });
     // The demo shops' pictures are the cloud's (DAN-110), and the Dan website takes its own from there too (DAN-115).
     expect(route("/_demo/logo.svg")).toEqual({ kind: "rewrite", pathname: "/_unknown" });
-    for (const bad of ["/Bad", "/under_score", "/-x", "/Bad%20x"]) expect(route(bad)).toEqual({ kind: "rewrite", pathname: "/_unknown" });
+    for (const bad of ["/-x", "/-Bad", "/金龍", "/golden\u2011dragon", "/___", `/${"x".repeat(64)}`]) expect(route(bad)).toEqual({ kind: "rewrite", pathname: "/_unknown" });
     expect(route("/goldendragon/_next/static/x.js")).toEqual({ kind: "rewrite", pathname: "/_unknown" });
   });
 
   it("changes nothing on a shop's own address or when NEXT_PUBLIC_DAN_SHOP is set", () => {
     expect(route("/checkout", "goldendragon.dan.partners")).toEqual({ kind: "pass" });
+    expect(route("/Checkout.", "goldendragon.dan.partners")).toEqual({ kind: "pass" });
+    expect(route("/", "goldendragon.dan.partners")).toEqual({ kind: "pass" });
     expect(route("/?table=5", "order.goldendragon.co.uk")).toEqual({ kind: "pass" });
     expect(route("/goldendragon/checkout", shared, "goldendragon")).toEqual({ kind: "pass" });
     expect(routeFor(null, "/x", "", shared, "")).toEqual({ kind: "pass" });
@@ -99,9 +133,9 @@ describe("the shared ordering host", () => {
     expect(demo.status).toBe(307);
     expect(demo.headers.get("location")).toBe("https://order.dan.partners/demo?a=b");
     expect(demo.headers.get("x-frame-options")).toBe("DENY");
-    const home = proxy(new NextRequest(`https://${shared}/`, { headers: { host: shared } }));
-    expect(home.status).toBe(307);
-    expect(home.headers.get("location")).toBe("https://dan.partners/");
+    const typed = proxy(new NextRequest(`https://${shared}/Golden%20Dragon/t/k7m2x9ab?a=b`, { headers: { host: shared } }));
+    expect(typed.status).toBe(307);
+    expect(typed.headers.get("location")).toBe("https://order.dan.partners/golden-dragon/t/k7m2x9ab?a=b");
   });
 
   it("still allows the cloud and its live channel when the shop is in the path", () => {

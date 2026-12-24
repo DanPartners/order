@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { cloud } from "./cloud-shop";
+import { spills } from "./spills";
 
 /**
  * The page around every screen (DAN-217): it holds still while the shop loads,
@@ -72,4 +73,45 @@ test("an address with no shop says so, in the tab too, and has a way on", async 
   await expect(page).toHaveTitle("No shop at this address");
   await page.getByRole("button", { name: "中文" }).click();
   await expect(page).toHaveTitle("這個地址沒有店舖");
+});
+
+test("a shop's address typed with a capital, a space or a dot at the end opens the shop, and its table's link keeps the table (DAN-278)", async ({ page }) => {
+  for (const typed of ["/The-Oak-Room", "/the%20oak%20room", "/THE_OAK_ROOM", "/the-oak-room.", "/the-oak-room,"]) {
+    await page.goto(typed);
+    await expect(page.getByTestId("shop-hero"), typed).toContainText("The Oak Room");
+    expect(new URL(page.url()).pathname, typed).toBe("/the-oak-room");
+  }
+  await page.goto("/The-Oak-Room/book?from=Leaflet");
+  await expect(page).toHaveTitle("The Oak Room · Book a table");
+  expect(page.url()).toMatch(/\/the-oak-room\/book\?from=Leaflet$/);
+  // Real files answer as themselves.
+  expect((await page.request.get("/sw.js")).headers()["content-type"]).toContain("javascript");
+});
+
+test("whatever is still no address of a shop says so, with what to do (DAN-278)", async ({ page }) => {
+  for (const wrong of ["/金龍", "/-golden", "/golden-dragon.co", "/theoakroom"]) {
+    await page.goto(wrong);
+    const missing = page.getByTestId("shop-error");
+    await expect(missing, wrong).toContainText("No shop at this address");
+    await expect(missing).toContainText("Check the address, or ask the shop for its ordering link.");
+    await expect(missing.getByRole("link", { name: "Go to dan.partners" })).toBeVisible();
+    await expect(page).toHaveTitle("No shop at this address");
+  }
+});
+
+test("the ordering address alone tells a customer how to find the shop, in both languages (DAN-278)", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect((await page.goto("/"))!.status()).toBe(200);
+  const which = page.getByTestId("shop-error");
+  await expect(which).toContainText("Which shop?");
+  await expect(which).toContainText("Add its name to the address, as in order.dan.partners/shopname, or scan the code at the shop.");
+  await expect(which.getByRole("link", { name: "Go to dan.partners" })).toHaveAttribute("href", "https://dan.partners");
+  await expect(page).toHaveTitle("Which shop?");
+  expect(await spills(page)).toEqual([]);
+  await page.getByRole("button", { name: "中文" }).click();
+  await expect(which).toContainText("你想向哪間店舖點餐？");
+  await expect(which).toContainText("請在網址後加上店舖名稱，例如 order.dan.partners/shopname，或掃描店內的二維碼。");
+  await expect(which.getByRole("link", { name: "前往 dan.partners" })).toBeVisible();
+  await expect(page).toHaveTitle("你想向哪間店舖點餐？");
+  expect(await spills(page)).toEqual([]);
 });

@@ -6,6 +6,7 @@ import { applyTheme } from "./apply-theme";
 import type { ConstraintGroup } from "./constraints";
 import { onlyStripeFrames } from "./frames";
 import { readAgainIn, stoppedServing, without } from "./serving";
+import { placeOf } from "./site";
 import { readLocal, writeLocal } from "./storage";
 import { sayTakenOff } from "./taken-off";
 import type { Menu, Shop } from "./types";
@@ -37,6 +38,13 @@ function set(next: State) {
   for (const listener of listeners) listener();
 }
 
+/** The shared ordering address with no shop's name in it, or with something that cannot be one (DAN-278). */
+function noShopNamed(): "which_shop" | "no_shop" | null {
+  const place = placeOf();
+  if (!place.path || place.shop) return null;
+  return window.location.pathname === "/" ? "which_shop" : "no_shop";
+}
+
 async function refresh() {
   try {
     const { shop, menu, groups } = await loadShop();
@@ -60,7 +68,7 @@ async function refresh() {
   } catch (error) {
     // Keep showing the last good menu if a refresh fails.
     // No shop at this address (DAN-45) is not a missing order: its own message.
-    const code = error instanceof ApiError ? (error.code === "not_found" ? "no_shop" : error.code) : "error";
+    const code = noShopNamed() ?? (error instanceof ApiError ? (error.code === "not_found" ? "no_shop" : error.code) : "error");
     if (state.status !== "ready") set({ status: "error", code });
     // The menu was due to change and could not be read: asked again in a minute.
     else readAgainWhenItChanges(state.menu);

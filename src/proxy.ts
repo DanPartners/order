@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { STRIPE_FRAMES } from "./lib/frames";
-import { DAN_SITE, orderHost, SHOP_SEGMENT } from "./lib/site";
+import { asWritten, orderHost, SHOP_SEGMENT } from "./lib/site";
 
 /**
  * Security headers for every page, with a fresh nonce per request so that the
@@ -50,9 +50,6 @@ const SQUARE = {
   fonts: "https://square-fonts-production-f.squarecdn.com https://cash-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net",
 };
 
-/** Where the shared ordering host sends a visitor with no shop in the address. */
-export const HOME_ADDRESS = DAN_SITE;
-
 /** A path no page has, so the app answers it with its not-found page. */
 const NOT_FOUND_PATH = "/_unknown";
 
@@ -75,8 +72,10 @@ function withoutTable(search: string): string {
  *
  * - `/` with `?table=` is the website's old demo QR code: it goes to `/demo` without
  *   the table, since the demo takes collection orders only. Any other part of the query is kept.
- * - `/` alone goes to the Dan website.
- * - `_next` and anything with a dot (a file) is never a shop.
+ * - `/` alone is the page that tells a customer to add the shop's name (DAN-278).
+ * - A shop's name typed with a capital, a space, an underscore, or a dot or comma at the end goes on to the name as it is
+ *   written, with the rest of the path and the query as they came, so a table's link keeps its table (DAN-278).
+ * - `_next` and anything else with a dot (a file) is never a shop.
  * - Any other first segment that is not a valid address name, or a rewrite into `_next`, is not found.
  */
 export function routeFor(
@@ -88,10 +87,13 @@ export function routeFor(
 ): Route {
   if (configuredShop?.trim() || !host || host !== shared) return { kind: "pass" };
   if (pathname === "/") {
-    return new URLSearchParams(search).has("table") ? { kind: "redirect", to: `/demo${withoutTable(search)}` } : { kind: "redirect", to: HOME_ADDRESS };
+    return new URLSearchParams(search).has("table") ? { kind: "redirect", to: `/demo${withoutTable(search)}` } : { kind: "pass" };
   }
   const [, segment = "", ...rest] = pathname.split("/");
-  if (segment === "_next" || segment.includes(".")) return { kind: "pass" };
+  if (segment === "_next") return { kind: "pass" };
+  const name = asWritten(segment);
+  if (name !== segment && SHOP_SEGMENT.test(name)) return { kind: "redirect", to: `/${[name, ...rest].join("/")}${search}` };
+  if (segment.includes(".")) return { kind: "pass" };
   if (!SHOP_SEGMENT.test(segment)) return { kind: "rewrite", pathname: NOT_FOUND_PATH };
   const inside = `/${rest.join("/")}`;
   if (inside.split("/")[1] === "_next") return { kind: "rewrite", pathname: NOT_FOUND_PATH };
@@ -135,8 +137,8 @@ export function proxy(request: NextRequest) {
   const action = routeFor(visited.host, request.nextUrl.pathname, request.nextUrl.search);
   let response: NextResponse;
   if (action.kind === "redirect") {
-    // Relative, so it stays on the address the visitor used; the Dan website is absolute.
-    response = NextResponse.redirect(action.to.startsWith("/") ? new URL(action.to, request.nextUrl) : action.to, 307);
+    // Relative, so it stays on the address the visitor used.
+    response = NextResponse.redirect(new URL(action.to, request.nextUrl), 307);
   } else if (action.kind === "rewrite") {
     const target = request.nextUrl.clone();
     target.pathname = action.pathname;
