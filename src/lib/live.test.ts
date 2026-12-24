@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { live, liveUrl } from "./live";
 
 /** A stand-in WebSocket that records what is sent and lets a test play the server. */
@@ -95,6 +95,115 @@ describe("live channel", () => {
     expect(done.events.done).toBe(1);
     expect(FakeSocket.all).toHaveLength(1);
     vi.useRealTimers();
+  });
+
+  describe("gone quiet (DAN-266)", () => {
+    /** What the page hears of being seen again, and whether it is in the background. */
+    let page: { seen: Set<() => void>; visibilityState: string };
+    beforeEach(() => {
+      vi.useFakeTimers();
+      page = { seen: new Set(), visibilityState: "visible" };
+      vi.stubGlobal("document", {
+        get visibilityState() {
+          return page.visibilityState;
+        },
+        addEventListener: (_: string, listener: () => void) => page.seen.add(listener),
+        removeEventListener: (_: string, listener: () => void) => page.seen.delete(listener),
+      });
+      // A connection that is dead says nothing when it is closed either.
+      vi.spyOn(FakeSocket.prototype, "close").mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+    const accept = (socket: FakeSocket) => {
+      socket.onopen?.();
+      socket.server({ type: "connection_ack" });
+    };
+
+    it("a shop that says nothing after its first word: another connection is made at 45 seconds, without waiting for the old one to close", () => {
+      const statuses: string[] = [];
+      const { events, socket } = start({ onStatus: (status) => statuses.push(status) });
+      accept(socket());
+      const old = socket();
+      vi.advanceTimersByTime(44_900);
+      expect(FakeSocket.all).toHaveLength(1);
+      vi.advanceTimersByTime(100);
+      expect(FakeSocket.all).toHaveLength(2);
+      expect(old.close).toHaveBeenCalledOnce();
+      expect(statuses).toEqual(["connecting", "live", "connecting"]);
+      accept(socket());
+
+      // The old one speaks and closes after all: nothing is taken from it, and it takes nothing with it.
+      old.server({ type: "next", id: "1", payload: { data: { x: "late" } } });
+      old.server({ type: "complete", id: "1" });
+      old.onclose?.({ code: 1006 });
+      socket().server({ type: "next", id: "1", payload: { data: { x: "new" } } });
+      expect(events).toMatchObject({ data: [{ x: "new" }], opened: 2, done: 0 });
+      expect(statuses.at(-1)).toBe("live");
+      vi.advanceTimersByTime(40_000);
+      expect(FakeSocket.all).toHaveLength(2);
+    });
+
+    it("a connection that never answers at all is given up after the same time, and tried again", () => {
+      const { socket } = start();
+      const first = socket();
+      vi.advanceTimersByTime(45_000);
+      expect(FakeSocket.all).toHaveLength(2);
+      // Let in at last, when another has its place: it is not signed in with.
+      first.onopen?.();
+      expect(first.sent).toEqual([]);
+      vi.advanceTimersByTime(45_000);
+      expect(FakeSocket.all).toHaveLength(3);
+    });
+
+    it("a slow connection that is alive is left alone", () => {
+      const { socket } = start();
+      vi.advanceTimersByTime(40_000);
+      accept(socket());
+      for (let pings = 0; pings < 20; pings += 1) {
+        vi.advanceTimersByTime(40_000);
+        socket().server({ type: "ping" });
+      }
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it("a shop that refuses every time is tried after the usual waits, one connection at a time", () => {
+      const { socket } = start();
+      for (let tries = 1; tries <= 8; tries += 1) {
+        expect(FakeSocket.all).toHaveLength(tries);
+        socket().onclose?.({ code: 1006 });
+        vi.advanceTimersByTime(300);
+        expect(FakeSocket.all).toHaveLength(tries);
+        vi.advanceTimersToNextTimer();
+      }
+    });
+
+    it("seen again after the phone slept, a connection quiet for that long is replaced at once", () => {
+      const { socket, stop } = start();
+      accept(socket());
+      const look = () => [...page.seen].forEach((listener) => listener());
+      // Asleep, no timer runs: only the time goes on.
+      vi.setSystemTime(Date.now() + 30_000);
+      look();
+      expect(FakeSocket.all).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 30_000);
+      page.visibilityState = "hidden";
+      look();
+      expect(FakeSocket.all).toHaveLength(1);
+      page.visibilityState = "visible";
+      look();
+      expect(FakeSocket.all).toHaveLength(2);
+      look();
+      expect(FakeSocket.all).toHaveLength(2);
+
+      stop();
+      vi.advanceTimersByTime(120_000);
+      expect(FakeSocket.all).toHaveLength(2);
+      expect(page.seen.size).toBe(0);
+    });
   });
 
   it("turns an http address into a ws one", () => {

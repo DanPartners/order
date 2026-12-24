@@ -6,6 +6,10 @@
  * It reconnects by itself, waiting a little longer each time (up to 15
  * seconds), and calls `onOpen` on every connection so the page can fetch the
  * full state and miss nothing that happened while it was away.
+ *
+ * The cloud pings every open channel every 20 seconds. One that has been
+ * quiet for 45 is dead, though the phone still calls it open: it is given up
+ * and another is opened at once (DAN-266).
  */
 
 export type LiveStatus = "connecting" | "live" | "offline";
@@ -42,6 +46,9 @@ export function liveUrl(base: string, params?: Record<string, string>): string {
   return `${base.replace(/\/+$/, "").replace(/^http/, "ws")}/graphql/ws${search}`;
 }
 
+/** Nothing has come for this long, not even a ping: the connection is taken as closed. */
+const QUIET_MS = 45_000;
+
 /** Starts the channel. Returns a function that stops it for good. */
 export function live<T>(options: LiveOptions<T>): () => void {
   const Impl = options.WebSocketImpl ?? WebSocket;
@@ -50,11 +57,40 @@ export function live<T>(options: LiveOptions<T>): () => void {
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
+  /** When the connection last gave a sign of life, or was begun, and what gives it up when none comes. */
+  let heardAt = 0;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+
   const status = (value: LiveStatus) => options.onStatus?.(value);
+
+  const heard = () => {
+    heardAt = Date.now();
+    clearTimeout(quiet);
+    quiet = setTimeout(giveUp, QUIET_MS);
+  };
+
+  /** The connection is dead: another is opened now, without waiting to hear that this one has closed. */
+  const giveUp = () => {
+    clearTimeout(quiet);
+    const dead = socket;
+    socket = null;
+    dead?.close();
+    connect();
+  };
+
+  /** A phone that slept ran no timer meanwhile, so it is looked at as the customer comes back to the page. */
+  const seen = () => {
+    if (document.visibilityState === "visible" && socket && Date.now() - heardAt >= QUIET_MS) giveUp();
+  };
+  const unwatch = () => {
+    clearTimeout(quiet);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", seen);
+  };
 
   const finish = () => {
     stopped = true;
     if (timer) clearTimeout(timer);
+    unwatch();
     socket?.close(1000, "done");
   };
 
@@ -64,8 +100,14 @@ export function live<T>(options: LiveOptions<T>): () => void {
     let acknowledged = false;
     const ws = new Impl(liveUrl(options.base, options.params), "graphql-transport-ws");
     socket = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: "connection_init", payload: options.payload ?? {} }));
+    heard();
+    ws.onopen = () => {
+      if (socket === ws) ws.send(JSON.stringify({ type: "connection_init", payload: options.payload ?? {} }));
+    };
     ws.onmessage = (event) => {
+      // Nothing more is taken from one that is done with.
+      if (stopped || socket !== ws) return;
+      heard();
       let message: ServerMessage;
       try {
         message = JSON.parse(String(event.data)) as ServerMessage;
@@ -102,11 +144,15 @@ export function live<T>(options: LiveOptions<T>): () => void {
       }
     };
     ws.onclose = (event) => {
-      if (socket === ws) socket = null;
+      // One that was done with already, and another opened in its place.
+      if (socket !== ws) return;
+      socket = null;
+      clearTimeout(quiet);
       if (stopped) return;
       // Closed before it was accepted, with a protocol refusal: the sign-in was not accepted.
       if (!acknowledged && event.code === 1002) {
         stopped = true;
+        unwatch();
         status("offline");
         options.onRefused?.("unauthorized");
         return;
@@ -119,6 +165,7 @@ export function live<T>(options: LiveOptions<T>): () => void {
     ws.onerror = () => ws.close();
   };
 
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", seen);
   connect();
   return finish;
 }

@@ -31,9 +31,15 @@ class Socket {
   server(message: Record<string, unknown>) {
     this.onmessage?.({ data: JSON.stringify(message) });
   }
+  /** Open, and pinged every 20 seconds, as the cloud does until `falls` quiet. */
   opens() {
     this.onopen?.();
     this.server({ type: "connection_ack" });
+    this.pings = setInterval(() => this.server({ type: "ping" }), 20_000);
+  }
+  pings: ReturnType<typeof setInterval> | undefined;
+  fallsQuiet() {
+    clearInterval(this.pings);
   }
   says(now: PublicOrder) {
     this.server({ type: "next", id: "1", payload: { data: { order: now } } });
@@ -121,6 +127,24 @@ describe("following an order (DAN-259)", () => {
     await seconds(120);
     expect(told).toEqual(["new", "preparing"]);
     expect(asked).toEqual([0]);
+  });
+
+  it("a live channel that goes quiet is replaced after 45 seconds, and the shop is asked until the new one is open (DAN-266)", async () => {
+    Socket.refused = false;
+    answer = order("new");
+    const { told } = follow();
+    channel().opens();
+    await seconds(1);
+    channel().fallsQuiet();
+    answer = order("preparing");
+    await seconds(43);
+    expect([Socket.all.length, asked, told]).toEqual([1, [0], ["new"]]);
+    await seconds(12);
+    expect([Socket.all.length, asked, told]).toEqual([2, [0, 55], ["new", "preparing"]]);
+    channel().opens();
+    channel().says(order("ready"));
+    await seconds(120);
+    expect([Socket.all.length, asked, told]).toEqual([2, [0, 55], ["new", "preparing", "ready"]]);
   });
 
   it("asks every 10 seconds while the live channel is refused, and tells only what changed", async () => {
