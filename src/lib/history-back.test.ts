@@ -31,7 +31,8 @@ function browser() {
     setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
     clearTimeout: (timer: number) => clearTimeout(timer),
   };
-  return { win, place: () => at, hash: () => entries[at].hash };
+  // The page goes, and what listened with it; the history stays.
+  return { win, place: () => at, hash: () => entries[at].hash, leave: () => void heard.splice(0) };
 }
 
 let page: ReturnType<typeof browser>;
@@ -48,9 +49,18 @@ beforeEach(async () => {
   vi.resetModules();
   page = browser();
   vi.stubGlobal("window", page.win);
+  await load();
+});
+
+/** The page starts: at first, loaded again, or come back to. Nothing is open yet, whatever the history remembers. */
+async function load() {
+  page.leave();
+  vi.resetModules();
   layers = await import("./history-back");
   steps = await import("./use-checkout-step");
-});
+  layers.watchBack();
+  settle();
+}
 
 describe("the browser's Back, for what is open over the page (DAN-211, text 30)", () => {
   it("closes a dish, then the search under it, and only then leaves", () => {
@@ -104,6 +114,67 @@ describe("the browser's Back, for what is open over the page (DAN-211, text 30)"
     steps.replaceStep("order");
     steps.goToStep("check");
     steps.goToStep("pay");
+    steps.putDown();
+    settle();
+    expect([page.place(), page.hash()]).toEqual([0, ""]);
+  });
+
+  // Beside the menu, on a wide screen, the bill and the search are both in use at once.
+  it.each([
+    ["check", ["order", "check"], "#order"],
+    ["pay", ["order", "check", "pay"], "#check"],
+  ])("the bill's own Back goes one step back from %s with the search open over it, and the search stays", (_, walked, before) => {
+    const close = vi.fn();
+    for (const step of walked) steps.goToStep(step);
+    layers.opened("search", close);
+    steps.backToStep(before.slice(1), before === "#order");
+    settle();
+    expect(page.hash()).toBe(before);
+    expect(close).not.toHaveBeenCalled();
+    // And the browser's Back is the search's again.
+    back();
+    expect(close).toHaveBeenCalledOnce();
+    expect([page.place(), page.hash()]).toEqual([walked.length - 1, before]);
+  });
+
+  it("the bill's own Back keeps a search opened on the step before", () => {
+    const close = vi.fn();
+    steps.goToStep("order");
+    layers.opened("search", close);
+    steps.goToStep("check");
+    steps.backToStep("order", true);
+    settle();
+    expect([page.place(), page.hash()]).toEqual([2, "#order"]);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("leaves nothing behind of a dish and a search that were open when the page was loaded again", async () => {
+    layers.opened("search", () => {});
+    layers.opened("dish", () => {});
+    await load();
+    expect(page.place()).toBe(0);
+  });
+
+  it("passes over a search that is no longer open, when Back or the bill put down arrives at it", async () => {
+    layers.opened("search", () => {});
+    steps.goToStep("order");
+    await load();
+    expect([page.place(), page.hash()]).toEqual([2, "#order"]);
+    back();
+    expect(page.place()).toBe(0);
+    // Closed by its own button while the bill's entry is the newest.
+    layers.opened("search", () => {});
+    steps.goToStep("order");
+    layers.closed("search");
+    steps.putDown();
+    settle();
+    expect(page.place()).toBe(0);
+  });
+
+  it("does what is asked while the browser is still going back, once it has arrived", () => {
+    steps.goToStep("order");
+    layers.opened("dish", () => {});
+    layers.closed("dish");
     steps.putDown();
     settle();
     expect([page.place(), page.hash()]).toEqual([0, ""]);

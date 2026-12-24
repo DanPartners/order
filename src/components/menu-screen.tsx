@@ -8,7 +8,7 @@ import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLi
 import { landingY } from "@/lib/hide-bar";
 import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
-import { closed, opened } from "@/lib/history-back";
+import { closed, opened, watchBack } from "@/lib/history-back";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
 import { offerFor, type Way } from "@/lib/ordering";
@@ -81,6 +81,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const canOrder = offer.open && offer.reason !== "table_off";
   const atTable = orderingAtTable(offer.ways);
   const [query, setQuery] = useState("");
+  // The phone's Back, for a dish, the search and the bill (DAN-211, text 30).
+  useEffect(watchBack, []);
   const categories = useMemo(() => [...menu.categories].sort((a, b) => a.sort - b.sort).filter((category) => menu.items.some((item) => item.categoryId === category.id)), [menu.categories, menu.items]);
   // The search looks in the names as the guest reads them too (DAN-137).
   const { names } = useMenuReading();

@@ -286,7 +286,7 @@ export function ShopFrame({
       <main id="main" className="mx-auto w-full max-w-shop flex-1 px-clear-4 pt-4 pb-10">
         {state.status === "loading" ? <Loading label={t("loading")} /> : null}
         {state.status === "error" ? (
-          <div className="mx-auto max-w-form space-y-stack card p-6 text-center" role="alert" data-testid="shop-error">
+          <div className="mx-auto max-w-form space-y-stack card p-6 text-center max-[22.5rem]:px-3" role="alert" data-testid="shop-error">
             {noShop ? (
               <>
                 <h1 className="type-section">{t(whichShop ? "whichShopTitle" : "noShopTitle")}</h1>

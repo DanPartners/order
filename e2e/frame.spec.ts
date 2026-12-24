@@ -84,6 +84,10 @@ test("a shop's address typed with a capital, a space or a dot at the end opens t
   await page.goto("/The-Oak-Room/book?from=Leaflet");
   await expect(page).toHaveTitle("The Oak Room · Book a table");
   expect(page.url()).toMatch(/\/the-oak-room\/book\?from=Leaflet$/);
+  // A table's link keeps its table.
+  const table = await page.request.get("/The%20Oak%20Room/t/k7m2x9ab?a=b", { maxRedirects: 0 });
+  expect(table.status()).toBe(307);
+  expect(table.headers().location).toMatch(/\/the-oak-room\/t\/k7m2x9ab\?a=b$/);
   // Real files answer as themselves.
   expect((await page.request.get("/sw.js")).headers()["content-type"]).toContain("javascript");
 });
@@ -112,6 +116,13 @@ test("the ordering address alone tells a customer how to find the shop, in both 
   await expect(which).toContainText("你想向哪間店舖點餐？");
   await expect(which).toContainText("請在網址後加上店舖名稱，例如 order.dan.partners/shopname，或掃描店內的二維碼。");
   await expect(which.getByRole("link", { name: "前往 dan.partners" })).toBeVisible();
+  // Each line keeps to the text's own column, the mark after the address too.
+  const past = await which.locator("p").first().evaluate((text) => {
+    const words = document.createRange();
+    words.selectNodeContents(text);
+    return Math.max(...[...words.getClientRects()].map((line) => line.right)) - text.getBoundingClientRect().right;
+  });
+  expect(past).toBeLessThanOrEqual(0.5);
   await expect(page).toHaveTitle("你想向哪間店舖點餐？");
   expect(await spills(page)).toEqual([]);
 });

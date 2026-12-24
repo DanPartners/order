@@ -165,7 +165,6 @@
  * section's heading or a notice looks like. None sets a colour, so a page
  * still says text-ink-soft or text-accent-ink beside it.
  */
-/* The quiet label over a field, a figure or a group: plain words (DAN-191; small capitals before). */
 /* Room at the sides, never less than the phone's camera takes when it is turned on its side (DAN-211, text 30):
    the page runs under it (viewportFit "cover"), so its words and buttons keep clear of it. */
 @utility px-clear-4 {
@@ -183,6 +182,7 @@
   margin-right: max(1.25rem, env(safe-area-inset-right));
 }
 
+/* The quiet label over a field, a figure or a group: plain words (DAN-191; small capitals before). */
 @utility type-label {
   font-weight: 500;
   font-size: var(--text-label);

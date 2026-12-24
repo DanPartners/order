@@ -165,7 +165,9 @@ test("a code that takes the bill to £0 is a free order: nothing to pay, no card
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
   // Nothing waits for a payment, so the bill never says that the number does (DAN-211, text 78).
-  expect((await head()).join()).not.toContain("Number given once paid");
+  const said = await head();
+  expect(said.join()).not.toContain("Number given once paid");
+  expect(said.at(-1)).toMatch(/Order #\d{4}$/);
   // Paid as it is, so nothing at the counter; the bill says how.
   await expect(page.getByTestId("pay-at-counter")).toHaveCount(0);
   await expect(page.getByTestId("bill-payment")).toContainText("Free order");

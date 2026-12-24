@@ -166,6 +166,48 @@ for (const step of ["pay", "check"] as const) {
   });
 }
 
+// Beside the menu, on a wide screen, the bill and the search are both in use at once.
+test("on a wide screen, the bill's own Back goes one step back with the search open, and the search stays", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshMenu(page);
+  await page.getByTestId("add-103").click();
+  await toPay(page, { payWith: "at_shop" });
+  const step = page.getByTestId("checkout-step");
+  await search(page, "noodles");
+  for (const before of ["check", "order"]) {
+    await page.getByTestId("checkout-back").click();
+    await expect(step).toHaveAttribute("data-step", before);
+    await expect(page.getByTestId("menu-search")).toHaveValue("noodles");
+  }
+  await page.goBack();
+  await expect(page.getByTestId("menu-search")).toHaveCount(0);
+  await expect(step).toHaveAttribute("data-step", "order");
+});
+
+test("what was open when the page was loaded again, or left, takes no Back", async ({ page }) => {
+  await freshMenu(page);
+  await search(page, "noodles");
+  await page.getByTestId("choose-104").click();
+  await expect(chooser(page)).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("dish-1")).toBeVisible();
+  await expect(chooser(page)).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await page.goBack();
+  await expect(page).toHaveURL("about:blank");
+  // Away to another page of the shop with the search open, and back.
+  await freshMenu(page);
+  await search(page, "noodles");
+  await page.evaluate((to) => (window as unknown as { next: { router: { push: (to: string) => void } } }).next.router.push(to), `/${shop.address}/book`);
+  await expect(page).toHaveURL(/\/book$/);
+  await page.goBack();
+  await expect(page.getByTestId("dish-1")).toBeVisible();
+  await expect(page.getByTestId("menu-search")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await page.goBack();
+  await expect(page).toHaveURL("about:blank");
+});
+
 test("on a phone on its side, the menu, the bars and the bill keep clear of the camera", async ({ page }) => {
   await page.setViewportSize({ width: 852, height: 393 });
   await freshMenu(page);

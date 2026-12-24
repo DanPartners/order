@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { stepNamed } from "./checkout-steps";
-import { entryNow, goBackOver, onceArrived, openNow, type EntryState } from "./history-back";
+import { entryNow, goBackOver, goBackUnder, onceArrived, openNow, type EntryState } from "./history-back";
 
 /**
  * Where the checkout is, kept in the page's address after "#" (DAN-76):
@@ -65,18 +65,21 @@ export function replaceStep(id: string) {
 /**
  * The page's own "Back": to the step before. When that is where this entry
  * was come from, it is the browser's back itself, so the two buttons agree
- * and forward still works. `first`: the step before is the first, which the
- * address may name with nothing after "#".
+ * and forward still works. The search open over this step stays open (DAN-211,
+ * text 30). `first`: the step before is the first, which the address may name
+ * with nothing after "#".
  */
 export function backToStep(id: string, first: boolean) {
-  const came = entryNow().danCameFrom;
-  if (came === id || (first && came === "")) window.history.back();
-  else goToStep(id);
+  onceArrived(() => {
+    const came = entryNow().danCameFrom;
+    if (came === id || (first && came === "")) goBackUnder();
+    else goToStep(id);
+  });
 }
 
-/** The bill is closed (DAN-101): no step after "#". This entry of the history is renamed, so nothing is added. */
+/** The bill is closed (DAN-101): no step after "#". This entry of the history is renamed, so nothing is added, and is the menu's own from then on. */
 export function clearStep() {
-  window.history.replaceState({ ...entryNow(), danBill: undefined }, "", window.location.pathname + window.location.search);
+  window.history.replaceState({ ...entryNow(), danBill: undefined, danOwn: undefined, danOver: undefined }, "", window.location.pathname + window.location.search);
   tell();
 }
 
@@ -92,9 +95,12 @@ export function isStepName(name: string): boolean {
  * and is renamed.
  */
 export function putDown() {
-  const entries = entryNow().danBill ?? 0;
-  if (entries === 0) return clearStep();
-  goBackOver(entries, () => {
-    if (isStepName(read())) clearStep();
+  onceArrived(() => {
+    if (!isStepName(read())) return;
+    const entries = entryNow().danBill ?? 0;
+    if (entries === 0) return clearStep();
+    goBackOver(entries, () => {
+      if (isStepName(read())) clearStep();
+    });
   });
 }

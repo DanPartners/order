@@ -8,6 +8,10 @@
  * Chrome on Android closes an open dialog on Back by itself, and the page
  * stays where it is. The dialog then closes as with its own button, which uses
  * up its entry: one press closes one thing there too.
+ *
+ * An entry can outlive what it opened: the page was loaded again or left with
+ * the search open, or something else was opened after it. Whenever the browser
+ * arrives at such an entry it goes on to the one before (`watchBack`).
  */
 
 export type EntryState = {
@@ -19,12 +23,14 @@ export type EntryState = {
   danOpen?: string[];
   /** What was opened by this entry. */
   danOwn?: string;
+  /** How many entries such as this one stand on the entry they were opened over: one for the search, two with a dish over it. */
+  danOver?: number;
 };
 
 /** What this entry of the history remembers for this site, without what the framework keeps there. */
 export function entryNow(): EntryState {
-  const { danCameFrom, danBill, danOpen, danOwn } = (window.history.state ?? {}) as EntryState;
-  return { danCameFrom, danBill, danOpen, danOwn };
+  const { danCameFrom, danBill, danOpen, danOwn, danOver } = (window.history.state ?? {}) as EntryState;
+  return { danCameFrom, danBill, danOpen, danOwn, danOver };
 }
 
 /** What is open, the oldest first, and how each is closed. `entered`: it has its entry; until then no Back is about it. */
@@ -32,10 +38,10 @@ const open: { name: string; close: () => void; entered: boolean }[] = [];
 
 /** What an entry added to the history has to say about what is open under it. */
 export function openNow(): { danOpen: string[] } {
-  return { danOpen: open.map((layer) => layer.name) };
+  return { danOpen: open.filter((layer) => layer.entered).map((layer) => layer.name) };
 }
 
-/* Going back takes a moment, and an entry added meanwhile would be lost or land in the wrong place: it waits. */
+/* Going back takes a moment, and an entry added or a step back asked for meanwhile would be lost or land in the wrong place: it waits. */
 let going = false;
 const waiting: (() => void)[] = [];
 
@@ -45,18 +51,17 @@ export function onceArrived(run: () => void) {
   else run();
 }
 
-/** Goes back over a number of entries. `arrived` runs before anything else hears of it. */
+/** Goes back over a number of entries. `arrived` runs before anything else hears of it. Ask for it through `onceArrived`, which knows the entry it starts from. */
 export function goBackOver(entries: number, arrived?: () => void) {
-  if (going) return;
   going = true;
   const done = () => {
     window.clearTimeout(timer);
     window.removeEventListener("popstate", done, true);
-    going = false;
     arrived?.();
-    // Once everything else has heard where the browser is.
+    // Once everything else has heard where the browser is. What waited may go back itself, and the rest then waits for that.
     window.setTimeout(() => {
-      for (const run of waiting.splice(0)) run();
+      going = false;
+      while (!going && waiting.length) waiting.shift()!();
     }, 0);
   };
   // Should the browser never say that it has arrived, nothing waits for ever.
@@ -65,13 +70,56 @@ export function goBackOver(entries: number, arrived?: () => void) {
   window.history.go(-entries);
 }
 
-/** Back was pressed: what the entry arrived at does not have open is closed, the newest first. */
+/**
+ * Goes back over a step of the bill and whatever was opened over it, and keeps
+ * that open: beside the menu, the bill's own Back must not close the search.
+ * What the entry arrived at does not have open has its own entry again there.
+ */
+export function goBackUnder() {
+  const staying = open.filter((layer) => layer.entered);
+  for (const layer of staying) layer.entered = false;
+  goBackOver((entryNow().danOver ?? 0) + 1, () => {
+    const there = entryNow().danOpen ?? [];
+    for (const layer of staying) {
+      if (there.includes(layer.name)) layer.entered = true;
+      else waiting.push(() => enter(layer));
+    }
+  });
+}
+
+/** The browser has arrived at an entry: what that does not have open is closed, the newest first. */
 function popped() {
   const still = entryNow().danOpen ?? [];
   for (const layer of open.filter((each) => each.entered && !still.includes(each.name)).reverse()) {
-    open.splice(open.indexOf(layer), 1);
+    forget(layer);
     layer.close();
   }
+  passOver();
+}
+
+/** An entry whose own dish or search is no longer open is gone back over, so that no Back is spent on it. */
+function passOver() {
+  onceArrived(() => {
+    const { danOwn } = entryNow();
+    if (danOwn && !open.some((layer) => layer.name === danOwn)) goBackOver(1);
+  });
+}
+
+/** Listens to the browser's Back for as long as the menu is on the page. Returns how to stop. */
+export function watchBack(): () => void {
+  window.addEventListener("popstate", popped);
+  passOver();
+  return () => window.removeEventListener("popstate", popped);
+}
+
+/** Gives a layer its entry of the history. */
+function enter(layer: (typeof open)[number]) {
+  if (!open.includes(layer)) return;
+  layer.entered = true;
+  const { danCameFrom, danBill, danOwn, danOver } = entryNow();
+  // It is the newest already.
+  if (danOwn === layer.name) return;
+  window.history.pushState({ danCameFrom, danBill: danBill && danBill + 1, ...openNow(), danOwn: layer.name, danOver: (danOver ?? 0) + 1 } satisfies EntryState, "");
 }
 
 /**
@@ -79,31 +127,21 @@ function popped() {
  * without touching the history, for when the page itself is being left.
  */
 export function opened(name: string, close: () => void): () => void {
-  if (open.length === 0) window.addEventListener("popstate", popped);
   const layer = { name, close, entered: false };
   open.push(layer);
-  onceArrived(() => {
-    if (!open.includes(layer)) return;
-    layer.entered = true;
-    // The page was loaded again while it was open: its entry is there already.
-    if (entryNow().danOwn === name) return;
-    const { danCameFrom, danBill } = entryNow();
-    window.history.pushState({ danCameFrom, danBill: danBill && danBill + 1, ...openNow(), danOwn: name } satisfies EntryState, "");
-  });
+  onceArrived(() => enter(layer));
   return () => forget(layer);
 }
 
 function forget(layer: (typeof open)[number]) {
   const at = open.indexOf(layer);
   if (at >= 0) open.splice(at, 1);
-  if (open.length === 0) window.removeEventListener("popstate", popped);
 }
 
-/** It was closed by its own button, not by Back: its entry is gone back over. */
+/** It was closed by its own button, not by Back: its entry is gone back over, now if it is the newest, and otherwise once Back arrives at it. */
 export function closed(name: string) {
   const layer = open.find((each) => each.name === name);
   if (!layer) return;
   forget(layer);
-  // Where something was opened since (the bill beside the menu), the entry is no longer the newest and stays.
-  if (entryNow().danOwn === name) goBackOver(1);
+  passOver();
 }
