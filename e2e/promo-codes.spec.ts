@@ -173,6 +173,15 @@ test("a code that takes the bill to £0 is a free order: nothing to pay, no card
   await expect(page.getByTestId("bill-payment")).toContainText("Free order");
   await expect(page.getByTestId("bill-total")).toHaveText("£0.00");
   await picture(page, "6-free-order-bill");
+  // What the last step promised: the name and phone can be added here, and the shop has them (DAN-211, text 44).
+  const details = page.getByTestId("my-details");
+  await expect(details).toContainText("Add your name and phone");
+  await details.locator("#my-name, [autocomplete=name]").first().fill("Ann Lee");
+  await details.locator("[autocomplete=tel]").fill("07700 900456");
+  await page.getByTestId("my-details-save").click();
+  await expect(page.getByTestId("my-details-saved")).toBeVisible();
+  const { orders: named } = await owner<{ orders: { customerName: string }[] }>(request, shop.token, "{ orders { customerName } }");
+  expect(named).toEqual([{ customerName: "Ann Lee" }]);
   const { orders } = await owner<{ orders: Placed[] }>(request, shop.token, ORDERS);
   expect(orders).toHaveLength(1);
   expect(orders[0]).toMatchObject({ totalPence: 0, promo: { code: "OPENING", amountPence: -1180 }, payment: { method: "at_shop", status: "paid", free: true } });

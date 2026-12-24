@@ -75,6 +75,12 @@ test("another way to pay can be chosen from Square's form, and a card not typed 
   await expect(page.getByTestId("stub-square-card")).toHaveCount(1);
   await expect(page.getByTestId("send-order")).toBeEnabled();
   expect(placed).toBe(0);
+  await expect(page.getByTestId("card-again")).toHaveCount(0);
+  // Square's form is a new one each time: a card typed in the one before has to be typed again, and the page says so (DAN-211, text 44).
+  await page.evaluate(() => window.squareTyped());
+  await page.getByTestId("checkout-back").click();
+  await toPay(page);
+  await expect(page.getByTestId("card-again")).toHaveText("The card form has loaded again. Please type your card again.");
 });
 
 test("the card form is a new one once the tablet is turned: the page says to type the card again, until it is (DAN-211, text 28)", async ({ page }) => {

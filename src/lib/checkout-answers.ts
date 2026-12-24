@@ -71,6 +71,8 @@ export type Answers = {
    * can come once the bill is drawn again, and is not for an order that has taken the first one's place.
    */
   payFailed: { order: string | null; why: string } | null;
+  /** Somebody else at the table changed the bill while this guest was paying for it: what was on it before (`cartSays`), until they have looked at the order (DAN-211, text 44). */
+  tableChanged: string | null;
 };
 
 const NOTHING: Answers = {
@@ -94,6 +96,7 @@ const NOTHING: Answers = {
   priced: null,
   cardTyped: false,
   payFailed: null,
+  tableChanged: null,
 };
 
 /** What the customer chose or typed themselves: changed after an order was sent, it is for the next one. */

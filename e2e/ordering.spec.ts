@@ -601,6 +601,41 @@ test("an order whose answer is lost is sent again, after a reload too, and the s
   expect(await page.evaluate((key) => localStorage.getItem(key), `dan.send:${shop.address}`)).toBeNull();
 });
 
+test("beside the menu, a press on the bill's button counts though the button moves under it, once, and one taken off the button does not (DAN-211, text 44)", async ({ page }) => {
+  await ownCaller(page);
+  await freshMenu(page);
+  await page.getByRole("button", { name: /^Add: 81 / }).click();
+  await page.getByTestId("basket-bar").click();
+  const step = page.getByTestId("checkout-step");
+  const next = page.getByTestId("checkout-next");
+  // A refusal opening above the button moves it as much, as the bill grows: here by hand, so that it is always while it is pressed.
+  const push = (by: number) => page.getByTestId("bill").evaluate((bill, px) => void (bill.style.marginTop = `${px}px`), by);
+  const press = async () => {
+    await expect(next).toBeEnabled();
+    const at = (await next.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    return at;
+  };
+  await press();
+  await push(70);
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  await expect(step).toHaveAttribute("data-step", "check");
+  await page.waitForTimeout(500);
+  await expect(step).toHaveAttribute("data-step", "check");
+
+  await page.getByTestId("checkout-back").click();
+  await expect(step).toHaveAttribute("data-step", "order");
+  await page.waitForTimeout(500);
+  const at = await press();
+  await page.mouse.move(at.x + at.width / 2, at.y - 120);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  await expect(step).toHaveAttribute("data-step", "order");
+  await push(0);
+});
+
 test("a table's order whose answer is lost opens by itself, as the table's cart has gone to the shop (DAN-257)", async ({ page, request }) => {
   const { tableId, code } = await layTable(request, "Snug 4");
   try {

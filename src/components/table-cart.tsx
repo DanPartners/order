@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ApiError } from "@/lib/api-error";
 import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
-import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, type CartSent } from "@/lib/table-cart";
+import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, useOthersDid, type CartSent } from "@/lib/table-cart";
 import type { TableGuest } from "@/lib/types";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -113,6 +113,9 @@ export function TableSent({ sent, you, className = "" }: { sent: CartSent; you: 
  * is seen wherever the guest is on the menu, until someone adds to the cart
  * again or the guest closes it. The guest who sent it follows their order
  * in "Your order" instead.
+ *
+ * When somebody took the last item off the cart instead, the bill goes just as
+ * suddenly, and the note says that (DAN-211, text 44).
  */
 export function TableSentNote() {
   const { t } = useI18n();
@@ -120,13 +123,35 @@ export function TableSentNote() {
   // The send this guest closed the note on: a later send says so again.
   const [shut, setShut] = useState<string | null>(null);
   const cart = table?.cart ?? null;
+  const did = useOthersDid(table?.token ?? null);
+  const [shutEmptied, setShutEmptied] = useState(0);
+  if (did.emptied) {
+    if (shutEmptied === did.changes) return null;
+    return (
+      <AtTheFoot onClose={() => setShutEmptied(did.changes)} data-testid="cart-emptied-note">
+        <Notice tone="warn" className="min-w-0 flex-1">
+          {t("tableEmptied")}
+        </Notice>
+      </AtTheFoot>
+    );
+  }
   const sent = cart?.lastSent && cart.lines.length === 0 && !sameGuest(cart.lastSent.by, cart.you) ? cart.lastSent : null;
   if (!sent || shut === sent.at) return null;
   return (
-    <div className="rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" data-testid="cart-sent-note">
+    <AtTheFoot onClose={() => setShut(sent.at)} data-testid="cart-sent-note">
+      <TableSent sent={sent} you={cart?.you ?? null} className="min-w-0 flex-1" />
+    </AtTheFoot>
+  );
+}
+
+/** A note at the foot of the screen, where the bill was, that the guest can close. */
+function AtTheFoot({ onClose, children, ...props }: { onClose: () => void; children: React.ReactNode; "data-testid": string }) {
+  const { t } = useI18n();
+  return (
+    <div className="rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" {...props}>
       <div className="flex items-center gap-2 rounded-tile bg-card p-1.5 shadow-float">
-        <TableSent sent={sent} you={cart?.you ?? null} className="min-w-0 flex-1" />
-        <IconButton label={t("close")} onClick={() => setShut(sent.at)} data-testid="cart-sent-close">
+        {children}
+        <IconButton label={t("close")} onClick={onClose} data-testid="cart-sent-close">
           <CloseIcon className="size-4" />
         </IconButton>
       </div>

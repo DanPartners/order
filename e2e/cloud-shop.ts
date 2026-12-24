@@ -228,13 +228,17 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
  * `window.stubStripe.decline` to Stripe's words for it. One that wants the
  * bank to take its time sets `window.stubStripe.hold`: the payment is answered
  * once the test calls `window.stubStripe.release()`. One that wants a phone
- * with a wallet sets `window.stubWallet` before the page loads: the wallet's
- * button is there, and its sheet is agreed to as soon as the page lets it open.
+ * with a wallet sets `window.stubWallet` before the page loads (`true` is
+ * Google Pay, "applePay" Apple Pay): the wallet's button is there, and its sheet
+ * is agreed to as soon as the page lets it open, or, with
+ * `window.stubStripe.sheet` set to "held", once the test calls
+ * `window.stubStripe.agree()`. One that wants Stripe to look at what is typed
+ * sets `window.stubStripe.checks`: an empty card number is refused.
  * One that wants Stripe's form not to load sets `window.stubBroken`: Stripe says
  * so and destroys it, after which it cannot be put on a page.
  */
 export const STRIPE_STUB = `
-window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null, hold: false };
+window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null, hold: false, sheet: null, checks: false };
 window.Stripe = function (key, options) {
   var seen = window.stubStripe;
   seen.opened.push({ key: key, options: options || null });
@@ -242,9 +246,13 @@ window.Stripe = function (key, options) {
     _registerWrapper: function () {},
     elements: function (asked) {
       seen.made.push(asked);
+      var card = null;
       return {
         update: function (change) { seen.updates.push(change); },
-        submit: function () { seen.submits += 1; return Promise.resolve({}); },
+        submit: function () {
+          seen.submits += 1;
+          return Promise.resolve(seen.checks && card && !card.value ? { error: { type: "validation_error", message: "Your card number is incomplete." } } : {});
+        },
         create: function (type) {
           var heard = {};
           var form = null;
@@ -281,7 +289,8 @@ window.Stripe = function (key, options) {
                 });
                 var number = document.createElement("input");
                 number.setAttribute("aria-label", "Stand-in card number");
-                number.oninput = function () { tell("change", { empty: number.value === "", complete: false, collapsed: folded, value: { type: "card" } }); };
+                card = number;
+                number.oninput = function () { tell("change", { empty: number.value === "", complete: number.value.length >= 16, collapsed: folded, value: { type: "card" } }); };
                 form.appendChild(number);
               }
               var has = type === "expressCheckout" && window.stubWallet;
@@ -292,14 +301,18 @@ window.Stripe = function (key, options) {
                 pay.onclick = function () {
                   tell("click", {
                     reject: function () { seen.wallet.push("rejected"); },
-                    resolve: function () { seen.wallet.push("opened"); tell("confirm", { paymentFailed: function () { seen.wallet.push("failed"); } }); },
+                    resolve: function () {
+                      seen.wallet.push("opened");
+                      seen.agree = function () { tell("confirm", { paymentFailed: function () { seen.wallet.push("failed"); } }); };
+                      if (seen.sheet !== "held") seen.agree();
+                    },
                   });
                 };
                 form.appendChild(pay);
               }
               element.appendChild(form);
               // Stripe's "ready" names the wallets the browser has: none, unless the test asks for one.
-              setTimeout(function () { if (!form) return; tell("ready", { availablePaymentMethods: has ? { googlePay: true } : undefined }); if (type === "payment") fold(false); }, 10);
+              setTimeout(function () { if (!form) return; tell("ready", { availablePaymentMethods: !has ? undefined : has === "applePay" ? { applePay: true, googlePay: false } : { applePay: false, googlePay: true } }); if (type === "payment") fold(false); }, 10);
             },
           };
         },
