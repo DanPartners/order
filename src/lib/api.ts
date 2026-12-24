@@ -51,7 +51,8 @@ export function graphqlUrl(base: string, shop: string): string {
   return `${base}/graphql?shop=${encodeURIComponent(shop)}`;
 }
 
-type Options = { fetchImpl?: typeof fetch; base?: string | null; shop?: string | null };
+/** `signal`: gives the question up. */
+type Options = { fetchImpl?: typeof fetch; base?: string | null; shop?: string | null; signal?: AbortSignal };
 
 type Body<T> = { data?: T | null; errors?: { message?: string; extensions?: { code?: unknown } & Record<string, unknown> }[] };
 
@@ -72,6 +73,7 @@ export async function call<T>(
       cache: "no-store",
       credentials: "omit",
       referrerPolicy: "no-referrer",
+      signal: options.signal,
     });
   } catch {
     throw new ApiError("unreachable", "The shop could not be reached.");
@@ -88,7 +90,10 @@ export async function call<T>(
     const code = typeof given === "string" ? given : "error";
     throw new ApiError(code, error.message ?? "The shop could not do that.", details);
   }
-  if (!response.ok || !body?.data) throw new ApiError("error", "The shop could not do that.");
+  // Not the shop's words at all: a gateway's page while the cloud starts again, or an answer cut short. Never taken for an
+  // older cloud that does not know a field ("error"), or the page would do without it from then on (DAN-259).
+  if (!body) throw new ApiError("unreachable", "The shop could not be reached.");
+  if (!response.ok || !body.data) throw new ApiError("error", "The shop could not do that.");
   return body.data;
 }
 

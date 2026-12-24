@@ -25,6 +25,39 @@ export function notePlaced(token: string) {
   noteLatest(token);
 }
 
+/**
+ * The order this tab has just made a payment for (DAN-259), until the shop
+ * has it: after a reload too, the shop is asked every few seconds.
+ */
+const PAID_KEY = "dan.paid";
+
+/** A payment for this order has gone through, and the shop's word is still to come. */
+export function notePaid(token: string) {
+  try {
+    window.sessionStorage.setItem(PAID_KEY, token);
+  } catch {
+    // Without tab storage the page that is open still asks.
+  }
+}
+
+/** Whether a payment made in this tab still waits for the shop's word. */
+export function wasPaid(token: string): boolean {
+  try {
+    return window.sessionStorage.getItem(PAID_KEY) === token;
+  } catch {
+    return false;
+  }
+}
+
+/** The shop has said how the order stands. */
+export function forgetPaid(token: string) {
+  try {
+    if (window.sessionStorage.getItem(PAID_KEY) === token) window.sessionStorage.removeItem(PAID_KEY);
+  } catch {
+    // Nothing to forget.
+  }
+}
+
 /** This shop's latest order in this browser, or null. */
 export function latestOrder(): string | null {
   try {

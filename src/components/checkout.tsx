@@ -33,6 +33,7 @@ import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
 import type { Placed } from "./bill-sheet";
+import { NoAnswer } from "./no-answer";
 import { WalletSheet } from "./pay";
 import { Figure } from "./rolling";
 import type { SquarePay } from "./square-payment";
@@ -78,6 +79,10 @@ export type BillHost = {
   stamp: "paid" | "sent" | null;
   /** The time to pay for it ran out. */
   lapsed: boolean;
+  /** It is paid, and nobody has said for ten seconds how the order stands (DAN-259). */
+  unheard: boolean;
+  /** Its payment has been taken, by Stripe or by Square: the bill asks the shop until it has the order, and is stamped. */
+  onTaken: (token: string) => void;
   /** At a table: the payment was given up, and the table's cart is on the bill again (DAN-145). */
   onBack: () => void;
   /** Giving it up found that it had gone through. */
@@ -95,7 +100,7 @@ export type BillHost = {
  * step is in the address after "#", so the phone's back goes from paying to
  * the ways to pay, on to the order, and from the order closes the bill.
  */
-export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, onBack, onPaidAfterAll } }: { shop: Shop; menu: Menu; bill: BillHost }) {
+export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, unheard, onTaken, onBack, onPaidAfterAll } }: { shop: Shop; menu: Menu; bill: BillHost }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   // At a table, the table's shared cart (DAN-136): anyone there changes any line, and whoever sends it sends it all.
@@ -518,8 +523,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
       setBusy(false);
       return;
     }
-    // The cloud asks Stripe now, rather than wait to be told; the order's live channel then says it is paid.
-    void loadOrder(placed.token).catch(() => undefined);
+    // Asked, the cloud asks Stripe, rather than wait to be told.
+    onTaken(placed.token);
   }
 
   /** Has Stripe check what its form holds, before anything is sent. What is wrong is said in the form itself. */
@@ -1218,7 +1223,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
                       onPaid={(token) => {
                         // The button keeps turning until the shop's word comes and the bill is stamped.
                         setBusy(true);
-                        void loadOrder(token).catch(() => undefined);
+                        onTaken(token);
                       }}
                       onState={(state) => {
                         setCardReady(state.ready);
@@ -1269,6 +1274,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
             {failedHere ? (
               <div className="pb-3.5" data-testid="pay-failed">
                 <Notice tone="alert">{payFailed}</Notice>
+              </div>
+            ) : null}
+          </Collapse>
+          {/* Paid, and the shop cannot be asked how the order stands: said here, while the button goes on turning (DAN-259). */}
+          <Collapse open={unheard}>
+            {unheard ? (
+              <div className="pb-3.5">
+                <NoAnswer shop={shop} />
               </div>
             ) : null}
           </Collapse>

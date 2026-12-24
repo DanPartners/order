@@ -498,6 +498,30 @@ describe("public API client", () => {
     await expect(call("{ x }", {}, { fetchImpl: down, base: "https://x.example", shop: "goldendragon" })).rejects.toMatchObject({ code: "unreachable" });
   });
 
+  it("takes a gateway's page, or an answer cut short, for a shop that cannot be reached, and never for an older one (DAN-259)", async () => {
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    let asked = 0;
+    const page = (body: string, status: number) => () => {
+      asked += 1;
+      return Promise.resolve(new Response(body, { status }));
+    };
+    for (const [body, status] of [["<html>Bad gateway</html>", 502], ['{"data":{"order":{"num', 200], ["", 504]] as const) {
+      asked = 0;
+      await expect(loadOrder("a".repeat(32), { fetchImpl: page(body, status), ...where })).rejects.toMatchObject({ code: "unreachable" });
+      expect(asked).toBe(1);
+    }
+    // The shop's own word that it could not is one, however it is sent.
+    await expect(call("{ __typename }", {}, { fetchImpl: page('{"data":null}', 500), ...where })).rejects.toMatchObject({ code: "error" });
+  });
+
+  it("gives a question up when it is told to (DAN-259)", async () => {
+    const given = new AbortController();
+    const never = (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("given up"))));
+    const asking = loadOrder("a".repeat(32), { fetchImpl: never, base: "https://api.shop.example", shop: "goldendragon.dan.partners", signal: given.signal });
+    given.abort();
+    await expect(asking).rejects.toMatchObject({ code: "unreachable" });
+  });
+
   it("only looks up well-formed private links", () => {
     expect(isToken("0123456789abcdef0123456789abcdef")).toBe(true);
     for (const bad of ["", "abc", "0123456789ABCDEF0123456789ABCDEF", "../../graphql", "g".repeat(32)]) expect(isToken(bad)).toBe(false);

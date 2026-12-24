@@ -2,9 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { loadOrder } from "@/lib/api";
 import { count, lines, total } from "@/lib/basket";
-import { followOrder } from "@/lib/follow";
+import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, primaryName, signedPence } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { handOver } from "@/lib/placed";
@@ -17,11 +16,13 @@ import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { States } from "@/stageshow/kit/motion/States";
 import { BillButton, BillFoot } from "./bill-foot";
 import type { CardState } from "./card-payment";
 import { Checkout } from "./checkout";
+import { NoAnswer } from "./no-answer";
 import { FORWARD } from "./page-transition";
 import { PayStep } from "./pay";
 import { TablePaymentBack } from "./table-payment-back";
@@ -71,11 +72,14 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const named = useStepName();
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [stamp, setStamp] = useState<"paid" | "sent" | null>(null);
-  // The card payment's time ran out (its live channel said so): at a table, the cart is back on the bill (DAN-145).
+  // The card payment's time ran out (the shop said so): at a table, the cart is back on the bill (DAN-145).
   const [lapsed, setLapsed] = useState(false);
+  // The card has been taken, and the shop's word that it has the order is still to come. And whether nobody has given it for ten seconds (DAN-259).
+  const [taken, setTaken] = useState(false);
+  const [noAnswer, setNoAnswer] = useState(false);
   // Stamped and on its way to the order's page: it stays up until that page has taken its place.
   const [leaving, setLeaving] = useState(false);
-  // The order as its live channel last gave it: what its own page starts from.
+  // The order as the shop last gave it: what its own page starts from.
   const latest = useRef<PublicOrder | null>(null);
   // Each checkout is its own: one left with a payment not made (the bill closed, or a table's payment given up) is not carried into the next.
   const [visit, setVisit] = useState(0);
@@ -105,6 +109,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const closeBill = useCallback(() => {
     // A card payment left for later is paid from the order's own page; the menu leads back to it.
     setPlaced(null);
+    setTaken(false);
     if (placed) setVisit((n) => n + 1);
     if (cameFrom() === "") window.history.back();
     else clearStep();
@@ -129,6 +134,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const onPlaced = useCallback((next: Placed) => {
     setPlaced(next);
     setLapsed(false);
+    setTaken(false);
     // Paid in person, it is with the shop already: stamped SENT. So is a bank transfer: its bank details are on the
     // order's own page, and the shop marks it paid when the money arrives. A card order waits for its payment, on the bill;
     // a demo shop's was paid before it was sent (DAN-110), and is stamped PAID at once.
@@ -138,23 +144,42 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     else if (next.order.status !== "awaiting_payment" || next.order.payment.method === "bank_transfer") setStamp("sent");
   }, []);
 
-  // A card order on the bill: the order's live channel says when it is paid.
+  // A card order on the bill: the shop says when it has the payment, on the order's live channel or when it is asked (DAN-259).
   useEffect(() => {
     if (!placed || placed.order.status !== "awaiting_payment") return;
-    return followOrder(placed.token, {
-      onData: ({ order }) => {
-        latest.current = order;
-        if (order.status === "new" || order.status === "preparing" || order.status === "ready") setStamp("paid");
-        if (order.status === "expired") setLapsed(true);
+    const stop = followOrder(
+      placed.token,
+      {
+        onData: ({ order }) => {
+          latest.current = order;
+          if (order.status === "expired") setLapsed(true);
+          // Paid, however far the shop has got with it since.
+          else if (order.status !== "awaiting_payment") setStamp("paid");
+        },
+        onNoAnswer: setNoAnswer,
       },
-    });
+      { known: placed.order },
+    );
+    return () => {
+      stop();
+      setNoAnswer(false);
+    };
   }, [placed]);
+
+  // Stripe or Square has the payment: the shop is asked until it has the order, and the bill is stamped.
+  const onTaken = useCallback((token: string) => {
+    setTaken(true);
+    askUntilPaid(token);
+  }, []);
+  // Said only once it is paid: until then nothing on the bill waits for the shop.
+  const unheard = taken && noAnswer && !stamp;
 
   // At a table, the guest paying gave the payment up (DAN-145): the table's cart is as it was, on the bill's first page.
   const backToBill = useCallback(() => {
     setPlaced(null);
     setVisit((n) => n + 1);
     setLapsed(false);
+    setTaken(false);
     replaceStep("order");
   }, []);
   // Going back found the payment had gone through: stamped, as if paid here.
@@ -388,13 +413,13 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     </span>
   );
   const body = placed && !placed.here ? (
-    <PayingView shop={shop} placed={placed} stamp={stamp} lapsed={lapsed} onBack={backToBill} onPaidAfterAll={paidAfterAll} />
+    <PayingView shop={shop} placed={placed} stamp={stamp} lapsed={lapsed} taken={taken} unheard={unheard} onTaken={onTaken} onBack={backToBill} onPaidAfterAll={paidAfterAll} />
   ) : (
     <Checkout
       key={visit}
       shop={shop}
       menu={menu}
-      bill={{ open: state === "open", seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, onBack: backToBill, onPaidAfterAll: paidAfterAll }}
+      bill={{ open: state === "open", seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll }}
     />
   );
   const stamped = stamp ? (
@@ -516,6 +541,9 @@ function PayingView({
   placed,
   stamp,
   lapsed,
+  taken,
+  unheard,
+  onTaken,
   onBack,
   onPaidAfterAll,
 }: {
@@ -523,6 +551,11 @@ function PayingView({
   placed: Placed;
   stamp: "paid" | "sent" | null;
   lapsed: boolean;
+  /** The payment has been taken: the button keeps turning until the shop's word comes back and the bill is stamped. */
+  taken: boolean;
+  /** It has been taken, and nobody has said for ten seconds how the order stands (DAN-259). */
+  unheard: boolean;
+  onTaken: (token: string) => void;
   onBack: () => void;
   onPaidAfterAll: (order: PublicOrder | null) => void;
 }) {
@@ -538,8 +571,6 @@ function PayingView({
     const frame = window.requestAnimationFrame(() => setSettled(true));
     return () => window.cancelAnimationFrame(frame);
   }, []);
-  // Once Stripe has the payment the button keeps turning until the shop's word comes back and the bill is stamped.
-  const [taken, setTaken] = useState(false);
   const state = !settled ? "busy" : stamp ? "done" : toPay && card.ready && !card.paying && !taken ? "idle" : "busy";
   return (
     <>
@@ -578,23 +609,20 @@ function PayingView({
             <p className="mt-2 mb-4 type-hint text-ink-soft">{t("payToSend")}</p>
             {/* Paid: the way to pay steps back, and the stamp has the bill. */}
             <div className={`transition-opacity duration-300 ${stamp || timeUp ? "pointer-events-none opacity-15" : ""}`} inert={stamp !== null || timeUp || undefined}>
-              <PayStep
-                shop={shop}
-                order={order}
-                token={token}
-                formId={formId}
-                onState={setCard}
-                onPaid={() => {
-                  setTaken(true);
-                  void loadOrder(token).catch(() => undefined);
-                }}
-              />
+              <PayStep shop={shop} order={order} token={token} formId={formId} onState={setCard} onPaid={() => onTaken(token)} />
             </div>
             {/* At a table: the time ran out, or the guest goes back to the bill, giving the payment up (DAN-145). */}
             {table && !stamp ? <TablePaymentBack token={token} table={table} timeUp={timeUp} taken={taken} onBack={onBack} onPaidAfterAll={onPaidAfterAll} /> : null}
           </>
         ) : null}
       </div>
+      <Collapse open={unheard} className="px-5">
+        {unheard ? (
+          <div className="pb-3.5">
+            <NoAnswer shop={shop} />
+          </div>
+        ) : null}
+      </Collapse>
       <BillFoot total={formatPence(order.totalPence)} data-testid="bill-foot">
         <BillButton type="submit" form={toPay ? formId : undefined} state={timeUp ? "idle" : state} disabled={timeUp} done={t(stamp === "sent" ? "stampSent" : "stampPaid")} data-testid="pay-button">
           {t("payNow")} {formatPence(order.totalPence)}

@@ -23,12 +23,12 @@ const SquarePayment = lazy(() => import("./square-payment").then((module) => ({ 
 /**
  * Paying for a placed card order (DAN-101), on the bill or on the order's
  * own page: Stripe's form, or Square's for a shop that takes cards there
- * (DAN-98). Whether it went through comes back on the order's
- * live channel; `onPaid` lets the page ask the shop to check with Stripe at
- * once. A demo shop's card order is paid before it is sent, with the
- * wallet's stand-in (`WalletSheet`), so it never comes here; if one did,
- * Stripe is still not loaded for it. On the bill the Pay button is the
- * bill's own (`formId`, `onState`: see `CardPayment`).
+ * (DAN-98). Whether it went through is the shop's to say: `onPaid` lets the
+ * page ask it until it does (`askUntilPaid`, DAN-259), and the order's live
+ * channel may say so first. A demo shop's card order is paid before it is
+ * sent, with the wallet's stand-in (`WalletSheet`), so it never comes here;
+ * if one did, Stripe is still not loaded for it. On the bill the Pay button
+ * is the bill's own (`formId`, `onState`: see `CardPayment`).
  */
 export function PayStep({
   shop,

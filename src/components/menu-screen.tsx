@@ -83,6 +83,10 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
     return (
       <>
         <Hero shop={shop} open={false} ways={offer.ways} />
+        {/* An order already sent is still on its way (DAN-259). */}
+        <div className="mt-3">
+          <YourOrder shop={shop} />
+        </div>
         {/* What was on the order when the hours ended came off it. */}
         <TakenOffNote className="mt-4" />
         <NothingServed next={menu.serving?.next ?? null} />
@@ -107,7 +111,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
     <div className={`menu-list ${atTable ? "menu-list-table" : ""}`}>
       <Hero shop={shop} open={offer.open} ways={offer.ways} serving={menu.serving ?? null} />
       <div className="mt-3">
-        <YourOrder ordering={shop.ordering} hold={checkingOut} />
+        <YourOrder shop={shop} hold={checkingOut} />
       </div>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
         <div className="min-w-0" inert={billUp || undefined}>

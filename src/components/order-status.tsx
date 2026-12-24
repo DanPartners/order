@@ -1,13 +1,13 @@
 "use client";
 
-import { Check, Copy, Landmark, Phone } from "lucide-react";
+import { Check, Copy, Landmark } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { isToken, loadOrder, photoUrl } from "@/lib/api";
+import { isToken, photoUrl } from "@/lib/api";
 import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter } from "@/lib/bill";
-import { followOrder } from "@/lib/follow";
+import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
@@ -23,6 +23,7 @@ import { Bill } from "./bill";
 import { buttonClass } from "./button-style";
 import { DemoNote } from "./demo";
 import { MyDetails } from "./my-details";
+import { CallShop, NoAnswer } from "./no-answer";
 import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
@@ -75,10 +76,11 @@ export function OrderStatusScreen() {
 const HERE = { [ORDER_PAGE]: "" };
 
 /**
- * Follows one order live over the shop's WebSocket channel, a demo shop's
- * too (DAN-110). The first message is the order as it is now; each later one
- * is a change. Come to from the bill, it starts from the order the bill
- * handed over, so it is whole from its first frame (DAN-114).
+ * Follows one order (`followOrder`): live over the shop's WebSocket channel,
+ * a demo shop's too (DAN-110), and by asking the shop while that is not open
+ * (DAN-259). It is told the order as it is now first, then each change. Come
+ * to from the bill, it starts from the order the bill handed over, so it is
+ * whole from its first frame (DAN-114).
  *
  * What comes and goes as the order moves on (the Ready banner, how to pay,
  * the wait, the demo's note) opens and closes its own space, so the page
@@ -96,6 +98,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const [order, setOrder] = useState<PublicOrder | null>(() => handedOrder(token));
   const [problem, setProblem] = useState<string | null>(isToken(token) ? null : "not_found");
   const [connection, setConnection] = useState<LiveStatus>("connecting");
+  const [noAnswer, setNoAnswer] = useState(false);
   const lastStatus = useRef<PublicOrder["status"] | null>(null);
   // Whether it was still to pay at the counter: the phone buzzes once the shop marks it Paid (DAN-118).
   const wasToPay = useRef<boolean | null>(null);
@@ -105,6 +108,10 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
 
   useEffect(() => {
     if (!isToken(token)) return;
+    // Back from the bank's own page (3-D Secure), where the payment was made: as after any payment, the shop is asked
+    // until it has it (DAN-259). Stripe names the payment in the address, and says when it failed.
+    const back = new URLSearchParams(window.location.search);
+    if (back.has("payment_intent") && back.get("redirect_status") !== "failed") askUntilPaid(token);
     return followOrder(token, {
       onData: ({ order: next }) => {
         const was = lastStatus.current;
@@ -141,6 +148,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         setProblem(null);
       },
       onStatus: setConnection,
+      onNoAnswer: setNoAnswer,
       onRefused: (code) => setProblem(code),
     });
   }, [token]);
@@ -164,6 +172,16 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           {t("orderAgain")}
           <ArrowIcon />
         </Link>
+      </div>
+    );
+  }
+  if (!order && noAnswer) {
+    return (
+      <div className="arrive mx-auto card max-w-read space-y-stack p-6 text-center" data-testid="order-no-answer" {...HERE}>
+        <p className="type-sub" role="status">
+          {t("orderNoAnswer")}
+        </p>
+        {shop.phone ? <CallShop phone={shop.phone} /> : null}
       </div>
     );
   }
@@ -203,6 +221,15 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const photo = order.lines.map((line) => photoUrl(menu.items.find((item) => item.number === line.number)?.photo, "thumb")).find(Boolean) ?? null;
   return (
     <div className="mx-auto max-w-read pb-10" data-testid="order-status" data-status={order.status} data-payment={order.payment.status} {...HERE}>
+      {/* The shop cannot be asked: what is under this is what it said last (DAN-259). */}
+      <Collapse open={noAnswer && !over} className="grid-cols-1">
+        {noAnswer && !over ? (
+          <div className="pb-4">
+            <NoAnswer shop={shop} />
+          </div>
+        ) : null}
+      </Collapse>
+
       {/* Ready: the banner drops in from above and the page moves down under it; collected, its space closes again. */}
       <Collapse open={ready && !delivering} reveal="drop" className="grid-cols-1">
         {ready && !delivering ? (
@@ -231,8 +258,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                 <p className="shrink-0 type-figure">{formatPence(order.totalPence)}</p>
               </div>
               {/* Paying later, from the order's own page: the same as on the bill (DAN-101). */}
-              {/* Ask the cloud to check with Stripe now; the live channel then brings the result. */}
-              <PayStep shop={shop} order={order} token={token} onPaid={() => void loadOrder(token).then(setOrder).catch(() => undefined)} />
+              <PayStep shop={shop} order={order} token={token} onPaid={() => askUntilPaid(token)} />
             </section>
           </div>
         ) : null}
@@ -286,17 +312,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         <Collapse open={callable} className="grid-cols-1">
           {callable ? (
             <div className="pt-4">
-              <a
-                className={buttonClass("line", "w-full py-2")}
-                href={`tel:${shop.phone.replace(/\s/g, "")}`}
-                data-testid="call-shop"
-              >
-                {/* The number stays whole; on a narrow phone it takes the line under the words, which keep the phone beside them. */}
-                <span>
-                  <Phone className="mr-2 inline size-4 align-[-0.125em]" aria-hidden />
-                  {t("callShop")} <span className="whitespace-nowrap tabular-nums">{shop.phone}</span>
-                </span>
-              </a>
+              <CallShop phone={shop.phone} />
             </div>
           ) : null}
         </Collapse>

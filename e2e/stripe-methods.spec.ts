@@ -108,7 +108,8 @@ test("on a short screen, ticking the allergens brings the ways to pay up", async
   const first = page.getByTestId("checkout-method").getByRole("button").first();
   await expect(first).not.toBeInViewport();
   await page.getByTestId("allergen-confirm").check();
-  await expect(first).toBeInViewport({ ratio: 1 });
+  // All of it, but for a part of a pixel: a smooth scroll can stop that much short.
+  await expect(first).toBeInViewport({ ratio: 0.99 });
 });
 
 test("a payment Stripe refuses is paid again on the same page, for the same order", async ({ page, request }) => {

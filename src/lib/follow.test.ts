@@ -1,0 +1,462 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { askUntilPaid, followOrder } from "./follow";
+import type { PublicOrder } from "./types";
+
+/**
+ * Following an order both ways (DAN-259): the shop's live channel, and asking
+ * in the ordinary way after a payment and while that channel is not open.
+ */
+
+const token = "a".repeat(32);
+const paid = { method: "card", status: "paid" };
+const due = { method: "card", status: "due" };
+/** An order as the shop answers it, with only what following looks at. */
+const order = (status: string, more: Record<string, unknown> = {}) => ({ number: status === "awaiting_payment" ? null : 7, status, payment: status === "awaiting_payment" ? due : paid, ...more }) as unknown as PublicOrder;
+
+/** A WebSocket the shop refuses every time, unless a test opens it. */
+class Socket {
+  static all: Socket[] = [];
+  static refused = true;
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor() {
+    Socket.all.push(this);
+    if (Socket.refused) setTimeout(() => this.onclose?.({ code: 1006 }), 50);
+  }
+  send() {}
+  close() {}
+  server(message: Record<string, unknown>) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+  opens() {
+    this.onopen?.();
+    this.server({ type: "connection_ack" });
+  }
+  says(now: PublicOrder) {
+    this.server({ type: "next", id: "1", payload: { data: { order: now } } });
+  }
+}
+const channel = () => Socket.all[Socket.all.length - 1];
+
+type Answer = PublicOrder | { code: string } | "offline" | "silent";
+let answer: Answer;
+/** When each question reached the shop, in seconds from the start. */
+let asked: number[];
+let started: number;
+const now = () => Math.round((performance.now() - started) / 100) / 10;
+const seconds = (count: number) => vi.advanceTimersByTimeAsync(count * 1000);
+
+/** The shop answers with `answer` as it is when the question comes, after `wait` seconds. */
+let wait: number;
+const fetchImpl = ((_url: string, init: RequestInit) => {
+  asked.push(now());
+  const reply = answer;
+  return new Promise<Response>((resolve, reject) => {
+    init.signal?.addEventListener("abort", () => reject(new Error("given up")));
+    if (reply === "silent") return;
+    const body = reply === "offline" ? null : "code" in reply ? { errors: [{ message: "No.", extensions: { code: reply.code } }] } : { data: { order: reply } };
+    const send = () => (body ? resolve(new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } })) : reject(new Error("no network")));
+    if (wait) setTimeout(send, wait * 1000);
+    else send();
+  });
+}) as unknown as typeof fetch;
+
+/** Follows the order, and writes down what the page is told. */
+function follow(known?: PublicOrder) {
+  const told: string[] = [];
+  const stop = followOrder(
+    token,
+    {
+      onData: ({ order: next }) => told.push(next.status),
+      onNoAnswer: (none) => told.push(none ? "no answer" : "answered"),
+      onRefused: (code) => told.push(`refused: ${code}`),
+    },
+    { known, fetchImpl, WebSocketImpl: Socket as unknown as typeof WebSocket, base: "https://api.shop.example", shop: "goldendragon" },
+  );
+  stops.push(stop);
+  return { told, stop };
+}
+let stops: (() => void)[];
+let page: EventTarget & { visibilityState: string };
+/** The page goes into the background, or comes back. */
+const view = (visibilityState: "hidden" | "visible") => {
+  page.visibilityState = visibilityState;
+  page.dispatchEvent(new Event("visibilitychange"));
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  Socket.all = [];
+  Socket.refused = true;
+  answer = order("new");
+  wait = 0;
+  asked = [];
+  stops = [];
+  started = performance.now();
+  page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  const kept = new Map<string, string>();
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("window", { sessionStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } });
+});
+afterEach(() => {
+  for (const stop of stops) stop();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("following an order (DAN-259)", () => {
+  it("asks once as the page opens, and leaves the rest to the live channel once that is open", async () => {
+    Socket.refused = false;
+    const { told } = follow();
+    await seconds(0);
+    expect(asked).toEqual([0]);
+    expect(told).toEqual(["new"]);
+    channel().opens();
+    // As it is now, which the page has been told already; then a change.
+    channel().says(order("new"));
+    channel().says(order("preparing"));
+    await seconds(120);
+    expect(told).toEqual(["new", "preparing"]);
+    expect(asked).toEqual([0]);
+  });
+
+  it("asks every 10 seconds while the live channel is refused, and tells only what changed", async () => {
+    const { told } = follow();
+    await seconds(25);
+    answer = order("ready");
+    await seconds(15);
+    expect(asked).toEqual([0, 10, 20, 30, 40]);
+    expect(told).toEqual(["new", "ready"]);
+    // Meanwhile the channel is tried again and again: open at last, nothing more is asked.
+    expect(Socket.all.length).toBeGreaterThan(3);
+    Socket.refused = false;
+    await seconds(20);
+    channel().opens();
+    const before = asked.length;
+    await seconds(60);
+    expect(asked).toHaveLength(before);
+    // Lost again: asked once it has been away for 10 seconds.
+    const lost = now();
+    channel().onclose?.({ code: 1006 });
+    await seconds(9);
+    expect(asked).toHaveLength(before);
+    await seconds(2);
+    expect(asked[before]).toBeCloseTo(lost + 10, 1);
+  });
+
+  it("after a payment asks at once and every 6 seconds, whatever the live channel says, until the order has it", async () => {
+    Socket.refused = false;
+    answer = order("awaiting_payment");
+    const { told } = follow(order("awaiting_payment"));
+    channel().opens();
+    channel().says(order("awaiting_payment"));
+    await seconds(30);
+    // Nothing to ask before there is a payment: the page has the order, and the channel is open.
+    expect(asked).toEqual([]);
+    askUntilPaid(token);
+    await seconds(13);
+    expect(asked).toEqual([30, 36, 42]);
+    answer = order("new");
+    await seconds(40);
+    expect(asked).toEqual([30, 36, 42, 48]);
+    // The live channel's own word, late: told already. So was what the page came with.
+    channel().says(order("new"));
+    expect(told).toEqual(["new"]);
+  });
+
+  it("with the live channel refused, a payment is confirmed by the first answer", async () => {
+    answer = order("awaiting_payment");
+    const { told } = follow(order("awaiting_payment"));
+    await seconds(3);
+    answer = order("new");
+    askUntilPaid(token);
+    await seconds(0);
+    expect(asked).toEqual([3]);
+    expect(told).toEqual(["new"]);
+  });
+
+  it("a question already on its way when the payment goes through is followed by another at once", async () => {
+    answer = order("awaiting_payment");
+    wait = 2;
+    const { told } = follow();
+    await seconds(1);
+    answer = order("new");
+    askUntilPaid(token);
+    await seconds(4);
+    expect(asked.slice(0, 2)).toEqual([0, 2]);
+    expect(told).toEqual(["awaiting_payment", "new"]);
+  });
+
+  it("no answer before a payment says nothing about the next: the ten seconds start again with it", async () => {
+    answer = "offline";
+    const { told } = follow(order("awaiting_payment"));
+    await seconds(25);
+    expect(told).toEqual(["no answer"]);
+    askUntilPaid(token);
+    expect(told).toEqual(["no answer", "answered"]);
+    await seconds(9);
+    expect(told).toHaveLength(2);
+    await seconds(1);
+    expect(told).toEqual(["no answer", "answered", "no answer"]);
+  });
+
+  it("a payment while a question is on its way: the ten seconds count from the payment", async () => {
+    answer = "silent";
+    const { told } = follow();
+    await seconds(4);
+    askUntilPaid(token);
+    await seconds(9);
+    // The question from before the payment was given up after its own ten seconds, and another sent at once.
+    expect(asked).toEqual([0, 10]);
+    expect(told).toEqual([]);
+    await seconds(1);
+    expect(told).toEqual(["no answer"]);
+  });
+
+  it("still asks after a reload, until the order has the payment", async () => {
+    Socket.refused = false;
+    askUntilPaid(token);
+    answer = order("awaiting_payment");
+    const first = follow();
+    channel().opens();
+    await seconds(7);
+    expect(asked).toEqual([0, 6]);
+    first.stop();
+    answer = order("new");
+    const again = follow();
+    channel().opens();
+    await seconds(30);
+    expect(asked).toEqual([0, 6, 7]);
+    expect(again.told).toEqual(["new"]);
+    // Kept no longer than it is needed: another visit asks once.
+    again.stop();
+    answer = order("awaiting_payment");
+    follow();
+    channel().opens();
+    await seconds(30);
+    expect(asked).toEqual([0, 6, 7, 37]);
+  });
+
+  it("the newer state wins, whichever way it comes", async () => {
+    Socket.refused = false;
+    wait = 2;
+    answer = order("new");
+    const { told } = follow();
+    channel().opens();
+    await seconds(1);
+    // Said on the channel after the question was asked: the answer to it is older.
+    channel().says(order("preparing"));
+    await seconds(2);
+    expect(told).toEqual(["preparing"]);
+    // The shop can move a ticket back, on the channel or by an answer asked for since.
+    answer = order("new");
+    view("visible");
+    await seconds(3);
+    expect(told).toEqual(["preparing", "new"]);
+  });
+
+  it("an order waits for its payment only once: the first word that it has it counts, and none that it has not after that", async () => {
+    Socket.refused = false;
+    wait = 1;
+    answer = order("new");
+    const { told } = follow();
+    channel().opens();
+    await seconds(0.5);
+    // Read by the shop just before the payment was found, and heard while the question was on its way.
+    channel().says(order("awaiting_payment"));
+    await seconds(1);
+    expect(told).toEqual(["awaiting_payment", "new"]);
+    channel().says(order("awaiting_payment"));
+    expect(told).toEqual(["awaiting_payment", "new"]);
+  });
+
+  it("says so when neither way has answered for 10 seconds, and takes it back with the next answer", async () => {
+    answer = "offline";
+    const { told } = follow();
+    await seconds(9.9);
+    expect(told).toEqual([]);
+    await seconds(0.2);
+    expect(told).toEqual(["no answer"]);
+    await seconds(20);
+    expect(told).toEqual(["no answer"]);
+    answer = order("preparing");
+    await seconds(10);
+    expect(told).toEqual(["no answer", "answered", "preparing"]);
+  });
+
+  it("does not wait for ever for one question: it is given up after 10 seconds, and asked again", async () => {
+    answer = "silent";
+    const { told } = follow();
+    await seconds(10);
+    expect(told).toEqual(["no answer"]);
+    answer = order("new");
+    await seconds(1);
+    expect(asked).toEqual([0, 10]);
+    expect(told).toEqual(["no answer", "answered", "new"]);
+  });
+
+  it("a live channel that says it is open and brings nothing is no answer either, after a payment", async () => {
+    Socket.refused = false;
+    const { told } = follow(order("awaiting_payment"));
+    channel().opens();
+    answer = "offline";
+    askUntilPaid(token);
+    await seconds(10);
+    expect(told).toEqual(["no answer"]);
+    // Its next word is one.
+    channel().says(order("new"));
+    expect(told).toEqual(["no answer", "answered", "new"]);
+  });
+
+  it("asks nothing in the background, and once when the customer comes back", async () => {
+    Socket.refused = false;
+    const { told } = follow();
+    channel().opens();
+    await seconds(1);
+    view("hidden");
+    channel().onclose?.({ code: 1006 });
+    Socket.refused = true;
+    await seconds(300);
+    expect(asked).toEqual([0]);
+    answer = "offline";
+    view("visible");
+    await seconds(0);
+    expect(asked).toEqual([0, 301]);
+    // Away again before anyone could say that no answer came.
+    view("hidden");
+    await seconds(60);
+    expect(told).toEqual(["new"]);
+    answer = order("ready");
+    view("visible");
+    await seconds(0);
+    expect(asked).toEqual([0, 301, 361]);
+    expect(told).toEqual(["new", "ready"]);
+  });
+
+  it("a question that has no answer is asked again, also while the live channel claims to be open", async () => {
+    Socket.refused = false;
+    const { told } = follow();
+    channel().opens();
+    await seconds(5);
+    // Back from another network: the phone still takes the old connection for an open one.
+    view("hidden");
+    answer = "offline";
+    view("visible");
+    await seconds(25);
+    expect(asked).toEqual([0, 5, 15, 25]);
+    expect(told).toEqual(["new", "no answer"]);
+    answer = order("ready");
+    await seconds(60);
+    expect(asked).toEqual([0, 5, 15, 25, 35]);
+    expect(told).toEqual(["new", "no answer", "answered", "ready"]);
+  });
+
+  it("opened in the background, it asks when it is first seen", async () => {
+    page.visibilityState = "hidden";
+    follow();
+    await seconds(60);
+    expect(asked).toEqual([]);
+    view("visible");
+    await seconds(0);
+    expect(asked).toEqual([60]);
+  });
+
+  it("refused for asking too often, it waits longer from then on, and says nothing", async () => {
+    answer = { code: "rate_limited" };
+    const { told } = follow();
+    await seconds(1);
+    await seconds(19.5);
+    expect(asked).toEqual([0, 20]);
+    answer = order("new");
+    await seconds(90);
+    expect(asked).toEqual([0, 20, 50, 80, 110]);
+    expect(told).toEqual(["new"]);
+  });
+
+  it("an order that is not there is told once, and nothing more is asked", async () => {
+    answer = { code: "not_found" };
+    const { told } = follow();
+    await seconds(60);
+    expect(told).toEqual(["refused: not_found"]);
+    expect(asked).toEqual([0]);
+    const sockets = Socket.all.length;
+    await seconds(60);
+    expect(Socket.all).toHaveLength(sockets);
+  });
+
+  it("a fault at the shop is not taken for an order that is not there: it is asked, and the channel is opened again", async () => {
+    Socket.refused = false;
+    const { told } = follow();
+    channel().opens();
+    channel().server({ type: "error", id: "1", payload: [{ message: "No.", extensions: { code: "internal" } }] });
+    await seconds(16);
+    expect(told).toEqual(["new"]);
+    expect(asked).toEqual([0, 10]);
+    expect(Socket.all).toHaveLength(2);
+    // Ended by the shop with the order still on its way: the same.
+    channel().opens();
+    channel().says(order("preparing"));
+    channel().server({ type: "complete", id: "1" });
+    await seconds(16);
+    expect(Socket.all).toHaveLength(3);
+    expect(told).toEqual(["new", "preparing", "new"]);
+  });
+
+  it("has one channel and one question however many parts of the page follow the order", async () => {
+    const bill = follow(order("awaiting_payment"));
+    answer = order("awaiting_payment");
+    await seconds(1);
+    // The menu's strip, as the bill is put down with the order unpaid: told at once what the bill knows, and nothing is asked for it.
+    const strip = follow();
+    expect(strip.told).toEqual(["awaiting_payment"]);
+    await seconds(10);
+    expect(asked).toEqual([10]);
+    answer = order("new");
+    askUntilPaid(token);
+    await seconds(0);
+    expect(asked).toEqual([10, 11]);
+    expect(bill.told).toEqual(["new"]);
+    expect(strip.told).toEqual(["awaiting_payment", "new"]);
+    // One leaves: the other is still told. The last to leave ends it.
+    bill.stop();
+    answer = order("preparing");
+    await seconds(10);
+    expect(bill.told).toEqual(["new"]);
+    expect(strip.told).toEqual(["awaiting_payment", "new", "preparing"]);
+    strip.stop();
+    const [questions, sockets] = [asked.length, Socket.all.length];
+    await seconds(60);
+    expect([asked.length, Socket.all.length]).toEqual([questions, sockets]);
+  });
+
+  it("stops once the order is over, but not while it is still to be paid at the shop or refunded", async () => {
+    const atShop = (status: string) => ({ payment: { method: "at_shop", status } });
+    answer = order("completed", atShop("due"));
+    follow();
+    await seconds(11);
+    answer = order("completed", atShop("paid"));
+    await seconds(60);
+    expect(asked).toEqual([0, 10, 20]);
+    stops.pop()?.();
+
+    asked = [];
+    started = performance.now();
+    answer = order("cancelled", { refund: "pending" });
+    follow();
+    await seconds(11);
+    answer = order("cancelled", { refund: "refunded" });
+    await seconds(60);
+    expect(asked).toEqual([0, 10, 20]);
+    stops.pop()?.();
+
+    asked = [];
+    started = performance.now();
+    answer = order("expired");
+    const { told } = follow();
+    await seconds(60);
+    expect(asked).toEqual([0]);
+    expect(told).toEqual(["expired"]);
+  });
+});
