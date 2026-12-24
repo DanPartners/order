@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorKey, loadErrorKey } from "./i18n";
+import { COPY, errorKey, loadErrorKey } from "./i18n";
 import { nextTableTry, seatAddress, seatFrom, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable } from "./table";
 
 const KEY = "a".repeat(64);
@@ -68,6 +68,16 @@ describe("why the phone is not at a table", () => {
       expect(tableNoticeCopy(notice, true, true)).toBe(tableNoticeCopy(notice, false, false));
     }
     expect(tableNoticeCopy("demo_tables_full", true, true)).toBe("demoTablesFull");
+  });
+
+  it("sends a guest whose card is dead to the staff, and one with an old code to the card (DAN-211, text 32)", () => {
+    expect(COPY.en[tableNoticeCopy("table_gone", false, false)]).toBe("This card no longer works. Ask a member of staff.");
+    expect(COPY["zh-Hant"][tableNoticeCopy("table_gone", false, false)]).toBe("這張卡已失效，請問店員。");
+    expect(tableNoticeCopy("table_code_old", false, false)).toBe("tableCodeOld");
+    // Another try of the same card would not help.
+    setTableNotice("table_gone", "abcd2345");
+    expect(tableToTry("table_gone", "")).toBeNull();
+    setTableNotice(null);
   });
 
   it("says of the Wi-Fi, and not of orders, that too many phones asked (DAN-260)", () => {

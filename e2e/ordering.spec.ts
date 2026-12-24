@@ -601,6 +601,40 @@ test("an order whose answer is lost is sent again, after a reload too, and the s
   expect(await page.evaluate((key) => localStorage.getItem(key), `dan.send:${shop.address}`)).toBeNull();
 });
 
+for (const [language, gone, old] of [
+  ["en", "This card no longer works. Ask a member of staff.", "This code no longer works. Scan the code on your table again."],
+  ["zh", "這張卡已失效，請問店員。", "這個二維碼已失效。請再掃描枱上的二維碼。"],
+]) {
+  test(`a card whose table is off the floor plan sends the guest to the staff, and an unknown code keeps its words (${language}) (DAN-211, text 32)`, async ({ page, request }) => {
+    await layTable(request, `Gone ${language}`);
+    try {
+      await ownCaller(page);
+      await page.setViewportSize({ width: 320, height: 568 });
+      const notice = page.getByTestId("table-notice");
+      const says = async (words: string) => {
+        await page.goto(`/${shop.address}/t/zzzz9999`);
+        await expect(notice).toBeVisible();
+        if (language === "zh") await page.getByRole("button", { name: "中文", exact: true }).first().click();
+        await expect(notice).toContainText(words);
+        await expect(page.getByTestId("table-retry")).toHaveCount(0);
+      };
+      // The cloud as it is today.
+      await says(old);
+      // The cloud that tells the two apart, stood in for.
+      await page.route(`${cloud}/graphql**`, (route) =>
+        (route.request().postData() ?? "").includes("joinTable(")
+          ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: null, errors: [{ message: "", extensions: { code: "table_gone" } }] } })
+          : route.fallback(),
+      );
+      await says(gone);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.screenshot({ path: test.info().outputPath("gone.png") });
+    } finally {
+      await backToCollection(request);
+    }
+  });
+}
+
 test("beside the menu, a press on the bill's button counts though the button moves under it, once, and one taken off the button does not (DAN-211, text 44)", async ({ page }) => {
   await ownCaller(page);
   await freshMenu(page);
