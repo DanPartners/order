@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api-error";
 import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
@@ -147,8 +147,21 @@ export function TableSentNote() {
 /** A note at the foot of the screen, where the bill was, that the guest can close. */
 function AtTheFoot({ onClose, children, ...props }: { onClose: () => void; children: React.ReactNode; "data-testid": string }) {
   const { t } = useI18n();
+  const note = useRef<HTMLDivElement>(null);
+  // Call staff is at the foot of a phone's screen too, and stands above the note while it is there.
+  useEffect(() => {
+    const element = note.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const watch = new ResizeObserver(() => root.style.setProperty("--foot-note", `${element.offsetHeight}px`));
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--foot-note");
+    };
+  }, []);
   return (
-    <div className="rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" {...props}>
+    <div ref={note} className="foot-note rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" {...props}>
       <div className="flex items-center gap-2 rounded-tile bg-card p-1.5 shadow-float">
         {children}
         <IconButton label={t("close")} onClick={onClose} data-testid="cart-sent-close">

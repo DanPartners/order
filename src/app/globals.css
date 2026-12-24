@@ -787,6 +787,11 @@ html[data-large-text] {
   bottom: calc(var(--bill-peek, 5.15rem) + 1rem + env(safe-area-inset-bottom));
 }
 
+/* A note where the bill was: the table's order was sent, or its last dish taken off (DAN-211, text 44). */
+:root:has(.foot-note) .call-dock {
+  bottom: calc(var(--foot-note, 4.75rem) + 1.75rem + env(safe-area-inset-bottom));
+}
+
 :root:has(.bill-sheet[data-state="open"]) .call-dock {
   visibility: hidden;
 }
@@ -795,7 +800,8 @@ html[data-large-text] {
   padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
 }
 
-:root:has(.bill-sheet[data-state="peek"]):has(.call-dock) .site-footer {
+:root:has(.bill-sheet[data-state="peek"]):has(.call-dock) .site-footer,
+:root:has(.foot-note):has(.call-dock) .site-footer {
   padding-bottom: calc(10rem + env(safe-area-inset-bottom));
 }
 

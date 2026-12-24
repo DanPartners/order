@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cardAsked, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * The last step of the checkout (DAN-211, text 44), against a real Dan cloud
@@ -28,6 +28,15 @@ test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
   shop = await makeCloudShop(request, "laststep");
   await owner(request, shop.token, SAVE, { s: both });
+  // With Call staff, which is part of Dan Pro. A running cloud takes up to a minute to know the plan.
+  cloudCommand(["shop", "plan", shop.address, "pro"]);
+  await expect
+    .poll(async () => {
+      const calls = { query: "mutation($k: [TableCallKind!]!) { setTableCalls(on: true, kinds: $k) { on } }", variables: { k: ["water"] } };
+      const answer = await request.post(`${cloud}/graphql`, { headers: { authorization: `Bearer ${shop.token}` }, data: calls });
+      return ((await answer.json()) as { errors?: unknown }).errors;
+    }, { timeout: 90_000, intervals: [2000] })
+    .toBeUndefined();
   const tables = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: `tlast${Date.now()}${n}`, name: String(n), areaId: null }));
   await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables } });
   const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
@@ -258,6 +267,9 @@ for (const [language, table, which] of [["en", 3, "plain"], ["zh", 4, "plain"], 
     await expect(emptied).toContainText(EMPTIED[language]);
     await expect(emptied).toBeInViewport({ ratio: 1 });
     await page.waitForTimeout(500);
+    // Call staff, at the foot of the menu too, makes room for it.
+    const [note, bell] = [(await emptied.boundingBox())!, (await page.getByTestId("call-staff-open").boundingBox())!];
+    expect(bell.y + bell.height).toBeLessThanOrEqual(note.y - 4);
     expect(await wide(page)).toBeLessThanOrEqual(320);
     await page.screenshot({ path: test.info().outputPath("emptied.png") });
     // Whoever took it off is not told so.
