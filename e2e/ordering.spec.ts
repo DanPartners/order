@@ -646,7 +646,16 @@ test("beside the menu, a press on the bill's button counts though the button mov
   const push = (by: number) => page.getByTestId("bill").evaluate((bill, px) => void (bill.style.marginTop = `${px}px`), by);
   const press = async () => {
     await expect(next).toBeEnabled();
-    const at = (await next.boundingBox())!;
+    // Still, so that the pointer goes down on it: the bill grows as it gets a dish.
+    let at = (await next.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const before = at.y;
+        await page.waitForTimeout(150);
+        at = (await next.boundingBox())!;
+        return Math.abs(at.y - before);
+      })
+      .toBeLessThan(0.5);
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
     await page.mouse.down();
     return at;
