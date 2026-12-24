@@ -225,14 +225,16 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
  * What was asked of it is kept in `window.stubStripe`: `made` (each form's
  * options), `updates`, `submits` and `confirms` (each payment's order, by its
  * client secret). A test that wants a payment refused sets
- * `window.stubStripe.decline` to Stripe's words for it. One that wants a phone
+ * `window.stubStripe.decline` to Stripe's words for it. One that wants the
+ * bank to take its time sets `window.stubStripe.hold`: the payment is answered
+ * once the test calls `window.stubStripe.release()`. One that wants a phone
  * with a wallet sets `window.stubWallet` before the page loads: the wallet's
  * button is there, and its sheet is agreed to as soon as the page lets it open.
  * One that wants Stripe's form not to load sets `window.stubBroken`: Stripe says
  * so and destroys it, after which it cannot be put on a page.
  */
 export const STRIPE_STUB = `
-window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null };
+window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null, hold: false };
 window.Stripe = function (key, options) {
   var seen = window.stubStripe;
   seen.opened.push({ key: key, options: options || null });
@@ -305,8 +307,9 @@ window.Stripe = function (key, options) {
     },
     confirmPayment: function (asked) {
       seen.confirms.push(asked.clientSecret || null);
-      if (seen.decline) return Promise.resolve({ error: { type: "card_error", message: seen.decline } });
-      return Promise.resolve({ paymentIntent: { status: "succeeded" } });
+      var answer = function () { return seen.decline ? { error: { type: "card_error", message: seen.decline } } : { paymentIntent: { status: "succeeded" } }; };
+      if (seen.hold) return new Promise(function (done) { seen.release = function () { done(answer()); }; });
+      return Promise.resolve(answer());
     },
   };
 };
@@ -336,12 +339,13 @@ export async function onSquare(request: APIRequestContext, shop: CloudShop): Pro
 /**
  * Square's Web Payments SDK, stood in for: a card form that is only a box, and Google Pay on a phone that has it.
  * `window.squareAnswers` is what the next taps give, one each; then a card that is charged. What the form was told
- * about the payment is kept in `window.squareTold`.
+ * about the payment is kept in `window.squareTold`. `window.squareTyped()` types a card number in it, as Square says so.
  */
 export const SQUARE_STUB = `
 window.squareAnswers = [];
 window.squareTold = [];
 window.squareForms = 0;
+window.squareTyped = function () {};
 window.Square = {
   payments: function (applicationId, locationId) {
     var next = function (details) {
@@ -364,7 +368,7 @@ window.Square = {
       paymentRequest: function (request) { window.squareRequest = request; return request; },
       applePay: function () { return Promise.reject(new Error("Not on this browser.")); },
       googlePay: function () { return Promise.resolve({ attach: box("Google Pay", "stub-google-pay"), tokenize: function () { return next(); }, destroy: destroy }); },
-      card: function () { window.squareForms += 1; return Promise.resolve({ attach: box("Test card form", "stub-square-card"), tokenize: next, destroy: destroy }); },
+      card: function () { window.squareForms += 1; return Promise.resolve({ attach: box("Test card form", "stub-square-card"), tokenize: next, destroy: destroy, addEventListener: function (event, callback) { if (event === "cardBrandChanged") window.squareTyped = callback; } }); },
     };
   },
 };

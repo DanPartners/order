@@ -30,6 +30,8 @@ export type Answers = {
   way: "collection" | "delivery" | null;
   /** The way the shop said it has stopped when the order was sent, until the customer chooses again. A page loaded again has what the shop offers then. */
   stopped: "collection" | "delivery" | null;
+  /** The customer has been asked for it on this page. A shop left with one way since then has settled it, and the page says so. */
+  wayAsked: boolean;
   /** The shop's charges and offers for the whole bill that are ticked, by id. Null: as the shop has them. */
   billTicked: string[] | null;
   /** The promo code as typed, and the one on the bill (DAN-67). */
@@ -64,11 +66,17 @@ export type Answers = {
   priced: { key: string; quote: Quote | null; code: string | null } | null;
   /** Something is typed in the card form. The form is Stripe's or Square's own, and a new one starts empty. */
   cardTyped: boolean;
+  /**
+   * Why the last try to pay did not go through, and for which order: none, where it stopped before there was one. The answer
+   * can come once the bill is drawn again, and is not for an order that has taken the first one's place.
+   */
+  payFailed: { order: string | null; why: string } | null;
 };
 
 const NOTHING: Answers = {
   way: null,
   stopped: null,
+  wayAsked: false,
   billTicked: null,
   promoText: "",
   promo: null,
@@ -85,6 +93,7 @@ const NOTHING: Answers = {
   payWith: null,
   priced: null,
   cardTyped: false,
+  payFailed: null,
 };
 
 /** What the customer chose or typed themselves: changed after an order was sent, it is for the next one. */

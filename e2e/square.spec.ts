@@ -19,6 +19,7 @@ declare global {
     squareAnswers: { status: string; token?: string }[];
     squareTold: Told[];
     squareForms: number;
+    squareTyped: () => void;
     squareRequest: { total: { amount: string; label: string } };
   }
 }
@@ -74,6 +75,23 @@ test("another way to pay can be chosen from Square's form, and a card not typed 
   await expect(page.getByTestId("stub-square-card")).toHaveCount(1);
   await expect(page.getByTestId("send-order")).toBeEnabled();
   expect(placed).toBe(0);
+});
+
+test("the card form is a new one once the tablet is turned: the page says to type the card again, until it is (DAN-211, text 28)", async ({ page }) => {
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await toPayAtSquare(page);
+  // Nothing typed yet: nothing to type again.
+  await page.setViewportSize({ width: 1194, height: 834 });
+  await expect.poll(() => page.evaluate(() => window.squareForms)).toBe(2);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  await expect(page.getByTestId("card-again")).toHaveCount(0);
+  await page.evaluate(() => window.squareTyped());
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await expect(page.getByTestId("card-again")).toHaveText("The card form has loaded again. Please type your card again.");
+  await expect.poll(() => page.evaluate(() => window.squareForms)).toBe(3);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  await page.evaluate(() => window.squareTyped());
+  await expect(page.getByTestId("card-again")).toHaveCount(0);
 });
 
 test("a card on Square: refused, then paid once for the whole bill, and Square moves the order on", async ({ page, request }) => {

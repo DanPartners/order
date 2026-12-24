@@ -171,7 +171,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const lost = choosing && chosenWay !== null && (!offer.ways.includes(chosenWay) || stopped === chosenWay) ? chosenWay : null;
   if (lost && !askAgain) setAskAgain(true);
   const asksWay = kept ? kept.way !== "eat_in" && offer.ways.length > 1 : choosing && (offer.ways.length > 1 || lost !== null || askAgain);
+  // Not chosen yet when the shop dropped one of its two ways: the other is what it is now, which each step says (DAN-211, text 28).
+  const [wayAsked, setWayAsked] = useAnswer("wayAsked");
+  const isAsked = choosing && offer.ways.length > 1;
+  useEffect(() => {
+    if (isAsked) setWayAsked(true);
+  }, [isAsked, setWayAsked]);
   const way: Way | null = kept ? kept.way : !taking || lost ? null : chosenWay && offer.ways.includes(chosenWay) ? chosenWay : asksWay ? null : offer.ways[0];
+  const settledWay = wayAsked && !asksWay && way !== null && way !== "eat_in";
   // Where the shop has add-ons, or a code is applied, the shop works the bill out. Asked again whenever the order changes.
   const quoteInput: QuoteInput | null =
     (menu.addons.length > 0 || promo) && wanted.length > 0
@@ -265,7 +272,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // Square's form is taking the payment; and how the bill's button presses its Pay.
   const [squarePaying, setSquarePaying] = useState(false);
   const square = useRef<SquarePay>(null);
-  const [payFailed, setPayFailed] = useState<string | null>(null);
+  // Kept with the answers: a card can be refused while the tablet is being turned, and the checkout drawn again says so (DAN-211, text 28).
+  const [failed, setFailed] = useAnswer("payFailed");
+  const orderNow = unpaid?.token ?? null;
+  const payFailed = failed?.order === orderNow ? failed.why : null;
+  const sayPayFailed = (why: string | null, order = orderNow) => setFailed(why === null ? null : { order, why });
   // A card was typed in a form that is no longer there: the tablet was turned, and this one's is new (DAN-211, text 28).
   const [, setCardTyped] = useAnswer("cardTyped");
   const [cardAgain, setCardAgain] = useState(() => readAnswers().cardTyped);
@@ -489,7 +500,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setRefused(null);
     if (here.length) return showProblem(form.current);
     setPayWith(pay);
-    setPayFailed(null);
+    sayPayFailed(null);
     goToStep("pay");
   }
 
@@ -565,7 +576,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         if (now && now.status !== "awaiting_payment" && now.status !== "expired") return onPaidAfterAll(now);
       }
       sheet?.paymentFailed({ reason: "fail" });
-      setPayFailed(error.message ?? t("paymentFailed"));
+      sayPayFailed(error.message ?? t("paymentFailed"), placed.token);
       setBusy(false);
       return;
     }
@@ -578,7 +589,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     const { error } = await (sheet ? card.wallets : card.elements).submit().catch(() => ({ error: { type: "api_error", message: undefined } }));
     if (!error) return true;
     sheet?.paymentFailed({ reason: "fail" });
-    if (error.type !== "validation_error") setPayFailed(error.message ?? t("paymentFailed"));
+    if (error.type !== "validation_error") sayPayFailed(error.message ?? t("paymentFailed"));
     setBusy(false);
     return false;
   }
@@ -586,7 +597,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** Pays again through Stripe for the order placed from here, after a payment that was not taken. */
   async function payAgain(placed: Placed, sheet?: StripeExpressCheckoutElementConfirmEvent) {
     if (!stripe.form) return;
-    setPayFailed(null);
+    sayPayFailed(null);
     setBusy(true);
     if (await checked(stripe.form, sheet)) await charge(placed, stripe.form, sheet);
   }
@@ -594,7 +605,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** Whether the order can go as it is, paid this way. What is missing is said where it is asked for. */
   function mayGo(pay: PayWith | null): pay is PayWith {
     setRefused(null);
-    setPayFailed(null);
+    sayPayFailed(null);
     if (isStuck(pay) || !way || !pay || !figured) return false;
     // At a table, the cart as this phone shows it (DAN-136), while nobody else is sending it.
     return !(shared && (!cart || locked));
@@ -698,7 +709,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** The shop's prices moved while the page was open. Nobody is charged a total they were not shown: they see it, and press Pay again. */
   function totalMoved(placed: Placed): boolean {
     if (placed.order.totalPence === sum) return false;
-    setPayFailed(t("payTotalChanged").replace("{amount}", formatPence(placed.order.totalPence)));
+    sayPayFailed(t("payTotalChanged").replace("{amount}", formatPence(placed.order.totalPence)), placed.token);
     setBusy(false);
     return true;
   }
@@ -811,11 +822,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // How the order is had, on the steps after the one that asks (DAN-211, text 28), and the way back to change it until it is placed.
   const wayWords = t(way === "delivery" ? "chosenDelivery" : "chosenCollection");
   const wayLine =
-    asksWay && way && shown !== "order" ? (
+    (asksWay || settledWay) && way && (shown !== "order" || settledWay) ? (
       <div className="mt-2 flex min-h-control items-center gap-2.5" data-testid="chosen-way" data-way={way}>
         <ChoiceGlyph icon={way === "delivery" ? "delivery" : "collect"} />
         <span className="min-w-0 flex-1 font-medium">{wayWords}</span>
-        {settled ? null : (
+        {settled || settledWay ? null : (
           <LinkButton className="shrink-0" disabled={busy} aria-label={`${t("myDetailsChange")}: ${wayWords}`} onClick={changeWay} data-testid="change-way">
             {t("myDetailsChange")}
           </LinkButton>
@@ -907,7 +918,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             ) : null}
           </Collapse>
 
-          {wayLine}
+          {shown === "order" ? null : wayLine}
           {shown === "order" ? (
             <>
               {refusedAt("items")}
@@ -1119,6 +1130,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   </fieldset>
                 </div>
               ) : null}
+              {/* The choice has gone, as the shop is left with one way: which it is stands in its place. */}
+              {settledWay ? (
+                <div className="mt-6">
+                  <h3 className="type-sub">{t("howToGet")}</h3>
+                  {wayLine}
+                </div>
+              ) : null}
               {feeLine}
               <Collapse open={belowMinimum}>
                 {belowMinimum ? (
@@ -1318,7 +1336,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                         setSquarePaying(state.paying);
                       }}
                       onTyped={cardIsTyped}
-                      onFailed={(why) => setPayFailed(why && t(why))}
+                      onFailed={(why) => sayPayFailed(why && t(why))}
                     />
                   </Suspense>
                 </div>
