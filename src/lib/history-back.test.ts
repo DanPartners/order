@@ -171,6 +171,39 @@ describe("the browser's Back, for what is open over the page (DAN-211, text 30)"
     expect(page.place()).toBe(0);
   });
 
+  // A search opened again is not the one an older entry remembers.
+  it("closes a search opened again at the first Back, though the step under it was gone to with an earlier one open", () => {
+    const close = vi.fn();
+    steps.goToStep("order");
+    layers.opened("search", () => {});
+    steps.goToStep("check");
+    layers.closed("search");
+    layers.opened("search", close);
+    settle();
+    back();
+    expect(close).toHaveBeenCalledOnce();
+    expect(page.hash()).toBe("#check");
+    // And the next goes a step back, over the entry of the search closed first.
+    back();
+    expect([page.place(), page.hash()]).toEqual([1, "#order"]);
+  });
+
+  it("closes a search opened again at the first Back, after an order was sent with it open, and after the page was loaded again", async () => {
+    // The order's page takes the place of the menu, which comes back in the same visit or in a new one.
+    for (const again of [async () => {}, load]) {
+      const close = vi.fn();
+      const left = layers.opened("search", () => {});
+      steps.goToStep("order");
+      steps.clearStep();
+      left();
+      await again();
+      layers.opened("search", close);
+      settle();
+      back();
+      expect(close).toHaveBeenCalledOnce();
+    }
+  });
+
   it("does what is asked while the browser is still going back, once it has arrived", () => {
     steps.goToStep("order");
     layers.opened("dish", () => {});

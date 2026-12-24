@@ -19,7 +19,7 @@ export type EntryState = {
   danCameFrom?: unknown;
   /** How many entries the bill has added since it was opened, this one among them. */
   danBill?: number;
-  /** Everything open at this entry, the oldest first. */
+  /** Everything open at this entry, the oldest first, each by the name of its own opening. */
   danOpen?: string[];
   /** What was opened by this entry. */
   danOwn?: string;
@@ -33,12 +33,18 @@ export function entryNow(): EntryState {
   return { danCameFrom, danBill, danOpen, danOwn, danOver };
 }
 
-/** What is open, the oldest first, and how each is closed. `entered`: it has its entry; until then no Back is about it. */
-const open: { name: string; close: () => void; entered: boolean }[] = [];
+/**
+ * What is open, the oldest first, and how each is closed. `id`: this one opening of it, so that a search opened again is
+ * not taken for the one an older entry remembers. `entered`: it has its entry; until then no Back is about it.
+ */
+const open: { name: string; id: string; close: () => void; entered: boolean }[] = [];
+
+/** How many have been opened since the page was loaded. The history outlives that, so the time is in the id too. */
+let openings = 0;
 
 /** What an entry added to the history has to say about what is open under it. */
 export function openNow(): { danOpen: string[] } {
-  return { danOpen: open.filter((layer) => layer.entered).map((layer) => layer.name) };
+  return { danOpen: open.filter((layer) => layer.entered).map((layer) => layer.id) };
 }
 
 /* Going back takes a moment, and an entry added or a step back asked for meanwhile would be lost or land in the wrong place: it waits. */
@@ -81,7 +87,7 @@ export function goBackUnder() {
   goBackOver((entryNow().danOver ?? 0) + 1, () => {
     const there = entryNow().danOpen ?? [];
     for (const layer of staying) {
-      if (there.includes(layer.name)) layer.entered = true;
+      if (there.includes(layer.id)) layer.entered = true;
       else waiting.push(() => enter(layer));
     }
   });
@@ -90,7 +96,7 @@ export function goBackUnder() {
 /** The browser has arrived at an entry: what that does not have open is closed, the newest first. */
 function popped() {
   const still = entryNow().danOpen ?? [];
-  for (const layer of open.filter((each) => each.entered && !still.includes(each.name)).reverse()) {
+  for (const layer of open.filter((each) => each.entered && !still.includes(each.id)).reverse()) {
     forget(layer);
     layer.close();
   }
@@ -101,7 +107,7 @@ function popped() {
 function passOver() {
   onceArrived(() => {
     const { danOwn } = entryNow();
-    if (danOwn && !open.some((layer) => layer.name === danOwn)) goBackOver(1);
+    if (danOwn && !open.some((layer) => layer.id === danOwn)) goBackOver(1);
   });
 }
 
@@ -118,8 +124,8 @@ function enter(layer: (typeof open)[number]) {
   layer.entered = true;
   const { danCameFrom, danBill, danOwn, danOver } = entryNow();
   // It is the newest already.
-  if (danOwn === layer.name) return;
-  window.history.pushState({ danCameFrom, danBill: danBill && danBill + 1, ...openNow(), danOwn: layer.name, danOver: (danOver ?? 0) + 1 } satisfies EntryState, "");
+  if (danOwn === layer.id) return;
+  window.history.pushState({ danCameFrom, danBill: danBill && danBill + 1, ...openNow(), danOwn: layer.id, danOver: (danOver ?? 0) + 1 } satisfies EntryState, "");
 }
 
 /**
@@ -127,7 +133,7 @@ function enter(layer: (typeof open)[number]) {
  * without touching the history, for when the page itself is being left.
  */
 export function opened(name: string, close: () => void): () => void {
-  const layer = { name, close, entered: false };
+  const layer = { name, id: `${name} ${Date.now()} ${(openings += 1)}`, close, entered: false };
   open.push(layer);
   onceArrived(() => enter(layer));
   return () => forget(layer);
