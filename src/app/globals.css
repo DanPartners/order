@@ -1040,6 +1040,14 @@ dialog:not(.sheet)[open]::backdrop {
   }
 }
 
+/* A rolling figure (the kit's Roll) keeps, in pixels, the width its digits had when it was made or last rolled, and hides
+   what is past that. At rest its box is as wide as its digits instead, as on the dashboard (DAN-190): the total changes size
+   just above, and £11.80 read "£11.8" once a phone was turned or its browser's bars had slid away (DAN-211, text 34).
+   While old digits are still rolling out, the kit's own width holds. */
+.ss-roll__mid:not(:has([data-out])) {
+  width: auto !important;
+}
+
 /* The bill on a phone: away, peeking with its total, up, or sent. Its shadow follows the torn edge. */
 .bill-sheet {
   --peek: calc(4.85rem + env(safe-area-inset-bottom));
