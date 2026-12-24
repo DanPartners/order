@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { count, lines, total } from "@/lib/basket";
+import { numberOnBill } from "@/lib/bill";
 import { askUntilPaid, followOrder } from "@/lib/follow";
-import { formatPence, primaryName, signedPence } from "@/lib/format";
+import { formatPence, orderLabel, primaryName, signedPence } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { handOver } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
@@ -81,6 +82,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const [leaving, setLeaving] = useState(false);
   // The order as the shop last gave it: what its own page starts from.
   const latest = useRef<PublicOrder | null>(null);
+  // And its number as the shop last gave it, for the bill's head: a card order has one only once it is paid (DAN-211, text 78).
+  const [number, setNumber] = useState<number | null>(null);
   // Each checkout is its own: one left with a payment not made (the bill closed, or a table's payment given up) is not carried into the next.
   const [visit, setVisit] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
@@ -133,6 +136,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 
   const onPlaced = useCallback((next: Placed) => {
     setPlaced(next);
+    setNumber(next.order.number);
     setLapsed(false);
     setTaken(false);
     // Paid in person, it is with the shop already: stamped SENT. So is a bank transfer: its bank details are on the
@@ -152,6 +156,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       {
         onData: ({ order }) => {
           latest.current = order;
+          setNumber(order.number);
           if (order.status === "expired") setLapsed(true);
           // Paid, however far the shop has got with it since.
           else if (order.status !== "awaiting_payment") setStamp("paid");
@@ -184,7 +189,10 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   }, []);
   // Going back found the payment had gone through: stamped, as if paid here.
   const paidAfterAll = useCallback((order: PublicOrder | null) => {
-    if (order) latest.current = order;
+    if (order) {
+      latest.current = order;
+      setNumber(order.number);
+    }
     setStamp("paid");
   }, []);
 
@@ -360,11 +368,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const billSum = placed ? placed.order.totalPence : sum;
   const counted = `${billItems} ${t(billItems === 1 ? "item" : "items")}`;
   const label = `${t("yourBill")} · ${counted}`;
-  // Whose bill it is, and that it is not sent yet or has no number yet. An empty bill is only the shop's. Where the two do
-  // not fit, it is the shop's name that is cut.
-  const stands = placed ? t("awaitingNumber") : items > 0 ? t("billNotSent") : "";
+  // Whose bill it is, and that it is not sent yet, or its number once it is (DAN-211, text 78): awaited only while a payment
+  // is. An empty bill is only the shop's. Where the two do not fit, it is the shop's name that is cut.
+  const given = placed ? numberOnBill({ ...placed.order, number }, stamp === "paid") : null;
+  const stands = placed ? (given === "awaited" ? t("awaitingNumber") : given === null ? "" : `${t("billOrder")} ${orderLabel(given)}`) : items > 0 ? t("billNotSent") : "";
   const about = (
-    <span className="flex min-w-0">
+    <span className="flex min-w-0" data-testid="bill-about">
       <span className="truncate">{primaryName(shop.name, shop.nameZh, locale)}</span>
       {stands ? <span className="shrink-0 whitespace-pre"> · {stands}</span> : null}
     </span>

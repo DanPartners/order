@@ -34,3 +34,22 @@ export async function toPay(page: Page, { payWith = "card", name = "", phone = "
     await page.getByLabel("Phone number").fill(phone);
   }
 }
+
+/** Every line the bill's head shows from now on under the shop's name, in order: under the stamp each is there for only a second. */
+export async function readHead(page: Page): Promise<() => Promise<string[]>> {
+  // What was just added stands in its place for a moment first.
+  await expect
+    .poll(() => page.getByTestId("bill-about").evaluateAll((lines) => lines.some((line) => line.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))))
+    .toBe(true);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { headSeen: string[] }).headSeen = seen;
+    const look = () => {
+      const said = [...document.querySelectorAll<HTMLElement>("[data-testid=bill-about]")].find((line) => line.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))?.textContent ?? "";
+      if (said && said !== seen.at(-1)) seen.push(said);
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  return () => page.evaluate(() => (window as unknown as { headSeen: string[] }).headSeen);
+}

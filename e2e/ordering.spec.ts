@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
-import { payingWith, toCheck, toPay } from "./checkout";
+import { payingWith, readHead, toCheck, toPay } from "./checkout";
 import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, loseAnswers, makeCloudShop, owner, refundSettled, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
@@ -323,6 +323,7 @@ test("a bank transfer order: each detail on a row of its own, copied as a bank a
 test("a card order is paid on the bill and reaches the shop once Stripe says so", async ({ page, request }) => {
   await freshMenu(page);
   await checkout(page, "card", `Card ${Date.now()}`);
+  const head = await readHead(page);
   // One press sends the order and pays for it, on the page the way to pay was chosen on (DAN-242): no page after it asks again.
   const pay = page.getByTestId("send-order");
   await expect(pay).toHaveAttribute("data-state", "busy");
@@ -340,6 +341,10 @@ test("a card order is paid on the bill and reaches the shop once Stripe says so"
   await expect(status).toBeVisible({ timeout: 10_000 });
   await expect(status).toHaveAttribute("data-status", "new");
   await expect(page.getByTestId("order-number")).toContainText("#");
+  // The bill's head: no number while the payment is awaited, and the order's own under the stamp PAID (DAN-211, text 78).
+  const said = await head();
+  expect(said).toContain(`${shop.name} · Number given once paid`);
+  expect(said.at(-1)).toBe(`${shop.name} · Order ${await page.getByTestId("order-number").textContent()}`);
   // Paid online: the bill says so, and no line says how it is to be paid (DAN-101).
   await expect(status).toHaveAttribute("data-payment", "paid");
   await expect(page.getByTestId("bill-payment")).toContainText("Paid");
@@ -533,6 +538,7 @@ test("at a table the order goes to the kitchen without the details, even paying 
     // The order is brought to the table, so no details are asked for: only to send it.
     await expect(page.getByTestId("checkout-details")).toHaveCount(0);
     await expect(page.getByTestId("details-later")).toBeVisible();
+    const head = await readHead(page);
     const sent = page.waitForRequest((asked) => asked.url().includes("/graphql") && (asked.postData() ?? "").includes("placeOrder"));
     await page.getByTestId("send-order").click();
     const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string; tableToken?: string } } }).variables.input;
@@ -544,6 +550,8 @@ test("at a table the order goes to the kitchen without the details, even paying 
     await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
     const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
     expect(await orderNumbered(request, number)).toMatchObject({ fulfilment: "eat_in", table: "Window 7", customerName: "" });
+    // The bill said the number as soon as the order was sent (DAN-211, text 78).
+    expect((await head()).at(-1)).toBe(`${shop.name} · Order ${orderLabel(number)}`);
     // Added on the order page while it is still to pay at the counter: the shop's ticket has them.
     const mine = page.getByTestId("my-details");
     await mine.getByLabel("Name").fill("Window guest");
@@ -624,3 +632,27 @@ test("a table's order whose answer is lost opens by itself, as the table's cart 
     await backToCollection(request);
   }
 });
+
+for (const [language, order, awaited] of [
+  ["EN", "Order", "Number given once paid"],
+  ["中文", "訂單", "付款後會有號碼"],
+] as const) {
+  test(`an order to pay at the counter shows its number on the bill as soon as it is sent (${language}) (DAN-211, text 78)`, async ({ page }) => {
+    await ownCaller(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await freshMenu(page);
+    await page.getByRole("button", { name: language, exact: true }).click();
+    await page.getByTestId("add-81").click();
+    await page.getByTestId("basket-bar").click();
+    await toCheck(page);
+    await page.getByTestId("pay-at_shop").click();
+    await page.locator("#name").fill("Tom Baker");
+    await page.locator("#phone").fill(`07700 9${String(Date.now()).slice(-5)}`);
+    const head = await readHead(page);
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
+    const said = await head();
+    expect(said.at(-1)).toBe(`${shop.name} · ${order} ${await page.getByTestId("order-number").textContent()}`);
+    expect(said.join()).not.toContain(awaited);
+  });
+}

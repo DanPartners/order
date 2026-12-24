@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billFileName, billModel, paidAtShop, paidOnline, toPayAtCounter } from "./bill";
+import { billFileName, billModel, numberOnBill, paidAtShop, paidOnline, toPayAtCounter } from "./bill";
 import { wrap } from "./bill-image";
 import type { PublicOrder } from "./types";
 
@@ -176,5 +176,27 @@ describe("the image's lines", () => {
     expect(wrap(measure, "香酥鴨四分一", 4)).toEqual(["香酥鴨四", "分一"]);
     expect(wrap(measure, "Supercalifragilistic", 8)).toEqual(["Supercal", "ifragili", "stic"]);
     expect(wrap(measure, "", 8)).toEqual([""]);
+  });
+});
+
+/** What the bill's head says of the order's number once it is placed (DAN-211, text 78). */
+describe("the number in the bill's head", () => {
+  const card = (patch: Partial<PublicOrder> = {}) => order({ number: null, status: "awaiting_payment", payment: { method: "card", status: "due" }, ...patch } as Partial<PublicOrder>);
+
+  it("is the order's own whenever it has one", () => {
+    expect(numberOnBill(order(), false)).toBe(12);
+    expect(numberOnBill(card({ number: 7 }), true)).toBe(7);
+  });
+
+  it("is awaited while a card order or a bank transfer waits for its payment", () => {
+    expect(numberOnBill(card(), false)).toBe("awaited");
+    expect(numberOnBill(card({ payment: { method: "bank_transfer", status: "due" } } as Partial<PublicOrder>), false)).toBe("awaited");
+  });
+
+  it("is not spoken of where the order is paid or free and the page has no number to hand", () => {
+    // Stamped PAID, and the order with its number has not come.
+    expect(numberOnBill(card(), true)).toBeNull();
+    expect(numberOnBill(order({ number: null, payment: { method: "card", status: "paid" } } as Partial<PublicOrder>), false)).toBeNull();
+    expect(numberOnBill(order({ number: null, payment: { method: "at_shop", status: "paid", free: true } } as Partial<PublicOrder>), false)).toBeNull();
   });
 });

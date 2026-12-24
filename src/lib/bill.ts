@@ -115,6 +115,16 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
   };
 }
 
+/**
+ * What the bill's head says of the order's number once the order is placed (DAN-211, text 78): the number, that it is
+ * "awaited" because the payment is (a card order before the stamp PAID, a bank transfer), or null, nothing: paid or
+ * free, with no number to hand. `stamped`: the bill has its stamp PAID, whatever the order said when it was placed.
+ */
+export function numberOnBill(order: Pick<PublicOrder, "number" | "status" | "payment">, stamped: boolean): number | "awaited" | null {
+  if (order.number != null) return order.number;
+  return order.status === "awaiting_payment" && order.payment.status !== "paid" && !order.payment.free && !stamped ? "awaited" : null;
+}
+
 /** The saved image's name: "golden-dragon-bill-0012.png", numbered as the bill is. Plain letters only, so every phone takes it. */
 export function billFileName(shopName: string, number: number | null): string {
   const slug = shopName

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { toPay } from "./checkout";
+import { readHead, toPay } from "./checkout";
 import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
@@ -161,8 +161,11 @@ test("a code that takes the bill to £0 is a free order: nothing to pay, no card
   await expect(page.getByTestId("send-order")).toContainText("Send");
   await picture(page, "5-free-order-nothing-to-pay");
 
+  const head = await readHead(page);
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
+  // Nothing waits for a payment, so the bill never says that the number does (DAN-211, text 78).
+  expect((await head()).join()).not.toContain("Number given once paid");
   // Paid as it is, so nothing at the counter; the bill says how.
   await expect(page.getByTestId("pay-at-counter")).toHaveCount(0);
   await expect(page.getByTestId("bill-payment")).toContainText("Free order");
