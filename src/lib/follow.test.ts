@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readAnswers, sentAs, setAnswer } from "./checkout-answers";
 import { askUntilPaid, followOrder } from "./follow";
 import type { PublicOrder } from "./types";
 
@@ -458,5 +459,19 @@ describe("following an order (DAN-259)", () => {
     await seconds(60);
     expect(asked).toEqual([0]);
     expect(told).toEqual(["expired"]);
+  });
+
+  it("what was typed for the order is cleared once the shop has it, and kept while its payment waits, ran out or was given up (DAN-211, text 28)", async () => {
+    for (const status of ["awaiting_payment", "expired", "cancelled", "new", "preparing"]) {
+      setAnswer("way", "delivery");
+      setAnswer("address", "5 Long Road");
+      sentAs(token);
+      answer = order(status);
+      follow();
+      await seconds(1);
+      stops.pop()?.();
+      const goes = status === "new" || status === "preparing";
+      expect(readAnswers(), status).toMatchObject(goes ? { way: null, address: "" } : { way: "delivery", address: "5 Long Road" });
+    }
   });
 });

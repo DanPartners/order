@@ -1,6 +1,6 @@
 "use client";
 
-import type { StripeExpressCheckoutElementClickEvent, StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js";
+import type { StripeExpressCheckoutElementClickEvent, StripeExpressCheckoutElementConfirmEvent, StripePaymentElementChangeEvent } from "@stripe/stripe-js";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { StripeForm } from "@/lib/stripe-form";
@@ -27,6 +27,7 @@ export function StripeMethods({
   failed,
   onRetry,
   onReady,
+  onTyped,
   onWallet,
   onWalletPaid,
 }: {
@@ -35,6 +36,8 @@ export function StripeMethods({
   onRetry: () => void;
   /** Whether Stripe's form is on the page and can be used. */
   onReady: (ready: boolean) => void;
+  /** The customer has typed something in it. */
+  onTyped: () => void;
   /** A wallet's button was pressed: its sheet opens once this resolves the event. */
   onWallet: (event: StripeExpressCheckoutElementClickEvent) => void;
   /** The customer agreed in the wallet's sheet. */
@@ -47,9 +50,9 @@ export function StripeMethods({
   const [broken, setBroken] = useState(false);
   const [wallets, setWallets] = useState(false);
   // What the page asks now: Stripe's events are listened to once, and the page draws again meanwhile.
-  const now = useRef({ onReady, onWallet, onWalletPaid });
+  const now = useRef({ onReady, onTyped, onWallet, onWalletPaid });
   useLayoutEffect(() => {
-    now.current = { onReady, onWallet, onWalletPaid };
+    now.current = { onReady, onTyped, onWallet, onWalletPaid };
   });
 
   // Put on the page, and taken off while it is still there. The form itself is kept for the next time (going back to the ways to pay).
@@ -66,6 +69,9 @@ export function StripeMethods({
       setReady(false);
       now.current.onReady(false);
     };
+    const typed = (event: StripePaymentElementChangeEvent) => {
+      if (event.empty === false && event.value.type === "card") now.current.onTyped();
+    };
     const walletsReady = (event: { availablePaymentMethods?: unknown }) => setWallets(Boolean(event.availablePaymentMethods));
     // No wallet's buttons, then: the ways to pay under them still work, or say themselves that they did not load.
     const walletsBroke = () => setWallets(false);
@@ -73,6 +79,7 @@ export function StripeMethods({
     const agreed = (event: StripeExpressCheckoutElementConfirmEvent) => now.current.onWalletPaid(event);
     payment.on("ready", readied);
     payment.on("loaderror", broke);
+    payment.on("change", typed);
     express.on("ready", walletsReady);
     express.on("loaderror", walletsBroke);
     express.on("click", pressed);
@@ -84,6 +91,7 @@ export function StripeMethods({
     return () => {
       payment.off("ready", readied);
       payment.off("loaderror", broke);
+      payment.off("change", typed);
       express.off("ready", walletsReady);
       express.off("loaderror", walletsBroke);
       express.off("click", pressed);

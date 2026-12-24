@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COPY, type CopyKey } from "./i18n";
-import { formatDay, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "./promo";
+import { formatDay, isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "./promo";
 
 const en = (key: CopyKey) => COPY.en[key];
 const zh = (key: CopyKey) => COPY["zh-Hant"][key];
@@ -13,6 +13,11 @@ describe("promo codes at checkout (DAN-67)", () => {
     expect(promoCodeOf("L!")).toBeNull();
     expect(promoCodeOf("A".repeat(21))).toBeNull();
     expect(promoCodeOf("A".repeat(20))).toBe("A".repeat(20));
+  });
+
+  it("knows a code nobody can use any more from one this order cannot (DAN-211, text 28)", () => {
+    for (const code of ["promo_unknown", "promo_paused", "promo_ended", "promo_used_up"]) expect(isPromoOver(code), code).toBe(true);
+    for (const code of ["promo_not_started", "promo_wrong_way", "promo_below_minimum", "promo_used_by_you", "promo_needs_phone", "rate_limited"]) expect(isPromoOver(code), code).toBe(false);
   });
 
   it("says each refusal in the wording agreed, in English and Chinese, with the day, the amount and the way", () => {

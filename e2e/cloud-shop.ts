@@ -219,7 +219,8 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
  * Stripe.js, stood in for: a payment form that is only a box with a tab for
  * each way to pay, and a payment that succeeds. As Stripe's own does
  * (looked at on 23 December 2026, DAN-242), it says how it is once it is on
- * the page, folds to its tabs when told to, and says when a tab is opened.
+ * the page, folds to its tabs when told to, and says when a tab is opened
+ * and when a card is typed.
  *
  * What was asked of it is kept in `window.stubStripe`: `made` (each form's
  * options), `updates`, `submits` and `confirms` (each payment's order, by its
@@ -276,6 +277,10 @@ window.Stripe = function (key, options) {
                   tab.onclick = function () { tell("focus"); fold(false); };
                   form.appendChild(tab);
                 });
+                var number = document.createElement("input");
+                number.setAttribute("aria-label", "Stand-in card number");
+                number.oninput = function () { tell("change", { empty: number.value === "", complete: false, collapsed: folded, value: { type: "card" } }); };
+                form.appendChild(number);
               }
               var has = type === "expressCheckout" && window.stubWallet;
               if (has) {

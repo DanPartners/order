@@ -28,6 +28,11 @@ export function isPromoRefusal(code: string): boolean {
   return code.startsWith("promo_");
 }
 
+/** Whether nobody can use the code any more: said as such of one that was on the bill (DAN-211, text 28). Any other refusal is about this order, and has its own words. */
+export function isPromoOver(code: string): boolean {
+  return ["promo_unknown", "promo_paused", "promo_ended", "promo_used_up"].includes(code);
+}
+
 /** "12 Dec 2026", or "2026年12月12日": the day a code starts, as the shop keeps it (YYYY-MM-DD). */
 export function formatDay(day: string, locale: string): string {
   const date = new Date(`${day}T00:00:00Z`);

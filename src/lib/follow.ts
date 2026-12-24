@@ -2,6 +2,7 @@
 
 import { apiBase, knowsWaits, loadOrder, noWaits, orderFields, shopName } from "./api";
 import { ApiError } from "./api-error";
+import { orderWent } from "./checkout-answers";
 import { live, type LiveStatus } from "./live";
 import { forgetPaid, isOver, notePaid, wasPaid } from "./placed";
 import type { PublicOrder } from "./types";
@@ -144,6 +145,9 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
     if (!waits) {
       paid = false;
       forgetPaid(token);
+      // With the shop, however it was paid for: what was typed for it is not the next order's (DAN-211, text 28). One whose
+      // payment ran out or was given up goes back on the bill, with all of it.
+      if (answer.status !== "expired" && answer.status !== "cancelled") orderWent(token);
     }
     const text = JSON.stringify(answer);
     if (text !== told) {

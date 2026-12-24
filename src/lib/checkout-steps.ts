@@ -68,12 +68,13 @@ export function stepOf(part: Part): Step {
  * after, on the order's own page.
  *
  * How to get it is asked when there is a choice to make: a table's order, or a
- * shop with collection alone, has none. How to pay comes before the details,
+ * shop with collection alone, has none. `askAgain`: the way chosen is no
+ * longer offered, so it is asked with one way left too (DAN-211, text 28). How to pay comes before the details,
  * as the way to pay says whether they are needed (RK, 17 Dec 2026, DAN-165).
  */
-export function partsFor({ ways, way, checks, free, details }: { ways: Way[]; way: Way | null; checks: number; free: boolean; details: boolean }): Part[] {
+export function partsFor({ ways, way, askAgain = false, checks, free, details }: { ways: Way[]; way: Way | null; askAgain?: boolean; checks: number; free: boolean; details: boolean }): Part[] {
   const parts: Part[] = ["items"];
-  if (ways.length > 1) parts.push("way");
+  if (ways.length > 1 || askAgain) parts.push("way");
   if (checks > 0) parts.push("checks");
   if (!free) parts.push("method");
   if (way === "delivery") parts.push("address");
@@ -85,6 +86,7 @@ export function partsFor({ ways, way, checks, free, details }: { ways: Way[]; wa
 /**
  * What stops an order going further, found on the page before anything is sent:
  *
+ * - `way`: collection or delivery not chosen yet, where the shop offers both (DAN-211, text 28).
  * - `price`: the shop has not said what the order comes to; `size`: it is over what the site takes.
  * - `minimum`: under the shop's minimum for delivery.
  * - `confirm:<group>`: a group not ticked.
@@ -92,7 +94,7 @@ export function partsFor({ ways, way, checks, free, details }: { ways: Way[]; wa
  * - `address`, `postcode`, `quote`: where a delivery goes, and Uber's price for it.
  * - `name`, `phone`: who is ordering.
  */
-export type Problem = "price" | "size" | "minimum" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
+export type Problem = "way" | "price" | "size" | "minimum" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
 
 const ON_PAY: readonly Problem[] = ["address", "postcode", "quote", "name", "phone"];
 

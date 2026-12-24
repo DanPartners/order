@@ -15,7 +15,7 @@ type Verification = {
   sellerKeyedIn: boolean;
   billingContact: { givenName?: string; familyName?: string; phone?: string; countryCode: "GB" };
 };
-export type SquareCard = { attach: (target: HTMLElement) => Promise<void>; tokenize: (details: Verification) => Promise<SquareToken>; destroy: () => Promise<unknown> };
+export type SquareCard = { attach: (target: HTMLElement) => Promise<void>; addEventListener?: (event: "cardBrandChanged", heard: () => void) => void; tokenize: (details: Verification) => Promise<SquareToken>; destroy: () => Promise<unknown> };
 export type SquareWallet = { tokenize: () => Promise<SquareToken>; destroy: () => Promise<unknown> };
 type GooglePay = SquareWallet & { attach: (target: HTMLElement, options: { buttonColor: "black"; buttonSizeMode: "fill"; buttonType: "short" }) => Promise<void> };
 type SquareRequest = { countryCode: "GB"; currencyCode: "GBP"; total: { amount: string; label: string } };

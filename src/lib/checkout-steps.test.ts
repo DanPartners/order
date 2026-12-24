@@ -53,6 +53,10 @@ describe("what the steps ask", () => {
     expect(partsFor({ ways: ["delivery"], way: "delivery", checks: 0, free: false, details: true })).toEqual(["items", "method", "address", "details", "send"]);
   });
 
+  it("asks again how to get it where the way chosen is no longer offered, though one way is left (DAN-211, text 28)", () => {
+    expect(partsFor({ ways: ["collection"], way: null, askAgain: true, checks: 1, free: false, details: true })).toEqual(["items", "way", "checks", "method", "details", "send"]);
+  });
+
   it("leaves out how to pay when there is nothing to pay, and the details where the order may go without them (DAN-67, DAN-165)", () => {
     expect(short).toEqual(["items", "method", "send"]);
     expect(partsFor({ ways: ["collection"], way: "collection", checks: 1, free: true, details: false })).toEqual(["items", "checks", "send"]);
@@ -61,7 +65,7 @@ describe("what the steps ask", () => {
 
 describe("where a problem is put right", () => {
   it("is the order for what is on it, the next step for what is confirmed and how to pay, and the last for the address and the details", () => {
-    for (const problem of ["price", "size", "minimum"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("order");
+    for (const problem of ["way", "price", "size", "minimum"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("order");
     for (const problem of ["confirm:allergens", "confirm:g-legal", "method"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("check");
     for (const problem of ["address", "postcode", "quote", "name", "phone"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("pay");
   });
@@ -86,6 +90,7 @@ describe("the step shown for an address", () => {
     expect(reachable("pay", ["confirm:allergens"])).toBe("check");
     expect(reachable("pay", ["method", "name"])).toBe("check");
     for (const wanted of ["check", "pay"]) {
+      expect(reachable(wanted, ["way"]), wanted).toBe("order");
       expect(reachable(wanted, ["price", "method"]), wanted).toBe("order");
       expect(reachable(wanted, ["minimum", "confirm:allergens"]), wanted).toBe("order");
     }

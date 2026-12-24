@@ -55,6 +55,7 @@ export function SquarePayment({
   formId,
   payRef,
   onState,
+  onTyped,
   onFailed,
 }: {
   applicationId: string;
@@ -74,6 +75,8 @@ export function SquarePayment({
   formId?: string;
   payRef?: Ref<SquarePay>;
   onState?: (state: CardState) => void;
+  /** The customer has typed a card number, as far as Square knows whose card it is. */
+  onTyped?: () => void;
   /** Why a payment did not go through, or null as another is tried. Without it, said here. */
   onFailed?: (why: CopyKey | null) => void;
 }) {
@@ -94,6 +97,12 @@ export function SquarePayment({
   // The shop read again has the same colours in a new object, and is no reason to take away a card half typed.
   const look = JSON.stringify(squareCardStyle(theme));
 
+  // The latest of each: the page around it may draw again, and that is no reason to tell it, or to ask, again.
+  const told = useRef({ onPaid, onState, onTyped, onFailed });
+  useEffect(() => {
+    told.current = { onPaid, onState, onTyped, onFailed };
+  });
+
   // The card form, which stays as it is while the amount changes: what is typed in it is kept.
   useEffect(() => {
     let cancelled = false;
@@ -105,6 +114,7 @@ export function SquarePayment({
         // Taken away while Square was making it.
         if (cancelled || !cardMount.current) return void form.destroy().catch(() => undefined);
         made = form;
+        form.addEventListener?.("cardBrandChanged", () => told.current.onTyped?.());
         await form.attach(cardMount.current);
         if (cancelled) return;
         card.current = form;
@@ -160,11 +170,6 @@ export function SquarePayment({
     };
   }, [applicationId, locationId, environment, amount, label]);
 
-  // The latest of each: the page around it may draw again, and that is no reason to tell it, or to ask, again.
-  const told = useRef({ onPaid, onState, onFailed });
-  useEffect(() => {
-    told.current = { onPaid, onState, onFailed };
-  });
   useEffect(() => {
     told.current.onState?.({ ready, paying });
   }, [ready, paying]);

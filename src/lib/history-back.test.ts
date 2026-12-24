@@ -148,6 +148,41 @@ describe("the browser's Back, for what is open over the page (DAN-211, text 30)"
     expect(close).not.toHaveBeenCalled();
   });
 
+  // "Change", beside collection or delivery on the second and the third step (DAN-211, text 28).
+  it.each([
+    ["check", ["order", "check"]],
+    ["pay", ["order", "check", "pay"]],
+  ])("goes back to the first step from %s in one go, and the next Back puts the bill down", (_, walked) => {
+    for (const step of walked) steps.goToStep(step);
+    steps.backToFirst();
+    settle();
+    expect([page.place(), page.hash()]).toEqual([1, "#order"]);
+    back();
+    expect([page.place(), page.hash()]).toEqual([0, ""]);
+  });
+
+  it("goes back to the first step with the search open over the bill, and keeps it open", () => {
+    const close = vi.fn();
+    // Beside the menu the first step may have no name in the address.
+    steps.goToStep("check");
+    steps.goToStep("pay");
+    layers.opened("search", close);
+    steps.backToFirst();
+    settle();
+    expect(page.hash()).toBe("");
+    expect(close).not.toHaveBeenCalled();
+    back();
+    expect(close).toHaveBeenCalledOnce();
+    expect(page.place()).toBe(0);
+  });
+
+  it("goes to the first step as a new one where the bill was opened on a later one", () => {
+    steps.replaceStep("check");
+    steps.backToFirst();
+    settle();
+    expect(page.hash()).toBe("#order");
+  });
+
   it("leaves nothing behind of a dish and a search that were open when the page was loaded again", async () => {
     layers.opened("search", () => {});
     layers.opened("dish", () => {});

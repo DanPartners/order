@@ -19,6 +19,8 @@ export type EntryState = {
   danCameFrom?: unknown;
   /** How many entries the bill has added since it was opened, this one among them. */
   danBill?: number;
+  /** How many entries back the bill's first step is, from a later one (DAN-211, text 28). */
+  danFirst?: number;
   /** Everything open at this entry, the oldest first, each by the name of its own opening. */
   danOpen?: string[];
   /** What was opened by this entry. */
@@ -29,8 +31,8 @@ export type EntryState = {
 
 /** What this entry of the history remembers for this site, without what the framework keeps there. */
 export function entryNow(): EntryState {
-  const { danCameFrom, danBill, danOpen, danOwn, danOver } = (window.history.state ?? {}) as EntryState;
-  return { danCameFrom, danBill, danOpen, danOwn, danOver };
+  const { danCameFrom, danBill, danFirst, danOpen, danOwn, danOver } = (window.history.state ?? {}) as EntryState;
+  return { danCameFrom, danBill, danFirst, danOpen, danOwn, danOver };
 }
 
 /**
@@ -80,11 +82,12 @@ export function goBackOver(entries: number, arrived?: () => void) {
  * Goes back over a step of the bill and whatever was opened over it, and keeps
  * that open: beside the menu, the bill's own Back must not close the search.
  * What the entry arrived at does not have open has its own entry again there.
+ * `entries`: how far, when it is not to the step before.
  */
-export function goBackUnder() {
+export function goBackUnder(entries = (entryNow().danOver ?? 0) + 1) {
   const staying = open.filter((layer) => layer.entered);
   for (const layer of staying) layer.entered = false;
-  goBackOver((entryNow().danOver ?? 0) + 1, () => {
+  goBackOver(entries, () => {
     const there = entryNow().danOpen ?? [];
     for (const layer of staying) {
       if (there.includes(layer.id)) layer.entered = true;
@@ -122,10 +125,10 @@ export function watchBack(): () => void {
 function enter(layer: (typeof open)[number]) {
   if (!open.includes(layer)) return;
   layer.entered = true;
-  const { danCameFrom, danBill, danOwn, danOver } = entryNow();
+  const { danCameFrom, danBill, danFirst, danOwn, danOver } = entryNow();
   // It is the newest already.
   if (danOwn === layer.id) return;
-  window.history.pushState({ danCameFrom, danBill: danBill && danBill + 1, ...openNow(), danOwn: layer.id, danOver: (danOver ?? 0) + 1 } satisfies EntryState, "");
+  window.history.pushState({ danCameFrom, danBill: danBill && danBill + 1, danFirst: danFirst && danFirst + 1, ...openNow(), danOwn: layer.id, danOver: (danOver ?? 0) + 1 } satisfies EntryState, "");
 }
 
 /**

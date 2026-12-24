@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { count, lines, total } from "@/lib/basket";
 import { numberOnBill } from "@/lib/bill";
+import { clearAnswers, holdAnswers, sentAs, setAnswer } from "@/lib/checkout-answers";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, orderLabel, primaryName, signedPence } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
@@ -11,7 +12,8 @@ import { handOver } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
 import { promoRate } from "@/lib/promo";
 import { liftSlip } from "@/lib/slip";
-import type { Menu, PublicOrder, Shop } from "@/lib/types";
+import type { Way } from "@/lib/ordering";
+import type { Menu, PayWith, PublicOrder, Shop } from "@/lib/types";
 import { clearStep, goToStep, isStepName, putDown, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
@@ -55,8 +57,10 @@ export function useBillOpen(): boolean {
 /**
  * An order placed from the bill. `table`: the phone's table token, when it was the table's shared cart (DAN-145).
  * `here`: it is being paid on the checkout's last step, in the card form there (Stripe's, DAN-242, or Square's, DAN-218), which stays up until it is.
+ * It has what the order was sent from, as the basket is empty by then, and the checkout can be drawn again meanwhile: the tablet was turned (DAN-211, text 28).
  */
-export type Placed = { token: string; order: PublicOrder; table?: string; here?: boolean };
+export type Placed = { token: string; order: PublicOrder; table?: string; here?: SentFrom };
+type SentFrom = Pick<ReturnType<typeof useOrderBasket>, "basket" | "table"> & { way: Way; payWays: PayWith[] };
 
 export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop; menu: Menu; wide: boolean; startOpen?: boolean }) {
   const { t, locale } = useI18n();
@@ -113,6 +117,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     // A card payment left for later is paid from the order's own page; the menu leads back to it.
     setPlaced(null);
     setTaken(false);
+    // The next checkout has a card form of its own, and says nothing of what was typed in this one.
+    setAnswer("cardTyped", false);
     if (placed) setVisit((n) => n + 1);
     putDown();
   }, [placed]);
@@ -134,6 +140,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   }, [wide, state, closeBill]);
 
   const onPlaced = useCallback((next: Placed) => {
+    sentAs(next.token);
     setPlaced(next);
     setNumber(next.order.number);
     setLapsed(false);
@@ -146,6 +153,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     else if (next.order.payment.status === "paid") setStamp("paid");
     else if (next.order.status !== "awaiting_payment" || next.order.payment.method === "bank_transfer") setStamp("sent");
   }, []);
+
+  // What the customer typed stays on the bill while that shows their order, and goes once the order has gone to the shop (DAN-211, text 28).
+  useEffect(() => (placed ? holdAnswers() : undefined), [placed]);
+  useEffect(() => {
+    if (stamp) clearAnswers();
+  }, [stamp]);
 
   // A card order on the bill: the shop says when it has the payment, on the order's live channel or when it is asked (DAN-259).
   useEffect(() => {
@@ -184,6 +197,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     setVisit((n) => n + 1);
     setLapsed(false);
     setTaken(false);
+    setAnswer("cardTyped", false);
     replaceStep("order");
   }, []);
   // Going back found the payment had gone through: stamped, as if paid here.
@@ -427,7 +441,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       key={visit}
       shop={shop}
       menu={menu}
-      bill={{ open: state === "open", seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll }}
+      bill={{ open: state === "open", seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll }}
     />
   );
   const stamped = stamp ? (

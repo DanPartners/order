@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { stepNamed } from "./checkout-steps";
+import { STEPS, stepNamed } from "./checkout-steps";
 import { entryNow, goBackOver, goBackUnder, onceArrived, openNow, type EntryState } from "./history-back";
 
 /**
@@ -45,13 +45,21 @@ export function useStepName(): string {
   return useSyncExternalStore(subscribe, read, () => "");
 }
 
+/** For the entry about to be added: how far back it has the first step, which beside the menu may have no name. Undefined when it is not known. */
+function entriesFromFirst(from: string, to: string): number | undefined {
+  if (to === STEPS[0]) return undefined;
+  if (from === "" || stepNamed(from) === STEPS[0]) return 1;
+  const { danFirst } = entryNow();
+  return danFirst && danFirst + 1;
+}
+
 /** Goes to a step, as a new entry of the history. Already there, nothing is added. */
 export function goToStep(id: string) {
   onceArrived(() => {
     const from = read();
     if (from === id) return;
     const danBill = (isStepName(from) ? (entryNow().danBill ?? 0) : 0) + 1;
-    window.history.pushState({ danCameFrom: from, danBill, ...openNow() } satisfies EntryState, "", `#${encodeURIComponent(id)}`);
+    window.history.pushState({ danCameFrom: from, danBill, danFirst: entriesFromFirst(from, id), ...openNow() } satisfies EntryState, "", `#${encodeURIComponent(id)}`);
     tell();
   });
 }
@@ -77,9 +85,22 @@ export function backToStep(id: string, first: boolean) {
   });
 }
 
+/**
+ * Back to the first step from any later one, in one go: "Change", beside
+ * collection or delivery (DAN-211, text 28). It goes back over the steps, as
+ * the page's own Back does, so that the next Back does not lead forward again.
+ */
+export function backToFirst() {
+  onceArrived(() => {
+    const { danFirst } = entryNow();
+    if (danFirst) goBackUnder(danFirst);
+    else goToStep(STEPS[0]);
+  });
+}
+
 /** The bill is closed (DAN-101): no step after "#". This entry of the history is renamed, so nothing is added, and is the menu's own from then on. */
 export function clearStep() {
-  window.history.replaceState({ ...entryNow(), danBill: undefined, danOwn: undefined, danOver: undefined }, "", window.location.pathname + window.location.search);
+  window.history.replaceState({ ...entryNow(), danBill: undefined, danFirst: undefined, danOwn: undefined, danOver: undefined }, "", window.location.pathname + window.location.search);
   tell();
 }
 

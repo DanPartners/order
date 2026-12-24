@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError } from "@/lib/api";
+import { clearAnswers } from "@/lib/checkout-answers";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { forgetLatestOrder } from "@/lib/placed";
 import { addressNameOf, demoDashboardUrl, placeOf, sitePath } from "@/lib/site";
@@ -41,6 +42,7 @@ function useStartAgain() {
   return () => {
     writeLocal({ basket: [] });
     forgetLatestOrder();
+    clearAnswers();
     router.push(sitePath("/"), { transitionTypes: BACK });
   };
 }
