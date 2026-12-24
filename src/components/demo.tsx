@@ -58,7 +58,7 @@ export function DemoRibbon() {
   useEffect(forgetOldDemoOrders, []);
   return (
     <div className="bg-ink text-paper" data-testid="demo-ribbon">
-      <div className="mx-auto flex max-w-shop items-center justify-between gap-3 px-4 py-1.5 text-[0.8125rem]">
+      <div className="mx-auto flex max-w-shop items-center justify-between gap-3 px-clear-4 py-1.5 text-[0.8125rem]">
         <p className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 rounded-small bg-card px-2.5 font-display text-[0.8125rem] leading-6 text-ink">{t("demoTitle")}</span>
           <span className="truncate opacity-90">{t("demoRibbon")}</span>

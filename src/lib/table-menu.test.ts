@@ -82,6 +82,60 @@ describe("the table menu", () => {
     expect(itemMatches({ ...eel, descriptionEn: "With beef" }, "beef")).toBe(true);
   });
 
+  // How a customer writes a dish is not how the shop has written it (DAN-211, text 30).
+  it.each([
+    ["sweet and sour", "Sweet & sour chicken"],
+    ["sour sweet", "Sweet & sour chicken"],
+    ["salt & pepper", "Salt and pepper squid"],
+    ["wonton", "Won ton soup"],
+    ["won ton", "Wonton soup"],
+    ["won-ton", "Won ton soup"],
+    ["wontons", "Won ton soup"],
+    ["chowmein", "Chicken chow mein"],
+    ["prawns", "King prawn"],
+    ["king prawns", "King prawn curry"],
+    ["prawn", "King prawns"],
+    ["crispy beef", "Crispy shredded beef"],
+    ["egg rice", "Egg fried rice"],
+    ["judias", "Judías verdes"],
+    ["judías", "Judias verdes"],
+    ["childs", "Child’s portion"],
+    ["child's", "Child’s portion"],
+    ["lodz", "Łódź soup"],
+    ["７up", "7up"],
+  ])("a search for %s finds %s", (typed, nameEn) => {
+    expect(itemMatches(dish(12, nameEn, ""), typed)).toBe(true);
+  });
+
+  it("does not find what only looks alike: a last s left off still ends a word, and two words join only from the start of one", () => {
+    expect(itemMatches(dish(12, "Peanut noodles", ""), "peas")).toBe(false);
+    expect(itemMatches(dish(12, "Basil chicken", ""), "bass")).toBe(false);
+    expect(itemMatches(dish(12, "Hot eal", ""), "tea")).toBe(false);
+    expect(itemMatches(dish(12, "Sweet & sour chicken", ""), "sweet beef")).toBe(false);
+    // Not from the number into the name.
+    expect(itemMatches(dish(1, "2 spring rolls", ""), "12")).toBe(false);
+    expect(itemMatches(dish(12, "Eel", ""), "!!")).toBe(false);
+  });
+
+  it("finds a letter, a number and Chinese with or without its spaces, as before", () => {
+    const eel = dish(12, "Eel and egg rice bowl", "鰻魚 蛋飯");
+    for (const typed of ["e", "1", "12", "蛋飯", "鰻魚蛋飯", "魚蛋", "鰻魚 蛋飯", "飯"]) expect(itemMatches(eel, typed), typed).toBe(true);
+    expect(itemMatches(eel, "蝦")).toBe(false);
+  });
+
+  it("finds a dish by its name in the language the guest reads", () => {
+    const prawn = dish(3, "King prawn", "大蝦");
+    expect(itemMatches(prawn, "gambas")).toBe(false);
+    expect(itemMatches(prawn, "gambas", "Gambas al ajillo")).toBe(true);
+    expect(itemMatches(prawn, "虾", "大虾")).toBe(true);
+    expect(itemMatches(prawn, "새우", "왕새우")).toBe(true);
+    expect(itemMatches(prawn, "エビ", "大エビ")).toBe(true);
+    const categories = [{ id: "mains", nameEn: "Mains", nameZh: "", sort: 1 }];
+    const found = (raw: string) => menuSlices(categories, [prawn, dish(4, "Beef", "牛肉")], raw, (item) => (item.number === 3 ? "Gambas" : undefined)).flatMap((slice) => slice.items.map((item) => item.number));
+    expect(found("gambas")).toEqual([3]);
+    expect(found("beef")).toEqual([4]);
+  });
+
   it("drops categories a search empties, and keeps the menu's order", () => {
     const categories = [
       { id: "b", nameEn: "B", nameZh: "乙", sort: 2 },

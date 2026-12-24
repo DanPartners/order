@@ -63,6 +63,8 @@ test("a customer chooses how an item is taken, ticks add-ons, and pays the bill 
   await chooser.getByTestId("choice-cheese").check();
   await expect(chooser.getByTestId("chooser-add-price")).toHaveText("£6.20");
   await chooser.getByTestId("addon-sauce").check();
+  // The extra is in the price too, before it is added (DAN-211, text 30).
+  await expect(chooser.getByTestId("chooser-add-price")).toHaveText("£6.70");
   await chooser.getByRole("button", { name: "Add", exact: true }).click();
   await expect(chooser.getByTestId("chooser-qty")).toHaveText("2");
   await chooser.getByTestId("chooser-add").click();

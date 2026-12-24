@@ -166,6 +166,23 @@
  * still says text-ink-soft or text-accent-ink beside it.
  */
 /* The quiet label over a field, a figure or a group: plain words (DAN-191; small capitals before). */
+/* Room at the sides, never less than the phone's camera takes when it is turned on its side (DAN-211, text 30):
+   the page runs under it (viewportFit "cover"), so its words and buttons keep clear of it. */
+@utility px-clear-4 {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+@utility px-clear-5 {
+  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
+}
+
+@utility mx-clear-5 {
+  margin-left: max(1.25rem, env(safe-area-inset-left));
+  margin-right: max(1.25rem, env(safe-area-inset-right));
+}
+
 @utility type-label {
   font-weight: 500;
   font-size: var(--text-label);
@@ -752,7 +769,7 @@ html[data-large-text] {
 .call-dock {
   position: fixed;
   z-index: 45;
-  left: 0.75rem;
+  left: max(0.75rem, env(safe-area-inset-left));
   bottom: calc(0.75rem + env(safe-area-inset-bottom));
   display: flex;
   max-width: min(18rem, calc(100vw - 1.5rem));

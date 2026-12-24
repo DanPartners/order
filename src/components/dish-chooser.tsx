@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { firstChoices, MAX_QTY } from "@/lib/basket";
+import { firstChoices, MAX_QTY, unitWithExtras } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, plusPence } from "@/lib/format";
+import { closed, opened as backCloses } from "@/lib/history-back";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames } from "@/lib/menu-languages";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
@@ -12,6 +13,25 @@ import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { Button, CloseIcon, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
+
+/** Closes the sheet the way it came: it slides away, and then the dialog closes, which tells the menu. */
+function leave(el: HTMLDialogElement | null) {
+  if (!el || !el.open || el.dataset.closing) return;
+  if (prefersStill()) return el.close();
+  el.dataset.closing = "true";
+  let timer = 0;
+  const done = () => {
+    window.clearTimeout(timer);
+    el.removeEventListener("animationend", ended);
+    if (el.open) el.close();
+  };
+  const ended = (event: AnimationEvent) => {
+    if (event.target === el) done();
+  };
+  el.addEventListener("animationend", ended);
+  // Should the animation not run, it still closes.
+  timer = window.setTimeout(done, 400);
+}
 
 /**
  * An item, up close (DAN-100): its picture large, what it is and what it
@@ -27,8 +47,10 @@ import { Button, CloseIcon, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui"
  *
  * It rises from the bottom on a phone and sits in the middle on a wider
  * screen, and leaves the way it came (DAN-114). The price is said once, on
- * the button: the item with its choices, times how many. What extras come
- * to, and the bill, are the shop's to work out at the checkout.
+ * the button: the item with its choices and its extras, ticked and included,
+ * times how many (DAN-211, text 30). With an extra that is a percentage the
+ * button gives no price: what that comes to is the shop's to work out. The
+ * phone's Back closes the sheet, and the customer stays on the menu.
  */
 export function DishChooser({
   item,
@@ -67,26 +89,8 @@ export function DishChooser({
     const frame = window.requestAnimationFrame(() => setOpened(true));
     return () => window.cancelAnimationFrame(frame);
   }, []);
-
-  /** Closes the sheet the way it came: it slides away, and then the dialog closes, which tells the menu. */
-  const leave = () => {
-    const el = dialog.current;
-    if (!el || !el.open || el.dataset.closing) return;
-    if (prefersStill()) return el.close();
-    el.dataset.closing = "true";
-    let timer = 0;
-    const done = () => {
-      window.clearTimeout(timer);
-      el.removeEventListener("animationend", ended);
-      if (el.open) el.close();
-    };
-    const ended = (event: AnimationEvent) => {
-      if (event.target === el) done();
-    };
-    el.addEventListener("animationend", ended);
-    // Should the animation not run, it still closes.
-    timer = window.setTimeout(done, 400);
-  };
+  // The phone's Back closes it, as its button does (DAN-211, text 30).
+  useEffect(() => backCloses("dish", () => leave(dialog.current)), []);
 
   const pick = (groupId: string, choiceId: string, one: boolean) => {
     const group = groups.find((entry) => entry.id === groupId);
@@ -95,7 +99,9 @@ export function DishChooser({
     if (one) return setOptions([...others, choiceId]);
     setOptions(options.includes(choiceId) ? options.filter((id) => id !== choiceId) : [...options, choiceId]);
   };
-  const unit = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
+  const chosen = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
+  // With its extras, as the bill will have it. None where one of them is a percentage.
+  const unit = unitWithExtras(chosen, dishAddons, addons);
   // In the language the guest reads (DAN-137), where the shop published one.
   const named = useMenuNames();
   const shown = named(item.nameEn, item.nameZh, refs.item(item.id));
@@ -111,14 +117,17 @@ export function DishChooser({
       ref={dialog}
       className="sheet"
       aria-label={`${item.number} ${name}`}
-      onClose={onClose}
+      onClose={() => {
+        closed("dish");
+        onClose();
+      }}
       onCancel={(event) => {
         // Escape, or the phone's back gesture: the same way out as the close button.
         event.preventDefault();
-        leave();
+        leave(dialog.current);
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) leave();
+        if (event.target === event.currentTarget) leave(dialog.current);
       }}
       data-testid="dish-chooser"
     >
@@ -127,9 +136,9 @@ export function DishChooser({
         className="relative flex max-h-[calc(100dvh-2.5rem)] flex-col"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canAdd) return leave();
+          if (!canAdd) return leave(dialog.current);
           onAdd({ options, addons, qty });
-          leave();
+          leave(dialog.current);
         }}
       >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -148,7 +157,7 @@ export function DishChooser({
             type="button"
             aria-label={t("close")}
             className={`press absolute top-5 right-5 z-10 grid size-control cursor-pointer place-items-center rounded-full ${photo ? "bg-card text-ink shadow-knob" : "bg-ink text-paper hover:bg-ink-deep"}`}
-            onClick={leave}
+            onClick={() => leave(dialog.current)}
           >
             <CloseIcon />
           </button>
@@ -291,19 +300,21 @@ export function DishChooser({
                   <PlusIcon />
                 </QtyButton>
               </span>
-              <Button type="submit" variant="accent" className="min-w-0 flex-1 justify-between text-base whitespace-nowrap" data-testid="chooser-add">
+              <Button type="submit" variant="accent" className={`min-w-0 flex-1 text-base whitespace-nowrap ${unit === null ? "" : "justify-between"}`} data-testid="chooser-add">
                 {/* On a narrow phone the short word, so the price is never cut off. */}
                 <span className="min-[360px]:hidden">{t("add")}</span>
                 <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
-                <span className="tabular-nums" data-testid="chooser-add-price">
-                  {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
-                </span>
+                {unit === null ? null : (
+                  <span className="tabular-nums" data-testid="chooser-add-price">
+                    {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
+                  </span>
+                )}
               </Button>
             </div>
           ) : (
             <div className="flex items-center gap-3">
               <Notice className="flex-1">{item.soldOut ? t("soldOut") : t("orderingClosed")}</Notice>
-              <Button type="button" variant="line" onClick={leave}>
+              <Button type="button" variant="line" onClick={() => leave(dialog.current)}>
                 {t("close")}
               </Button>
             </div>

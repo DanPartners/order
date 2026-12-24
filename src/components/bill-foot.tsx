@@ -16,7 +16,7 @@ import { Button, TickIcon } from "./ui";
 export function BillFoot({ total, children, ...props }: { total: React.ReactNode; children?: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   const { t } = useI18n();
   return (
-    <div {...props} className="px-5 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+    <div {...props} className="px-clear-5 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
       <div className="bill-rule bill-foot pt-3.5">
         <div className="bill-foot-total">
           <p className="text-ink-soft">{t("stickyTotal")}</p>

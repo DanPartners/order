@@ -219,7 +219,7 @@ export function ShopFrame({
       </Collapse>
       <header ref={bar} className="site-bar sticky top-0 z-30 bg-paper" data-hidden={hideBar || undefined} data-testid="site-bar" style={{ viewTransitionName: "site-bar" }}>
         {atTable && table && state.status === "ready" ? (
-          <div className="mx-auto max-w-shop px-4 py-2">
+          <div className="mx-auto max-w-shop px-clear-4 py-2">
             <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-2 rounded-xl">
               <ShopLogo shop={state.shop} />
               <span className="flex min-w-0 items-center gap-1.5">
@@ -248,7 +248,7 @@ export function ShopFrame({
           </div>
         ) : (
           // Tall enough for a shop's two names and the line under them from the start, so the page does not move as they arrive (DAN-217).
-          <div className="mx-auto flex min-h-18 max-w-shop items-center justify-between gap-3 px-4 py-1.5">
+          <div className="mx-auto flex min-h-18 max-w-shop items-center justify-between gap-3 px-clear-4 py-1.5">
             {state.status === "ready" ? (
               <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
                 <ShopLogo shop={state.shop} />
@@ -283,7 +283,7 @@ export function ShopFrame({
         )}
       </header>
 
-      <main id="main" className="mx-auto w-full max-w-shop flex-1 px-4 pt-4 pb-10">
+      <main id="main" className="mx-auto w-full max-w-shop flex-1 px-clear-4 pt-4 pb-10">
         {state.status === "loading" ? <Loading label={t("loading")} /> : null}
         {state.status === "error" ? (
           <div className="mx-auto max-w-form space-y-stack card p-6 text-center" role="alert" data-testid="shop-error">
@@ -368,7 +368,7 @@ export function ShopFrame({
       {/* Once there is a page to stand under. Drawn while the menu is on its way, it was pushed off the screen as the menu came, and the whole page counted as jumping (DAN-217). */}
       {state.status === "loading" ? null : (
         <footer className="site-footer">
-          <p className="mx-auto flex max-w-shop items-center justify-center gap-2 px-4 py-6 type-hint text-ink-soft">
+          <p className="mx-auto flex max-w-shop items-center justify-center gap-2 px-clear-4 py-6 type-hint text-ink-soft">
             <DanMark size={18} />
             {t("poweredBy")} <span className="font-wordmark text-base text-ink">Dan</span>
           </p>

@@ -26,26 +26,62 @@ export function largeTextApplies(atTable: boolean, asked: boolean): boolean {
   return atTable && asked;
 }
 
-/** The search box, trimmed, so "  Beer " and "beer" are one search. */
+/** Letters that are not a plain letter with an accent on it, as a guest without that keyboard types them. */
+const PLAIN: Record<string, string> = { ł: "l", ø: "o", đ: "d", ß: "ss", æ: "ae", œ: "oe" };
+
+/**
+ * Words as the search compares them (DAN-211, text 30): small letters with no
+ * accents, "&" as "and", an apostrophe left out, and one space for a hyphen,
+ * any other mark or a longer space. "  Won-Ton " is "won ton".
+ */
 export function queryText(raw: string): string {
-  return raw.trim().toLowerCase();
+  return raw
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f'’]/g, "")
+    .replace(/[łøđßæœ]/g, (letter) => PLAIN[letter])
+    .replace(/&/g, " and ")
+    .replace(/[\s\p{P}]+/gu, " ")
+    .trim();
 }
 
-/** A dish matches a search of its English name, Chinese name, description or item number. */
-export function itemMatches(item: Pick<MenuItem, "number" | "nameEn" | "nameZh" | "descriptionEn">, raw: string): boolean {
-  const query = queryText(raw);
-  if (!query) return true;
-  return `${item.number} ${item.nameEn} ${item.nameZh} ${item.descriptionEn}`.toLowerCase().includes(query);
+/**
+ * Whether a word of a search stands in a text. As it is, anywhere, a part of a
+ * word too. Or across the spaces the shop put in: "wonton" finds "won ton",
+ * from the start of a word only, so that "tea" does not find "hot eal"
+ * (Chinese and the like have no such starts). Or without its last "s", where
+ * the word then ends: "prawns" finds "prawn", and "peas" not "peanut".
+ */
+function wordIn(text: string, word: string): boolean {
+  if (text.includes(word)) return true;
+  // A dish's number is only ever itself.
+  if (/^\p{N}+$/u.test(word)) return false;
+  const start = /^\p{Script=Latin}/u.test(word) ? "(?:^| )" : "";
+  const spaced = (letters: string) => start + [...letters].map((letter) => letter.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join(" ?");
+  if (new RegExp(spaced(word), "u").test(text)) return true;
+  return /[^s]s$/.test(word) && word.length > 2 && new RegExp(`${spaced(word.slice(0, -1))}(?: |$)`, "u").test(text);
+}
+
+/**
+ * A dish matches when each word of the search, in any order, is in its number,
+ * its English or Chinese name, its description, or `read`, its name in the
+ * language the guest reads the menu in (DAN-137).
+ */
+export function itemMatches(item: Pick<MenuItem, "number" | "nameEn" | "nameZh" | "descriptionEn">, raw: string, read = ""): boolean {
+  if (!raw.trim()) return true;
+  const texts = [String(item.number), item.nameEn, item.nameZh, item.descriptionEn, read].map(queryText);
+  const words = queryText(raw).split(" ").filter(Boolean);
+  return words.length > 0 && words.every((word) => texts.some((text) => wordIn(text, word)));
 }
 
 export type MenuSlice = { category: Category; items: MenuItem[] };
 
-/** Categories that still have a dish after the search, in the menu's order, dishes by number. */
-export function menuSlices(categories: Category[], items: MenuItem[], raw: string): MenuSlice[] {
+/** Categories that still have a dish after the search, in the menu's order, dishes by number. `read`: a dish's name in the guest's own language, where it has one. */
+export function menuSlices(categories: Category[], items: MenuItem[], raw: string, read?: (item: MenuItem) => string | undefined): MenuSlice[] {
   return [...categories]
     .sort((a, b) => a.sort - b.sort)
     .flatMap((category) => {
-      const found = items.filter((item) => item.categoryId === category.id && itemMatches(item, raw)).sort((a, b) => a.number - b.number);
+      const found = items.filter((item) => item.categoryId === category.id && itemMatches(item, raw, read?.(item))).sort((a, b) => a.number - b.number);
       return found.length ? [{ category, items: found }] : [];
     });
 }

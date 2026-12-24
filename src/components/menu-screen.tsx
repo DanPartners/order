@@ -2,13 +2,14 @@
 
 import { Info, Menu as MenuIcon, Search } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { countOf, extrasFor, listsAllergens, MAX_QTY, plain, plainLineOf } from "@/lib/basket";
+import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
 import { carried, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { closed, opened } from "@/lib/history-back";
+import { useI18n, type CopyKey } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
 import { offerFor, type Way } from "@/lib/ordering";
 import { nothingServedNow, servingLine, startsAgain } from "@/lib/serving";
@@ -40,18 +41,28 @@ function underBars(): number {
   return (Number.isNaN(read) ? 72 : read) + tabs + 24;
 }
 
-/** Bring a category to just under the bars, as they will stand once the page has moved (DAN-180). */
+/** Bring a category to just under the bars. */
 function jumpToCategory(id: string) {
-  const section = document.getElementById(`category-${id}`);
-  if (!section) return;
+  bringUnderBars(document.getElementById(`category-${id}`));
+}
+
+/** Bring a part of the menu to just under the bars, as they will stand once the page has moved (DAN-180). */
+function bringUnderBars(part: Element | null) {
+  if (!part) return;
   const top = landingY({
-    sectionY: section.getBoundingClientRect().top + window.scrollY,
+    sectionY: part.getBoundingClientRect().top + window.scrollY,
     fromY: window.scrollY,
     bar: document.querySelector<HTMLElement>(".site-bar")?.offsetHeight ?? 72,
     tabs: document.querySelector<HTMLElement>(".menu-tabs")?.offsetHeight ?? 60,
     hides: !window.matchMedia(WIDE).matches,
   });
   window.scrollTo({ top, behavior: prefersStill() ? "auto" : "smooth" });
+}
+
+/** A dish's price on the menu: the least it can be had for, with "from" where it can cost more (DAN-211, text 30). */
+function menuPrice(item: MenuItem, t: (key: CopyKey) => string): string {
+  const { pence, from } = leastPrice(item);
+  return from ? t("priceFrom").replace("{price}", formatPence(pence)) : formatPence(pence);
 }
 
 /** The menu, with the paper bill (DAN-101). `startOpen`: the bill is up when the page opens (the `/checkout` address). */
@@ -71,7 +82,9 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const atTable = orderingAtTable(offer.ways);
   const [query, setQuery] = useState("");
   const categories = useMemo(() => [...menu.categories].sort((a, b) => a.sort - b.sort).filter((category) => menu.items.some((item) => item.categoryId === category.id)), [menu.categories, menu.items]);
-  const slices = menuSlices(menu.categories, menu.items, query);
+  // The search looks in the names as the guest reads them too (DAN-137).
+  const { names } = useMenuReading();
+  const slices = menuSlices(menu.categories, menu.items, query, (item) => names.get(refs.item(item.id)));
   const [choosing, setChoosing] = useState<MenuItem | null>(null);
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
@@ -380,6 +393,20 @@ function CategoryTabs({
     if (showSearch) search.current?.focus();
   }, [showSearch]);
 
+  // The phone's Back closes the search, and the customer stays in the shop (DAN-211, text 30).
+  const closeSearch = useCallback(() => {
+    onQuery("");
+    setSearchOpen(false);
+  }, [onQuery]);
+  useEffect(() => (searchOpen ? opened("search", closeSearch) : undefined), [searchOpen, closeSearch]);
+
+  /** The keyboard's search key, and the button beside the box: the keyboard goes away, and the first dish found comes under the box. */
+  const find = () => {
+    search.current?.blur();
+    // Its list, which stands still: the dish itself may still be rising into place.
+    if (query.trim()) bringUnderBars(document.querySelector(".menu-section ul"));
+  };
+
   if (!showList && categories.length < 2 && !showSearch) {
     return (
       <div className="mb-4 flex justify-end">
@@ -450,8 +477,8 @@ function CategoryTabs({
           <IconButton
             label={t("searchClose")}
             onClick={() => {
-              onQuery("");
-              setSearchOpen(false);
+              closed("search");
+              closeSearch();
             }}
             data-testid="menu-search-close"
           >
@@ -464,7 +491,14 @@ function CategoryTabs({
         )}
       </div>
       {showSearch ? (
-        <form role="search" className="mt-2" onSubmit={(event) => event.preventDefault()}>
+        <form
+          role="search"
+          className="mt-2 flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            find();
+          }}
+        >
           <label className="sr-only" htmlFor="menu-search">
             {t("searchMenu")}
           </label>
@@ -476,9 +510,12 @@ function CategoryTabs({
             value={query}
             onChange={(event) => onQuery(event.target.value)}
             placeholder={t("searchMenuHint")}
-            className="field min-h-11 rounded-control px-4"
+            className="field min-h-11 min-w-0 flex-1 rounded-control px-4"
             data-testid="menu-search"
           />
+          <IconButton label={t("searchMenu")} onClick={find} data-testid="menu-search-go">
+            <Search className="size-5" />
+          </IconButton>
         </form>
       ) : null}
     </nav>
@@ -592,9 +629,7 @@ function Dish({
   const name = shown.primary;
   const label = `${item.number} ${name}`;
   const photo = failed ? null : photoUrl(item.photo, "thumb");
-  // An option that costs more makes the price a starting price.
-  const from = groups.some((group) => group.kind === "one" && group.choices.some((choice) => choice.pricePence > 0));
-  const price = from ? t("priceFrom").replace("{price}", formatPence(item.pricePence)) : formatPence(item.pricePence);
+  const price = menuPrice(item, t);
   const simple = !asks && Boolean(line);
   // The bill prints what was added (DAN-114): nothing flies to it.
   const addOne = () => {
@@ -786,8 +821,7 @@ function AgainCard({
   const groups = item.options ?? [];
   const asks = groups.length > 0 || extrasFor(item, menu.addons).some((addon) => !addon.required);
   const plainAgain = dish.options.length === 0 && dish.addons.length === 0;
-  const from = groups.some((group) => group.kind === "one" && group.choices.some((choice) => choice.pricePence > 0));
-  const price = from ? t("priceFrom").replace("{price}", formatPence(item.pricePence)) : formatPence(item.pricePence);
+  const price = menuPrice(item, t);
   const addAgain = () => {
     if (!canOrder) return;
     if (asks && plainAgain) onChoose();

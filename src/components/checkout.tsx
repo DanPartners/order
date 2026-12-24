@@ -379,7 +379,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
   if (order.length === 0) {
     return (
-      <div className="px-5 py-6 text-center" data-testid="bill-empty">
+      <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
         {refused && !saidWhich ? <Notice tone="alert" className="mb-4 text-left">{t(placeRefusalKey(refused.code))}</Notice> : null}
@@ -712,7 +712,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   if (!way) {
     // The shop frame says why (not taking orders, or a table link to switch); the bill only that it cannot be sent now, or that the table's bill is out.
     return (
-      <div className="px-5 py-6" data-testid="checkout-held" data-reason={offer.reason ?? ""}>
+      <div className="px-clear-5 py-6" data-testid="checkout-held" data-reason={offer.reason ?? ""}>
         <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : "orderingClosed")}</Notice>
       </div>
     );
@@ -779,7 +779,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
   return (
     // Three steps, each the whole bill (DAN-101, DAN-218). The gaps between a step's parts are each part's own, so a part that opens (the details, an error) brings its gap with it.
     <form ref={form} onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4" inert={!billOpen || undefined}>
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-clear-5 pb-4" inert={!billOpen || undefined}>
         {/* The way back and where the customer is, said once (DAN-114). These stay while the page under them changes: the way back fades in, and the step's number rolls. With nothing to go back to, the step is said at the left; it moves over for the way back. */}
         <div className="relative flex min-h-14 items-center pt-3">
           <LinkButton
@@ -1268,7 +1268,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, seen: billSeen, s
 
       {/* Why the order was not sent, or why what it comes to has just changed, said by the total and the button, so it is on the screen wherever the page is scrolled (DAN-218). */}
       {shown !== "order" ? (
-        <div className="px-5">
+        <div className="px-clear-5">
           {paying ? refusedAt("send", "pb-3.5") : null}
           <Collapse open={failedHere}>
             {failedHere ? (

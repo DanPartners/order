@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, count, countOf, extrasFor, firstChoices, keyOf, lines, listsAllergens, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, type Basket } from "./basket";
+import { add, allergensIn, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, unitWithExtras, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -167,5 +167,51 @@ describe("basket", () => {
         "x",
       ]),
     ).toEqual([entry(25, 3, ["large"], ["sauce"])]);
+  });
+});
+
+describe("the two prices on the menu (DAN-211, text 30)", () => {
+  const group = (kind: "one" | "any", ...prices: number[]): OptionGroup => ({
+    id: `g${prices.join("")}`,
+    nameEn: "Group",
+    nameZh: "",
+    kind,
+    choices: prices.map((pricePence, at) => ({ id: `c${at}`, nameEn: `C${at}`, nameZh: "", pricePence, allergens: [] })),
+  });
+  const least = (pricePence: number, ...options: OptionGroup[]) => leastPrice(dish(1, pricePence, { options }));
+
+  it("starts at the least the dish can be had for", () => {
+    // A child's portion takes money off; every size costs more; the whole price is on the sizes.
+    expect(least(710, group("one", 0, -250, 200))).toEqual({ pence: 460, from: true });
+    expect(least(420, group("one", 100, 300))).toEqual({ pence: 520, from: true });
+    expect(least(0, group("one", 420, 620))).toEqual({ pence: 420, from: true });
+    // The cheapest of each group that must be chosen from.
+    expect(least(500, group("one", 0, 100), group("one", 50, 70))).toEqual({ pence: 550, from: true });
+  });
+
+  it("says from only where the choices of a group to choose one of differ in price", () => {
+    expect(least(500)).toEqual({ pence: 500, from: false });
+    expect(leastPrice(dish(1, 500))).toEqual({ pence: 500, from: false });
+    expect(least(500, group("one", 0, 0))).toEqual({ pence: 500, from: false });
+    expect(least(500, group("one", 100, 100))).toEqual({ pence: 600, from: false });
+    // What may be left out does not change where the price starts.
+    expect(least(500, group("any", -100, 80))).toEqual({ pence: 500, from: false });
+  });
+
+  const extra = (id: string, value: number, more: Partial<Addon> = {}): Addon => ({ id, nameEn: id, nameZh: "", scope: "item", level: "item", targets: [], kind: "fixed", value, auto: false, required: false, ...more });
+
+  it("adds the extras ticked and the ones included to one of the dish", () => {
+    const extras = [extra("egg", 120), extra("box", 20, { required: true }), extra("deal", -50)];
+    expect(unitWithExtras(390, extras, [])).toBe(410);
+    expect(unitWithExtras(390, extras, ["egg"])).toBe(530);
+    expect(unitWithExtras(390, extras, ["egg", "deal"])).toBe(480);
+    expect(unitWithExtras(390, [], [])).toBe(390);
+  });
+
+  it("gives no price once an extra that is a percentage applies: the shop works that out", () => {
+    const share = extra("share", 1000, { kind: "percent" });
+    expect(unitWithExtras(390, [share], [])).toBe(390);
+    expect(unitWithExtras(390, [share], ["share"])).toBeNull();
+    expect(unitWithExtras(390, [{ ...share, required: true }], [])).toBeNull();
   });
 });

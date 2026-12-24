@@ -76,6 +76,32 @@ export function firstChoices(item: MenuItem): string[] {
   return (item.options ?? []).filter((group) => group.kind === "one" && group.choices.length > 0).map((group) => group.choices[0].id);
 }
 
+/**
+ * The price a dish has on the menu (DAN-211, text 30): the least it can be had
+ * for. Its own price and, for each group where one must be chosen, the
+ * cheapest choice, also one that takes money off. `from`: the choices of such
+ * a group differ in price, so it can cost more.
+ */
+export function leastPrice(item: Pick<MenuItem, "pricePence" | "options">): { pence: number; from: boolean } {
+  const prices = (item.options ?? []).filter((group) => group.kind === "one" && group.choices.length > 0).map((group) => group.choices.map((choice) => choice.pricePence));
+  return {
+    pence: prices.reduce((sum, each) => sum + Math.min(...each), item.pricePence),
+    from: prices.some((each) => each.some((price) => price !== each[0])),
+  };
+}
+
+/**
+ * One of a dish with its extras (DAN-211, text 30): the ones ticked, and the
+ * ones the shop always includes. As at the shop, money off stops at nothing.
+ * Null once one that applies is a percentage: what that comes to is the
+ * shop's to work out.
+ */
+export function unitWithExtras(unitPence: number, dishAddons: Addon[], ticked: string[]): number | null {
+  const applied = dishAddons.filter((addon) => addon.required || ticked.includes(addon.id));
+  if (applied.some((addon) => addon.kind === "percent")) return null;
+  return applied.reduce((sum, addon) => Math.max(0, sum + addon.value), unitPence);
+}
+
 /** The choices of a dish that the ids name, or null when they do not fit the dish as it is now. */
 function choicesFor(item: MenuItem, ids: string[]): OptionChoice[] | null {
   const groups = item.options ?? [];

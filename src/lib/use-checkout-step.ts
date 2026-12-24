@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { stepNamed } from "./checkout-steps";
+import { entryNow, goBackOver, onceArrived, openNow, type EntryState } from "./history-back";
 
 /**
  * Where the checkout is, kept in the page's address after "#" (DAN-76):
@@ -44,20 +45,20 @@ export function useStepName(): string {
   return useSyncExternalStore(subscribe, read, () => "");
 }
 
-/** What a step's entry of the history remembers: the name the address had before it. */
-type Came = { danCameFrom?: unknown } | null;
-
 /** Goes to a step, as a new entry of the history. Already there, nothing is added. */
 export function goToStep(id: string) {
-  const from = read();
-  if (from === id) return;
-  window.history.pushState({ danCameFrom: from }, "", `#${encodeURIComponent(id)}`);
-  tell();
+  onceArrived(() => {
+    const from = read();
+    if (from === id) return;
+    const danBill = (isStepName(from) ? (entryNow().danBill ?? 0) : 0) + 1;
+    window.history.pushState({ danCameFrom: from, danBill, ...openNow() } satisfies EntryState, "", `#${encodeURIComponent(id)}`);
+    tell();
+  });
 }
 
 /** Renames this entry of the history, when the step shown is not the one the address asked for. */
 export function replaceStep(id: string) {
-  window.history.replaceState({ danCameFrom: (window.history.state as Came)?.danCameFrom }, "", `#${encodeURIComponent(id)}`);
+  window.history.replaceState(entryNow(), "", `#${encodeURIComponent(id)}`);
   tell();
 }
 
@@ -68,14 +69,14 @@ export function replaceStep(id: string) {
  * address may name with nothing after "#".
  */
 export function backToStep(id: string, first: boolean) {
-  const came = (window.history.state as Came)?.danCameFrom;
+  const came = entryNow().danCameFrom;
   if (came === id || (first && came === "")) window.history.back();
   else goToStep(id);
 }
 
 /** The bill is closed (DAN-101): no step after "#". This entry of the history is renamed, so nothing is added. */
 export function clearStep() {
-  window.history.replaceState({ danCameFrom: (window.history.state as Came)?.danCameFrom }, "", window.location.pathname + window.location.search);
+  window.history.replaceState({ ...entryNow(), danBill: undefined }, "", window.location.pathname + window.location.search);
   tell();
 }
 
@@ -84,7 +85,16 @@ export function isStepName(name: string): boolean {
   return stepNamed(name) !== null;
 }
 
-/** Where this entry of the history was come from: "" when the bill was opened from the menu. */
-export function cameFrom(): unknown {
-  return (window.history.state as Came)?.danCameFrom;
+/**
+ * The bill is put down, from any of its steps (DAN-211, text 30): back over
+ * every entry it added, so that a later Back does not open it again. Opened by
+ * the address itself (`/checkout`), the entry under those is the bill's too,
+ * and is renamed.
+ */
+export function putDown() {
+  const entries = entryNow().danBill ?? 0;
+  if (entries === 0) return clearStep();
+  goBackOver(entries, () => {
+    if (isStepName(read())) clearStep();
+  });
 }
