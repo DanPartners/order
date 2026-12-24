@@ -65,7 +65,7 @@ describe("what the steps ask", () => {
 
 describe("where a problem is put right", () => {
   it("is the order for what is on it, the next step for what is confirmed and how to pay, and the last for the address and the details", () => {
-    for (const problem of ["way", "price", "size", "minimum"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("order");
+    for (const problem of ["price", "size", "minimum"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("order");
     for (const problem of ["confirm:allergens", "confirm:g-legal", "method"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("check");
     for (const problem of ["address", "postcode", "quote", "name", "phone"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("pay");
   });
@@ -90,7 +90,6 @@ describe("the step shown for an address", () => {
     expect(reachable("pay", ["confirm:allergens"])).toBe("check");
     expect(reachable("pay", ["method", "name"])).toBe("check");
     for (const wanted of ["check", "pay"]) {
-      expect(reachable(wanted, ["way"]), wanted).toBe("order");
       expect(reachable(wanted, ["price", "method"]), wanted).toBe("order");
       expect(reachable(wanted, ["minimum", "confirm:allergens"]), wanted).toBe("order");
     }

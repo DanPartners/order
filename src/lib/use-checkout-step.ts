@@ -40,9 +40,13 @@ function tell() {
   for (const listener of listeners) listener();
 }
 
+/** On the way back to the first step (`goBackToFirst`), with the bill over the menu: an address with no name yet is that step, and the bill stays up. */
+let toFirst = false;
+const shownName = () => read() || (toFirst ? STEPS[0] : "");
+
 /** The step the address names. The server cannot see it, so the first render has none. */
 export function useStepName(): string {
-  return useSyncExternalStore(subscribe, read, () => "");
+  return useSyncExternalStore(subscribe, shownName, () => "");
 }
 
 /** For the entry about to be added: how far back it has the first step, which beside the menu may have no name. Undefined when it is not known. */
@@ -58,9 +62,28 @@ export function goToStep(id: string) {
   onceArrived(() => {
     const from = read();
     if (from === id) return;
-    const danBill = (isStepName(from) ? (entryNow().danBill ?? 0) : 0) + 1;
-    window.history.pushState({ danCameFrom: from, danBill, danFirst: entriesFromFirst(from, id), ...openNow() } satisfies EntryState, "", `#${encodeURIComponent(id)}`);
-    tell();
+    addStep(from, id);
+  });
+}
+
+function addStep(from: string, id: string) {
+  const danBill = (isStepName(from) ? (entryNow().danBill ?? 0) : 0) + 1;
+  window.history.pushState({ danCameFrom: from, danBill, danFirst: entriesFromFirst(from, id), ...openNow() } satisfies EntryState, "", `#${encodeURIComponent(id)}`);
+  tell();
+}
+
+/**
+ * Goes back to the first step, over so many entries (`goBackUnder`). Beside
+ * the menu that step may have no name in the address, and with the bill over
+ * the menu no name means that it is down. A tablet turned from its side since
+ * then opens the bill there, as a tap on it does, so the step is seen and one
+ * Back from it still puts the bill down (DAN-211, text 28).
+ */
+function goBackToFirst(over: boolean, entries?: number) {
+  toFirst = over;
+  goBackUnder(entries, () => {
+    toFirst = false;
+    if (over && read() === "") addStep("", STEPS[0]);
   });
 }
 
@@ -75,12 +98,13 @@ export function replaceStep(id: string) {
  * was come from, it is the browser's back itself, so the two buttons agree
  * and forward still works. The search open over this step stays open (DAN-211,
  * text 30). `first`: the step before is the first, which the address may name
- * with nothing after "#".
+ * with nothing after "#". `over`: the bill is over the menu now, not beside it.
  */
-export function backToStep(id: string, first: boolean) {
+export function backToStep(id: string, first: boolean, over: boolean) {
   onceArrived(() => {
     const came = entryNow().danCameFrom;
-    if (came === id || (first && came === "")) goBackUnder();
+    if (first && (came === id || came === "")) goBackToFirst(over);
+    else if (came === id) goBackUnder();
     else goToStep(id);
   });
 }
@@ -89,11 +113,12 @@ export function backToStep(id: string, first: boolean) {
  * Back to the first step from any later one, in one go: "Change", beside
  * collection or delivery (DAN-211, text 28). It goes back over the steps, as
  * the page's own Back does, so that the next Back does not lead forward again.
+ * `over`: as for `backToStep`.
  */
-export function backToFirst() {
+export function backToFirst(over: boolean) {
   onceArrived(() => {
     const { danFirst } = entryNow();
-    if (danFirst) goBackUnder(danFirst);
+    if (danFirst) goBackToFirst(over, danFirst);
     else goToStep(STEPS[0]);
   });
 }

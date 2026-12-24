@@ -22,8 +22,14 @@ import type { DeliveryQuote, PayWith, Quote } from "./types";
  * and the next order starts afresh.
  */
 export type Answers = {
-  /** Collection or delivery, once the customer has chosen. A table's order and a shop with one way have nothing to choose. */
+  /**
+   * Collection or delivery, once the customer has chosen; or delivery where the shop has nothing else, once they have gone
+   * on with it. It stays when the shop stops it, so that the customer is told and asked until they choose again. A table's
+   * order and a shop that only collects have nothing to choose.
+   */
   way: "collection" | "delivery" | null;
+  /** The way the shop said it has stopped when the order was sent, until the customer chooses again. A page loaded again has what the shop offers then. */
+  stopped: "collection" | "delivery" | null;
   /** The shop's charges and offers for the whole bill that are ticked, by id. Null: as the shop has them. */
   billTicked: string[] | null;
   /** The promo code as typed, and the one on the bill (DAN-67). */
@@ -62,6 +68,7 @@ export type Answers = {
 
 const NOTHING: Answers = {
   way: null,
+  stopped: null,
   billTicked: null,
   promoText: "",
   promo: null,

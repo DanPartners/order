@@ -127,7 +127,7 @@ describe("the browser's Back, for what is open over the page (DAN-211, text 30)"
     const close = vi.fn();
     for (const step of walked) steps.goToStep(step);
     layers.opened("search", close);
-    steps.backToStep(before.slice(1), before === "#order");
+    steps.backToStep(before.slice(1), before === "#order", false);
     settle();
     expect(page.hash()).toBe(before);
     expect(close).not.toHaveBeenCalled();
@@ -142,7 +142,7 @@ describe("the browser's Back, for what is open over the page (DAN-211, text 30)"
     steps.goToStep("order");
     layers.opened("search", close);
     steps.goToStep("check");
-    steps.backToStep("order", true);
+    steps.backToStep("order", true, false);
     settle();
     expect([page.place(), page.hash()]).toEqual([2, "#order"]);
     expect(close).not.toHaveBeenCalled();
@@ -154,10 +154,50 @@ describe("the browser's Back, for what is open over the page (DAN-211, text 30)"
     ["pay", ["order", "check", "pay"]],
   ])("goes back to the first step from %s in one go, and the next Back puts the bill down", (_, walked) => {
     for (const step of walked) steps.goToStep(step);
-    steps.backToFirst();
+    steps.backToFirst(false);
     settle();
     expect([page.place(), page.hash()]).toEqual([1, "#order"]);
     back();
+    expect([page.place(), page.hash()]).toEqual([0, ""]);
+  });
+
+  // The tablet was turned from its side since: an address with no step now means that the bill is down (DAN-211, text 28).
+  it("shows the first step when the bill is over the menu now, and one Back from there puts it down, in the shop", () => {
+    for (const change of [() => steps.backToFirst(true), () => steps.backToStep("order", true, true)]) {
+      steps.goToStep("check");
+      change();
+      settle();
+      expect([page.place(), page.hash()]).toEqual([1, "#order"]);
+      back();
+      expect([page.place(), page.hash()]).toEqual([0, ""]);
+    }
+    // From the last step, with a search still open; closed with its own button, the bill is down for good.
+    const close = vi.fn();
+    steps.goToStep("check");
+    steps.goToStep("pay");
+    layers.opened("search", close);
+    steps.backToFirst(true);
+    settle();
+    expect(page.hash()).toBe("#order");
+    expect(close).not.toHaveBeenCalled();
+    layers.closed("search");
+    steps.putDown();
+    settle();
+    expect([page.place(), page.hash()]).toEqual([0, ""]);
+  });
+
+  it("adds nothing where the first step has its name already, or the bill is beside the menu", () => {
+    steps.goToStep("order");
+    steps.goToStep("check");
+    steps.goToStep("pay");
+    steps.backToFirst(true);
+    settle();
+    expect([page.place(), page.hash()]).toEqual([1, "#order"]);
+    back();
+    expect(page.place()).toBe(0);
+    steps.goToStep("check");
+    steps.backToStep("order", true, false);
+    settle();
     expect([page.place(), page.hash()]).toEqual([0, ""]);
   });
 
@@ -167,7 +207,7 @@ describe("the browser's Back, for what is open over the page (DAN-211, text 30)"
     steps.goToStep("check");
     steps.goToStep("pay");
     layers.opened("search", close);
-    steps.backToFirst();
+    steps.backToFirst(false);
     settle();
     expect(page.hash()).toBe("");
     expect(close).not.toHaveBeenCalled();
@@ -178,7 +218,7 @@ describe("the browser's Back, for what is open over the page (DAN-211, text 30)"
 
   it("goes to the first step as a new one where the bill was opened on a later one", () => {
     steps.replaceStep("check");
-    steps.backToFirst();
+    steps.backToFirst(false);
     settle();
     expect(page.hash()).toBe("#order");
   });

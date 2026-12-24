@@ -22,10 +22,12 @@ const ACROSS = { width: 1194, height: 834 };
 const ASKED = { en: "Choose collection or delivery.", zh: "請選擇自取或外送。" };
 const DELIVERY = { en: "Delivery to your door", zh: "送到府上" };
 const COLLECTION = { en: "Collection from the shop", zh: "到店自取" };
-const STOPPED = "This shop is not delivering right now.";
+const STOPPED = { en: "This shop is not delivering right now.", zh: "這間店舖現在不提供外送。" };
 
 const SAVE = "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }";
 const both = { ...serving("collection"), delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0 };
+const deliveryAlone = { ...both, collection: false };
+const collectionAlone = { ...both, delivery: false };
 const five = [1, 2, 81, 90, 91];
 
 let shop: CloudShop;
@@ -44,13 +46,17 @@ test.beforeAll(async ({ playwright }) => {
   await request.dispose();
 });
 
-/** The customer's network, from an address of its own: the cloud takes 5 orders from one in 10 minutes. `lapsed`: the shop says the time to pay for the order ran out. */
+/** The customer's network, from an address of its own: the cloud takes 5 orders from one in 10 minutes. `lapsed`: the shop says the time to pay for the order ran out. `changesAt`: when what it serves changes next. */
 async function network(page: Page) {
-  const here = { lapsed: false };
+  const here: { lapsed: boolean; changesAt: string | null } = { lapsed: false, changesAt: null };
   const caller = `10.114.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
   await standInStripe(page);
   await page.route(`${cloud}/graphql**`, async (route) => {
     const headers = { ...route.request().headers(), "do-connecting-ip": caller };
+    if (here.changesAt && (route.request().postData() ?? "").includes("changesAt")) {
+      const answer = await route.fetch({ headers });
+      return route.fulfill({ response: answer, body: (await answer.text()).replace('"changesAt":null', `"changesAt":"${here.changesAt}"`) });
+    }
     if (!here.lapsed || !(route.request().postData() ?? "").includes("query Order(")) return route.continue({ headers });
     const answer = await route.fetch({ headers });
     await route.fulfill({ response: answer, body: (await answer.text()).replace('"awaiting_payment"', '"expired"') });
@@ -63,9 +69,23 @@ async function billWith(page: Page, dishes: number[], size = PHONE, path = `/${s
   await page.setViewportSize(size);
   await page.goto(path);
   for (const number of dishes) await page.getByRole("button", { name: new RegExp(`^Add: ${number} `) }).first().click();
-  await page.getByTestId("basket-bar").click();
+  // Beside the menu it is always up.
+  if (size !== ACROSS) await page.getByTestId("basket-bar").click();
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
 }
+
+/** The page is come back to after the hour the menu changes: it reads the shop again by itself. The page was loaded with `changesAt` an hour ahead. */
+async function readAgain(page: Page, here: { changesAt: string | null }) {
+  here.changesAt = null;
+  const read = page.waitForResponse((answer) => (answer.request().postData() ?? "").includes("changesAt"));
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 2 * 3_600_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await read;
+}
+const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
 
 /** The tablet is turned: the bill is beside the menu, or over it. */
 async function turn(page: Page, size: typeof ACROSS) {
@@ -77,11 +97,12 @@ const step = (page: Page) => page.getByTestId("checkout-step");
 const radio = (page: Page, way: "collection" | "delivery") => page.getByTestId(`way-${way}`);
 const decline = (page: Page, words: string | null) => page.evaluate((said) => void ((window as unknown as { stubStripe: { decline: string | null } }).stubStripe.decline = said), words);
 
-async function typeDelivery(page: Page) {
+/** `phone`: the cloud takes 3 orders from one in 10 minutes. */
+async function typeDelivery(page: Page, phone = "07700 900111") {
   await page.locator("#address").fill("27 Long Road");
   await page.locator("#postcode").fill("RG1 8EA");
   await page.locator("#name").fill("Dev Patel");
-  await page.locator("#phone").fill("07700 900111");
+  await page.locator("#phone").fill(phone);
 }
 async function deliveryIsThere(page: Page) {
   await expect(page.locator("#address")).toHaveValue("27 Long Road");
@@ -89,6 +110,8 @@ async function deliveryIsThere(page: Page) {
   await expect(page.locator("#name")).toHaveValue("Dev Patel");
   await expect(page.locator("#phone")).toHaveValue("07700 900111");
 }
+
+const anyPhone = () => `07700 900${200 + Math.floor(Math.random() * 700)}`;
 
 /** The whole of the choice is between the top of the bill's page and its foot. */
 async function choiceInSight(page: Page) {
@@ -241,6 +264,49 @@ test("a tablet turned and turned back loses nothing, before the order is placed 
   expect(await page.evaluate(() => (window as unknown as { same?: boolean }).same)).toBe(true);
 });
 
+for (const language of ["en", "zh"] as const) {
+  for (const from of ["check", "pay"] as const) {
+    test(`a tablet on its side, turned upright on ${from === "check" ? "step 2" : "step 3"}: Change shows the choice, and one Back from there puts the bill down (${language})`, async ({ page }) => {
+      await network(page);
+      await billWith(page, [81], ACROSS);
+      if (language === "zh") await page.getByRole("button", { name: "中文" }).first().click();
+      await radio(page, "delivery").check();
+      await (from === "check" ? toCheck(page) : toPay(page));
+      await turn(page, UPRIGHT);
+      await expect(step(page)).toHaveAttribute("data-step", from);
+      await page.getByTestId("change-way").click();
+      await expect(step(page)).toHaveAttribute("data-step", "order");
+      await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "open");
+      await expect(radio(page, "delivery")).toBeFocused();
+      await choiceInSight(page);
+      await page.waitForTimeout(600);
+      await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "open");
+      await page.screenshot({ path: test.info().outputPath("changed.png") });
+
+      await page.goBack();
+      await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "peek");
+      expect(new URL(page.url()).pathname).toBe(`/${shop.address}`);
+      // Up again, it goes on as before.
+      await page.getByTestId("basket-bar").click();
+      await toCheck(page);
+      await expect(page.getByTestId("chosen-way")).toContainText(DELIVERY[language]);
+    });
+  }
+}
+
+test("a tablet on its side, turned upright on step 2: the page's own Back shows the first step, and closing the bill there is for good", async ({ page }) => {
+  await network(page);
+  await billWith(page, [81], ACROSS);
+  await radio(page, "delivery").check();
+  await toCheck(page);
+  await turn(page, UPRIGHT);
+  await page.getByTestId("checkout-back").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "open");
+  await page.getByTestId("bill-close").click();
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "peek");
+});
+
 test("the time to pay for a delivery runs out: back on the bill, it is a delivery still, to the same address", async ({ page }) => {
   const here = await network(page);
   await page.routeWebSocket(/\/graphql\/ws/, (socket) => void socket.close({ code: 1006 }));
@@ -270,13 +336,13 @@ test("the shop stops delivering: the page says why and asks again, loaded again 
     await owner(request, shop.token, SAVE, { s: { ...both, delivery: false } });
     await page.getByTestId("send-order").click();
     await expect(step(page)).toHaveAttribute("data-step", "order", { timeout: 15_000 });
-    await expect(page.getByTestId("checkout-way")).toContainText(STOPPED);
+    await expect(page.getByTestId("checkout-way")).toContainText(STOPPED.en);
     await expect(radio(page, "delivery")).toHaveCount(0);
     await expect(radio(page, "collection")).not.toBeChecked();
     await page.getByTestId("checkout-next").click();
     await expect(page.getByTestId("choose-way")).toHaveText(ASKED.en);
     await radio(page, "collection").check();
-    await expect(page.getByTestId("checkout-way")).not.toContainText(STOPPED);
+    await expect(page.getByTestId("checkout-way")).not.toContainText(STOPPED.en);
     await toCheck(page);
     await expect(page.getByTestId("chosen-way")).toContainText(COLLECTION.en);
 
@@ -287,8 +353,122 @@ test("the shop stops delivering: the page says why and asks again, loaded again 
     await radio(page, "delivery").check();
     await owner(request, shop.token, SAVE, { s: { ...both, delivery: false } });
     await page.reload();
-    await expect(page.getByTestId("way-stopped")).toHaveText(STOPPED);
+    await expect(page.getByTestId("way-stopped")).toHaveText(STOPPED.en);
     await expect(radio(page, "collection")).not.toBeChecked();
+  } finally {
+    await owner(request, shop.token, SAVE, { s: both });
+  }
+});
+
+for (const language of ["en", "zh"] as const) {
+  test(`refused as the shop has stopped delivering, then turned, then loaded again: the reason and the question stay until the customer chooses (${language})`, async ({ page, request }) => {
+    const askedStill = async () => {
+      await expect(step(page)).toHaveAttribute("data-step", "order", { timeout: 15_000 });
+      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED[language]);
+      await expect(radio(page, "delivery")).toHaveCount(0);
+      await expect(radio(page, "collection")).not.toBeChecked();
+      await page.getByTestId("checkout-next").click();
+      await expect(page.getByTestId("choose-way")).toHaveText(ASKED[language]);
+      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED[language]);
+      await expect(step(page)).toHaveAttribute("data-step", "order");
+    };
+    try {
+      await network(page);
+      await billWith(page, [81], UPRIGHT);
+      if (language === "zh") {
+        await page.getByTestId("bill-close").click();
+        await page.getByRole("button", { name: "中文" }).first().click();
+        await page.getByTestId("basket-bar").click();
+      }
+      await radio(page, "delivery").check();
+      await toPay(page);
+      await typeDelivery(page, anyPhone());
+      await owner(request, shop.token, SAVE, { s: collectionAlone });
+      await page.getByTestId("send-order").click();
+      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED[language], { timeout: 15_000 });
+      await turn(page, ACROSS);
+      await askedStill();
+      await turn(page, UPRIGHT);
+      await askedStill();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: test.info().outputPath("stopped-turned.png") });
+      await page.reload();
+      await askedStill();
+      await page.setViewportSize(SMALL);
+      await page.getByTestId("checkout-next").click();
+      await page.waitForTimeout(600);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.screenshot({ path: test.info().outputPath("stopped-reloaded.png") });
+      // The last step asked for by the address is not shown either.
+      await page.goto(`/${shop.address}/checkout#pay`);
+      await askedStill();
+      await radio(page, "collection").check();
+      await expect(page.getByTestId("checkout-way")).not.toContainText(STOPPED[language]);
+      await toPay(page);
+      await expect(page.getByTestId("chosen-way")).toContainText(COLLECTION[language]);
+    } finally {
+      await owner(request, shop.token, SAVE, { s: both });
+    }
+  });
+}
+
+for (const [found, on] of [["read again", "check"], ["read again", "pay"], ["order sent", "pay"]] as const) {
+  test(`a shop with delivery alone changes to collection alone, on ${on === "check" ? "step 2" : "step 3"}, found by the ${found === "read again" ? "shop read again" : "order sent"}: the page says so and asks`, async ({ page, request }) => {
+    try {
+      await owner(request, shop.token, SAVE, { s: deliveryAlone });
+      const here = await network(page);
+      here.changesAt = inAnHour();
+      await billWith(page, five, PHONE);
+      // One way, which is not asked.
+      await expect(page.getByTestId("checkout-way")).toHaveCount(0);
+      await (on === "check" ? toCheck(page) : toPay(page));
+      await expect(page.getByTestId("chosen-way")).toHaveCount(0);
+      if (on === "pay") await typeDelivery(page, anyPhone());
+      const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }));
+      for (const typed of ["Long Road", "RG1", "Dev", "07700"]) expect(stored).not.toContain(typed);
+      await owner(request, shop.token, SAVE, { s: collectionAlone });
+      if (found === "read again") await readAgain(page, here);
+      else await page.getByTestId("send-order").click();
+      await expect(step(page)).toHaveAttribute("data-step", "order", { timeout: 15_000 });
+      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED.en);
+      // In sight, though the order is a long one.
+      await expect(page.getByTestId("way-stopped")).toBeInViewport({ ratio: 1 });
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: test.info().outputPath("stopped.png") });
+      here.changesAt = null;
+      await page.reload();
+      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED.en);
+      await expect(radio(page, "collection")).not.toBeChecked();
+      await page.getByTestId("checkout-next").click();
+      await expect(page.getByTestId("choose-way")).toHaveText(ASKED.en);
+      await radio(page, "collection").check();
+      await toPay(page);
+      await expect(page.getByTestId("chosen-way")).toContainText(COLLECTION.en);
+    } finally {
+      await owner(request, shop.token, SAVE, { s: both });
+    }
+  });
+}
+
+test("a shop that has only ever offered collection asks nothing, read again and loaded again", async ({ page, request }) => {
+  try {
+    await owner(request, shop.token, SAVE, { s: collectionAlone });
+    const here = await network(page);
+    here.changesAt = inAnHour();
+    await billWith(page, [81]);
+    const nothingAsked = async () => {
+      await expect(page.getByTestId("checkout-way")).toHaveCount(0);
+      await expect(page.getByTestId("chosen-way")).toHaveCount(0);
+    };
+    await nothingAsked();
+    await toPay(page);
+    await readAgain(page, here);
+    await expect(step(page)).toHaveAttribute("data-step", "pay");
+    await nothingAsked();
+    await page.reload();
+    await nothingAsked();
+    await toPay(page);
+    await nothingAsked();
   } finally {
     await owner(request, shop.token, SAVE, { s: both });
   }

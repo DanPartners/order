@@ -39,6 +39,15 @@ describe("what the customer has told the checkout (DAN-211, text 28)", () => {
     expect(answers.readAnswers()).toMatchObject({ way: "delivery", address: "", name: "", phone: "", notes: "", promo: null, billTicked: null });
   });
 
+  it("keeps a way the shop has stopped, so that it is asked again, and drops the shop's word of it on a page loaded again", async () => {
+    delivery();
+    answers.setAnswer("stopped", "delivery");
+    expect(answers.readAnswers()).toMatchObject({ way: "delivery", stopped: "delivery" });
+    // The shop is read afresh there, and what it offers says it.
+    await load();
+    expect(answers.readAnswers()).toMatchObject({ way: "delivery", stopped: null });
+  });
+
   it("keeps each shop's own, and reads only a way there is", async () => {
     answers.setAnswer("way", "collection");
     window.location.pathname = "/millane";

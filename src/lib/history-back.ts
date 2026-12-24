@@ -82,9 +82,9 @@ export function goBackOver(entries: number, arrived?: () => void) {
  * Goes back over a step of the bill and whatever was opened over it, and keeps
  * that open: beside the menu, the bill's own Back must not close the search.
  * What the entry arrived at does not have open has its own entry again there.
- * `entries`: how far, when it is not to the step before.
+ * `entries`: how far, when it is not to the step before. `arrived`: as for `goBackOver`.
  */
-export function goBackUnder(entries = (entryNow().danOver ?? 0) + 1) {
+export function goBackUnder(entries = (entryNow().danOver ?? 0) + 1, arrived?: () => void) {
   const staying = open.filter((layer) => layer.entered);
   for (const layer of staying) layer.entered = false;
   goBackOver(entries, () => {
@@ -93,6 +93,7 @@ export function goBackUnder(entries = (entryNow().danOver ?? 0) + 1) {
       if (there.includes(layer.id)) layer.entered = true;
       else waiting.push(() => enter(layer));
     }
+    arrived?.();
   });
 }
 
