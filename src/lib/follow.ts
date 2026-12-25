@@ -2,6 +2,7 @@
 
 import { apiBase, knowsWaits, loadOrder, noWaits, orderFields, shopName } from "./api";
 import { ApiError } from "./api-error";
+import { transferNotMade } from "./bill";
 import { orderWent } from "./checkout-answers";
 import { live, type LiveStatus } from "./live";
 import { forgetPaid, isOver, notePaid, wasPaid } from "./placed";
@@ -17,7 +18,6 @@ export const NO_ANSWER_MS = 10_000;
 export const SLOWEST_MS = 30_000;
 /** The live channel ended with the order still on its way: opened again after this long. */
 const REOPEN_MS = 15_000;
-
 type Follow = {
   onData: (data: { order: PublicOrder }) => void;
   onStatus?: (status: LiveStatus) => void;
@@ -185,7 +185,8 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
         take(now, false);
         plan();
       },
-      onDone: () => (order && isOver(order.status) ? end() : dropped()),
+      // A transfer that was not made is over, and still followed (DAN-272): ended by a fault at the shop, it is opened again.
+      onDone: () => (order && isOver(order.status) && !transferNotMade(order) ? end() : dropped()),
       onRefused: (code) => {
         if (code === "not_found") return refuse(code);
         // A cloud from before the estimated wait (DAN-58) refuses the field: follow again without it.
@@ -263,10 +264,14 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
 
 /**
  * Nothing more to wait for, as the cloud counts it when it ends the live
- * channel: over, except one collected and still to be paid at the shop, or
- * cancelled with a card refund still to be made or to fail.
+ * channel: over, except one collected and still to be paid at the shop,
+ * cancelled with a card refund still to be made or to fail, or a bank
+ * transfer that was not made (DAN-272). That one the cloud never ends: the
+ * shop can still mark it Paid, so the page follows it for as long as it is open.
  */
-function finished({ status, payment, refund }: PublicOrder): boolean {
+function finished(order: PublicOrder): boolean {
+  const { status, payment, refund } = order;
+  if (transferNotMade(order)) return false;
   if (status === "completed") return !(payment.method === "at_shop" && payment.status === "due");
   if (status === "cancelled") return !(payment.method === "card" && payment.status === "paid" && refund !== "refunded" && refund !== "failed");
   return isOver(status);

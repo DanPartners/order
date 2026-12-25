@@ -499,3 +499,77 @@ describe("following an order (DAN-259)", () => {
     }
   });
 });
+
+/**
+ * A bank transfer that ran out of time, or that the shop marked not received
+ * (DAN-272): the shop can still mark it Paid, and the cloud keeps the live
+ * channel open for it, so it is followed for as long as the page is open.
+ */
+describe("a transfer that was not made (DAN-272)", () => {
+  const byBank = (status: string) => order(status, { payment: { method: "bank_transfer", status: status === "new" ? "paid" : "due" } });
+
+  for (const ended of ["expired", "rejected"]) {
+    it(`${ended}: is asked for every 10 seconds while the live channel is refused, and is the order once the shop presses Paid`, async () => {
+      answer = byBank(ended);
+      const { told } = follow();
+      await seconds(25);
+      expect(asked).toEqual([0, 10, 20]);
+      answer = byBank("new");
+      await seconds(10);
+      expect(told).toEqual([ended, "new"]);
+    });
+
+    it(`${ended}: the live channel brings a late Paid, days later too, and nothing is asked meanwhile`, async () => {
+      Socket.refused = false;
+      answer = byBank(ended);
+      const { told } = follow();
+      channel().opens();
+      channel().says(byBank(ended));
+      await seconds(3 * 24 * 3600);
+      expect(asked).toEqual([0]);
+      channel().says(byBank("new"));
+      expect(told).toEqual([ended, "new"]);
+    });
+  }
+
+  it("a live channel ended by a fault at the shop is opened again", async () => {
+    Socket.refused = false;
+    answer = byBank("expired");
+    follow();
+    channel().opens();
+    channel().says(byBank("expired"));
+    channel().server({ type: "complete", id: "1" });
+    await seconds(16);
+    expect(Socket.all).toHaveLength(2);
+  });
+
+  it("is asked for less often once the shop refuses for asking too often", async () => {
+    answer = byBank("expired");
+    follow();
+    await seconds(1);
+    answer = { code: "rate_limited" };
+    await seconds(60);
+    expect(asked).toEqual([0, 10, 30, 60]);
+  });
+
+  it("is not asked for while the tab is hidden, and once when it is seen again", async () => {
+    answer = byBank("expired");
+    const { told } = follow();
+    await seconds(1);
+    view("hidden");
+    await seconds(3600);
+    expect(asked).toEqual([0]);
+    answer = byBank("new");
+    view("visible");
+    await seconds(0);
+    expect(asked).toEqual([0, 3601]);
+    expect(told).toEqual(["expired", "new"]);
+  });
+
+  it("an unpaid card order that ran out is followed no more", async () => {
+    answer = order("expired", { payment: { method: "card", status: "due" } });
+    follow();
+    await seconds(60);
+    expect(asked).toEqual([0]);
+  });
+});

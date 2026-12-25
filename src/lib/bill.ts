@@ -52,6 +52,15 @@ export function paidAtShop(order: Pick<PublicOrder, "payment">): boolean {
 }
 
 /**
+ * A bank transfer that ran out of time, or that the shop marked not received
+ * (DAN-272): the order was not made, the customer may have paid all the same,
+ * and a late Paid still makes it. An unpaid card order that ran out is over.
+ */
+export function transferNotMade(order: Pick<PublicOrder, "payment" | "status">): boolean {
+  return (order.status === "expired" || order.status === "rejected") && order.payment.method === "bank_transfer";
+}
+
+/**
  * Still to pay at the counter (DAN-118): sent to pay in person and not yet
  * marked Paid, collected or eaten in. Not once it is over, but for a table's:
  * served, it is still to pay before the guests leave (DAN-239). A delivery to

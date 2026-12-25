@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isToken, photoUrl } from "@/lib/api";
 import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
-import { paidAtShop, toPayAtCounter } from "@/lib/bill";
+import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -59,6 +59,9 @@ const STATUS_COPY: Record<PublicOrder["status"], CopyKey> = {
 
 /** The sentences an order on its way goes through: the status line holds room for the longest, so nothing under it shifts. */
 const AHEAD: CopyKey[] = ["statusNew", "statusPreparing", "statusReady", "statusCompleted"];
+
+/** What is said of a bank transfer not made: once it is the order after all, neither comes back, and no room is kept for them (DAN-272). */
+const NOT_MADE: CopyKey[] = ["statusExpiredTransfer", "statusRejected"];
 
 /** A delivery is brought to the door, so its last steps read differently too. */
 const DELIVERY_LABELS: Partial<Record<CopyKey, CopyKey>> = {
@@ -132,7 +135,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         if (next.status === "ready" && was !== null && was !== "ready") {
           navigator.vibrate?.([200, 100, 200]);
         }
-        if (reached && ((was === null && mine) || was === "awaiting_payment")) {
+        // Gone through: just placed, just paid, or a transfer the shop marked Paid late (DAN-272).
+        if (reached && ((was === null && mine) || was === "awaiting_payment" || was === "expired" || was === "rejected")) {
           try {
             window.sessionStorage.removeItem(PLACED_KEY);
           } catch {
@@ -215,8 +219,11 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const waiting = order.status === "new" || order.status === "preparing";
   const bank = order.status === "awaiting_payment" ? order.bankTransfer : null;
   const refund = order.status === "cancelled" && order.payment.method === "card" && order.payment.status === "paid";
+  // A transfer that ran out or was marked not received (DAN-272): the customer may have paid. The page keeps the reference
+  // to read out on the phone, and goes on listening for a late Paid.
+  const unmade = transferNotMade(order);
   // Turned down, cancelled, or a transfer the shop never saw: the one thing left to do is ask the shop (RK, 21 Dec 2026).
-  const callable = (order.status === "cancelled" || order.status === "rejected") && Boolean(shop.phone);
+  const callable = (order.status === "cancelled" || order.status === "rejected" || unmade) && Boolean(shop.phone);
   // The food in the order's own card: the first item on it with a photo. An item off the menu since has none.
   const photo = order.lines.map((line) => photoUrl(menu.items.find((item) => item.number === line.number)?.photo, "thumb")).find(Boolean) ?? null;
   return (
@@ -300,7 +307,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
               </span>
             </div>
             <p className="mt-1 text-[1.0625rem] leading-snug">
-              <Words value={counter && payFirst && order.status === "new" ? "statusToPay" : order.status === "cancelled" && order.rejected ? "statusTurnedDown" : STATUS_COPY[order.status]} ahead={AHEAD} say={say} testId="order-message" />
+              <Words value={counter && payFirst && order.status === "new" ? "statusToPay" : order.status === "cancelled" && order.rejected ? "statusTurnedDown" : unmade && order.status === "expired" ? "statusExpiredTransfer" : STATUS_COPY[order.status]} ahead={AHEAD} gone={unmade ? undefined : NOT_MADE} say={say} testId="order-message" />
             </p>
             {atTable && order.table ? (
               <p className="mt-0.5 text-ink-soft" data-testid="order-table">
@@ -309,6 +316,19 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
             ) : null}
           </div>
         </div>
+        {/* The bank card's reference, as it was shown while the order waited, with no account: nothing more is to be paid. */}
+        <Collapse open={unmade && Boolean(order.bankReference)} className="-mx-3 grid-cols-1">
+          {unmade && order.bankReference ? (
+            <div className="pt-4">
+              <div className="rounded-tile bg-accent-tint px-3 py-3" data-testid="order-reference">
+                <p className="type-hint text-ink-soft">{t("bankReference")}</p>
+                <p className="font-display text-2xl tracking-[0.06em] break-words tabular-nums select-all" data-testid="order-reference-value">
+                  {order.bankReference}
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </Collapse>
         <Collapse open={callable} className="grid-cols-1">
           {callable ? (
             <div className="pt-4">
@@ -399,10 +419,17 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       </div>
 
       {/* A bank transfer, or a cash delivery from before DAN-118: how it is paid, said plainly beside the bill. Paid by card or at the shop, the bill says so; still to pay at the counter, the order's card does. */}
-      {order.payment.method === "bank_transfer" || (order.payment.method === "at_shop" && order.payment.status === "due" && delivering) ? (
-        <p className="mt-4 px-5 type-hint text-ink-soft" data-testid="order-payment">
-          {order.payment.method === "at_shop" ? t("payOnDelivery") : order.payment.status === "paid" ? t("paidByBank") : t("statusAwaiting")}
-        </p>
+      {(order.payment.method === "bank_transfer" && !unmade) || (order.payment.method === "at_shop" && order.payment.status === "due" && delivering) ? (
+        <div className="mt-4 px-5 type-hint text-ink-soft">
+          <p data-testid="order-payment">
+            {order.payment.method === "at_shop" ? t("payOnDelivery") : order.payment.status === "paid" ? t("paidByBank") : t("statusAwaiting")}
+          </p>
+          {order.payment.method === "bank_transfer" && order.payment.status === "paid" && order.bankReference ? (
+            <p data-testid="order-payment-reference">
+              {t("bankReference")} <span className="whitespace-nowrap">{order.bankReference}</span>
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {/* On its way, a word on keeping the page; over, the way to order again takes its place. */}

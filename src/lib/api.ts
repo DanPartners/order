@@ -142,9 +142,10 @@ const PAID_WAY = "payment { onlineWay }";
  * The order fields to ask for, for queries and the live channel alike; with
  * the newer ones unless said otherwise: the estimated wait (DAN-58), whether
  * the shop turned the order down (DAN-131), its promo code and whether it was
- * free (DAN-67), and which way it was paid online (DAN-244). A cloud that refuses any is asked again without them.
+ * free (DAN-67), which way it was paid online (DAN-244), and a transfer's
+ * reference (DAN-272). A cloud that refuses any is asked again without them.
  */
-export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected ${PROMO} ${PAID_WAY}` : ""}`;
+export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY}` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";

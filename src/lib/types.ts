@@ -271,6 +271,11 @@ export type PublicOrder = {
   address?: string;
   deliveryFeePence?: number | null;
   deliveryBy?: "shop" | "uber_direct" | null;
+  /**
+   * The reference of a bank-transfer order, in every state (DAN-272). Null for
+   * other orders and for one from before it was kept.
+   */
+  bankReference?: string | null;
   /** How to pay an unpaid bank-transfer order. */
   bankTransfer?: { accountName: string; sortCode: string; accountNumber: string; reference: string; amountPence: number } | null;
   lines: PricedLine[];

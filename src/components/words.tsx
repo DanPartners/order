@@ -12,9 +12,10 @@ import { States } from "@/stageshow/kit/motion/States";
  * `ahead` are the sentences it may yet show. One it has not met (the shop
  * cancelling) joins the stack a frame before it is shown, so it arrives
  * rather than pops. The sentence is given to a screen reader plainly, beside
- * the stack, and read out when it changes.
+ * the stack, and read out when it changes. `gone` are sentences that cannot
+ * come back: they leave the stack, and the box no longer holds room for them.
  */
-export function Words<K extends string>({ value, ahead, say, testId }: { value: K; ahead: readonly K[]; say: (key: K) => string; testId?: string }) {
+export function Words<K extends string>({ value, ahead, gone, say, testId }: { value: K; ahead: readonly K[]; gone?: readonly K[]; say: (key: K) => string; testId?: string }) {
   const [keys, setKeys] = useState<K[]>(() => Array.from(new Set([...ahead, value])));
   if (!keys.includes(value)) setKeys([...keys, value]);
   const [on, setOn] = useState(value);
@@ -25,7 +26,7 @@ export function Words<K extends string>({ value, ahead, say, testId }: { value: 
   }, [value, on]);
 
   const states = {} as Record<K, React.ReactNode>;
-  for (const key of keys) states[key] = <span data-testid={key === on ? testId : undefined}>{say(key)}</span>;
+  for (const key of keys.filter((key) => key === value || !gone?.includes(key))) states[key] = <span data-testid={key === on ? testId : undefined}>{say(key)}</span>;
   return (
     <>
       <span className="sr-only" role="status" aria-live="polite">
