@@ -832,6 +832,11 @@ test("the order's page loaded afresh, after other dishes were chosen: both are o
   await page.getByTestId("promo-input").fill("PAGE10");
   await page.getByTestId("promo-input").press("Enter");
   await expect(page.getByTestId("checkout-total")).toHaveText("£10.62");
+  await toPay(page, { payWith: "at_shop" });
+  await page.getByLabel("Name").fill("Own Owen");
+  const number = anyPhone();
+  await page.getByLabel("Phone number").fill(number);
+  await page.getByTestId("checkout-back").click();
   await refused(page, "Side gate");
   await page.getByTestId("bill-close").click();
   await add(page, 81);
@@ -843,6 +848,11 @@ test("the order's page loaded afresh, after other dishes were chosen: both are o
   await expect(page.locator("#notes")).toHaveValue("Side gate");
   await expect(page.getByTestId("allergen-confirm")).not.toBeChecked();
   expect(await standing(request, pro, told.placed[0].token)).toBe("expired");
+  // This is the phone that placed it: who to ask for is back as well.
+  await toPay(page, { payWith: "at_shop" });
+  await expect(page.getByLabel("Name")).toHaveValue("Own Owen");
+  await expect(page.getByLabel("Phone number")).toHaveValue(number);
+  await page.getByTestId("checkout-back").click();
   await page.getByTestId("checkout-back").click();
   await expect(page.getByTestId("checkout-line")).toHaveCount(2);
 });
@@ -1016,6 +1026,32 @@ test("too many tries on the bill and then the time runs out: the dishes still co
   expect(told.givenUp).toBe(2);
   await page.getByTestId("checkout-back").click();
   await expect(page.getByTestId("checkout-line")).toHaveCount(1);
+});
+
+test("on a phone that did not place the order, 'Pay another way' brings its dishes and nothing of who ordered", async ({ page, browser, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81, 81]);
+  await toPay(page, { payWith: "at_shop" });
+  await page.getByLabel("Name").fill("Theirs Thomas");
+  await page.getByLabel("Phone number").fill(anyPhone());
+  await page.getByTestId("checkout-back").click();
+  await refused(page, "Their note");
+
+  // Somebody else, with the link and a dish of their own.
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await phone(other);
+  await other.goto(`/${shop.address}`);
+  await add(other, 2);
+  await other.goto(orderPage(shop, told.placed[0].token));
+  await another(other).click();
+  await atTheWays(other, "£12.00");
+  await expect(other.locator("#notes")).not.toBeVisible();
+  await toPay(other, { payWith: "at_shop" });
+  await expect(other.getByLabel("Name")).toHaveValue("");
+  await expect(other.getByLabel("Phone number")).toHaveValue("");
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+  await context.close();
 });
 
 for (const [width, height] of [[390, 844], [320, 568]] as const) {

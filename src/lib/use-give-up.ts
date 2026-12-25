@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { watchBackFromPay } from "./back-from-pay";
 import { answersBack, orderedBasket, putOnBill, tryGiveUp } from "./give-up";
 import type { CopyKey } from "./i18n";
-import { forgetLatest } from "./placed";
+import { forgetLatest, placedHere } from "./placed";
 import type { Addon, PublicOrder } from "./types";
 import { reloadShop } from "./use-shop";
 import type { Placed } from "@/components/bill-sheet";
@@ -99,10 +99,11 @@ export function useGiveUp({
 
 /**
  * "Pay another way" on an order's own page (DAN-211, text 05). The page has no
- * basket: once the shop has given the order up, what it was sent with is put
- * back on the bill from the order itself. `live`: the order as the shop last
- * said. `order`: the one to show. It does not read as run out of time while
- * the customer's own giving up is what ended it, or may have been.
+ * basket: once the shop has given the order up, its dishes are put back on the
+ * bill from the order itself, and on the phone that placed it the rest too.
+ * `live`: the order as the shop last said. `order`: the one to show. It does
+ * not read as run out of time while the customer's own giving up is what ended
+ * it, or may have been.
  */
 export function useGiveUpOnPage({
   token,
@@ -156,7 +157,8 @@ export function useGiveUpOnPage({
     // As on the bill: a second refusal of an order that has run out of time is no reason to keep its dishes.
     if (ending.kind === "back" || (ending.kind === "said" && again && latest.current?.status === "expired")) {
       forgetLatest(token);
-      answersBack(order, addons);
+      // Who ordered, where to and what was written go back only on the phone that placed it: anyone may have the link.
+      if (placedHere(token)) answersBack(order, addons);
       putOnBill(orderedBasket(order, addons));
       // The order may be what took the last of a dish.
       await reloadShop();

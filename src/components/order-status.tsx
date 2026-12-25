@@ -21,7 +21,7 @@ import { useGiveUpOnPage } from "@/lib/use-give-up";
 import { useShopReadAgain } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
-import { dropHanded, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
+import { dropHanded, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY, placedHere } from "@/lib/placed";
 import { ORDER_PAGE } from "@/lib/slip";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
@@ -131,12 +131,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         const owed = wasToPay.current;
         wasToPay.current = next.payment.method === "at_shop" && next.payment.status === "due";
         const reached = next.status === "new" || next.status === "preparing";
-        let mine = false;
-        try {
-          mine = window.sessionStorage.getItem(PLACED_KEY) === token;
-        } catch {
-          // Without tab storage there is no way to know it was placed here: no celebration.
-        }
+        // Without tab storage there is no way to know it was placed here: no celebration.
+        const mine = placedHere(token);
         // The menu leads back to an order still on its way, whoever's link this is (DAN-89).
         if (isOver(next.status)) forgetLatest(token);
         else noteLatest(token);
