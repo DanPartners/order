@@ -790,7 +790,7 @@ test("switched off while the page is open: said in place of an older refusal", a
 
   await owner(request, shop.token, SETTINGS, { i: { ...RULES, online: false } });
   await page.getByTestId("book-party").selectOption("1");
-  await expect(error).toHaveText("We are not taking bookings online now. Please call us to book.");
+  await expect(error).toHaveText("We are not taking bookings online now. Please ask at the shop.");
   const form = page.getByTestId("book-form");
   await expect(form).not.toContainText("could not be reached");
   await expect(form).not.toContainText("could not be loaded");
@@ -798,7 +798,7 @@ test("switched off while the page is open: said in place of an older refusal", a
   await expect(form.getByRole("button", { name: "Try again" })).toHaveCount(0);
   await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
   await page.getByTestId("book-submit").click();
-  await expect(error).toHaveText("We are not taking bookings online now. Please call us to book.");
+  await expect(error).toHaveText("We are not taking bookings online now. Please ask at the shop.");
   expect(sent.asked).toBe(1);
   await lookAtFoot(page, "fix1-switched-off");
 });
