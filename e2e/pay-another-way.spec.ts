@@ -508,3 +508,61 @@ test("a delivery priced by Uber keeps its address and has to be priced again (th
   await expect.poll(() => told.placed.length).toBe(2);
   expect(sentQuotes).toEqual(["uber-1", "uber-2"]);
 });
+
+const HOLDS = "Your order waiting for payment may be using it. Open it from the menu to pay.";
+const holds = (page: Page) => page.getByTestId("waiting-holds");
+
+/** The bill closed with its order still waiting, and the same dishes chosen again. */
+async function againAfterClosing(page: Page, numbers: number[]) {
+  await page.getByTestId("bill-close").click();
+  await expect(page.getByTestId("your-order")).toBeVisible();
+  for (const number of numbers) await add(page, number);
+  await page.getByTestId("basket-bar").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+}
+
+test("a code that the waiting order holds: the refusal says which order may be using it, and not on a phone without one", async ({ page, browser, request }) => {
+  await owner(request, pro.token, SAVE_CODE, { i: { code: "HELD1", kind: "percent", value: 1000, maxUses: 1, ways: ["collection"] } });
+  const useCode = async (on: Page) => {
+    await on.getByTestId("promo-input").fill("HELD1");
+    await on.getByTestId("promo-input").press("Enter");
+  };
+  await phone(page);
+  await billOf(page, pro, [1]);
+  await useCode(page);
+  await expect(page.getByTestId("checkout-total")).toHaveText("£10.62");
+  await refused(page);
+  await againAfterClosing(page, [1]);
+  // The code was still on: the shop takes it off, and says so by the button.
+  await expect(page.getByTestId("promo-dropped")).toHaveAttribute("data-code", "promo_used_up");
+  await expect(holds(page)).toHaveText(HOLDS);
+  // The page loaded again has forgotten the code: typed again, it is refused under its field.
+  await page.reload();
+  await billOf(page, pro, [1]);
+  await useCode(page);
+  await expect(page.getByTestId("promo-error")).toHaveAttribute("data-code", "promo_used_up");
+  await expect(holds(page)).toHaveText(HOLDS);
+
+  const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const other = await context.newPage();
+  await phone(other);
+  await billOf(other, pro, [1]);
+  await useCode(other);
+  await expect(other.getByTestId("promo-error")).toHaveAttribute("data-code", "promo_used_up");
+  await other.waitForTimeout(1_000);
+  await expect(holds(other)).toHaveCount(0);
+  await context.close();
+});
+
+test("the last portion that the waiting order holds: the refusal as the order is sent says so too", async ({ page, request }) => {
+  await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
+  await phone(page);
+  await billOf(page, pro, [2]);
+  await refused(page);
+  // The menu on this phone was read before the order took it.
+  await againAfterClosing(page, [2]);
+  await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("bill")).toContainText("An item in your order has just sold out.");
+  await expect(holds(page)).toHaveText(HOLDS);
+});

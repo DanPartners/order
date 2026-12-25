@@ -29,6 +29,7 @@ import type { StripeForm } from "@/lib/stripe-form";
 import { useStripeForm } from "@/lib/use-stripe-form";
 import { cameBack, putOnBill } from "@/lib/give-up";
 import { useBackFromPay, type GiveUp } from "@/lib/use-give-up";
+import { mayBeHeld, useWaitingHolds } from "@/lib/waiting-holds";
 import { prefersStill } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
 import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
@@ -505,6 +506,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     // Nothing while the payment is going through.
     if (canGiveUp && !busy) wayBack.go();
   });
+  // The order refused for what their own waiting one may hold (DAN-211, text 05).
+  const waitingHolds = useWaitingHolds(!unpaid && [refused?.code, promoNote?.code, priceFailed].some(mayBeHeld));
+  const heldBy = (code: string | null | undefined) =>
+    waitingHolds && mayBeHeld(code) ? (
+      <p className="pt-1.5 type-hint font-medium" data-testid="waiting-holds">
+        {t("waitingMayUseIt")}
+      </p>
+    ) : null;
   // Stripe draws no form for less than 30p, the least it takes: under that the shop refuses the card, and says why.
   const stripe = useStripeForm({ shop, wanted: byStripe && billOpen && order.length > 0 && figured && sum > 0, amountPence: unpaid || figured ? Math.max(due, 30) : 0 });
   const onCardForm = shown === "pay" && payWith === "card" && byStripe;
@@ -550,7 +559,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
-        {refused && !saidWhich ? <Notice tone="alert" className="mb-4 text-left">{t(placeRefusalKey(refused.code))}</Notice> : null}
+        {refused && !saidWhich ? (
+          <div className="mb-4 text-left">
+            <Notice tone="alert">{t(placeRefusalKey(refused.code))}</Notice>
+            {heldBy(refused.code)}
+          </div>
+        ) : null}
         <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-accent-tint text-accent-ink">
           <PlusIcon className="size-6" />
         </span>
@@ -980,6 +994,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         {here ? (
           <div className={spacing} data-testid="checkout-refused" data-code={refused.code} data-at={part}>
             <Notice tone="alert">{t(placeRefusalKey(refused.code))}</Notice>
+            {heldBy(refused.code)}
           </div>
         ) : null}
       </Collapse>
@@ -1248,6 +1263,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                             {promoRefusalText(promoNote, t, locale, way)}
                           </p>
                         ) : null}
+                        {/* Said once: where it is by the button too, it is said there. */}
+                        {promoNote && !promoGone && !(promoNote.away && shown !== "order") ? heldBy(promoNote.code) : null}
                       </Collapse>
                     </>
                   )}
@@ -1318,6 +1335,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 {priceFailed ? (
                   <div className="space-y-2 pt-3" data-testid="price-failed">
                     <Notice tone="alert">{["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(priceFailed) ? t(errorKey(priceFailed)) : t(priceFailed === "rate_limited" ? "priceLimited" : "priceFailed")}</Notice>
+                    {heldBy(priceFailed)}
                     <Button type="button" variant="line" onClick={() => setAttempt((n) => n + 1)}>
                       {t("retry")}
                     </Button>
@@ -1607,6 +1625,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             {promoNote && (promoGone || promoNote.away) ? (
               <div className="pb-3.5" data-testid="promo-dropped" data-code={promoNote.code}>
                 <Notice tone="alert">{promoGone ? t("promoGone") : promoRefusalText(promoNote, t, locale, way)}</Notice>
+                {heldBy(promoNote.code)}
               </div>
             ) : null}
           </Collapse>
