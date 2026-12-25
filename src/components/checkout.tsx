@@ -444,8 +444,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // The page shown: the one the address names, unless the order still has something to do. An address that
   // names something else (the link that skips to the page's content) leaves the page where it is.
   const inAddress = stepNamed(named);
-  // A card order on its way to the shop from here keeps the last step up too: the phone's Back does nothing then (DAN-211, text 05).
-  const cardGoing = (sending || squarePaying) && !shared && payWith === "card";
+  // A card order on its way to the shop from here keeps the last step up too: the phone's Back does nothing then (DAN-211,
+  // text 05). Not while Square has the customer's bank still asking, before there is an order: going back then charges nothing.
+  const [squarePlacing, setSquarePlacing] = useState(false);
+  const cardGoing = (sending || squarePlacing) && !shared && payWith === "card";
   const shown = kept || cardGoing ? "pay" : reachable(named ? (inAddress ?? lastStep) : null, problems);
   if (shown !== lastStep) setLastStep(shown);
   // Which way the customer went, so the page arrives from that side (DAN-100): the next from the right, the one before from the left.
@@ -864,7 +866,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** The order Square's form has the card for: the one placed from here before, or placed now. Null: none to charge. */
   async function orderForSquare(): Promise<string | null> {
     if (unpaid) return unpaid.token;
+    setSquarePlacing(true);
     const next = await placeWith("card", (order) => Boolean(order.squarePayment));
+    setSquarePlacing(false);
     if (!next) return null;
     if (!next.here) {
       // The shop has moved its cards from Square since the page loaded: the bill takes the order from here.

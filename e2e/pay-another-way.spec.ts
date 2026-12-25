@@ -291,6 +291,36 @@ test("at a shop that takes cards through Square: a refused card, 'Pay another wa
   expect(await orders(request, square)).toEqual([expect.objectContaining({ notes: "No onion", payment: { method: "at_shop", status: "due" }, lines: [{ number: 81, qty: 2 }] })]);
 });
 
+test("at a Square shop the phone's Back does nothing while the order is on its way, and the card is then charged once", async ({ page, request }) => {
+  test.skip(!fakeSquare, squareSkip);
+  const square = await makeCloudShop(request, "anothersq");
+  await onSquare(request, square);
+  await phone(page, { stripe: false });
+  await page.route("https://*.squarecdn.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: SQUARE_STUB }));
+  await billOf(page, square, [81]);
+  await toPay(page);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  let asked = false;
+  let answerNow = () => {};
+  const waits = new Promise<void>((done) => (answerNow = done));
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if ((route.request().postData() ?? "").includes("placeOrder(")) {
+      asked = true;
+      await waits;
+    }
+    await route.fallback();
+  });
+  await page.getByTestId("send-order").click();
+  await expect.poll(() => asked).toBe(true);
+  await page.goBack();
+  await page.waitForTimeout(500);
+  await expect(step(page)).toHaveAttribute("data-step", "pay");
+  await expect(page).toHaveURL(/#pay$/);
+  answerNow();
+  const status = page.getByTestId("order-status");
+  await expect(status).toHaveAttribute("data-payment", "paid", { timeout: 20_000 });
+});
+
 test("closing the bill gives nothing up: the menu keeps the strip that leads to the order", async ({ page, request }) => {
   const told = await phone(page);
   await billOf(page, shop, [81]);
