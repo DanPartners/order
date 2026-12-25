@@ -10,11 +10,13 @@ import {
   bookingProblems,
   bookingWhen,
   dayLabel,
+  fullDaySentence,
   getBookingDays,
   getBookingTimes,
   londonDay,
   londonTime,
   partyChoices,
+  pickedDayAfter,
   type BookingDay,
   type PublicBooking,
 } from "@/lib/bookings";
@@ -46,12 +48,20 @@ const PROBLEM_COPY: Record<"name" | "phone" | "email" | "note", CopyKey> = {
 
 type Booked = { token: string; booking: PublicBooking; email: string };
 
+/** What the cloud answered to one asking: what it found, or the code of why it could not be asked. */
+type Answer<T> = { key: string; found: T | null; failed: string | null };
+
+const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : "error");
+
 /**
  * Book a table (DAN-157), all on one page: how many, which day, which time,
  * then who. The days and times come from the cloud for the party; Book has
  * the cloud pick the table again, and a time gone meanwhile is said and the
  * day's times shown again. Booked, the page shows the booking and the link
  * to its own page. The guest never sees which table.
+ *
+ * The day in the Day box changes only by the guest's hand, and days or times
+ * that could not be loaded are never shown as none (DAN-211, text 53).
  */
 function BookTable({ shop }: { shop: Shop }) {
   const { t, locale } = useI18n();
@@ -62,9 +72,12 @@ function BookTable({ shop }: { shop: Shop }) {
   // Asked again (`round`) after a time went meanwhile, or for another booking.
   const [round, setRound] = useState(0);
   // Each answer keeps what it was asked for: one for another party, day or round is not shown, so a slower, older one never is.
-  const [daysAnswer, setDaysAnswer] = useState<{ key: string; days: BookingDay[] } | null>(null);
+  const [daysAnswer, setDaysAnswer] = useState<Answer<BookingDay[]> | null>(null);
   const [pickedDay, setPickedDay] = useState<string | null>(null);
-  const [timesAnswer, setTimesAnswer] = useState<{ key: string; times: string[] } | null>(null);
+  const [timesAnswer, setTimesAnswer] = useState<Answer<string[]> | null>(null);
+  // Asked again with the same answer on the page until another comes: what could not be loaded keeps saying so.
+  const [daysTry, setDaysTry] = useState(0);
+  const [timesTry, setTimesTry] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -74,51 +87,81 @@ function BookTable({ shop }: { shop: Shop }) {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
-  const today = londonDay(new Date());
+  const [today, setToday] = useState(() => londonDay(new Date()));
   const offered = offer?.offered === true;
 
   const daysKey = `${party}|${round}`;
-  const days = daysAnswer?.key === daysKey ? daysAnswer.days : null;
-  const open = days?.filter((entry) => !entry.full) ?? [];
-  // The day the guest picked while it has times for the party; otherwise the first day that has.
-  const day = open.find((entry) => entry.day === pickedDay)?.day ?? open[0]?.day ?? null;
-  const timesKey = day ? `${day}|${party}|${round}` : null;
-  const times = timesKey && timesAnswer?.key === timesKey ? timesAnswer.times : null;
+  const daysNow = daysAnswer?.key === daysKey ? daysAnswer : null;
+  const days = daysNow?.found ?? null;
+  const entry = days?.find((found) => found.day === pickedDay) ?? null;
+  const day = entry?.day ?? null;
+  const timesKey = entry && !entry.full ? `${entry.day}|${party}|${round}` : null;
+  const timesNow = timesKey && timesAnswer?.key === timesKey ? timesAnswer : null;
+  const times = timesNow?.found ?? null;
   const start = picked && times?.includes(picked) ? picked : null;
+  const daysMissing = offered && !days;
+  const timesMissing = Boolean(timesKey) && !times;
+  // Switched off meanwhile is an answer, not a bad line: said at the foot, with nothing to try again.
+  const off = daysNow?.failed === "bookings_off" || timesNow?.failed === "bookings_off";
+
+  // London's day changes while the page is open: Today and Tomorrow by the new one, and the days asked for again.
+  useEffect(() => {
+    const look = () => setToday(londonDay(new Date()));
+    const timer = window.setInterval(look, 15_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, []);
 
   useEffect(() => {
     if (!offered) return;
     let live = true;
     getBookingDays(party)
       .then((found) => {
-        if (live) setDaysAnswer({ key: daysKey, days: found });
+        if (!live) return;
+        setDaysAnswer({ key: daysKey, found, failed: null });
+        setPickedDay((was) => pickedDayAfter(was, found));
       })
       .catch((error) => {
-        if (!live) return;
-        setDaysAnswer({ key: daysKey, days: [] });
-        setRefusal(error instanceof ApiError ? error.code : "error");
+        if (live) setDaysAnswer({ key: daysKey, found: null, failed: codeOf(error) });
       });
     return () => {
       live = false;
     };
-  }, [offered, party, daysKey]);
+  }, [offered, party, daysKey, today, daysTry]);
 
   useEffect(() => {
     if (!day || !timesKey) return;
     let live = true;
     getBookingTimes(day, party)
       .then((found) => {
-        if (live) setTimesAnswer({ key: timesKey, times: found });
+        if (live) setTimesAnswer({ key: timesKey, found, failed: null });
       })
       .catch((error) => {
-        if (!live) return;
-        setTimesAnswer({ key: timesKey, times: [] });
-        setRefusal(error instanceof ApiError ? error.code : "error");
+        if (live) setTimesAnswer({ key: timesKey, found: null, failed: codeOf(error) });
       });
     return () => {
       live = false;
     };
-  }, [day, party, timesKey]);
+  }, [day, party, timesKey, today, timesTry]);
+
+  // What is still to be had is asked for again by itself: back online, or back on the page.
+  useEffect(() => {
+    if (!daysMissing && !timesMissing) return;
+    const again = () => {
+      if (document.visibilityState !== "visible") return;
+      if (daysMissing) setDaysTry((was) => was + 1);
+      if (timesMissing) setTimesTry((was) => was + 1);
+    };
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [daysMissing, timesMissing]);
 
   if (!offer?.offered) {
     return (
@@ -136,6 +179,8 @@ function BookTable({ shop }: { shop: Shop }) {
   if (booked) {
     const another = () => {
       setBooked(null);
+      // A new booking: the first open day is offered again, as when the form opened.
+      setPickedDay(null);
       setPicked(null);
       setNote("");
       setTried(false);
@@ -147,6 +192,7 @@ function BookTable({ shop }: { shop: Shop }) {
   const problems = bookingProblems({ start, name, phone, email, note });
   const show = (field: "name" | "phone" | "email" | "note") => (tried && problems.includes(field) ? t(PROBLEM_COPY[field]) : null);
   const shopName = primaryName(shop.name, shop.nameZh, locale);
+  const said = refusal ?? (off ? "bookings_off" : null);
   const more = shop.phone ? t("bookMore").replace("{n}", String(largest)).replace("{phone}", shop.phone) : t("bookMoreCall").replace("{n}", String(largest));
 
   async function submit(event: React.FormEvent) {
@@ -168,7 +214,7 @@ function BookTable({ shop }: { shop: Shop }) {
       setBooked({ ...made, email: email.trim() });
       window.scrollTo({ top: 0 });
     } catch (error) {
-      const code = error instanceof ApiError ? error.code : "error";
+      const code = codeOf(error);
       setRefusal(code);
       // The time went meanwhile: the day's times again, and the days, as one may now be full.
       if (code === "slot_taken") {
@@ -207,38 +253,58 @@ function BookTable({ shop }: { shop: Shop }) {
           <Hint className="mt-1.5">{more}</Hint>
         </div>
 
-        <div>
-          <Label htmlFor="book-day">{t("bookDay")}</Label>
-          {days === null ? (
-            <div aria-hidden className="mt-1.5 shimmer h-12 rounded-field" />
-          ) : days.length === 0 ? (
-            <Notice tone="warn" className="mt-1.5">
-              {t("bookNoDays")}
-            </Notice>
-          ) : (
-            <select
-              id="book-day"
-              className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
-              value={day ?? ""}
-              onChange={(event) => {
-                setPickedDay(event.target.value);
-                setPicked(null);
-              }}
-              data-testid="book-day"
-            >
-              {days.map((entry) => (
-                <option key={entry.day} value={entry.day} disabled={entry.full}>
-                  {entry.full ? `${dayLabel(entry.day, locale, today)} · ${t("bookFull")}` : dayLabel(entry.day, locale, today)}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+        {daysNow?.failed === "bookings_off" ? null : (
+          <div>
+            <Label htmlFor="book-day">{t("bookDay")}</Label>
+            {daysNow?.failed ? (
+              <NotLoaded words={t("bookDaysFailed")} onRetry={() => setDaysTry((was) => was + 1)} testId="book-days-failed" />
+            ) : days === null ? (
+              <div aria-hidden className="mt-1.5 shimmer h-12 rounded-field" />
+            ) : days.length === 0 ? (
+              <div className="mt-1.5 space-y-2">
+                <Notice tone="warn">{t("bookNoDays")}</Notice>
+                {shop.phone ? (
+                  <a className={buttonClass("line")} href={`tel:${shop.phone.replace(/\s/g, "")}`}>
+                    {shop.phone}
+                  </a>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <select
+                  id="book-day"
+                  className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
+                  value={day ?? ""}
+                  onChange={(event) => {
+                    setPickedDay(event.target.value);
+                    setPicked(null);
+                  }}
+                  data-testid="book-day"
+                >
+                  {/* Empty until the guest picks: without this the box would show the first day on the list as if it were picked. */}
+                  {day ? null : <option value="" disabled hidden />}
+                  {days.map((found) => (
+                    <option key={found.day} value={found.day} disabled={found.full}>
+                      {found.full ? `${dayLabel(found.day, locale, today)} · ${t("bookFull")}` : dayLabel(found.day, locale, today)}
+                    </option>
+                  ))}
+                </select>
+                {entry?.full ? (
+                  <Notice tone="warn" className="mt-1.5" data-testid="book-day-full">
+                    {fullDaySentence(entry.day, locale, today)}
+                  </Notice>
+                ) : null}
+              </>
+            )}
+          </div>
+        )}
 
-        {day ? (
+        {entry && !entry.full && timesNow?.failed !== "bookings_off" ? (
           <fieldset>
             <legend className="type-label text-ink-soft">{t("bookTime")}</legend>
-            {times === null ? (
+            {timesNow?.failed ? (
+              <NotLoaded words={t("bookTimesFailed")} onRetry={() => setTimesTry((was) => was + 1)} testId="book-times-failed" />
+            ) : times === null ? (
               <p className="mt-2 type-hint text-ink-soft" role="status">
                 {t("bookTimesLoading")}
               </p>
@@ -292,11 +358,11 @@ function BookTable({ shop }: { shop: Shop }) {
       </section>
 
       <div className="space-y-stack pt-1">
-        <Collapse open={Boolean(refusal)}>
-          {refusal ? (
+        <Collapse open={Boolean(said)}>
+          {said ? (
             <div className="pb-1">
               <Notice tone="alert" data-testid="book-error">
-                {t(bookingErrorKey(refusal))}
+                {t(bookingErrorKey(said))}
               </Notice>
             </div>
           ) : null}
@@ -309,6 +375,19 @@ function BookTable({ shop }: { shop: Shop }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Where the days or the times should be, when the asking failed: what happened, and Try again (DAN-211, text 53). */
+function NotLoaded({ words, onRetry, testId }: { words: string; onRetry: () => void; testId: string }) {
+  const { t } = useI18n();
+  return (
+    <div className="mt-1.5 space-y-2" data-testid={testId}>
+      <Notice tone="warn">{words}</Notice>
+      <Button type="button" variant="line" onClick={onRetry}>
+        {t("retry")}
+      </Button>
+    </div>
   );
 }
 
