@@ -1628,9 +1628,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             </Collapse>
           </div>
         ) : null}
-        {/* On a short screen, here and not in the foot. Keyed by its words, so that new ones are brought into sight too. */}
+        {/* On a short screen, here and not in the foot. Keyed by its words, so that new ones are brought into sight too.
+            The room under them keeps the last part of a pixel out from under the foot. */}
         {short && failedHere ? (
-          <div key={notice} ref={intoSight} className="pt-3">
+          <div key={notice} ref={intoSight} className="py-3">
             {whyNot}
           </div>
         ) : null}
