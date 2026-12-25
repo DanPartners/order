@@ -28,7 +28,8 @@ type Ways = { publishableKey: string | null; stripeAccount?: string | null; clie
  *
  * An answer later than 8 seconds is still heard, where it is to the newest
  * question. Where a form stands it takes its place only for money with the bank
- * or taken, so that what is typed stays.
+ * or taken, so that what is typed stays. Money is news even where a try has
+ * started since the question was put.
  *
  * A try to pay made on the page: `paying` says one has started, and that what
  * Stripe said before is forgotten, then that it is over. A question put or
@@ -127,13 +128,19 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
       // Put while a try was on its way, a question may answer with the payment as it was before that try ended.
       const during = trying.current;
       const intent = await question((answer) => {
-        if (gone || number !== newest || mine !== round.current) return;
+        // A try or a fault since it was put (the round has moved on): only money is still news.
+        if (gone || number !== newest || (mine !== round.current && !MONEY.includes(answer.status))) return;
         const now = before();
         // A form that stands keeps what is typed in it.
         const formStands = now?.intent?.status !== "processing" && !(now?.faulted && !now.intent);
         if (!formStands || MONEY.includes(answer.status)) take(answer, during);
       });
-      if (gone || mine !== round.current) return;
+      if (gone) return;
+      if (mine !== round.current) {
+        // Pay was pressed meanwhile. A card not filled in tries nothing, and nothing else is asked then (DAN-262).
+        if (intent && MONEY.includes(intent.status)) take(intent, true);
+        return;
+      }
       asking = null;
       if (intent === undefined) {
         setFailed(true);

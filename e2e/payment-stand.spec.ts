@@ -325,6 +325,40 @@ test("a late answer that says nothing of money leaves the form and what is typed
   await expect(page.getByTestId("pay-button")).toBeEnabled();
 });
 
+/** Pay, with the card not filled in: Stripe says so, and tries nothing. */
+async function payUnfinished(page: Page) {
+  await tries(page, { decline: "Your card number is incomplete.", declineType: "validation_error" });
+  await page.getByTestId("pay-button").click();
+  await expect(page.getByTestId("card-payment").getByText("Your card number is incomplete.")).toBeVisible();
+}
+
+for (const { name, status, shows, words } of [
+  { name: "still with the bank", status: "processing", shows: "payment-working", words: WORKING.en },
+  { name: "made", status: "succeeded", shows: "payment-checking", words: CHECKING.en },
+]) {
+  test(`Pay pressed on a card half typed, before a late answer says the payment is ${name}: the form still gives way`, async ({ page, request }) => {
+    await formWhileWaiting(page, await place(request));
+    await payUnfinished(page);
+    await answers(page, { status });
+    await expect(page.getByTestId(shows)).toHaveText(words);
+    await noWayToPay(page);
+  });
+
+  test(`Pay pressed on a card half typed, before an answer in good time says the payment is ${name}: the form still gives way`, async ({ page, request }) => {
+    await open(page, await place(request));
+    await expect(page.getByTestId("pay-button")).toBeEnabled();
+    await stripeSays(page, "held");
+    const before = await asked(page);
+    await view(page, "hidden");
+    await view(page, "visible");
+    await expect.poll(() => asked(page)).toBe(before + 1);
+    await payUnfinished(page);
+    await answers(page, { status });
+    await expect(page.getByTestId(shows)).toHaveText(words);
+    await noWayToPay(page);
+  });
+}
+
 test("after a fault of the line, an answer that takes more than 8 seconds is still heard", async ({ page, request }) => {
   await open(page, await place(request));
   await expect(page.getByTestId("pay-button")).toBeEnabled();
