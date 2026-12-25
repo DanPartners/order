@@ -117,6 +117,8 @@ export type BillHost = {
   onPaidAfterAll: (order: PublicOrder | null) => void;
   /** Away from a table: the order that waits for its payment is given up, to pay another way (DAN-211, text 05). */
   wayBack: GiveUp;
+  /** There is something to read though nothing may be left on the bill: it stays up (DAN-211, text 05). */
+  onSaying: (saying: boolean) => void;
 };
 
 /**
@@ -149,7 +151,7 @@ function useWaitingOrder(waits: boolean, table: string | null): string | null {
  * step is in the address after "#", so the phone's back goes from paying to
  * the ways to pay, on to the order, and from the order closes the bill.
  */
-export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, taken, unheard, onTaken, onBack, onPaidAfterAll, wayBack } }: { shop: Shop; menu: Menu; bill: BillHost }) {
+export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, taken, unheard, onTaken, onBack, onPaidAfterAll, wayBack, onSaying } }: { shop: Shop; menu: Menu; bill: BillHost }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   // At a table, the table's shared cart (DAN-136): anyone there changes any line, and whoever sends it sends it all.
@@ -520,6 +522,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         {t("waitingMayUseIt")}
       </p>
     ) : null;
+  // A refusal the phone's own earlier order may have caused is not to leave with the bill, where the dish it names was
+  // the only one. A phone that knows no such order has its bill go down as before.
+  const sayRefusal = !unpaid && refused !== null && mayBeHeld(refused.code);
+  useEffect(() => onSaying(sayRefusal && latestOrder() !== null), [sayRefusal, onSaying]);
   // Stripe draws no form for less than 30p, the least it takes: under that the shop refuses the card, and says why.
   const stripe = useStripeForm({ shop, wanted: byStripe && billOpen && order.length > 0 && figured && sum > 0, amountPence: unpaid || figured ? Math.max(due, 30) : 0 });
   const onCardForm = shown === "pay" && payWith === "card" && byStripe;

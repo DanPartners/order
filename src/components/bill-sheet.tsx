@@ -15,7 +15,7 @@ import { liftSlip } from "@/lib/slip";
 import type { Way } from "@/lib/ordering";
 import type { Menu, PayWith, PublicOrder, Shop } from "@/lib/types";
 import { backToStep, clearStep, goToStep, isStepName, putDown, replaceStep, useStepName } from "@/lib/use-checkout-step";
-import { onceArrived } from "@/lib/history-back";
+import { goingBackItself, onceArrived } from "@/lib/history-back";
 import { useGiveUp } from "@/lib/use-give-up";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
@@ -92,13 +92,17 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const [number, setNumber] = useState<number | null>(null);
   // Each checkout is its own: one left with a payment not made (the bill closed, or a table's payment given up) is not carried into the next.
   const [visit, setVisit] = useState(0);
+  // The order was refused for what an earlier one of this phone's may hold: that stays to be read, though the only dish
+  // went with it (DAN-211, text 05).
+  const [saying, setSaying] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLDivElement>(null);
   const slip = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const has = rows.length > 0 || placed !== null;
+  const has = rows.length > 0 || placed !== null || saying;
+  const onlySaying = saying && rows.length === 0 && placed === null;
   const state = !has ? "away" : wide || leaving || isStepName(named) ? "open" : "peek";
   const opened = useRef(false);
 
@@ -108,6 +112,16 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     opened.current = true;
     if (!isStepName(named)) replaceStep("order");
   }, [startOpen, named]);
+
+  // Up only to say why: one press of the phone's Back is enough to be done with it, however many steps led there.
+  useEffect(() => {
+    if (wide || !onlySaying) return;
+    const popped = () => {
+      if (!goingBackItself()) setSaying(false);
+    };
+    window.addEventListener("popstate", popped);
+    return () => window.removeEventListener("popstate", popped);
+  }, [wide, onlySaying]);
 
   // Nothing left on a phone's bill and nothing placed: it goes down.
   useEffect(() => {
@@ -119,13 +133,14 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     // A card payment left for later is paid from the order's own page; the menu leads back to it.
     setPlaced(null);
     setTaken(false);
+    setSaying(false);
     // Once an order is placed, the next checkout has a card form of its own, and says nothing of what was typed in this one.
     if (placed) {
       setAnswer("cardTyped", false);
       setVisit((n) => n + 1);
     }
     putDown();
-  }, [placed]);
+  }, [placed, setSaying]);
 
   // Up on a phone: the menu under it stays where it is, and Escape closes it (the wallet's sheet takes its own Escape).
   useEffect(() => {
@@ -467,7 +482,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       key={visit}
       shop={shop}
       menu={menu}
-      bill={{ open: state === "open", over: !wide, seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll, wayBack }}
+      bill={{ open: state === "open", over: !wide, seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll, wayBack, onSaying: setSaying }}
     />
   );
   const stamped = stamp ? (

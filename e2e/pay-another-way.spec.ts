@@ -587,17 +587,49 @@ test("a code that the waiting order holds: the refusal says which order may be u
   await context.close();
 });
 
-test("the last portion that the waiting order holds: the refusal as the order is sent says so too", async ({ page, request }) => {
+for (const [how, put] of [
+  ["the X", (page: Page) => page.getByTestId("bill-close").click()],
+  ["one press of the phone's Back", (page: Page) => page.goBack().then(() => {})],
+] as const) {
+  test(`the last portion that the waiting order holds, alone on the bill: the refusal stays up and says so, until ${how} puts the bill down`, async ({ page, request }) => {
+    await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
+    await phone(page);
+    await billOf(page, pro, [2]);
+    await refused(page);
+    // The menu on this phone was read before the order took it.
+    await againAfterClosing(page, [2]);
+    await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("bill-empty")).toContainText("An item in your order has just sold out.");
+    // The menu has been read again by now, without the dish: the bill is still up.
+    await page.waitForTimeout(1_500);
+    await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "open");
+    await expect(holds(page)).toHaveText(HOLDS);
+    await expect(holds(page)).toBeInViewport();
+    // Nothing is on it: no number or count in its head, no total and nothing to send.
+    await expect(page.getByTestId("bill-about")).not.toContainText("·");
+    await expect(page.getByTestId("checkout-total")).toHaveCount(0);
+    await expect(page.getByTestId("send-order")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("held.png") });
+    await put(page);
+    await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
+    await expect(page.getByTestId("your-order")).toBeVisible();
+    await expect(page).not.toHaveURL(/#/);
+  });
+}
+
+test("on a phone that knows no earlier order, the bill whose only dish sold out goes down as before", async ({ page, browser, request }) => {
   await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
   await phone(page);
-  await billOf(page, pro, [2, 81]);
-  await refused(page);
-  // The menu on this phone was read before the order took it. With another dish, so that the bill stays up: a phone's
-  // bill with nothing left on it goes down, and takes the refusal with it.
-  await againAfterClosing(page, [2, 81]);
-  await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
+  await billOf(page, pro, [2]);
+  await toPay(page, { payWith: "at_shop", name: "Second Comer", phone: anyPhone() });
+  const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const other = await context.newPage();
+  await phone(other);
+  await billOf(other, pro, [2]);
+  await atTheCounter(other, "First Comer");
+  await context.close();
   await page.getByTestId("send-order").click();
-  await expect(page.getByTestId("bill")).toContainText("An item in your order has just sold out.");
-  await expect(holds(page)).toHaveText(HOLDS);
-  await expect(holds(page)).toBeInViewport();
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
 });
+
