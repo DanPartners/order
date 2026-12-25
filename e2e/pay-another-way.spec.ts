@@ -633,3 +633,27 @@ test("on a phone that knows no earlier order, the bill whose only dish sold out 
   await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
 });
 
+test("the answer is lost after the shop gave the order up: the dishes come back on the ways to pay, and it is never said to have run out of time", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  let lost = false;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (lost || !(route.request().postData() ?? "").includes("giveUpPayment(")) return route.fallback();
+    lost = true;
+    await route.fetch({ headers: { ...route.request().headers(), "do-connecting-ip": told.caller } });
+    await route.abort("connectionreset");
+  });
+  // Watched from here on: it is not to be seen even for a moment.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="pay-lapsed"]')) (window as unknown as { ranOut: boolean }).ranOut = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await another(page).click();
+  await atTheWays(page, "£3.90");
+  expect(told.givenUp).toBe(2);
+  expect(await page.evaluate(() => (window as unknown as { ranOut?: boolean }).ranOut ?? false)).toBe(false);
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+});
+
