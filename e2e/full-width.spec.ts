@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { toPay } from "./checkout";
-import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe } from "./cloud-shop";
+import { cardAsked, cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe } from "./cloud-shop";
 
 /**
  * A code and a postcode in full-width letters, as a Chinese keyboard can type them, are read as ordinary ones (DAN-211,
@@ -16,7 +16,8 @@ test("a promo code typed in full-width letters takes its money off, and a postco
   await owner(request, shop.token, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", {
     s: {
       ...base, collection: false, delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0,
-      payments: { ...base.payments, delivery: { inPerson: true, card: true, bankTransfer: false } },
+      // A delivery is never paid at the door (DAN-118): by card.
+      payments: { ...base.payments, delivery: { inPerson: false, card: true, bankTransfer: false } },
     },
   });
   cloudCommand(["shop", "plan", shop.address, "pro"]);
@@ -45,12 +46,15 @@ test("a promo code typed in full-width letters takes its money off, and a postco
   await expect(page.getByTestId("checkout-total")).toHaveText("£13.12");
 
   const name = `Width ${Date.now()}`;
-  await toPay(page, { payWith: "at_shop", name, phone: `07700 9${String(Date.now()).slice(-5)}` });
+  await toPay(page, { name, phone: `07700 9${String(Date.now()).slice(-5)}` });
   await page.locator("#address").fill("27 Long Road");
   // With the full-width space of the same keyboard.
   await page.locator("#postcode").fill("ＲＧ１\u3000８ＥＡ");
   await page.getByTestId("send-order").click();
-  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
+  // The shop has the order once Stripe says it is paid.
+  await cardAsked(page);
+  await cardPaid(request, shop);
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 20_000 });
 
   const { orders } = await owner<{ orders: { customerName: string; address: string; totalPence: number; promo: { code: string } | null }[] }>(
     request, shop.token, "{ orders { customerName address totalPence promo { code } } }",

@@ -96,6 +96,16 @@ describe("the key an order is sent with", () => {
     expect(orderKey(order, NOW)).toBe(first);
   });
 
+  it("is the same however wide the postcode was typed, and as before for an ordinary one (DAN-211, text 27)", async () => {
+    const { orderKey } = await page(new Map());
+    const home: PlaceOrderInput = { ...order, fulfilment: "delivery", address: "2 Mill Lane", postcode: "LS1 1AA" };
+    const first = orderKey(home, NOW);
+    for (const postcode of ["ＬＳ１ １ＡＡ", "ｌｓ１１ａａ", "LS1\u30001AA", "ＬＳ１\u3000１aa"]) expect(orderKey({ ...home, postcode }, NOW), postcode).toBe(first);
+    for (const postcode of ["LS1 1AB", "ＬＳ１ １ＡＢ"]) expect(orderKey({ ...home, postcode }, NOW), postcode).not.toBe(first);
+    // A page open from before the change makes the same mark: taken from the code as it was then.
+    expect(first.slice(33)).toBe("171c9d9e5eaed3");
+  });
+
   it("keeps nothing of the order on the phone, and each shop's apart", async () => {
     const local = new Map<string, string>();
     const { orderKey } = await page(local);
