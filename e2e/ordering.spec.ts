@@ -747,6 +747,8 @@ test("beside the menu, a press on the bill's button counts though the button mov
     await held;
     return route.fallback();
   });
+  // A press in the first half second of the step is not taken (DAN-263).
+  await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
   await pressDown(page, "send-order");
   await push(70);
   await page.waitForTimeout(120);

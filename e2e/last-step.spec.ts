@@ -182,6 +182,8 @@ for (const [name, table, size, payWith, language, says] of [
     await toPay(page, { payWith });
     await expect(page.getByTestId("checkout-total")).toHaveText("£3.90");
     if (payWith === "card") await page.getByLabel("Stand-in card number").fill("4242424242424242");
+    // A press in the first half second of the step is not taken (DAN-263).
+    await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
     await pressDown(page, "send-order");
     await add(ben, 81);
     await expect(page.getByTestId("table-changed").or(page.getByTestId("pay-failed")).first()).toBeVisible();

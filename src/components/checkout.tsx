@@ -11,6 +11,7 @@ import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { writeLocal } from "@/lib/storage";
 import { doneField } from "@/lib/done-key";
+import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
@@ -390,6 +391,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const inAddress = stepNamed(named);
   const shown = kept ? "pay" : reachable(named ? (inAddress ?? lastStep) : null, problems);
   if (shown !== lastStep) setLastStep(shown);
+  // "Send order" and "Pay" take no press in the first half second of their step (DAN-263).
+  const fresh = useFreshStep(shown);
   // Which way the customer went, so the page arrives from that side (DAN-100): the next from the right, the one before from the left.
   const [travel, setTravel] = useState<{ step: Step | null; how: "arrive" | "step-forward" | "step-back" }>({ step: null, how: "arrive" });
   if (travel.step !== shown) setTravel({ step: shown, how: travel.step === null ? "arrive" : STEPS.indexOf(shown) < STEPS.indexOf(travel.step) ? "step-back" : "step-forward" });
@@ -839,7 +842,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     event.preventDefault();
     const agreed = pressTotal.current;
     pressTotal.current = null;
-    if (busy) return;
+    // Nor is a press taken in the first half second of the last step (DAN-263): nothing is said or shown of it.
+    if (busy || !fresh.takes()) return;
     // Another total by the release, by a friend at the table: the press was for the one before, so nothing is sent, whatever
     // the way to pay. They see the new one, and press again (DAN-211, text 44).
     if (shown === "pay" && agreed !== null && agreed !== due) {
@@ -1539,6 +1543,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             state={stamp ? "done" : busy ? "busy" : "idle"}
             done={t(stamp === "paid" ? "stampPaid" : "stampSent")}
             disabled={held && !busy && !stamp}
+            className={fresh.closed ? "pointer-events-none" : ""}
             onPress={() => {
               pressTotal.current = due;
             }}
