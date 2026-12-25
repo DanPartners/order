@@ -271,3 +271,26 @@ describe("why a dish came off the table's cart (DAN-261)", () => {
     expect(call.mock.calls[1][0]).not.toContain("reason");
   });
 });
+
+describe("a dish that came off the table's cart before the send arrived (DAN-261)", () => {
+  const sent = [{ number: 42, qty: 1, options: [], addons: [] }];
+  const off = (number: number, reason?: string) => ({ number, nameEn: `Dish ${number}`, nameZh: "", reason });
+  const read = (cartLines: ReturnType<typeof line>[], ...takenOff: ReturnType<typeof off>[]) => ({ ...answer(3), cart: { ...answer(3, cartLines).cart, takenOff } });
+
+  it("is the one to say nothing went for, where it was sold out and has left the cart with nothing", async () => {
+    const { setTableCart, soldOutUnder } = await cartModule();
+    setTableCart("tok", read([], off(81, "SOLD_OUT"), off(42, "SOLD_OUT")));
+    expect(soldOutUnder("tok", sent)).toBe(42);
+    expect(soldOutUnder("another", sent)).toBeNull();
+  });
+
+  it("is none while the cart still has lines, where nothing sent was sold out, or where the cloud does not say why", async () => {
+    const { clearTableCart, setTableCart, soldOutUnder } = await cartModule();
+    expect(soldOutUnder("tok", sent)).toBeNull();
+    for (const table of [read([line("l1", 81, 1)], off(42, "SOLD_OUT")), read([]), read([], off(81, "SOLD_OUT")), read([], off(42, "OFF_MENU")), read([], off(42))]) {
+      clearTableCart();
+      setTableCart("tok", table);
+      expect(soldOutUnder("tok", sent)).toBeNull();
+    }
+  });
+});

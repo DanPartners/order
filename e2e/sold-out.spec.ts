@@ -140,6 +140,17 @@ async function asSent(page: Page, change: () => Promise<unknown>) {
   });
 }
 
+/**
+ * For this phone's next send: the dish sells out and the friend's phone reads the table, which takes it off the cart,
+ * before the order reaches the shop.
+ */
+const readFirst = (page: Page, other: Page, request: APIRequestContext, number: number) =>
+  asSent(page, async () => {
+    await soldOut(request, number);
+    await other.reload();
+    await expect(note(other)).toContainText(String(number));
+  });
+
 /** The menu with nothing kept from before, in English or in Chinese. */
 async function menu(page: Page, language: "en" | "zh" = "en") {
   await page.goto(`/${shop.address}`);
@@ -904,7 +915,53 @@ for (const language of LANGUAGES) {
     await expect(note(page)).toHaveText(NOTE_SOLD[language]);
     await other.context().close();
   });
+
+  test(`at a table, the sender is told that nothing went where the dish was off the cart before the order arrived (${language})`, async ({ page, request, browser }) => {
+    await phone(page);
+    const card = table();
+    await sit(page, card, language);
+    const other = await friend(browser, card, language);
+    // Both dishes have come off before, as the friend's phone read the table, and the note about them was read and closed.
+    await addAtTable(page, 81);
+    await soldOut(request, 81);
+    await addAtTable(page, 42);
+    await soldOut(request, 42);
+    await other.reload();
+    await expect(note(page)).toContainText("42");
+    await page.getByTestId("taken-off-close").click();
+    // Back on sale and put on again: this phone's menu, not read again since, never showed it sold out.
+    await patch(request, 42, { soldOut: false });
+    await other.reload();
+    await addAtTable(page, 42);
+    const before = await orders(request);
+    await ready(page);
+    await readFirst(page, other, request, 42);
+    await page.getByTestId("send-order").click();
+    await expect(page.locator('[data-testid="bill"]')).toHaveAttribute("data-bill-state", "away");
+    await expect(note(page)).toContainText(WORDS[language].only);
+    // The menu is read again, and marks it.
+    await expect(page.getByTestId("dish-42").getByText(SOLD_TAG[language], { exact: true })).toBeVisible();
+    expect(await orders(request)).toBe(before);
+    await other.context().close();
+  });
 }
+
+test("at a table beside the menu, the emptied bill says that nothing went, and not that somebody changed the order", async ({ page, request, browser }) => {
+  await phone(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const card = table();
+  await sit(page, card);
+  const other = await friend(browser, card);
+  await addAtTable(page, 42);
+  await toPay(page, { payWith: "at_shop" });
+  await details(page);
+  await readFirst(page, other, request, 42);
+  await page.getByTestId("send-order").click();
+  const empty = page.getByTestId("bill-empty");
+  await expect(empty.getByTestId("taken-off")).toHaveText(WORDS.en.only);
+  await expect(empty.getByRole("alert")).toHaveCount(1);
+  await other.context().close();
+});
 
 test("a dish taken off the menu between two visits comes off the order on the next, and does not come back by itself", async ({ page, request }) => {
   await phone(page);

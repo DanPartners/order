@@ -217,6 +217,16 @@ async function changing<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The dish to say a send of `sent` failed for (DAN-261). A reading of the table takes a sold-out dish off the cart as soon
+ * as it can, and one that came before the send arrived leaves the shop nothing to name: the cart has only moved on. Given
+ * where that has left the cart with nothing; null otherwise, as the bill is then still up and says so itself.
+ */
+export function soldOutUnder(token: string, sent: Basket): number | null {
+  if (held?.token !== token || held.lines.length > 0) return null;
+  return held.takenOff.find((item) => item.reason === "sold_out" && sent.some((line) => line.number === item.number))?.number ?? null;
+}
+
 /** Forgets the table's cart: the phone has left the table. */
 export function clearTableCart() {
   asksReason = true;

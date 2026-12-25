@@ -14,7 +14,7 @@ import { readLocal, writeLocal } from "@/lib/storage";
 import { clearTakenOff, forgetUnsent, markUnsent, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
-import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
+import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, soldOutUnder, useOthersDid } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
@@ -822,7 +822,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       if (code === "table_closed" || code === "table_code_old") seatClosed();
       if (code === "table_paying" && seat) setSeat({ ...seat, status: "paying" });
       // The table's cart moved on, or someone else is sending it: show it as it is now.
-      if (shared && ["cart_changed", "cart_sending", "cart_paying", "cart_sent", "cart_empty"].includes(code)) void reloadTableCart(shared.token).catch(() => undefined);
+      if (shared && ["cart_changed", "cart_sending", "cart_paying", "cart_sent", "cart_empty"].includes(code)) {
+        const read = reloadTableCart(shared.token).catch(() => undefined);
+        // A reading that came before the send may have taken all the order had off the cart, sold out (DAN-261). The bill has
+        // gone down with it, so the sender is told that nothing went, and the menu is read again to mark the dish.
+        void read.then(() => {
+          const number = code === "cart_changed" || code === "cart_empty" ? soldOutUnder(shared.token, basket) : null;
+          if (number === null) return;
+          markUnsent(number);
+          setRefused(null);
+          void reloadShop();
+        });
+      }
       // The code needs the phone number, or the order needs the details: they are asked for before it is sent again
       // (DAN-165). Any other refusal of the code takes it off, and the bill is worked out again without it for the
       // customer to check before sending again (DAN-67).
