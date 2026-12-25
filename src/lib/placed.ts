@@ -63,9 +63,13 @@ export type KeptOrder = {
   at: number | null;
   /** Placed on this phone. Another's, opened by its link, never takes the place of one of these. */
   own: boolean;
+  /** When this phone first heard that it was collected. Its line is out of sight, and it may yet be put back. */
+  doneAt?: number;
 };
 
 export const LINES_AT_MOST = 5;
+/** How long after Collected an order is still asked about. */
+export const AFTER_COLLECTED_MS = 30 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 const KEPT_KEY = "dan.orders";
@@ -73,7 +77,7 @@ const KEPT_KEY = "dan.orders";
 const OLD_KEY = "dan.latest";
 const changed = new Set<() => void>();
 
-const stands = (order: KeptOrder, now: number) => order.at === null || now - order.at < DAY_MS;
+const stands = (order: KeptOrder, now: number) => (order.at === null || now - order.at < DAY_MS) && (order.doneAt === undefined || now - order.doneAt < AFTER_COLLECTED_MS);
 
 /** As it is in storage, the newest first. */
 function stored(): KeptOrder[] {
@@ -90,7 +94,7 @@ function stored(): KeptOrder[] {
   }
 }
 
-/** The orders that have a line here, the newest first. */
+/** The orders that still have a place here: a line, or half an hour of being asked about. The newest first. */
 export function keptOrders(): KeptOrder[] {
   const now = Date.now();
   return stored()
@@ -100,7 +104,7 @@ export function keptOrders(): KeptOrder[] {
 
 /** This shop's latest order in this browser, or null: one placed here before any other. */
 export function latestOrder(): string | null {
-  const open = keptOrders();
+  const open = keptOrders().filter((order) => order.doneAt === undefined);
   return (open.find((order) => order.own) ?? open[0])?.token ?? null;
 }
 
@@ -122,10 +126,12 @@ function write(list: KeptOrder[]) {
     const now = Date.now();
     const still = list.filter((order) => stands(order, now));
     // One's own first, then the newest: what falls beyond the five is another's before it is one's own.
-    const lines = [...still]
+    const lines = still
+      .filter((order) => order.doneAt === undefined)
       .sort((a, b) => Number(b.own) - Number(a.own) || (b.at ?? 0) - (a.at ?? 0))
       .slice(0, LINES_AT_MOST);
-    const next = JSON.stringify(still.filter((order) => lines.includes(order)));
+    const collected = still.filter((order) => order.doneAt !== undefined).slice(0, LINES_AT_MOST);
+    const next = JSON.stringify(still.filter((order) => lines.includes(order) || collected.includes(order)));
     if (next === window.localStorage.getItem(shopKey(KEPT_KEY))) return;
     window.localStorage.setItem(shopKey(KEPT_KEY), next);
     window.localStorage.removeItem(shopKey(OLD_KEY));
@@ -137,13 +143,26 @@ function write(list: KeptOrder[]) {
 
 /**
  * Remembers an order still on its way, so the menu can lead back to it. `at`: when it was placed, where that is known;
- * what is kept already stays.
+ * what is kept already stays. An order heard of again is no longer collected.
  */
 export function noteLatest(token: string, at: number | null = null, own = false) {
   const list = stored();
   const was = list.find((order) => order.token === token);
   const now: KeptOrder = { token, at: was?.at ?? at, own: own || Boolean(was?.own) };
   write(was ? list.map((order) => (order === was ? now : order)) : [now, ...list]);
+}
+
+/**
+ * The order is collected: its line goes, and it is kept half an hour more, in case the shop puts it back. Returns since
+ * when it has been known to be collected, or null when nothing of it is kept.
+ */
+export function finishOrder(token: string): number | null {
+  const list = stored();
+  const was = list.find((order) => order.token === token);
+  if (!was || !stands(was, Date.now())) return null;
+  const doneAt = was.doneAt ?? Date.now();
+  write(list.map((order) => (order === was ? { ...was, doneAt } : order)));
+  return doneAt;
 }
 
 /** Forgets the order: opened and over, closed, or given up. */

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { isToken, photoUrl } from "@/lib/api";
 import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
+import { askAfterCollected } from "@/lib/after-collected";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -15,7 +16,7 @@ import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
 import { useShopReadAgain } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
-import { dropHanded, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
+import { AFTER_COLLECTED_MS, dropHanded, finishOrder, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
 import { ORDER_PAGE } from "@/lib/slip";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
@@ -108,6 +109,11 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Whether it was still to pay at the counter: the phone buzzes once the shop marks it Paid (DAN-118).
   const wasToPay = useRef<boolean | null>(null);
 
+  // Collected (DAN-211, text 31): the live line has ended, so until then the shop is asked whether the order was put
+  // back. Followed afresh when it was (`round`).
+  const [askUntil, setAskUntil] = useState<number | null>(null);
+  const [round, setRound] = useState(0);
+
   // The bill's copy of the order has been taken: a later visit starts from the shop's word alone.
   useEffect(() => dropHanded(), []);
 
@@ -130,9 +136,18 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         } catch {
           // Without tab storage there is no way to know it was placed here: no celebration.
         }
-        // The menu leads back to an order still on its way, whoever's link this is (DAN-89).
-        if (isOver(next.status)) forgetLatest(token);
-        else noteLatest(token, Date.parse(next.createdAt));
+        // The menu leads back to an order still on its way, whoever's link this is (DAN-89). Over without the food,
+        // opening it is what takes its line away. Collected, it is kept out of sight for half an hour.
+        if (next.status === "completed") {
+          // Since when: as this phone knows it, or from now when it was seen to happen. An order found collected that
+          // the phone keeps nothing of is not asked about.
+          const since = finishOrder(token) ?? (was !== null && was !== "completed" ? Date.now() : null);
+          setAskUntil((known) => known ?? (since === null ? null : since + AFTER_COLLECTED_MS));
+        } else {
+          setAskUntil(null);
+          if (isOver(next.status)) forgetLatest(token);
+          else noteLatest(token, Date.parse(next.createdAt));
+        }
         // Ready while the page is open: a longer buzz, said in the tab's title too, for a phone in a pocket or another tab.
         if (next.status === "ready" && was !== null && was !== "ready") {
           navigator.vibrate?.([200, 100, 200]);
@@ -157,7 +172,14 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       onNoAnswer: setNoAnswer,
       onRefused: (code) => setProblem(code),
     });
-  }, [token]);
+  }, [token, round]);
+
+  // Collected and still to be paid at the shop is followed live to the end, so there is nothing to ask beside it.
+  const gone = order?.status === "completed" && !(order.payment.method === "at_shop" && order.payment.status === "due");
+  useEffect(() => {
+    if (!gone || askUntil === null) return;
+    return askAfterCollected(token, askUntil, { found: () => setRound((n) => n + 1) });
+  }, [gone, askUntil, token]);
 
   // An owner who changes when tables pay during service is heard here, with no reload (DAN-211, text 71).
   useShopReadAgain(readsShopAgain(order));

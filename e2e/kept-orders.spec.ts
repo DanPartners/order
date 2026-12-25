@@ -66,6 +66,12 @@ async function place(request: APIRequestContext, input: Record<string, unknown> 
 
 const move = (request: APIRequestContext, sent: Sent, to: string, at: CloudShop = shop) => call(request, "mutation($id: ID!, $s: OrderStatus!) { updateOrder(id: $id, status: $s) { id } }", { id: sent.id, s: to }, at);
 
+/** Put back from Collected, as the shop does it: "Move the ticket", to Preparing. */
+const putBack = (request: APIRequestContext, sent: Sent) => call(request, "mutation($id: ID!) { moveOrderTo(id: $id, column: \"preparing\") { id } }", { id: sent.id });
+
+/** Paid at the counter: collected then, the cloud ends the order's live line. */
+const paidFor = (request: APIRequestContext, sent: Sent) => call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id: sent.id });
+
 const lines = (page: Page) => page.getByTestId("your-order");
 const numbers = (page: Page) => page.getByTestId("your-order-number");
 const status = (page: Page) => page.getByTestId("order-status");
@@ -279,4 +285,69 @@ test("a shop with no number has no such line; at a table it says to ask a member
   await pictures(page, "late-table");
   await speak(page, "zh");
   await expect(late(page)).toHaveText("等了很久，或想更改、取消訂單？請問店員。");
+});
+
+/** The page's questions about an order, counted as they leave. */
+function questions(page: Page) {
+  let count = 0;
+  page.on("request", (sent) => {
+    if (sent.method() === "POST" && sent.url().startsWith(cloud) && (sent.postData() ?? "").includes("query Order(")) count += 1;
+  });
+  return () => count;
+}
+const hide = (page: Page, hidden: boolean) =>
+  page.evaluate((hidden) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+
+test("put back from Collected, the open page says so within a minute, and asks no more after half an hour", async ({ page, request }) => {
+  const sent = await place(request);
+  await paidFor(request, sent);
+  await page.clock.install();
+  const asked = questions(page);
+  await open(page, sent);
+  for (const to of ["preparing", "ready", "completed"]) await move(request, sent, to);
+  await expect(status(page)).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
+  await putBack(request, sent);
+  // Nothing tells the page: the live line ended at Collected.
+  await page.clock.runFor(61_000);
+  await expect(status(page)).toHaveAttribute("data-status", "preparing", { timeout: 15_000 });
+  await expect(late(page)).toBeVisible();
+  // And it is followed live again.
+  await move(request, sent, "ready");
+  await expect(status(page)).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
+
+  await move(request, sent, "completed");
+  await expect(status(page)).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
+  await hide(page, true);
+  const hidden = asked();
+  await page.clock.runFor(5 * 60_000);
+  expect(asked(), "nothing is asked while the page is out of sight").toBe(hidden);
+  await hide(page, false);
+  await expect.poll(asked).toBe(hidden + 1);
+  await page.clock.fastForward(30 * 60_000);
+  await page.clock.runFor(5_000);
+  const after = asked();
+  await page.clock.runFor(5 * 60_000);
+  expect(asked(), "no more after half an hour").toBe(after);
+});
+
+test("put back from Collected, the line comes back on the menu within a minute", async ({ page, request }) => {
+  const sent = await place(request);
+  await paidFor(request, sent);
+  await page.clock.install();
+  await open(page, sent);
+  await menu(page);
+  await expect(lines(page)).toHaveCount(1);
+  for (const to of ["preparing", "ready", "completed"]) await move(request, sent, to);
+  await expect(lines(page)).toHaveCount(0, { timeout: 15_000 });
+  // Loaded again, the menu still remembers it, out of sight.
+  await page.reload();
+  await expect(page.getByTestId("dish-81")).toBeVisible();
+  await expect(lines(page)).toHaveCount(0);
+  await putBack(request, sent);
+  await page.clock.runFor(61_000);
+  await expect(lines(page).getByTestId("your-order-state")).toHaveText("Being prepared", { timeout: 15_000 });
+  await expect(numbers(page)).toHaveText([`${sent.number} · Your order`]);
 });

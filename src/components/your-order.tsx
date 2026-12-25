@@ -3,13 +3,14 @@
 import { X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { askAfterCollected } from "@/lib/after-collected";
 import { isToken } from "@/lib/api";
 import { toPayAtCounter } from "@/lib/bill";
 import { followOrder } from "@/lib/follow";
 import { orderLabel } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { paidBeforeStart } from "@/lib/ordering";
-import { endedWords, forgetLatest, handedOrder, keptOrders, noteLatest, subscribeKept, type KeptOrder } from "@/lib/placed";
+import { AFTER_COLLECTED_MS, endedWords, finishOrder, forgetLatest, handedOrder, keptOrders, noteLatest, subscribeKept, type KeptOrder } from "@/lib/placed";
 import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -48,7 +49,7 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
   const answer = useCallback((token: string, silent: boolean) => {
     setUnanswered((tokens) => (tokens.includes(token) === silent ? tokens : silent ? [...tokens, token] : tokens.filter((other) => other !== token)));
   }, []);
-  const lines = kept;
+  const lines = kept.filter((order) => order.doneAt === undefined);
   const silent = lines.filter((order) => unanswered.includes(order.token));
   // Three or more, each takes less room, so that the menu stays in sight under five on a small phone.
   const many = lines.length > 2;
@@ -56,7 +57,7 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
     <>
       <div>
         {kept.map((order) => (
-          <KeptLine key={order.token} shop={shop} token={order.token} hold={hold} many={many} first={order.token === lines[0]?.token} onSilent={answer} />
+          <KeptLine key={order.token} shop={shop} token={order.token} doneAt={order.doneAt} hold={hold} many={many} first={order.token === lines[0]?.token} onSilent={answer} />
         ))}
       </div>
       <Collapse open={!hold && silent.length > 0} className="grid-cols-1">
@@ -70,19 +71,22 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
   );
 }
 
-type LineProps = { shop: Shop; token: string; hold: boolean; many: boolean; first: boolean; onSilent: (token: string, silent: boolean) => void };
+type LineProps = { shop: Shop; token: string; doneAt?: number; hold: boolean; many: boolean; first: boolean; onSilent: (token: string, silent: boolean) => void };
 
-/** One kept order, followed for its line. */
-function KeptLine({ shop, token, hold, many, first, onSilent }: LineProps) {
+/** One kept order: followed while it has a line, and asked about for half an hour once it is collected. */
+function KeptLine({ shop, token, doneAt, hold, many, first, onSilent }: LineProps) {
   const path = useSitePath();
   const [order, setOrder] = useState<PublicOrder | null>(null);
   const [closed, setClosed] = useState(false);
+  const collected = doneAt !== undefined;
 
   useEffect(() => {
+    if (collected) return;
     const stop = followOrder(token, {
       onData: ({ order: next }) => {
         if (next.status === "completed") {
-          forgetLatest(token);
+          // A day old by now, there is nothing to keep it for.
+          if (finishOrder(token) === null) forgetLatest(token);
           return;
         }
         noteLatest(token, Date.parse(next.createdAt));
@@ -95,7 +99,21 @@ function KeptLine({ shop, token, hold, many, first, onSilent }: LineProps) {
       stop();
       onSilent(token, false);
     };
-  }, [token, onSilent]);
+  }, [token, collected, onSilent]);
+
+  // Put back by the shop, it has its line again, followed afresh.
+  useEffect(() => {
+    if (doneAt === undefined) return;
+    return askAfterCollected(token, doneAt + AFTER_COLLECTED_MS, {
+      atOnce: true,
+      onReturn: true,
+      found: () => {
+        setOrder(null);
+        noteLatest(token);
+      },
+      ended: () => forgetLatest(token),
+    });
+  }, [token, doneAt]);
 
   function close() {
     setClosed(true);
@@ -103,7 +121,7 @@ function KeptLine({ shop, token, hold, many, first, onSilent }: LineProps) {
   }
 
   // Not while the checkout is under way (`hold`), nor as the bill leaves for the order's own page: the menu keeps still under both.
-  const show = !closed && !hold && order !== null && handedOrder(token) === null;
+  const show = !collected && !closed && !hold && order !== null && handedOrder(token) === null;
   return (
     <Collapse open={show} className="grid-cols-1">
       {show ? (

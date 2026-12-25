@@ -124,6 +124,26 @@ describe("this browser's latest order", () => {
     expect(tokens(shop)).toEqual([second]);
   });
 
+  it("keeps a collected order, out of sight, for half an hour, and brings its line back when it is open again", async () => {
+    const shop = await browser("/goldendragon", new Map());
+    shop.notePlaced(first);
+    const done = Date.now();
+    expect(shop.finishOrder(first)).toBe(done);
+    at(done + 10 * 60_000);
+    // Heard of again, it is still finished when it first was.
+    expect(shop.finishOrder(first)).toBe(done);
+    expect(shop.keptOrders()).toEqual([expect.objectContaining({ token: first, doneAt: done })]);
+    expect(shop.latestOrder()).toBeNull();
+    shop.noteLatest(first);
+    expect(shop.keptOrders()[0]).not.toHaveProperty("doneAt");
+    expect(shop.latestOrder()).toBe(first);
+    shop.finishOrder(first);
+    at(Date.now() + 30 * 60_000);
+    expect(tokens(shop)).toEqual([]);
+    // Nothing to keep for an order this phone has no line for.
+    expect(shop.finishOrder(second)).toBeNull();
+  });
+
   it("tells whoever draws the lines that they changed, and only then", async () => {
     const shop = await browser("/goldendragon", new Map());
     const told = vi.fn();
