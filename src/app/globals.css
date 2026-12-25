@@ -273,7 +273,8 @@
     border-radius: 10px;
     cursor: pointer;
     appearance: -apple-pay-button;
-    -apple-pay-button-type: plain;
+    /* "Buy with": the button places the order and pays for it, and has to say so (DAN-286). */
+    -apple-pay-button-type: buy;
     -apple-pay-button-style: black;
   }
   .choice {
@@ -1096,6 +1097,23 @@ dialog:not(.sheet)[open]::backdrop {
   }
   .bill-foot-total .type-figure {
     font-size: 1.5rem;
+  }
+}
+
+/* The last button where its words are long, as they say what the order comes to and how it is paid (DAN-286): smaller, and on a
+   phone both low and narrow the button has the bill's whole width again, under the total. */
+[data-long] .bill-button {
+  padding: 0.5rem 1rem;
+  font-size: 1rem;
+}
+
+@media (max-height: 43rem) and (max-width: 30rem) {
+  [data-long] > .bill-foot {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  [data-long] > .bill-foot .bill-foot-total {
+    display: flex;
   }
 }
 

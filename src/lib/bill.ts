@@ -73,9 +73,13 @@ export function toPayAtCounter(order: Pick<PublicOrder, "payment" | "status" | "
 
 type Words = (key: CopyKey) => string;
 
-export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city" | "phone">, order: PublicOrder, locale: string, t: Words): BillModel {
+/**
+ * What a bill lists, as the shop worked it out: each item, then the shop's charges and discounts, the promo code and the
+ * delivery fee, so the rows add up to the total. The same on the bill as above the button that places the order (DAN-286).
+ */
+export function billRows(billed: Pick<PublicOrder, "lines" | "addons" | "promo" | "deliveryFeePence">, locale: string, t: Words): BillRow[] {
   const name = (en: string, zh: string) => primaryName(en, zh, locale);
-  const rows: BillRow[] = order.lines.map((line) => ({
+  const rows: BillRow[] = billed.lines.map((line) => ({
     label: `${line.qty} × ${name(line.nameEn, line.nameZh)}`,
     notes: [
       ...(line.options ?? []).map((option) => name(option.nameEn, option.nameZh)),
@@ -84,10 +88,15 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     // An older cloud does not say what the line comes to: the items alone.
     amount: formatPence(line.totalPence ?? line.unitPricePence * line.qty),
   }));
-  for (const addon of order.addons ?? []) rows.push({ label: name(addon.nameEn, addon.nameZh), notes: [], amount: signedPence(addon.amountPence) });
+  for (const addon of billed.addons ?? []) rows.push({ label: name(addon.nameEn, addon.nameZh), notes: [], amount: signedPence(addon.amountPence) });
   // The promo code, after the shop's charges and discounts, off the food only (DAN-67).
-  if (order.promo) rows.push({ label: `${t("promoLine").replace("{code}", order.promo.code)} ${promoRate(order.promo)}`.trim(), notes: [], amount: signedPence(order.promo.amountPence) });
-  if (order.deliveryFeePence) rows.push({ label: t("deliveryFee"), notes: [], amount: formatPence(order.deliveryFeePence) });
+  if (billed.promo) rows.push({ label: `${t("promoLine").replace("{code}", billed.promo.code)} ${promoRate(billed.promo)}`.trim(), notes: [], amount: signedPence(billed.promo.amountPence) });
+  if (billed.deliveryFeePence) rows.push({ label: t("deliveryFee"), notes: [], amount: formatPence(billed.deliveryFeePence) });
+  return rows;
+}
+
+export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city" | "phone">, order: PublicOrder, locale: string, t: Words): BillModel {
+  const name = (en: string, zh: string) => primaryName(en, zh, locale);
   const how =
     order.fulfilment === "delivery"
       ? `${t("deliveringTo")} ${order.address ?? ""}`.trim()
@@ -104,7 +113,7 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     when: formatDateTime(order.createdAt, locale),
     how,
     cancelled: order.status === "cancelled" ? t("billCancelled") : null,
-    rows,
+    rows: billRows(order, locale, t),
     totalLabel: t("total"),
     total: formatPence(order.totalPence),
     // Only while unpaid: once paid, the slip does not say it is not proof of payment.

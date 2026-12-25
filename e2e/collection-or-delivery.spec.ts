@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cardAsked, cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, stripeThere, type CloudShop } from "./cloud-shop";
 
 /**
  * Collection or delivery (DAN-211, text 28), against a real Dan cloud with
@@ -96,7 +96,10 @@ async function turn(page: Page, size: typeof ACROSS) {
 
 const step = (page: Page) => page.getByTestId("checkout-step");
 const radio = (page: Page, way: "collection" | "delivery") => page.getByTestId(`way-${way}`);
-const decline = (page: Page, words: string | null) => page.evaluate((said) => void ((window as unknown as { stubStripe: { decline: string | null } }).stubStripe.decline = said), words);
+const decline = async (page: Page, words: string | null) => {
+  await stripeThere(page);
+  await page.evaluate((said) => void ((window as unknown as { stubStripe: { decline: string | null } }).stubStripe.decline = said), words);
+};
 
 /** `phone`: the cloud takes 3 orders from one in 10 minutes. */
 async function typeDelivery(page: Page, phone = "07700 900111") {
@@ -550,6 +553,7 @@ test("a card refused while the tablet is being turned: the page still says why, 
       if (what === "hold") stubStripe.hold = true;
       else stubStripe.release();
     }, does);
+  await stripeThere(page);
   await stub("hold");
   await decline(page, "Your card has insufficient funds.");
   await page.getByTestId("send-order").click();

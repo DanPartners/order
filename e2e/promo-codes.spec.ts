@@ -180,7 +180,7 @@ test("a code that takes the bill to £0 is a free order: nothing to pay, no card
   await expect(page.getByTestId("free-order")).toHaveText("Nothing to pay");
   await expect(page.getByTestId("checkout-step").getByRole("heading", { level: 2 })).toHaveText("Free order");
   await expect(page.getByTestId("pay-card")).toHaveCount(0);
-  await expect(page.getByTestId("send-order")).toContainText("Send");
+  await expect(page.getByTestId("send-order")).toContainText("Place order");
   await picture(page, "5-free-order-nothing-to-pay");
 
   const head = await readHead(page);

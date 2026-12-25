@@ -14,6 +14,12 @@
 /** Dan's own website. */
 export const DAN_SITE = "https://dan.partners";
 
+/** Dan's notice on personal information (DAN-286), in the reader's own language: `#order` is a customer's part, `#demo` a demo visitor's. */
+export const DAN_NOTICE = "https://www.dan.partners/privacy/";
+
+/** Where anyone can write to Dan. */
+export const DAN_EMAIL = "hello@dan.partners";
+
 /** The shared ordering host when none is configured. */
 export const DEFAULT_ORDER_HOST = "order.dan.partners";
 

@@ -4,10 +4,13 @@ import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js"
 import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "@/lib/apply-theme";
 import { closeParts, paymentMethods, stripeLocale, walletButtons } from "@/lib/stripe-form";
+import { formatPence } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { withSum } from "@/lib/order-button";
 import type { ThemeChoice } from "@/lib/theme";
 import { States } from "@/stageshow/kit/motion/States";
 import { Spinner } from "@/stageshow/kit/parts/Spinner";
+import { PaymentUse } from "./details-use";
 import { OrAnotherWay } from "./stripe-methods";
 import { Button, Hint, Notice } from "./ui";
 
@@ -40,6 +43,7 @@ export function CardPayment({
   publishableKey,
   stripeAccount,
   clientSecret,
+  amountPence,
   theme,
   returnUrl,
   onPaid,
@@ -49,6 +53,8 @@ export function CardPayment({
   publishableKey: string;
   stripeAccount?: string | null;
   clientSecret: string;
+  /** What is paid, said on the form's own button. */
+  amountPence: number;
   theme: ThemeChoice;
   returnUrl?: string;
   onPaid: () => void;
@@ -144,9 +150,10 @@ export function CardPayment({
       <div ref={mountRef} />
       {!ready ? <Hint>{t("paymentLoading")}</Hint> : null}
       {failed ? <Notice tone="alert">{failed}</Notice> : null}
+      <PaymentUse by="stripe" />
       {formId ? null : (
         <Button type="submit" variant="accent" className="bill-button w-full text-lg" disabled={!ready} aria-busy={paying || undefined} data-state={paying ? "busy" : "idle"} data-testid="pay-button">
-          <States value={paying ? "busy" : "idle"} states={{ idle: t("payNow"), busy: <Spinner size={22} /> }} />
+          <States value={paying ? "busy" : "idle"} states={{ idle: withSum(t("payNowSum"), formatPence(amountPence)), busy: <Spinner size={22} /> }} />
         </Button>
       )}
     </form>

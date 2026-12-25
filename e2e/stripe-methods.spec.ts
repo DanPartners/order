@@ -5,9 +5,9 @@ import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, ite
 /**
  * Stripe's own ways to pay on the checkout's last step (DAN-242), against a
  * real Dan cloud with Stripe stood in for, in the browser (`STRIPE_STUB`) and
- * at the cloud (e2e/fake-stripe.mjs): asked for before the step is opened, one
- * button among the ways to pay (DAN-218), and paid from the button that sends
- * the order.
+ * at the cloud (e2e/fake-stripe.mjs): asked for once the customer comes to pay
+ * online (DAN-286), one button among the ways to pay (DAN-218), and paid from
+ * the button that sends the order.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 
@@ -51,15 +51,10 @@ async function rice(page: Page, path = `/${shop.address}`) {
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
 }
 
-test("Stripe is asked what the shop accepts before the last step is opened, and Back leads to the ways to pay to choose again", async ({ page }) => {
+test("Stripe is asked what the shop accepts as the customer comes to pay online, and Back leads to the ways to pay to choose again", async ({ page }) => {
   await phone(page);
   await rice(page);
-  // Still on the order: Stripe has the shop's account, the amount and the currency already, for its form and for the wallet's buttons.
-  await expect.poll(async () => page.evaluate(() => "stubStripe" in window)).toBe(true);
-  await expect.poll(async () => (await seen(page)).made.length).toBe(2);
-  expect((await seen(page)).made[0]).toMatchObject({ mode: "payment", amount: 780, currency: "gbp" });
-  expect((await seen(page)).opened[0].options).toEqual({ stripeAccount: shop.account });
-  await expect(page.getByTestId("stub-card-form")).toHaveCount(0);
+  await expect(page.getByTestId("checkout-total")).toContainText("£7.80");
   // Nothing to go back to: the way back is not seen, not even faintly.
   await expect(page.locator("button[aria-hidden]", { hasText: "Back" })).toHaveCSS("opacity", "0");
 
@@ -71,8 +66,14 @@ test("Stripe is asked what the shop accepts before the last step is opened, and 
   // They are the way on: the bill's foot has the total alone.
   await expect(page.getByTestId("checkout-bar").getByRole("button")).toHaveCount(0);
   await expect(page.getByTestId("checkout-total")).toContainText("£7.80");
+  // Stripe has heard nothing of this customer yet, who may pay another way.
+  expect(await page.evaluate(() => "stubStripe" in window)).toBe(false);
 
   await toPay(page);
+  // It has the shop's account, the amount and the currency, for its form and for the wallet's buttons.
+  await expect.poll(async () => (await seen(page))?.made.length).toBe(2);
+  expect((await seen(page)).made[0]).toMatchObject({ mode: "payment", amount: 780, currency: "gbp" });
+  expect((await seen(page)).opened[0].options).toEqual({ stripeAccount: shop.account });
   await expect(page.getByTestId("checkout-step").getByRole("heading", { level: 2 })).toHaveText("Pay online");
   const methods = page.getByTestId("stripe-methods");
   await expect(methods.getByRole("button", { name: "Card" })).toBeVisible();
@@ -86,7 +87,7 @@ test("Stripe is asked what the shop accepts before the last step is opened, and 
   // Stripe's form is kept with what is typed in it, and is out of sight (DAN-211, text 44).
   await expect(page.getByTestId("stripe-methods")).toBeHidden();
   await expect(page.getByTestId("checkout-step")).toContainText("You will see the shop's bank details and a reference.");
-  await expect(send).toContainText("Send");
+  await expect(send).toContainText("Place order and pay £7.80 by bank transfer");
 
   // Back to the order and one more: the same form of Stripe's, for the new amount.
   await page.getByTestId("checkout-back").click();

@@ -24,6 +24,7 @@ import type { Shop } from "@/lib/types";
 import { useSitePath } from "@/lib/use-site-path";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { buttonClass } from "./button-style";
+import { DetailsUse } from "./details-use";
 import { BACK } from "./page-transition";
 import { ShopFrame } from "./shop-frame";
 import { ArrowIcon, Button, Field, Hint, Kicker, Label, Notice, TickIcon } from "./ui";
@@ -301,9 +302,7 @@ function BookTable({ shop }: { shop: Shop }) {
             </div>
           ) : null}
         </Collapse>
-        <p className="px-1 type-hint text-ink-soft" data-testid="book-privacy">
-          {t("bookPrivacy").replace("{shop}", shopName)}
-        </p>
+        <DetailsUse booking className="px-1" />
         <Button type="submit" variant="accent" className="w-full" disabled={busy} data-testid="book-submit">
           {busy ? t("bookBusy") : t("bookButton")}
         </Button>

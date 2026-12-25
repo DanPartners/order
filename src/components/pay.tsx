@@ -72,6 +72,7 @@ export function PayStep({
           publishableKey={shop.stripePublishableKey}
           stripeAccount={shop.stripeAccount}
           clientSecret={order.clientSecret}
+          amountPence={order.totalPence}
           theme={shop.theme}
           // A payment that has to leave the page comes back to the order's own page, not to the bill.
           returnUrl={new URL(sitePath(`/order/${token}`), window.location.origin).href}

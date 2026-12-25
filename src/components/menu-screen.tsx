@@ -14,6 +14,7 @@ import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-lang
 import { offerFor, type Way } from "@/lib/ordering";
 import { nothingServedNow, servingLine, startsAgain } from "@/lib/serving";
 import { useSitting } from "@/lib/sitting";
+import { menuHead } from "@/lib/menu-head";
 import { menuSlices, orderingAtTable, tableLine } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
@@ -103,7 +104,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
       <>
         <Hero shop={shop} open={false} ways={offer.ways} />
         {/* An order already sent is still on its way (DAN-259). */}
-        <div className="mt-3">
+        <div className="mt-1">
           <YourOrder shop={shop} />
         </div>
         {/* What was on the order when the hours ended came off it. */}
@@ -129,7 +130,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   return (
     <div className={`menu-list ${atTable ? "menu-list-table" : ""}`}>
       <Hero shop={shop} open={offer.open} ways={offer.ways} serving={menu.serving ?? null} />
-      <div className="mt-3">
+      <BeforeOrdering shop={shop} ways={offer.ways} />
+      <div className="mt-1">
         <YourOrder shop={shop} hold={checkingOut} />
       </div>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
@@ -259,6 +261,24 @@ function Hero({ shop, open, ways, serving = null }: { shop: Shop; open: boolean;
         ) : null}
       </div>
     </section>
+  );
+}
+
+/**
+ * What a customer has to know before anything is on the bill (DAN-286), under
+ * the shop's panel and on the page's own ground, where small words read well:
+ * how to pay, what a delivery adds and its minimum, and that the prices
+ * include any VAT. Read in a further language (DAN-137), also that the names
+ * are a translation.
+ */
+function BeforeOrdering({ shop, ways }: { shop: Shop; ways: Way[] }) {
+  const { t, locale } = useI18n();
+  const { reading } = useMenuReading();
+  return (
+    <div className="mt-2 space-y-1 px-1 type-hint text-ink-soft">
+      <p data-testid="menu-head" className="break-keep wrap-anywhere text-pretty">{menuHead(shop.ordering, ways, locale, t).join(locale === "en" ? " " : "")}</p>
+      {reading ? <p data-testid="menu-translated">{t("headTranslated")}</p> : null}
+    </div>
   );
 }
 

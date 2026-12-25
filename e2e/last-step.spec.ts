@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { pressDown, toCheck, toPay } from "./checkout";
-import { cardAsked, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, stripeThere, type CloudShop } from "./cloud-shop";
 
 /**
  * The last step of the checkout (DAN-211, text 44), against a real Dan cloud
@@ -54,7 +54,10 @@ test.beforeAll(async ({ playwright }) => {
 type Stub = { wallet: string[]; confirms: unknown[]; sheet: string | null; checks: boolean; hold: boolean; decline: string | null; agree: () => void; release: () => void };
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe: Stub }).stubStripe);
 const agree = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe: Stub }).stubStripe.agree());
-const set = (page: Page, what: Partial<Stub>) => page.evaluate((change) => void Object.assign((window as unknown as { stubStripe: Stub }).stubStripe, change), what);
+const set = async (page: Page, what: Partial<Stub>) => {
+  await stripeThere(page);
+  await page.evaluate((change) => void Object.assign((window as unknown as { stubStripe: Stub }).stubStripe, change), what);
+};
 
 /** A phone of its own, on an address of its own. Gives how many orders it has sent. */
 async function phone(page: Page, { size = PHONE, wallet }: { size?: typeof PHONE; wallet?: "applePay" | "googlePay" } = {}) {
@@ -112,12 +115,12 @@ async function holdQuotes(page: Page) {
 
 const TOTAL_NOW = {
   en: (sum: string) => `The total is now ${sum}. Nothing has been charged. If that is right, press Pay.`,
-  zh: (sum: string) => `總額現在是 ${sum}，尚未扣款。如無問題，請按「付款」。`,
+  zh: (sum: string) => `總額現在是 ${sum}，尚未扣款。如無問題，請按「立即支付」。`,
 };
 /** Where the button sends the order and takes no payment, it is named by its own words. */
 const TOTAL_NOW_SEND = {
-  en: (sum: string) => `The total is now ${sum}. If that is right, press Send order.`,
-  zh: (sum: string) => `總額現在是 ${sum}。如無問題，請按「送出訂單」。`,
+  en: (sum: string) => `The total is now ${sum}. If that is right, press Place order.`,
+  zh: (sum: string) => `總額現在是 ${sum}。如無問題，請按「落單」。`,
 };
 const CHANGED = {
   en: (sum: string) => `Someone at your table changed the order. It is now ${sum}.`,
@@ -192,7 +195,8 @@ for (const [name, table, size, payWith, language, says] of [
     await expect(page.getByTestId("pay-failed")).toHaveText(says[language]("£7.80"));
     await page.waitForTimeout(500);
     expect(sent.orders).toBe(0);
-    expect((await seen(page)).confirms).toHaveLength(0);
+    // Not paying online, Stripe need not be on the page at all.
+    expect(((await seen(page)) as Stub | undefined)?.confirms ?? []).toHaveLength(0);
     // Agreed to: it goes, once.
     await page.getByTestId("send-order").click();
     if (payWith === "card") await cardAsked(page);

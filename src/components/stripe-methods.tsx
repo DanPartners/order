@@ -4,6 +4,7 @@ import type { StripeExpressCheckoutElementClickEvent, StripeExpressCheckoutEleme
 import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { StripeForm } from "@/lib/stripe-form";
+import { PaymentUse } from "./details-use";
 import { Button, Hint, Notice } from "./ui";
 
 /** Asks something of a part of Stripe's, which throws once it has destroyed the part. Whether it was done. */
@@ -135,6 +136,7 @@ export function StripeMethods({
       ) : !ready ? (
         <Hint>{t("paymentLoading")}</Hint>
       ) : null}
+      <PaymentUse by="stripe" className="pt-3" />
     </div>
   );
 }

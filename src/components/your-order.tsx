@@ -79,7 +79,7 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
     <>
       <Collapse open={show} className="grid-cols-1">
         {show && order ? (
-          <div>
+          <div className="pt-2">
             <Link
               href={path(`/order/${token}`)}
               prefetch={false}
@@ -107,7 +107,7 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
       </Collapse>
       <Collapse open={out && noAnswer} className="grid-cols-1">
         {out && noAnswer ? (
-          <div className={order ? "pt-2" : ""}>
+          <div className="pt-2">
             <NoAnswer shop={shop} />
           </div>
         ) : null}

@@ -7,6 +7,7 @@ import { detailProblems } from "@/lib/ordering";
 import type { PublicOrder } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
+import { DetailsUse } from "./details-use";
 import { Button, Field, LinkButton, Notice } from "./ui";
 
 /** Why the shop would not take the details, in the customer's words. */
@@ -95,6 +96,7 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
             maxLength={25}
             error={flagged.includes("phone") ? t("needPhone") : null}
           />
+          <DetailsUse />
           <Collapse open={problem !== null}>
             {problem ? (
               <Notice tone="alert" role="alert" data-testid="my-details-problem">

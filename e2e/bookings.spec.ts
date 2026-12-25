@@ -97,7 +97,8 @@ test("a guest books a table and cancels it from the booking page", async ({ page
   await expect(page).toHaveURL(new RegExp(`/${shop.address}/book$`));
   await expect(page.getByTestId("book-form")).toBeVisible();
   await expect(page.getByTestId("book-party").locator("option")).toHaveCount(8);
-  await expect(page.getByTestId("book-privacy")).toHaveText(`${shop.name} uses your details to manage your booking. Dan emails you the confirmation.`);
+  await expect(page.getByTestId("book-privacy")).toContainText(`${shop.name} uses your details to manage your booking. Dan emails you the confirmation. How your details are used`);
+  await expect(page.getByTestId("book-privacy").getByRole("link")).toHaveAttribute("href", "https://www.dan.partners/privacy/#order");
 
   await fillBooking(page, { name: "Ada Lovelace", phone: "07700 900123", email: "ada@e2e.example" });
   await page.getByTestId("book-note").fill("A high chair, please");

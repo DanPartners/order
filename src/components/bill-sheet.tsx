@@ -4,19 +4,21 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { count, lines, total } from "@/lib/basket";
 import { numberOnBill } from "@/lib/bill";
-import { clearAnswers, holdAnswers, sentAs, setAnswer } from "@/lib/checkout-answers";
+import { clearAnswers, holdAnswers, sentAs, setAnswer, useAnswer } from "@/lib/checkout-answers";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, orderLabel, primaryName, signedPence } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { handOver } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
+import { withSum } from "@/lib/order-button";
 import { promoRate } from "@/lib/promo";
 import { liftSlip } from "@/lib/slip";
-import type { Way } from "@/lib/ordering";
+import { deliveryFeeFor, offerFor, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PublicOrder, Shop } from "@/lib/types";
 import { clearStep, goToStep, isStepName, putDown, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
+import { useSeat } from "@/lib/table";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -73,7 +75,15 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const rows = lines(basket, menu.items, menu.addons);
   const items = count(rows);
   // Where the shop has add-ons the bill is the shop's to work out, at the checkout: no figure here that could be wrong.
-  const sum = menu.addons.length === 0 ? total(rows) : null;
+  const food = menu.addons.length === 0 ? total(rows) : null;
+  // A delivery's fee is in the figure (DAN-286): from the first item where the shop only delivers, as nobody can leave it
+  // out, and once delivery is chosen where there is a choice. A courier's price is not known before the address is.
+  const seat = useSeat();
+  const [chosenWay] = useAnswer("way");
+  const { ways } = offerFor(shop.ordering, seat?.name ?? null, seat?.status === "paying");
+  const delivered = ways.includes("delivery") && (ways.length === 1 || chosenWay === "delivery");
+  const fee = delivered && food ? (deliveryFeeFor(shop.ordering, null, food) ?? 0) : 0;
+  const sum = food === null ? null : food + fee;
   const named = useStepName();
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [stamp, setStamp] = useState<"paid" | "sent" | null>(null);
@@ -383,6 +393,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const billSum = placed ? placed.order.totalPence : sum;
   const counted = `${billItems} ${t(billItems === 1 ? "item" : "items")}`;
   const label = `${t("yourBill")} · ${counted}`;
+  const peekHint = !placed && fee > 0 ? t("billWithDelivery").replace("{amount}", formatPence(fee)) : t("billPeekHint");
   // Whose bill it is, and that it is not sent yet, or its number once it is (DAN-211, text 78): awaited only while a payment
   // is. An empty bill is only the shop's. Where the two do not fit, it is the shop's name that is cut.
   const given = placed ? numberOnBill({ ...placed.order, number }, stamp === "paid") : null;
@@ -418,7 +429,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                   {t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN")))}
                 </span>
               ) : (
-                total ? <span className="block truncate">{t("billPeekHint")}</span> : about
+                total ? <span className="block truncate">{peekHint}</span> : about
               ),
               added: (
                 <span key={ticker?.id} className={`ticker block truncate font-medium ${ticker?.alert ? "text-bad-ink" : "text-accent-ink"}`} role={ticker?.alert ? "alert" : undefined} data-testid={ticker?.alert ? "cart-problem" : "bill-ticker"}>
@@ -501,7 +512,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                       type="button"
                       className="relative block w-full cursor-pointer text-left after:absolute after:-inset-x-5 after:-top-3 after:-bottom-2"
                       aria-expanded={false}
-                      aria-label={[label, payingBy ? t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN"))) : t("billPeekHint"), billSum === null ? "" : formatPence(billSum)].filter(Boolean).join(", ")}
+                      aria-label={[label, payingBy ? t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN"))) : peekHint, billSum === null ? "" : formatPence(billSum)].filter(Boolean).join(", ")}
                       onClick={() => {
                         // A drag that ended here is not a tap.
                         if (dragged.current) {
@@ -649,7 +660,7 @@ function PayingView({
       </Collapse>
       <BillFoot total={formatPence(order.totalPence)} data-testid="bill-foot">
         <BillButton type="submit" form={toPay ? formId : undefined} state={timeUp ? "idle" : state} disabled={timeUp} done={t(stamp === "sent" ? "stampSent" : "stampPaid")} data-testid="pay-button">
-          {t("payNow")} {formatPence(order.totalPence)}
+          {withSum(t("payNowSum"), formatPence(order.totalPence))}
         </BillButton>
       </BillFoot>
     </>

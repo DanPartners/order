@@ -26,8 +26,8 @@ import { nothingServedNow } from "@/lib/serving";
 import { CallStaff } from "./call-staff";
 import { DemoRibbon, DemoTable } from "./demo";
 import { buttonClass } from "./button-style";
-import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
+import { SiteFoot } from "./site-foot";
 import { ChevronDown } from "lucide-react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
@@ -373,12 +373,7 @@ export function ShopFrame({
 
       {/* Once there is a page to stand under. Drawn while the menu is on its way, it was pushed off the screen as the menu came, and the whole page counted as jumping (DAN-217). */}
       {state.status === "loading" ? null : (
-        <footer className="site-footer">
-          <p className="mx-auto flex max-w-shop items-center justify-center gap-2 px-clear-4 py-6 type-hint text-ink-soft">
-            <DanMark size={18} />
-            {t("poweredBy")} <span className="font-wordmark text-base text-ink">Dan</span>
-          </p>
-        </footer>
+        <SiteFoot shop={state.status === "ready" ? state.shop : null} />
       )}
     </div>
   );
