@@ -22,6 +22,7 @@ const WORDS = {
     kept: "We keep your dishes on this phone. Order when the shop opens again.",
     total: "Total",
     add: "Add",
+    soldOut: "Just sold out, so taken off your order: 81 Egg fried rice.",
     // What each line reads, on the first step and on the closed shop's bill.
     lines: [
       { name: LONG.en, more: [LONG.zh, "Extra hot"], qty: "1", price: "£12.40" },
@@ -33,6 +34,7 @@ const WORDS = {
     kept: "你選的項目會保留在這部手機。店舖恢復接單後，便可送出訂單。",
     total: "總數",
     add: "加入",
+    soldOut: "剛剛沽清，已從你的訂單移除：81 蛋炒飯。",
     lines: [
       { name: LONG.zh, more: [LONG.en, "特辣"], qty: "1", price: "£12.40" },
       { name: "蛋炒飯", more: ["Egg fried rice", "大", "+ 加醬 £1.00"], qty: "2", price: "£11.80" },
@@ -56,6 +58,9 @@ const SIZE = {
   kind: "one",
   choices: [{ id: "regular", nameEn: "Regular", nameZh: "正常" }, { id: "large", nameEn: "Large", nameZh: "大", pricePence: 150 }],
 };
+const soldOut = async (request: APIRequestContext, number: number, gone: boolean) =>
+  call(request, "mutation($id: ID!, $p: ItemPatch!) { updateItem(id: $id, patch: $p) { number } }", { id: await itemId(request, shop, number), p: { soldOut: gone } });
+
 test.beforeAll(async ({ playwright, browser }) => {
   if (!cloudShopOn) return;
   const request = await playwright.request.newContext();
@@ -88,6 +93,7 @@ test.beforeAll(async ({ playwright, browser }) => {
 test.afterEach(async ({ request }) => {
   await setOpen(request, true);
   await settings(request, serving("collection"));
+  await soldOut(request, 81, false);
 });
 
 /** A phone of its own: its caller's address, and Stripe stood in for. */
@@ -208,6 +214,26 @@ for (const language of LANGUAGES) {
     await page.locator("#phone").fill(`07700 9${String(Math.floor(Math.random() * 100000)).padStart(5, "0")}`);
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  });
+}
+
+for (const language of LANGUAGES) {
+  const words = WORDS[language];
+
+  test(`a closed shop's bill says what was taken off the dishes kept, in ${language} (DAN-211, text 70)`, async ({ page, request }) => {
+    await onAPhone(page);
+    await menu(page, language);
+    await choose(page, 77, "hot");
+    await choose(page, 81, "large");
+    await setOpen(request, false);
+    await soldOut(request, 81, true);
+    await page.goto(`/${shop.address}`);
+    await page.getByTestId("basket-bar").click();
+    await expect(held(page)).toContainText(words.closed);
+    await expect(held(page).getByTestId("taken-off")).toHaveText(words.soldOut);
+    await expect(held(page).getByTestId("kept-qty")).toHaveCount(1);
+    await expect(page.getByTestId("kept-total")).toHaveText(new RegExp(`^${words.total}\\s*£12\\.40$`));
+    await pictures(page, `closed-taken-${language}`);
   });
 }
 

@@ -950,6 +950,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         data-reason={offer.reason ?? ""}
       >
         <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : "orderingClosed")}</Notice>
+        {/* What has sold out or left the menu since is off the list, and named (DAN-261). */}
+        {reading && billSeen ? <TakenOffNote withDishes className="mt-3" /> : null}
         {reading ? <KeptBill lines={order} addons={menu.addons} /> : null}
       </div>
     );
