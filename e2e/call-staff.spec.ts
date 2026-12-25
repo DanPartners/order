@@ -20,6 +20,8 @@ const LINE_ZH = "還沒有人來？請直接叫店員。";
 const TABLE = "tcalls0000000001";
 /** A table for each test of the open sheet: no other test has called from it, so no call keeps the button on show. */
 const OWN = { en: "tcalls0000000002", zh: "tcalls0000000003" };
+/** And for each test of one call switched off, which ends with a call sent. */
+const ONE = { en: "tcalls0000000004", zh: "tcalls0000000005" };
 
 let shop: CloudShop;
 let code: string;
@@ -30,7 +32,7 @@ test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
   shop = await makeCloudShop(request, "calls");
   await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
-  const tables = [TABLE, OWN.en, OWN.zh].map((id, at) => ({ id, name: String(at + 1), areaId: null }));
+  const tables = [TABLE, OWN.en, OWN.zh, ONE.en, ONE.zh].map((id, at) => ({ id, name: String(at + 1), areaId: null }));
   await call(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables } });
   const { tableCodes } = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
   for (const table of tableCodes) codes[table.tableId] = table.code;
@@ -255,6 +257,55 @@ for (const language of ["en", "zh"] as const) {
       await expect(sheet).toHaveCount(0);
       await expect(page.getByTestId("call-staff-call")).toHaveCount(1);
       await expect(open).toHaveCount(0);
+    } finally {
+      await calling(request, true);
+    }
+  });
+}
+
+const THIS_OFF = { en: "The shop does not take this call now. Choose another, or ask a member of staff.", zh: "店舖暫時不接受這項呼叫。請選其他項目，或直接問店員。" };
+
+for (const language of ["en", "zh"] as const) {
+  test(`a tap on a call the shop has just switched off: the guest is told to choose another, and can (DAN-211, text 26) (${language})`, async ({ page, request }) => {
+    await standInStripe(page);
+    await ownAddress(page);
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route(`${cloud}/graphql**`, async (route) => {
+      if ((route.request().postData() ?? "").includes('"kind":"water"')) await held;
+      await route.fallback();
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/${shop.address}/t/${codes[ONE[language]]}`);
+    await expect(page.getByTestId("ordering-for")).toBeVisible();
+    await speak(page, language);
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByTestId("call-staff-open")).toBeVisible({ timeout: 4_000 });
+    }).toPass({ timeout: 90_000, intervals: [5_000] });
+    const sheet = page.getByTestId("call-sheet");
+    const choice = (kind: string) => sheet.locator(`[data-testid="call-choice"][data-kind="${kind}"]`);
+    try {
+      await page.getByTestId("call-staff-open").click();
+      await choice("water").click();
+      // The owner switches off water alone, while the tap is on its way.
+      await call(request, "mutation { setTableCalls(on: true, kinds: [cutlery, napkins, come_over, bill]) { on } }");
+      await expect(choice("water")).toHaveCount(0, { timeout: 10_000 });
+      release();
+      await expect(sheet.getByTestId("call-failed")).toHaveText(THIS_OFF[language]);
+      await expect(sheet).toContainText(language === "en" ? HINT : HINT_ZH);
+      await expect.poll(() => spills(page)).toEqual([]);
+      if (process.env.DAN_PICTURES) {
+        for (const [width, height] of [[320, 568], [390, 844]]) {
+          await page.setViewportSize({ width, height });
+          await page.waitForTimeout(700);
+          await page.screenshot({ path: `${process.env.DAN_PICTURES}/this-call-${width}-${language}.png` });
+        }
+      }
+      // Another can be tapped, and goes.
+      await choice("napkins").click();
+      await expect(sheet).toHaveCount(0);
+      await expect(said(page, "napkins")).toHaveAttribute("data-seen", "false");
     } finally {
       await calling(request, true);
     }

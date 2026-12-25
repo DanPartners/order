@@ -4,7 +4,7 @@ import { BellRing, Check } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError } from "@/lib/api-error";
-import { callStaff, shownCalls, unanswered, unansweredAt, useTableCalls, waiting, type CallKind, type TableCall } from "@/lib/calls";
+import { callOffKey, callStaff, shownCalls, unanswered, unansweredAt, useTableCalls, waiting, type CallKind, type TableCall } from "@/lib/calls";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { seatClosed } from "@/lib/table";
 import { prefersStill } from "@/lib/use-media";
@@ -94,7 +94,8 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
   const titleId = useId();
   const [leaving, setLeaving] = useState(false);
   const [busy, setBusy] = useState<CallKind | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  // A call refused as off is kept by its kind, and worded as the sheet is drawn: the live list may come after the refusal.
+  const [failed, setFailed] = useState<{ key: CopyKey } | { off: CallKind } | null>(null);
   const first = useRef<HTMLButtonElement>(null);
   const told = useRef(onClose);
   useEffect(() => {
@@ -130,7 +131,7 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
         seatClosed();
         return;
       }
-      setFailed(t(code === "calls_off" ? "errCallsOff" : code === "rate_limited" ? "errCallsLimited" : errorKey(code)));
+      setFailed(code === "calls_off" ? { off: kind } : { key: code === "rate_limited" ? "errCallsLimited" : errorKey(code) });
     } finally {
       setBusy(null);
     }
@@ -200,7 +201,7 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
         ) : null}
         {failed ? (
           <Notice tone="alert" className="mt-3" data-testid="call-failed">
-            {failed}
+            {t("off" in failed ? callOffKey(failed.off, callable) : failed.key)}
           </Notice>
         ) : null}
       </div>
