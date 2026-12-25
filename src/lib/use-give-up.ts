@@ -120,6 +120,7 @@ export function useGiveUpOnPage({
   const [pressed, setPressed] = useState<PublicOrder | null>(null);
   const order = pressed && live?.status === "expired" ? pressed : live;
   const running = useRef(false);
+  const askedAgain = useRef(false);
   // Left meanwhile: the dishes still go back, and the customer stays where they went.
   const here = useRef(true);
   useEffect(() => {
@@ -152,6 +153,16 @@ export function useGiveUpOnPage({
     if (ending.kind === "show") onShow(ending.order);
     else onTaken();
   }
+
+  // Given up with the answer lost on the way, it then reads as run out of time: asked once more, as on the bill.
+  const endedUnheard = live?.status === "expired" && said !== null && !busy;
+  useEffect(() => {
+    if (!endedUnheard || askedAgain.current) return;
+    askedAgain.current = true;
+    void go();
+    // `go` is read as things are now; only the order ending is a reason to ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [endedUnheard]);
 
   const forget = useCallback(() => {
     if (running.current) return;

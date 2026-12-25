@@ -169,6 +169,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // "Pay another way" (DAN-211, text 05): the order given up, its dishes on the bill, and the bill on the ways to pay.
   const router = useRouter();
   const seat = useSeat();
+  // Paid as it was being given up, and the shop not yet read: nothing asks for the money again.
+  const [tookIt, setTookIt] = useState(false);
   const wayBack = useGiveUpOnPage({
     token,
     live,
@@ -179,7 +181,10 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       router.replace(path("/"), { transitionTypes: BACK });
     },
     onShow: setOrder,
-    onTaken: () => askUntilPaid(token),
+    onTaken: () => {
+      setTookIt(true);
+      askUntilPaid(token);
+    },
   });
   const order = wayBack.order;
 
@@ -190,7 +195,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Stripe has paused gives no key to ask or to pay with, and the page says so.
   const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
-  const stand = card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted) : null;
+  const stand = card ? (tookIt ? "checking" : paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted)) : null;
   // The one clock for Stripe's form: from when the page wants one until one is ready, whatever it waits for in between.
   const [formReady, setFormReady] = useState(false);
   const formWait = useFormWait((stand === "form" || stand === "refused") && !formReady);
@@ -211,6 +216,17 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const [trying, setTrying] = useState(false);
   const [formPaying, setFormPaying] = useState(false);
   const going = trying || formPaying;
+  // Giving it up found the bank still at work (DAN-211, text 05): Stripe is asked, so that the page shows no form meanwhile.
+  const atBank = wayBack.said === "payAtBank";
+  const { ask } = payment;
+  useEffect(() => {
+    if (atBank) ask();
+  }, [atBank, ask]);
+  // The bank has answered: what was said of going back is of the past.
+  const working = stand === "working";
+  const { forget } = wayBack;
+  useEffect(() => (working ? forget : undefined), [working, forget]);
+
   // While the order is ready the tab says so, with its number (a delivery: that it is on its way); the page's own title comes back after.
   const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
   useOwnTitle(readyTitle);
@@ -271,7 +287,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Turned down, cancelled, or a transfer the shop never saw: the one thing left to do is ask the shop (RK, 21 Dec 2026).
   const callable = (order.status === "cancelled" || order.status === "rejected" || unmade) && Boolean(shop.phone);
   // "Pay another way" (DAN-211, text 05), and why the order was not given up where that was tried.
-  const another = canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
+  const another = !tookIt && canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
   const notStopped = wayBack.said ? (
     <Notice tone="alert" data-testid="pay-failed">
       {t(wayBack.said)}
@@ -306,7 +322,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
               // No amount, no form and no button: nothing here asks for the money again (DAN-262).
               <section className="card p-5">
                 <p className="notice-strong rounded-tile px-3.5 py-3" role="status" data-testid={`payment-${stand}`}>
-                  {t(stand === "working" ? "bankWorking" : stand === "checking" ? "paymentChecking" : "paymentUnsure")}
+                  {t(stand === "working" ? (atBank ? "payAtBank" : "bankWorking") : stand === "checking" ? "paymentChecking" : "paymentUnsure")}
                 </p>
               </section>
             ) : stand === "no_card" ? (
@@ -349,7 +365,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                   <FormFailed onRetry={askAgain} />
                 ) : (
                   // Paying later, from the order's own page: the same as on the bill (DAN-101). Not while it is being given up.
-                  <div inert={wayBack.busy || undefined}>
+                  // Nor once the shop says it is over, which a failed try to give it up can leave on the page.
+                  <div inert={wayBack.busy || tookIt || live?.status === "expired" || undefined}>
                     <PayStep
                       shop={shop}
                       order={order}

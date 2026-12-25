@@ -847,6 +847,88 @@ test("the order's page loaded afresh, after other dishes were chosen: both are o
   await expect(page.getByTestId("checkout-line")).toHaveCount(2);
 });
 
+test("on the order's page, a payment that went through in the same second shows the paid order with its number, and nothing goes back on the bill", async ({ page, request }) => {
+  const told = await phone(page);
+  await page.routeWebSocket(/\/graphql/, () => {});
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await toItsPage(page);
+  const answers: string[] = [];
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("giveUpPayment(")) return route.fallback();
+    await cardPaid(request, shop);
+    const answer = await route.fetch({ headers: { ...route.request().headers(), "do-connecting-ip": told.caller } });
+    answers.push(await answer.text());
+    await route.fulfill({ response: answer });
+  });
+  await another(page).click();
+  const status = page.getByTestId("order-status");
+  await expect(status).toHaveAttribute("data-status", "new", { timeout: 20_000 });
+  await expect(status).toHaveAttribute("data-payment", "paid");
+  await expect(page.getByTestId("order-number")).toContainText("#");
+  await expect(another(page)).toHaveCount(0);
+  expect(answers[0]).toContain("already_paid");
+  await page.goto(`/${shop.address}`);
+  await expect(page.getByTestId("your-order")).toBeVisible();
+  await expect(page.getByTestId("basket-bar")).toHaveCount(0);
+});
+
+test("on the order's page, a payment that cannot be stopped or is with the bank is said so, and nothing is given back", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await toItsPage(page);
+  const stays = async () => {
+    expect(await standing(request, shop, told.placed[0].token)).toBe("awaiting_payment");
+    await expect(page).toHaveURL(new RegExp(`/order/${told.placed[0].token}$`));
+  };
+  await stripeHas(request, shop, "down");
+  await another(page).click();
+  await expect(failed(page)).toHaveText(NOT_STOPPED);
+  await expect(another(page)).toBeEnabled();
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await stays();
+  // Now the bank has it: the shop says so, and so does Stripe when the page asks.
+  await stripeHas(request, shop, "processing");
+  await intentIs(page, { status: "processing" });
+  await another(page).click();
+  await expect(page.getByTestId("payment-working")).toHaveText(AT_BANK);
+  await expect(another(page)).toHaveCount(0);
+  await expect(page.getByTestId("card-payment")).toHaveCount(0);
+  await stays();
+  // The bank says no: the form is back, with the link, and nothing is said of the bank.
+  await stripeHas(request, shop, "");
+  await intentIs(page, { status: "requires_payment_method", last_payment_error: { type: "card_error" } });
+  await expect(page.getByTestId("payment-refused")).toBeVisible({ timeout: 20_000 });
+  await expect(failed(page)).toHaveCount(0);
+  await another(page).click();
+  await atTheWays(page, "£3.90");
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+});
+
+test("on the order's page, the answer lost after the shop gave the order up: the dishes still come back, and it never reads as run out of time", async ({ page }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await toItsPage(page);
+  let lost = false;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (lost || !(route.request().postData() ?? "").includes("giveUpPayment(")) return route.fallback();
+    lost = true;
+    await route.fetch({ headers: { ...route.request().headers(), "do-connecting-ip": told.caller } });
+    await route.abort("connectionreset");
+  });
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="order-status"][data-status="expired"]')) (window as unknown as { ranOut: boolean }).ranOut = true;
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
+  await another(page).click();
+  await atTheWays(page, "£3.90");
+  expect(told.givenUp).toBe(2);
+  expect(await page.evaluate(() => (window as unknown as { ranOut?: boolean }).ranOut ?? false)).toBe(false);
+});
+
 test("on the order's page on a tablet, the link brings the bill beside the menu to its ways to pay", async ({ page, request }) => {
   const told = await phone(page);
   await billOf(page, shop, [81]);
