@@ -472,6 +472,7 @@ const en = {
   bookParty: "How many people",
   bookMore: "More than {n}? Call us on {phone}.",
   bookMoreCall: "More than {n}? Please call the restaurant.",
+  bookTooMany: "Online we take up to {n} people. For more, please call.",
   bookDay: "Day",
   bookFull: "Full",
   bookTime: "Time",
@@ -987,6 +988,7 @@ const zhHant: { [K in CopyKey]: string } = {
   bookParty: "人數",
   bookMore: "多於 {n} 位？請致電 {phone}。",
   bookMoreCall: "多於 {n} 位？請致電餐廳。",
+  bookTooMany: "網上訂座最多 {n} 位，人數更多請致電。",
   bookDay: "日期",
   bookFull: "已滿",
   bookTime: "時間",
@@ -1154,6 +1156,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     changeDisagree: "If you did not agree to this, ask at the shop.",
     bookingNotCancellable: "This booking can no longer be cancelled online.",
     bookNoneFree: "No free table on any day for this many people.",
+    bookTooMany: "Online we take up to {n} people.",
   },
   "zh-Hant": {
     unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
@@ -1172,6 +1175,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     changeDisagree: "如你並未同意，請到店舖查詢。",
     bookingNotCancellable: "此訂座已無法在網上取消。",
     bookNoneFree: "所有日子都沒有適合這個人數的空枱。",
+    bookTooMany: "網上訂座最多 {n} 位。",
   },
 };
 

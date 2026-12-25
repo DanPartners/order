@@ -23,6 +23,7 @@ import {
 import { primaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import type { Shop } from "@/lib/types";
+import { reloadShop, shopNow } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { buttonClass } from "./button-style";
@@ -52,6 +53,17 @@ type Booked = { token: string; booking: PublicBooking; email: string };
 type Answer<T> = { key: string; found: T | null; failed: string | null };
 
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : "error");
+
+/**
+ * The code of a refused asking or Book. A `bad_booking` may be a party the
+ * shop no longer takes online, so the shop is read again first: the page then
+ * decides by the largest party it gives now, never by the code (DAN-211, text 53).
+ */
+async function refusedWith(error: unknown): Promise<string> {
+  const code = codeOf(error);
+  if (code === "bad_booking") await reloadShop();
+  return code;
+}
 
 /**
  * Book a table (DAN-157), all on one page: how many, which day, which time,
@@ -98,9 +110,11 @@ function BookTable({ shop }: { shop: Shop }) {
   const dayBlock = useRef<HTMLDivElement>(null);
   const [today, setToday] = useState(() => londonDay(new Date()));
   const offered = offer?.offered === true;
+  // More than the shop now takes online: nothing is chosen until the guest picks, and nothing is asked for this many.
+  const tooMany = offered && party > largest;
 
   const daysKey = `${party}|${round}`;
-  const daysNow = daysAnswer?.key === daysKey ? daysAnswer : null;
+  const daysNow = !tooMany && daysAnswer?.key === daysKey ? daysAnswer : null;
   const days = daysNow?.found ?? null;
   const entry = days?.find((found) => found.day === pickedDay) ?? null;
   const day = entry?.day ?? null;
@@ -110,7 +124,7 @@ function BookTable({ shop }: { shop: Shop }) {
   const start = picked && times?.includes(picked) ? picked : null;
   // No day at all has a table for this many (DAN-211, text 24): said instead of one day being full.
   const noneFree = Boolean(days?.length) && Boolean(days?.every((found) => found.full));
-  const daysMissing = offered && !days;
+  const daysMissing = offered && !tooMany && !days;
   const timesMissing = Boolean(timesKey) && !times;
   // Switched off meanwhile is an answer, not a bad line: said at the foot, with nothing to try again.
   const off = daysNow?.failed === "bookings_off" || timesNow?.failed === "bookings_off";
@@ -127,7 +141,7 @@ function BookTable({ shop }: { shop: Shop }) {
   }, []);
 
   useEffect(() => {
-    if (!offered) return;
+    if (!offered || tooMany) return;
     let live = true;
     getBookingDays(party)
       .then((found) => {
@@ -135,13 +149,14 @@ function BookTable({ shop }: { shop: Shop }) {
         setDaysAnswer({ key: daysKey, found, failed: null });
         setPickedDay((was) => pickedDayAfter(was, found));
       })
-      .catch((error) => {
-        if (live) setDaysAnswer({ key: daysKey, found: null, failed: codeOf(error) });
+      .catch(async (error) => {
+        const failed = await refusedWith(error);
+        if (live) setDaysAnswer({ key: daysKey, found: null, failed });
       });
     return () => {
       live = false;
     };
-  }, [offered, party, daysKey, today, daysTry]);
+  }, [offered, tooMany, party, daysKey, today, daysTry]);
 
   useEffect(() => {
     if (!day || !timesKey) return;
@@ -150,8 +165,9 @@ function BookTable({ shop }: { shop: Shop }) {
       .then((found) => {
         if (live) setTimesAnswer({ key: timesKey, found, failed: null });
       })
-      .catch((error) => {
-        if (live) setTimesAnswer({ key: timesKey, found: null, failed: codeOf(error) });
+      .catch(async (error) => {
+        const failed = await refusedWith(error);
+        if (live) setTimesAnswer({ key: timesKey, found: null, failed });
       });
     return () => {
       live = false;
@@ -217,7 +233,8 @@ function BookTable({ shop }: { shop: Shop }) {
   const problems = bookingProblems({ start, name, phone, email, note });
   const show = (field: "name" | "phone" | "email" | "note") => (tried && problems.includes(field) ? t(PROBLEM_COPY[field]) : null);
   const shopName = primaryName(shop.name, shop.nameZh, locale);
-  const said = off ? "bookings_off" : refusal;
+  // A party too large is said by the box itself, not as a refusal at the foot.
+  const said = off ? "bookings_off" : tooMany ? null : refusal;
   const more = shop.phone ? t("bookMore").replace("{n}", String(largest)).replace("{phone}", shop.phone) : t("bookMoreCall").replace("{n}", String(largest));
 
   async function submit(event: React.FormEvent) {
@@ -241,9 +258,11 @@ function BookTable({ shop }: { shop: Shop }) {
       setBooked({ ...made, email: email.trim() });
       window.scrollTo({ top: 0 });
     } catch (error) {
-      const code = codeOf(error);
+      const code = await refusedWith(error);
       setRefusal(code);
       if (code === "unreachable") setUnanswered(true);
+      // Too large a party, found here at the foot: the words are by the box at the top, so they are brought into view and said.
+      if (party > (shopNow()?.bookings?.largestParty ?? party)) setMissed((was) => was + 1);
       // The time went meanwhile: the day's times again, and the days, as one may now be full.
       if (code === "slot_taken") {
         setPicked(null);
@@ -266,25 +285,44 @@ function BookTable({ shop }: { shop: Shop }) {
         <div>
           <Label htmlFor="book-party">{t("bookParty")}</Label>
           <select
+            ref={tooMany ? setMissing : undefined}
+            aria-invalid={tooMany && marked ? true : undefined}
+            aria-describedby={tooMany ? "book-party-too-many" : undefined}
             id="book-party"
             className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
-            value={party}
+            value={tooMany ? "" : party}
             onChange={(event) => {
+              // The refusal that found the party too large goes with it.
+              if (tooMany) setRefusal(null);
               setParty(Number(event.target.value));
               setMissed(0);
             }}
             data-testid="book-party"
           >
+            {tooMany ? <option value="" disabled hidden /> : null}
             {partyChoices(largest).map((size) => (
               <option key={size} value={size}>
                 {people(size, t)}
               </option>
             ))}
           </select>
-          <Hint className="mt-1.5">{more}</Hint>
+          {tooMany ? (
+            <div id="book-party-too-many" className="mt-1.5 space-y-2">
+              <Notice key={missed} tone={marked ? "alert" : "warn"} data-testid="book-too-many">
+                {t("bookTooMany").replace("{n}", String(largest))}
+              </Notice>
+              {shop.phone ? (
+                <a className={buttonClass("line")} href={`tel:${shop.phone.replace(/\s/g, "")}`}>
+                  {shop.phone}
+                </a>
+              ) : null}
+            </div>
+          ) : (
+            <Hint className="mt-1.5">{more}</Hint>
+          )}
         </div>
 
-        {daysNow?.failed === "bookings_off" ? null : (
+        {tooMany || daysNow?.failed === "bookings_off" ? null : (
           <div ref={dayBlock}>
             <Label htmlFor="book-day">{t("bookDay")}</Label>
             {daysNow?.failed ? (

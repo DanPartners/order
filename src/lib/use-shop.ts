@@ -125,6 +125,11 @@ export function reloadShop() {
   return refresh();
 }
 
+/** The shop as last read, for what has just asked for it again; none before the first reading. */
+export function shopNow(): Shop | null {
+  return state.status === "ready" ? state.shop : null;
+}
+
 /**
  * Reads the shop again once a minute, and on coming back to the page; never
  * while it is out of sight. A reading that fails changes nothing. Gives back

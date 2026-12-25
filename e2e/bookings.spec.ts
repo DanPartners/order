@@ -767,3 +767,130 @@ test("switched off while the page is open: said in place of an older refusal", a
   expect(sent.asked).toBe(1);
   await lookAtFoot(page, "fix1-switched-off");
 });
+
+test.describe("a party the shop no longer takes online is told the new number (DAN-211, text 53)", () => {
+  test.use({ viewport: { width: 320, height: 568 } });
+  const TABLES = [{ id: "t1", name: "1", seats: 8 }];
+  const PHONE = "0118 496 0123";
+
+  async function open(page: Page, request: APIRequestContext, label: string, phone: string | null) {
+    const shop = await bookingShop(request, label, TABLES);
+    if (phone) await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone } });
+    await openBooking(page, shop);
+    await page.getByTestId("book-party").selectOption("6");
+    return shop;
+  }
+
+  const largestIs = (request: APIRequestContext, shop: CloudShop, largestParty: number) => owner(request, shop.token, SETTINGS, { i: { ...RULES, largestParty } });
+
+  /** The words for a party that is now too big, and nothing that says something could not be loaded. */
+  async function told(page: Page, phone: string | null) {
+    const party = page.getByTestId("book-party");
+    await expect(party).toHaveValue("");
+    await expect(page.getByTestId("book-too-many")).toHaveText(phone ? "Online we take up to 4 people. For more, please call." : "Online we take up to 4 people.");
+    const form = page.getByTestId("book-form");
+    await expect(form.locator('a[href^="tel:"]')).toHaveCount(phone ? 1 : 0);
+    if (phone) await expect(form.locator('a[href^="tel:"]')).toHaveText(phone);
+    else await expect(form).not.toContainText("call");
+    await expect(form).not.toContainText("could not be loaded");
+    await expect(form).not.toContainText("Check your details");
+    await expect(form.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await expect(page.getByTestId("book-day")).toHaveCount(0);
+    await expect(page.getByTestId("book-time")).toHaveCount(0);
+  }
+
+  async function atPhone(page: Page, state: string) {
+    for (const [language, short] of [["zh-Hant", "zh"], ["en", "en"]]) {
+      await page.locator(`[data-language="${language}"]`).click();
+      await page.getByTestId("book-too-many").evaluate((node) => node.scrollIntoView({ block: "center" }));
+      await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
+      await expect.poll(() => spills(page), { message: `${state}, in ${language}` }).toEqual([]);
+      if (pictures) await page.screenshot({ path: `${pictures}/fix1-${state}-320-${short}.png`, animations: "disabled" });
+    }
+  }
+
+  test("too many: found when the days are asked again", async ({ page, request }) => {
+    const shop = await open(page, request, "many-days", PHONE);
+    await page.getByTestId("book-name").fill("Ann Lee");
+    await largestIs(request, shop, 4);
+    await page.getByTestId("book-party").selectOption("5");
+    await told(page, PHONE);
+    await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
+    await atPhone(page, "too-many");
+
+    // A press of Book says it again and marks the box.
+    const sent = await badLine(page, "BookTable");
+    await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
+    await page.getByTestId("book-submit").click();
+    const party = page.getByTestId("book-party");
+    await expect(party).toBeFocused();
+    await expect(party).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("book-too-many")).toHaveAttribute("role", "alert");
+    await expect(page.getByTestId("book-too-many")).toBeInViewport({ ratio: 1 });
+    expect(sent.asked).toBe(0);
+
+    await party.selectOption("3");
+    await expect(page.getByTestId("book-too-many")).toHaveCount(0);
+    await expect(page.getByTestId("book-day")).not.toHaveValue("");
+    await expect(party).not.toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
+  });
+
+  test("too many: found when the times are asked again, at a shop with no phone number", async ({ page, request }) => {
+    const shop = await open(page, request, "many-times", null);
+    await page.getByTestId("book-day").selectOption(tomorrow());
+    await expect(page.getByTestId("book-time").first()).toBeVisible();
+    await largestIs(request, shop, 4);
+    await page.getByTestId("book-day").selectOption({ index: 2 });
+    await told(page, null);
+    await atPhone(page, "too-many-no-phone");
+    await page.getByTestId("book-party").selectOption("4");
+    await expect(page.getByTestId("book-day")).not.toHaveValue("");
+  });
+
+  test("too many: found by Book, with what was typed kept", async ({ page, request }) => {
+    const sent = await badLine(page, "BookTable");
+    const shop = await open(page, request, "many-book", PHONE);
+    await page.getByTestId("book-day").selectOption(tomorrow());
+    await page.getByTestId("book-time").filter({ hasText: "19:00" }).click();
+    await page.getByTestId("book-name").fill("Ann Lee");
+    await page.getByTestId("book-phone").fill("07700 900123");
+    await page.getByTestId("book-email").fill("ann@e2e.example");
+    await largestIs(request, shop, 4);
+    await page.getByTestId("book-submit").click();
+    await told(page, PHONE);
+    // Pressed at the foot: the words at the top are brought into view and read out, or Book looks dead.
+    await expect(page.getByTestId("book-too-many")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("book-too-many")).toHaveAttribute("role", "alert");
+    await expect(page.getByTestId("book-party")).toBeFocused();
+    await expect(page.getByTestId("book-party")).toHaveAttribute("aria-invalid", "true");
+    if (pictures) await page.screenshot({ path: `${pictures}/fix1-too-many-after-book-320-en.png`, animations: "disabled" });
+    await expect(page.getByTestId("book-email")).toHaveValue("ann@e2e.example");
+    expect(sent.asked).toBe(1);
+    await page.getByTestId("book-party").selectOption("4");
+    await expect(page.getByTestId("book-day")).toHaveValue(tomorrow());
+    await expect(page.getByTestId("book-error")).toHaveCount(0);
+  });
+
+  test("too many: a refusal about something else keeps today's words", async ({ page, request }) => {
+    const refuse = { on: "" };
+    await page.route(`${cloud}/graphql**`, (route) =>
+      refuse.on && (route.request().postData() ?? "").includes(`${refuse.on}(`)
+        ? route.fulfill({ json: { errors: [{ message: "no", extensions: { code: "bad_booking" } }] }, headers: { "access-control-allow-origin": "*" } })
+        : route.fallback(),
+    );
+    await open(page, request, "many-other", PHONE);
+    await fillBooking(page, { name: "Ann Lee", phone: "07700 900123", email: "ann@e2e.example" });
+    await page.getByTestId("book-party").selectOption("6");
+    await page.getByTestId("book-time").filter({ hasText: "19:00" }).click();
+    refuse.on = "BookTable";
+    await page.getByTestId("book-submit").click();
+    await expect(page.getByTestId("book-error")).toHaveText("Check your details and try again.");
+    await expect(page.getByTestId("book-party")).toHaveValue("6");
+    refuse.on = "BookingDays";
+    await page.getByTestId("book-party").selectOption("5");
+    await expect(page.getByTestId("book-days-failed")).toContainText("The days could not be loaded.");
+    await expect(page.getByTestId("book-party")).toHaveValue("5");
+    await expect(page.getByTestId("book-too-many")).toHaveCount(0);
+  });
+});
