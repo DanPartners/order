@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import {
   bookTable,
@@ -87,6 +87,9 @@ function BookTable({ shop }: { shop: Shop }) {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
+  // Presses of Book while no day had a table: each one brings that line into view and has it said again.
+  const [missed, setMissed] = useState(0);
+  const noneLine = useRef<HTMLDivElement>(null);
   const [today, setToday] = useState(() => londonDay(new Date()));
   const offered = offer?.offered === true;
 
@@ -99,6 +102,8 @@ function BookTable({ shop }: { shop: Shop }) {
   const timesNow = timesKey && timesAnswer?.key === timesKey ? timesAnswer : null;
   const times = timesNow?.found ?? null;
   const start = picked && times?.includes(picked) ? picked : null;
+  // No day at all has a table for this many (DAN-211, text 24): said instead of one day being full.
+  const noneFree = Boolean(days?.length) && Boolean(days?.every((found) => found.full));
   const daysMissing = offered && !days;
   const timesMissing = Boolean(timesKey) && !times;
   // Switched off meanwhile is an answer, not a bad line: said at the foot, with nothing to try again.
@@ -146,6 +151,10 @@ function BookTable({ shop }: { shop: Shop }) {
       live = false;
     };
   }, [day, party, timesKey, today, timesTry]);
+
+  useEffect(() => {
+    if (missed) noneLine.current?.scrollIntoView({ block: "center" });
+  }, [missed]);
 
   // What is still to be had is asked for again by itself: back online, or back on the page.
   useEffect(() => {
@@ -198,6 +207,7 @@ function BookTable({ shop }: { shop: Shop }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setTried(true);
+    if (noneFree) setMissed((was) => was + 1);
     if (busy || problems.length > 0 || !start) return;
     setBusy(true);
     setRefusal(null);
@@ -289,7 +299,17 @@ function BookTable({ shop }: { shop: Shop }) {
                     </option>
                   ))}
                 </select>
-                {entry?.full ? (
+                {noneFree ? (
+                  // Made anew at each press, so that a screen reader says it again.
+                  <div ref={noneLine} key={missed} className="mt-1.5 space-y-2" data-testid="book-none-free">
+                    <Notice tone={tried ? "alert" : "warn"}>{t("bookNoneFree")}</Notice>
+                    {shop.phone ? (
+                      <a className={buttonClass("line")} href={`tel:${shop.phone.replace(/\s/g, "")}`}>
+                        {shop.phone}
+                      </a>
+                    ) : null}
+                  </div>
+                ) : entry?.full ? (
                   <Notice tone="warn" className="mt-1.5" data-testid="book-day-full">
                     {fullDaySentence(entry.day, locale, today)}
                   </Notice>

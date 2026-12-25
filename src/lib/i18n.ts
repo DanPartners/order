@@ -481,6 +481,7 @@ const en = {
   bookDayFull: "{day} is now full. Pick another day.",
   bookDaysFailed: "The days could not be loaded.",
   bookTimesFailed: "The times could not be loaded.",
+  bookNoneFree: "No free table on any day for this many people. Please call us.",
   bookDetails: "Your details",
   bookEmail: "Email",
   bookEmailHint: "We send your booking here, with a link to see or cancel it.",
@@ -993,6 +994,7 @@ const zhHant: { [K in CopyKey]: string } = {
   bookDayFull: "{day}已滿座，請選另一天。",
   bookDaysFailed: "未能載入日期。",
   bookTimesFailed: "未能載入時間。",
+  bookNoneFree: "所有日子都沒有適合這個人數的空枱，請致電。",
   bookDetails: "您的資料",
   bookEmail: "電郵",
   bookEmailHint: "訂座確認會寄到這裡，附有查看或取消訂座的連結。",
@@ -1147,6 +1149,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     giveBackTransfer: "You paid {sum} by bank transfer. The shop sends it back to you. Ask at the shop so they know where to send it.",
     changeDisagree: "If you did not agree to this, ask at the shop.",
     bookingNotCancellable: "This booking can no longer be cancelled online.",
+    bookNoneFree: "No free table on any day for this many people.",
   },
   "zh-Hant": {
     unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
@@ -1164,6 +1167,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     giveBackTransfer: "你已用銀行轉賬付款 {sum}，店舖會自行退回款項。請到店舖查詢。",
     changeDisagree: "如你並未同意，請到店舖查詢。",
     bookingNotCancellable: "此訂座已無法在網上取消。",
+    bookNoneFree: "所有日子都沒有適合這個人數的空枱。",
   },
 };
 

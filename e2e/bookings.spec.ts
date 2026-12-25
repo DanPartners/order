@@ -469,3 +469,54 @@ test("a cancel refused because staff marked the booking seated says so, and show
   await expect(status.getByRole("link", { name: "0118 496 0123" })).toBeVisible();
   await look(page, "booking-cancel-refused");
 });
+
+test("a party that no day has a table for is told so, and whom to call, and Book says it again", async ({ page, request }) => {
+  // Tables of 2 and 4, and the largest party online left at 8: every day is full for six (DAN-211, text 24).
+  const shop = await bookingShop(request, "small", [
+    { id: "t1", name: "1", seats: 2 },
+    { id: "t2", name: "2", seats: 4 },
+  ]);
+  await openBooking(page, shop);
+  const line = page.getByTestId("book-none-free");
+  await expect(page.getByTestId("book-time").first()).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await page.getByTestId("book-party").selectOption("6");
+
+  // A shop with no phone number: nothing says to call.
+  await expect(line).toHaveText("No free table on any day for this many people.");
+  await expect(line.getByRole("link")).toHaveCount(0);
+  // Not the sentence for one day that filled up: no day is open at all.
+  await expect(page.getByTestId("book-day-full")).toHaveCount(0);
+  await expect(page.getByTestId("book-time")).toHaveCount(0);
+
+  await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
+  await page.reload();
+  await page.getByTestId("book-party").selectOption("6");
+  await expect(line).toContainText("No free table on any day for this many people. Please call us.");
+  await expect(line.getByRole("link", { name: "0118 496 0123" })).toHaveAttribute("href", "tel:01184960123");
+  await look(page, "form-none-free");
+
+  // Book: the line is marked as what is missing, comes into view, and is announced.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByTestId("book-name").fill("Ann Lee");
+  await page.getByTestId("book-phone").fill("07700 900123");
+  await page.getByTestId("book-email").fill("ann@e2e.example");
+  await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
+  await expect(line).not.toBeInViewport();
+  await expect(line.getByRole("alert")).toHaveCount(0);
+  await page.getByTestId("book-submit").click();
+  await expect(line.getByRole("alert")).toHaveText("No free table on any day for this many people. Please call us.");
+  await expect(line).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("booked")).toHaveCount(0);
+  if (pictures) await page.screenshot({ path: `${pictures}/form-none-free-after-book-320-en.png` });
+  await page.locator('[data-language="zh-Hant"]').click();
+  await expect(line).toContainText("所有日子都沒有適合這個人數的空枱，請致電。");
+  await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
+  await page.getByTestId("book-submit").click();
+  await expect(line).toBeInViewport({ ratio: 1 });
+  if (pictures) await page.screenshot({ path: `${pictures}/form-none-free-after-book-320-zh.png` });
+
+  // A party that fits: the line goes.
+  await page.getByTestId("book-party").selectOption("2");
+  await expect(line).toHaveCount(0);
+});
