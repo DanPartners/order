@@ -307,3 +307,39 @@ test("a table's order: its own words, and in large text", async ({ page, request
     await settings(request, base);
   }
 });
+
+test("a customer whose bill a limit stops is not told it was sent a few times already (DAN-211, text 68)", async ({ page, request }) => {
+  const origin = { "access-control-allow-origin": "*" };
+  // A test cloud has no mail service, so it offers no email: the shop's answer is changed to offer it, and the send is
+  // answered with the refusal the cloud gives at any of its three limits. No bill is emailed.
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    const asked = route.request().postData() ?? "";
+    if (asked.includes("emailBill(")) {
+      return route.fulfill({ headers: origin, json: { data: null, errors: [{ message: "This bill has been sent a few times already.", extensions: { code: "rate_limited" } }] } });
+    }
+    if (!asked.includes("query Shop ")) return route.fallback();
+    const answer = await route.fetch();
+    const body = (await answer.json()) as { data?: { shop: { emailBills?: boolean } } };
+    if (body.data) body.data.shop.emailBills = true;
+    await route.fulfill({ response: answer, json: body });
+  });
+  const mine = await place(request);
+  await openOrder(page, mine.token);
+  await page.getByTestId("bill-email-open").click();
+  const form = page.getByTestId("bill-email-form");
+  await form.getByRole("textbox").fill("mei@e2e.example");
+  await page.getByTestId("bill-send").click();
+  await expect(form).toContainText("No more bills can be emailed just now. Save the receipt, or try again later.");
+  await speak(page, "zh");
+  await expect(form).toContainText("暫時未能再以電郵發送賬單。請儲存收據，或稍後再試。");
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const language of ["zh", "en"]) {
+    await speak(page, language);
+    await expect.poll(() => spills(page), { message: `the bill not sent, 320px wide, in ${language}`, timeout: 6_000 }).toEqual([]);
+    if (process.env.DAN_PICTURES) {
+      await form.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `${process.env.DAN_PICTURES}/bill-limited-320-${language}.png` });
+    }
+  }
+});
