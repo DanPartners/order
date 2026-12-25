@@ -275,8 +275,23 @@ test("Stripe does not answer the question: the form is drawn as before, after 8 
   await page.unroute("https://js.stripe.com/**");
   await standInStripe(page);
   await page.addInitScript(() => void ((window as unknown as { stubIntent: unknown }).stubIntent = "error"));
+  // At its error: the form comes with less than the 8 seconds gone on the page's own clock, however slow the machine is.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
   await page.reload();
-  await expect(page.getByTestId("pay-button")).toBeEnabled({ timeout: 6_000 });
+  const button = page.getByTestId("pay-button");
+  let moved = 0;
+  await expect
+    .poll(
+      async () => {
+        if (moved < 6_000) {
+          await page.clock.runFor(500);
+          moved += 500;
+        }
+        return (await button.count()) > 0 && (await button.isEnabled());
+      },
+      { timeout: 30_000, intervals: [500] },
+    )
+    .toBe(true);
 });
 
 /** The page open with its question held, past the 8 seconds: the form is there, with part of a card typed. */
@@ -989,9 +1004,18 @@ test("Stripe pausing the shop while the page is open: the words take the form's 
   await expect(page.getByTestId("payment-no_card")).toHaveText(NO_CARD.en);
   await noWayToPay(page);
   shopSays.paused = false;
-  await page.clock.runFor(62_000);
+  // In steps: a request to the shop is given up after 15 seconds of the page's clock (DAN-211, text 70), which must not
+  // run on while the answer is on its way.
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(1_000);
+        return page.getByTestId("payment-no_card").count();
+      },
+      { timeout: 30_000, intervals: [200] },
+    )
+    .toBe(0);
   await expect(page.getByTestId("pay-button")).toBeEnabled();
-  await expect(page.getByTestId("payment-no_card")).toHaveCount(0);
 });
 
 test("a shop paused while the bank is working on the payment: the page still says so, and not that nothing was charged", async ({ page, request }) => {
