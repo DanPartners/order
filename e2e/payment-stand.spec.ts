@@ -465,12 +465,12 @@ test("a card being typed stays when the language changes and when the shop is re
 });
 
 const NO_CARD = {
-  en: "Card payment is not available right now. Nothing was charged. Please order again and pay another way, or call the shop.",
-  zh: "現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式，或致電店舖。",
+  en: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way, or call the shop.",
+  zh: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式，或致電店舖。",
 };
 const NO_CARD_NO_PHONE = {
-  en: "Card payment is not available right now. Nothing was charged. Please order again and pay another way.",
-  zh: "現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式。",
+  en: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way.",
+  zh: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。",
 };
 
 /**
@@ -507,11 +507,17 @@ for (const phone of [true, false]) {
     const again = page.getByTestId("new-order");
     await expect(again).toHaveText("Start a new order");
     expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await looked(page, phone ? "no-card" : "no-card-no-phone");
-    await speak(page, "zh");
-    await expect(words).toHaveText(said.zh);
-    await expect(again).toHaveText("重新點餐");
-    await speak(page, "en");
+    await looked(page, phone ? "fix1-no-card" : "fix1-no-card-no-phone");
+    // On the smallest phone the words and the button are both there without scrolling.
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const language of ["zh", "en"] as const) {
+      await speak(page, language);
+      await expect(words).toHaveText(said[language]);
+      await expect(again).toHaveText(language === "en" ? "Start a new order" : "重新點餐");
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(words).toBeInViewport({ ratio: 1 });
+      await expect(again).toBeInViewport({ ratio: 1 });
+    }
     await again.click();
     await expect(page).toHaveURL(new RegExp(`/${shop.address}/?$`));
   });

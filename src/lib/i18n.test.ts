@@ -62,10 +62,10 @@ describe("a shop with no phone number (DAN-273)", () => {
   });
 
   it("says only to order again where an order's card cannot be taken (DAN-262)", () => {
-    expect(copyFor("en", false).orderNoCard).toBe("Card payment is not available right now. Nothing was charged. Please order again and pay another way, or call the shop.");
-    expect(copyFor("en", true).orderNoCard).toBe("Card payment is not available right now. Nothing was charged. Please order again and pay another way.");
-    expect(copyFor("zh-Hant", false).orderNoCard).toBe("現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式，或致電店舖。");
-    expect(copyFor("zh-Hant", true).orderNoCard).toBe("現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式。");
+    expect(copyFor("en", false).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way, or call the shop.");
+    expect(copyFor("en", true).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way.");
+    expect(copyFor("zh-Hant", false).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式，或致電店舖。");
+    expect(copyFor("zh-Hant", true).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。");
   });
 
   // The button that calls is not drawn without a number. The words for booking a table are not this ticket's.
