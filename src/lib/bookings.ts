@@ -151,7 +151,7 @@ export function bookingLabel(number: number): string {
   return String(number).padStart(4, "0");
 }
 
-const REFUSALS: Record<string, CopyKey> = {
+export const REFUSALS: Record<string, CopyKey> = {
   slot_taken: "errSlotTaken",
   already_booked: "errAlreadyBooked",
   bookings_full: "errBookingsFull",

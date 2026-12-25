@@ -832,6 +832,35 @@ test("nothing at all is open at a shop with no phone number: no number, and the 
   await expect(none).toHaveText("現時沒有可在網上訂座的日子。");
 });
 
+test("at a shop with no phone number a refusal names nobody to call, on the form and behind a booking's link (DAN-211, text 53)", async ({ page, request }) => {
+  const shop = await bookingShop(request, "quiet", [{ id: "t1", name: "1", seats: 2 }]);
+  await openBooking(page, shop);
+  await expect(page.getByTestId("book-time").first()).toBeVisible();
+  await owner(request, shop.token, SETTINGS, { i: { ...RULES, online: false } });
+  await page.getByTestId("book-party").selectOption("1");
+  const error = page.getByTestId("book-error");
+  await expect(error).toHaveText("We are not taking bookings online now. Please ask at the shop.");
+  await expect(page.getByTestId("book-form").locator('a[href^="tel:"]')).toHaveCount(0);
+  await lookAtFoot(page, "fix1-off-no-phone");
+
+  // Loaded again: what stands in place of the form.
+  await page.reload();
+  const off = page.getByTestId("book-off");
+  await expect(off).toHaveText("We are not taking bookings online now. Please ask at the shop.");
+  await page.locator('[data-language="zh-Hant"]').click();
+  await expect(off).toHaveText("現時不接受網上訂座，請到店舖查詢。");
+  await look(page, "fix1-off-page-no-phone");
+
+  // A link from an email that the shop knows nothing of.
+  await page.goto(`/${shop.address}/booking/${"0".repeat(64)}`);
+  const problem = page.getByTestId("booking-problem");
+  await expect(problem).toHaveText("This booking link no longer works. Use the link in your latest email, or ask at the shop.");
+  await expect(problem.getByRole("link")).toHaveCount(0);
+  await look(page, "fix1-link-gone-no-phone");
+  await page.locator('[data-language="zh-Hant"]').click();
+  await expect(problem).toHaveText("此訂座連結已失效，請使用最新電郵中的連結，或到店舖查詢。");
+});
+
 test.describe("a party the shop no longer takes online is told the new number (DAN-211, text 53)", () => {
   test.use({ viewport: { width: 320, height: 568 } });
   const TABLES = [{ id: "t1", name: "1", seats: 8 }];

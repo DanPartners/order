@@ -1158,6 +1158,12 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     bookNoneFree: "No free table on any day for this many people.",
     bookTooMany: "Online we take up to {n} people.",
     bookNoDays: "There are no days to book online now.",
+    bookingStarted: "The booking time has come. To change anything, please ask at the shop.",
+    errBookingsFull: "Online booking is full for today. Please ask at the shop.",
+    errBookingsOff: "We are not taking bookings online now. Please ask at the shop.",
+    errBookingLimited: "Too many bookings from here. Try again later.",
+    errBookingGone: "This booking link no longer works. Use the link in your latest email, or ask at the shop.",
+    errTooLate: "The booking time has come, so it cannot be cancelled online. Please ask at the shop.",
   },
   "zh-Hant": {
     unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
@@ -1178,6 +1184,12 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     bookNoneFree: "所有日子都沒有適合這個人數的空枱。",
     bookTooMany: "網上訂座最多 {n} 位。",
     bookNoDays: "現時沒有可在網上訂座的日子。",
+    bookingStarted: "訂座時間已到，如需更改請到店舖查詢。",
+    errBookingsFull: "今日網上訂座已滿，請到店舖查詢。",
+    errBookingsOff: "現時不接受網上訂座，請到店舖查詢。",
+    errBookingLimited: "這裡的訂座次數太多，請稍後再試。",
+    errBookingGone: "此訂座連結已失效，請使用最新電郵中的連結，或到店舖查詢。",
+    errTooLate: "訂座時間已到，無法在網上取消，請到店舖查詢。",
   },
 };
 
