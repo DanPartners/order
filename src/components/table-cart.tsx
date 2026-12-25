@@ -7,6 +7,7 @@ import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, useOthersDid, type CartSent } from "@/lib/table-cart";
 import type { TableGuest } from "@/lib/types";
+import { useExit } from "@/lib/use-exit";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { DetailsUse } from "./details-use";
@@ -144,27 +145,29 @@ export function TableSentNote() {
   const cart = table?.cart ?? null;
   const did = useOthersDid(table?.token ?? null);
   const [shutEmptied, setShutEmptied] = useState(0);
-  if (did.emptied) {
-    if (shutEmptied === did.changes) return null;
+  const last = cart?.lastSent && cart.lines.length === 0 && !sameGuest(cart.lastSent.by, cart.you) ? cart.lastSent : null;
+  // What there is to say, kept while its note leaves.
+  const now = did.emptied ? (shutEmptied === did.changes ? null : { emptied: did.changes }) : last && shut !== last.at ? { sent: last } : null;
+  const { shown, leaving } = useExit<{ emptied: number } | { sent: NonNullable<typeof last> }>(now, now?.sent ? `sent ${now.sent.at}` : `emptied ${did.changes}`, 200);
+  if (!shown) return null;
+  if ("emptied" in shown) {
     return (
-      <AtTheFoot onClose={() => setShutEmptied(did.changes)} data-testid="cart-emptied-note">
+      <AtTheFoot leaving={leaving} onClose={() => setShutEmptied(shown.emptied)} data-testid="cart-emptied-note">
         <Notice tone="warn" className="min-w-0 flex-1">
           {t("tableEmptied")}
         </Notice>
       </AtTheFoot>
     );
   }
-  const sent = cart?.lastSent && cart.lines.length === 0 && !sameGuest(cart.lastSent.by, cart.you) ? cart.lastSent : null;
-  if (!sent || shut === sent.at) return null;
   return (
-    <AtTheFoot onClose={() => setShut(sent.at)} data-testid="cart-sent-note">
-      <TableSent sent={sent} you={cart?.you ?? null} className="min-w-0 flex-1" />
+    <AtTheFoot leaving={leaving} onClose={() => setShut(shown.sent.at)} data-testid="cart-sent-note">
+      <TableSent sent={shown.sent} you={cart?.you ?? null} className="min-w-0 flex-1" />
     </AtTheFoot>
   );
 }
 
 /** A note at the foot of the screen, where the bill was, that the guest can close. */
-function AtTheFoot({ onClose, children, ...props }: { onClose: () => void; children: React.ReactNode; "data-testid": string }) {
+function AtTheFoot({ leaving, onClose, children, ...props }: { leaving: boolean; onClose: () => void; children: React.ReactNode; "data-testid": string }) {
   const { t } = useI18n();
   const note = useRef<HTMLDivElement>(null);
   // Call staff is at the foot of a phone's screen too, and stands above the note while it is there.
@@ -180,7 +183,7 @@ function AtTheFoot({ onClose, children, ...props }: { onClose: () => void; child
     };
   }, []);
   return (
-    <div ref={note} className="foot-note rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" {...props}>
+    <div ref={note} data-leaving={leaving || undefined} inert={leaving || undefined} className="foot-note rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" {...props}>
       <div className="flex items-center gap-2 rounded-tile bg-card p-1.5 shadow-float">
         {children}
         <IconButton label={t("close")} onClick={onClose} data-testid="cart-sent-close">

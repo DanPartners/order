@@ -21,6 +21,7 @@ import { rememberSitting } from "@/lib/sitting";
 import { useSeat } from "@/lib/table";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
+import { useOver } from "@/lib/use-over";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { States } from "@/stageshow/kit/motion/States";
@@ -150,6 +151,13 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       root.style.overflow = was;
     };
   }, [wide, state, closeBill]);
+
+  // It has the page to itself then, and the keyboard: on the bill as a whole, so that its name is read out and the next stop is its first control.
+  const over = !wide && state === "open";
+  useOver(sheet, over, () => sheet.current?.querySelector<HTMLElement>('[data-testid="basket-bar"]'));
+  useEffect(() => {
+    if (over) sheet.current?.focus({ preventScroll: true });
+  }, [over]);
 
   const onPlaced = useCallback((next: Placed) => {
     sentAs(next.token);
@@ -488,6 +496,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       <div
         ref={sheet}
         className="bill-sheet"
+        tabIndex={-1}
         data-state={state}
         data-bottom-bar={state === "peek" || undefined}
         inert={state === "away" || undefined}

@@ -8,6 +8,7 @@ import { formatPence, primaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
+import { useOver } from "@/lib/use-over";
 import { States } from "@/stageshow/kit/motion/States";
 import type { CardState } from "./card-payment";
 import { Hint, Notice, TickIcon } from "./ui";
@@ -104,6 +105,7 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
   const [phase, setPhase] = useState<"ready" | "looking" | "done">("ready");
   // On its way out, and what to tell the bill once it has gone.
   const [leaving, setLeaving] = useState<"cancel" | "paid" | null>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   // The latest of each: the page around it may draw again while the sheet is looking, and the look is not started over.
   const told = useRef({ onCancel, onPaid });
@@ -114,6 +116,7 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
     if (phase === "ready") setLeaving("cancel");
   };
 
+  useOver(sheet, true);
   useEffect(() => {
     confirm.current?.focus();
     const key = (event: KeyboardEvent) => {
@@ -151,7 +154,7 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
     </span>
   );
   return createPortal(
-    <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label={t("walletTitle")} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="wallet-sheet">
+    <div ref={sheet} className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label={t("walletTitle")} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="wallet-sheet">
       <div className="wallet-dim absolute inset-0 bg-black/45" onClick={cancel} />
       <div className="wallet-sheet absolute inset-x-0 bottom-0 mx-auto max-w-[30rem] rounded-t-[1.75rem] bg-[#f2f2f7] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] text-[#1c1c1e] shadow-float sm:bottom-6 sm:rounded-[1.75rem]">
         <div className="flex items-center justify-between">

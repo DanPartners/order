@@ -684,6 +684,41 @@ textarea {
   pointer-events: none;
 }
 
+/* Going, it leaves the way it came (DAN-303). It is kept that long by `useExit`, and takes no press. */
+.rise[data-leaving] {
+  animation: dan-sink 0.2s var(--ease-travel) forwards;
+}
+
+@keyframes dan-sink {
+  to {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+/* A list that opens from its button (DAN-303): from its top edge down, solid all the way, and back up to it. What is cut is
+   cut outside its shadow. */
+.drop-list {
+  animation: dan-drop 0.24s var(--ease-arrive) backwards;
+  clip-path: inset(-2rem -2rem -3rem);
+}
+
+.drop-list[data-leaving] {
+  animation: dan-drop-back 0.14s var(--ease-travel) forwards;
+}
+
+@keyframes dan-drop {
+  from {
+    clip-path: inset(-2rem -2rem 100%);
+  }
+}
+
+@keyframes dan-drop-back {
+  to {
+    clip-path: inset(-2rem -2rem 100%);
+  }
+}
+
 @keyframes dan-arrive {
   from {
     opacity: 0;
@@ -820,6 +855,10 @@ html[data-large-text] {
   align-items: flex-start;
   gap: 0.5rem;
   pointer-events: none;
+  /* It stands above the bill, so it comes back once the bill is most of the way down, and not over it (DAN-303). */
+  transition:
+    opacity 0.15s ease 0.2s,
+    visibility 0s linear 0.2s;
 }
 
 .call-dock > * {
@@ -836,7 +875,11 @@ html[data-large-text] {
 }
 
 :root:has(.bill-sheet[data-state="open"]) .call-dock {
+  opacity: 0;
   visibility: hidden;
+  transition:
+    opacity 0.12s ease,
+    visibility 0s linear 0.12s;
 }
 
 :root:has(.call-dock) .site-footer {
@@ -926,6 +969,11 @@ dialog.sheet[data-closing] {
 
   dialog.sheet[data-closing] {
     animation: dan-sheet-out 0.2s var(--ease-travel) forwards;
+  }
+
+  /* It opened out of the card that was pressed, and goes back into it (DAN-303, src/lib/grow.ts). */
+  dialog.sheet[data-grown] {
+    animation: none;
   }
 }
 
@@ -1171,8 +1219,9 @@ dialog:not(.sheet)[open]::backdrop {
 .bill-sheet[data-state="peek"] {
   transform: translateY(calc(100% - var(--peek)));
   visibility: visible;
+  /* Quicker down than up (DAN-303). */
   transition:
-    transform 0.45s var(--ease-arrive),
+    transform 0.34s var(--ease-arrive),
     visibility 0s;
 }
 
@@ -1258,6 +1307,11 @@ dialog:not(.sheet)[open]::backdrop {
 }
 
 /* Behind the bill when it is up: the menu dims. */
+/* The keyboard is on the bill as a whole when it opens: its first control shows the ring, not the paper. */
+.bill-sheet:focus {
+  outline: none;
+}
+
 .bill-dim {
   opacity: 0;
   pointer-events: none;
@@ -1467,6 +1521,9 @@ dialog:not(.sheet)[open]::backdrop {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    /* And nothing waits its turn to be there (DAN-303). */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 

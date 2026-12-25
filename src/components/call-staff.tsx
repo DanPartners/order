@@ -8,6 +8,7 @@ import { callStaff, shownCalls, unanswered, unansweredAt, useTableCalls, waiting
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { seatClosed } from "@/lib/table";
 import { prefersStill } from "@/lib/use-media";
+import { useOver } from "@/lib/use-over";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { States } from "@/stageshow/kit/motion/States";
 import { Spinner } from "@/stageshow/kit/parts/Spinner";
@@ -96,12 +97,14 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
   const [leaving, setLeaving] = useState(false);
   const [busy, setBusy] = useState<CallKind | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const told = useRef(onClose);
   useEffect(() => {
     told.current = onClose;
   }, [onClose]);
 
+  useOver(sheet, true, () => document.querySelector<HTMLElement>('[data-testid="call-staff-open"]'));
   useEffect(() => {
     first.current?.focus();
     const key = (event: KeyboardEvent) => {
@@ -141,7 +144,7 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
   const small = callable.filter((kind) => kind !== "bill");
   const bill = callable.includes("bill");
   return createPortal(
-    <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-labelledby={titleId} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="call-sheet">
+    <div ref={sheet} className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-labelledby={titleId} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="call-sheet">
       <div className="call-dim absolute inset-0 bg-black/45" onClick={() => setLeaving(true)} />
       <div className="call-sheet absolute inset-x-0 bottom-0 mx-auto max-w-[30rem] rounded-t-panel bg-card px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-float sm:bottom-6 sm:rounded-panel">
         <div className="flex items-center justify-between gap-3">

@@ -20,10 +20,12 @@ import { menuSlices, orderingAtTable, tableLine } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
 import { useSeat } from "@/lib/table";
+import { useExit } from "@/lib/use-exit";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Addon, Category, Menu, MenuItem, Serving, ServingNext, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { CallStaff } from "./call-staff";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
@@ -91,9 +93,9 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const slices = menuSlices(menu.categories, menu.items, query, (item) => names.get(refs.item(item.id)));
   // The dish whose sheet is up, and which tap asked for it. The sheet closes a moment before the menu hears of it: a tap
   // on the same dish in that moment opens a sheet of its own, which the late word of the old one cannot take away (DAN-211).
-  const [choosing, setChoosing] = useState<{ item: MenuItem; tap: number } | null>(null);
+  const [choosing, setChoosing] = useState<{ item: MenuItem; tap: number; from: HTMLElement } | null>(null);
   const taps = useRef(0);
-  const choose = (item: MenuItem) => setChoosing({ item, tap: (taps.current += 1) });
+  const choose = (item: MenuItem, from: HTMLElement) => setChoosing({ item, tap: (taps.current += 1), from });
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
@@ -183,6 +185,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
         <DishChooser
           key={choosing.tap}
           item={choosing.item}
+          from={choosing.from}
           menu={menu}
           dishAddons={extrasFor(choosing.item, menu.addons)}
           canAdd={canOrder && !choosing.item.soldOut}
@@ -339,6 +342,12 @@ function CategoryTabs({
   const search = useRef<HTMLInputElement>(null);
   const [pill, setPill] = useState<{ x: number; width: number } | null>(null);
   const showList = catalogue && all.length >= 2;
+  const { shown: listShown, leaving: listLeaving } = useExit(open ? true : null, "list", 140);
+  /** Closed with the keyboard, or by choosing: the button it opened from has the keyboard again. */
+  const shutList = () => {
+    setOpen(false);
+    list.current?.querySelector("button")?.focus({ preventScroll: true });
+  };
   const showSearch = searchOpen || query.trim().length > 0;
 
   useEffect(() => {
@@ -347,7 +356,9 @@ function CategoryTabs({
       if (!list.current?.contains(event.target as Node)) setOpen(false);
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      if (list.current?.contains(document.activeElement)) list.current.querySelector("button")?.focus({ preventScroll: true });
     };
     window.addEventListener("pointerdown", pointer);
     window.addEventListener("keydown", key);
@@ -418,7 +429,7 @@ function CategoryTabs({
   }, [categories, locale, reading, names]);
 
   useEffect(() => {
-    if (showSearch) search.current?.focus();
+    if (showSearch) search.current?.focus({ preventScroll: true });
   }, [showSearch]);
 
   // The phone's Back closes the search, and the customer stays in the shop (DAN-211, text 30).
@@ -452,15 +463,15 @@ function CategoryTabs({
             <IconButton label={t("allCategories")} aria-expanded={open} aria-controls="category-list" onClick={() => setOpen((value) => !value)} data-testid="all-categories">
               <MenuIcon className="size-5" />
             </IconButton>
-            {open ? (
-              <ul id="category-list" data-testid="category-list" className="absolute top-full left-0 z-30 mt-2 max-h-80 w-64 overflow-auto rounded-tile bg-card p-1 shadow-float">
+            {listShown ? (
+              <ul id="category-list" data-testid="category-list" data-leaving={listLeaving || undefined} inert={listLeaving || undefined} className="drop-list absolute top-full left-0 z-30 mt-2 max-h-80 w-64 overflow-auto rounded-tile bg-card p-1 shadow-float">
                 {all.map((category) => (
                   <li key={category.id}>
                     <button
                       type="button"
                       className="press flex min-h-11 w-full cursor-pointer items-center rounded-row px-3 text-left hover:bg-tint-1"
                       onClick={() => {
-                        setOpen(false);
+                        shutList();
                         onJump(category.id);
                       }}
                     >
@@ -518,7 +529,8 @@ function CategoryTabs({
           </IconButton>
         )}
       </div>
-      {showSearch ? (
+      <Collapse open={showSearch}>
+        {showSearch ? (
         <form
           role="search"
           className="mt-2 flex items-center gap-2"
@@ -545,7 +557,8 @@ function CategoryTabs({
             <Search className="size-5" />
           </IconButton>
         </form>
-      ) : null}
+        ) : null}
+      </Collapse>
     </nav>
   );
 }
@@ -579,7 +592,7 @@ function MenuSection({
   menu: Menu;
   items: MenuItem[];
   canOrder: boolean;
-  onChoose: (item: MenuItem) => void;
+  onChoose: (item: MenuItem, from: HTMLElement) => void;
 }) {
   const { t } = useI18n();
   // At a table, the table's shared cart (DAN-136): what everyone there has added.
@@ -609,7 +622,7 @@ function MenuSection({
             line={plainLineOf(basket, item.number)}
             canOrder={canOrder}
             dishAddons={extrasFor(item, menu.addons)}
-            onChoose={() => onChoose(item)}
+            onChoose={(from) => onChoose(item, from)}
           />
         ))}
       </ul>
@@ -647,7 +660,7 @@ function Dish({
   line: ReturnType<typeof plainLineOf>;
   canOrder: boolean;
   dishAddons: Addon[];
-  onChoose: () => void;
+  onChoose: (from: HTMLElement) => void;
 }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
@@ -698,7 +711,7 @@ function Dish({
         aria-label={labelled(t(asks ? "choose" : "add"), label, locale)}
         disabled={!asks && qty >= MAX_QTY}
         className={`press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${added ? "add-confirm" : ""}`}
-        onClick={asks ? onChoose : addOne}
+        onClick={asks ? (event) => onChoose(event.currentTarget) : addOne}
         data-testid={asks ? `choose-${item.number}` : `add-${item.number}`}
         data-added={added || undefined}
       >
@@ -738,7 +751,7 @@ function Dish({
     return (
       <li className="rise border-t border-rule-faint first:border-t-0 sm:[&:nth-child(2)]:border-t-0" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
         <article className="relative flex h-full gap-3 py-4">
-          <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1 active:bg-tint-3 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
+          <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1 active:bg-tint-3 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={(event) => onChoose(event.currentTarget)} />
           <span className={`pointer-events-none relative w-7 shrink-0 font-display text-[1.0625rem] leading-snug tabular-nums ${item.soldOut ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
             <p className={`font-display text-[1.0625rem] leading-snug ${item.soldOut ? "text-ink-soft" : ""}`} lang={shown.lang}>
@@ -764,7 +777,7 @@ function Dish({
   return (
     <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
       <article className="lift relative flex h-full flex-col card p-2">
-        <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-panel transition-colors duration-150 active:bg-tint-3 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
+        <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-panel transition-colors duration-150 active:bg-tint-3 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={(event) => onChoose(event.currentTarget)} />
         <div className="pointer-events-none relative aspect-square overflow-hidden rounded-tile bg-accent-tint sm:aspect-[5/4]">
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
@@ -810,7 +823,7 @@ function Dish({
  * next round is one tap. Not shown for collection, and not a loyalty list:
  * it is this sitting only, and it goes when the table closes.
  */
-function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolean; onChoose: (item: MenuItem) => void }) {
+function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolean; onChoose: (item: MenuItem, from: HTMLElement) => void }) {
   const { t } = useI18n();
   const seat = useSeat();
   const dishes = useSitting(seat?.token ?? null);
@@ -825,7 +838,7 @@ function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolea
       {/* Room round the cards for their shadows, which the scrolling row would cut. */}
       <ul className="no-scrollbar -mx-4 mt-3 flex gap-3 overflow-x-auto px-4 pb-6">
         {cards.map(({ dish, item }) => (
-          <AgainCard key={`${item.id}:${dish.options.join(".")}:${dish.addons.join(".")}`} item={item} dish={dish} menu={menu} canOrder={canOrder} onChoose={() => onChoose(item)} />
+          <AgainCard key={`${item.id}:${dish.options.join(".")}:${dish.addons.join(".")}`} item={item} dish={dish} menu={menu} canOrder={canOrder} onChoose={(from) => onChoose(item, from)} />
         ))}
       </ul>
     </section>
@@ -843,7 +856,7 @@ function AgainCard({
   dish: { number: number; options: string[]; addons: string[] };
   menu: Menu;
   canOrder: boolean;
-  onChoose: () => void;
+  onChoose: (from: HTMLElement) => void;
 }) {
   const { t, locale } = useI18n();
   const ordering = useOrderBasket();
@@ -854,9 +867,9 @@ function AgainCard({
   const asks = groups.length > 0 || extrasFor(item, menu.addons).some((addon) => !addon.required);
   const plainAgain = dish.options.length === 0 && dish.addons.length === 0;
   const price = menuPrice(item, t);
-  const addAgain = () => {
+  const addAgain = (event: React.MouseEvent<HTMLElement>) => {
     if (!canOrder) return;
-    if (asks && plainAgain) onChoose();
+    if (asks && plainAgain) onChoose(event.currentTarget);
     else ordering.add({ number: item.number, options: dish.options, addons: dish.addons }, 1);
   };
   return (
