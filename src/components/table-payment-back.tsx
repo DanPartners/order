@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ApiError, loadOrder } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { cancelTablePayment } from "@/lib/table-cart";
+import { cancelTablePayment, whyNotStopped } from "@/lib/table-cart";
 import type { PublicOrder } from "@/lib/types";
 import { ArrowIcon, LinkButton, Notice } from "./ui";
 
@@ -17,7 +17,7 @@ import { ArrowIcon, LinkButton, Notice } from "./ui";
 export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAfterAll }: { token: string; table: string; timeUp: boolean; taken: boolean; onBack: () => void; onPaidAfterAll: (order: PublicOrder | null) => void }) {
   const { t } = useI18n();
   // Going back to the bill from a table's payment: on its way, or why it did not.
-  const [back, setBack] = useState<"busy" | "failed" | "paid" | null>(null);
+  const [back, setBack] = useState<"busy" | "bank" | "failed" | "paid" | null>(null);
   const goBack = async () => {
     if (back === "busy") return;
     setBack("busy");
@@ -40,7 +40,7 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
           return;
         }
       }
-      setBack("failed");
+      setBack(whyNotStopped(error));
     }
   };
   return (
@@ -50,9 +50,14 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
           {t("payLapsed")}
         </Notice>
       ) : null}
+      {back === "bank" ? (
+        <Notice tone="warn" className="mb-2" data-testid="pay-at-bank">
+          {t("payAtBank")}
+        </Notice>
+      ) : null}
       {back === "failed" ? (
         <Notice tone="alert" className="mb-2" data-testid="pay-back-failed">
-          {t("backToBillFailed")}
+          {t("payNotStopped")}
         </Notice>
       ) : null}
       {back === "paid" ? (

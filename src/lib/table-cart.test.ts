@@ -170,6 +170,19 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
     expect(call.mock.calls[1][1]).toMatchObject({ version: 3 });
   });
 
+  it("tells a bank still at work from any other way the payment could not be stopped (DAN-211, text 05)", async () => {
+    const { whyNotStopped } = await cartModule();
+    expect(whyNotStopped(new ApiError("payment_processing", "Your bank is still working on this payment."))).toBe("bank");
+    for (const code of ["payment_unavailable", "unreachable", "rate_limited", "table_closed", "error"]) {
+      expect(whyNotStopped(new ApiError(code, code)), code).toBe("failed");
+    }
+    expect(whyNotStopped(new Error("anything else"))).toBe("failed");
+    expect(COPY.en.payAtBank).toBe("Your bank is still working on this payment. It may still go through: wait a moment before you pay again.");
+    expect(COPY["zh-Hant"].payAtBank).toBe("銀行仍在處理這筆付款，可能仍會成功，請稍候，不要重複付款。");
+    expect(COPY.en.payNotStopped).toBe("We could not stop the payment just now. Try again in a moment.");
+    expect(COPY["zh-Hant"].payNotStopped).toBe("暫時未能停止這筆付款，請稍後再試。");
+  });
+
   it("says who is paying, and going back, in English and Chinese", () => {
     expect(COPY.en.cartPayingBy.replace("{name}", "Ana")).toBe("Ana is paying for the table's order.");
     expect(COPY["zh-Hant"].cartPayingBy.replace("{name}", "Ana")).toBe("Ana 正在為這張枱付款。");

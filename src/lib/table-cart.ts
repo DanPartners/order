@@ -317,15 +317,26 @@ export function nameTableGuest(token: string, name: string): Promise<void> {
  * This phone gives up paying for the table's cart by card and goes back to
  * the bill (DAN-145): the shop cancels the payment, and the cart is as it
  * was on every phone. Refused (an `ApiError`) with `not_paying` when the
- * payment has ended already, `already_paid` when it went through, or
- * `payment_unavailable` when it could not be stopped just now: nothing
- * changed, try again.
+ * payment has ended already, `already_paid` when it went through,
+ * `payment_processing` while the bank is still working on it, or
+ * `payment_unavailable` when it could not be stopped just now. In the last two
+ * nothing changed: try again.
  */
 export function cancelTablePayment(token: string): Promise<void> {
   return inTurn(async () => {
     const data = await call<{ cancelTablePayment: Answer }>(CANCEL, { token });
     setTableCart(token, data.cancelTablePayment, true);
   });
+}
+
+/**
+ * Which of two things a guest reads when their payment could not be given up
+ * (DAN-211, text 05): `bank` when the bank is still working on it, so it may
+ * go through yet and they must not pay again, and `failed` for anything else,
+ * which they can simply try again.
+ */
+export function whyNotStopped(error: unknown): "bank" | "failed" {
+  return error instanceof ApiError && error.code === "payment_processing" ? "bank" : "failed";
 }
 
 /** Reads the cart again: after a send that was refused, say. */

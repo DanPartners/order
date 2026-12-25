@@ -13,7 +13,7 @@ import { writeLocal } from "@/lib/storage";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
-import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
+import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid, whyNotStopped } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
@@ -136,7 +136,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // This guest is paying for it, on its own page (the bill was closed meanwhile): going back to the bill lets it change.
   const youPaying = Boolean(cart?.paying && cart.sending && sameGuest(cart.sending, you));
   const locked = Boolean(othersSending) || youPaying;
-  const [goingBack, setGoingBack] = useState<"busy" | "failed" | null>(null);
+  const [goingBack, setGoingBack] = useState<"busy" | "bank" | "failed" | null>(null);
   const seat = useSeat();
   const table = seat?.name ?? null;
   const order = useMemo(() => lines(basket, menu.items, menu.addons), [basket, menu.items, menu.addons]);
@@ -985,7 +985,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           <Collapse open={youPaying}>
             {youPaying && shared ? (
               <div className="pt-3" data-testid="cart-you-paying">
-                <Notice tone="warn">{t(goingBack === "failed" ? "backToBillFailed" : "cartYouPaying")}</Notice>
+                <Notice tone="warn">{t(goingBack === "bank" ? "payAtBank" : goingBack === "failed" ? "payNotStopped" : "cartYouPaying")}</Notice>
                 <LinkButton
                   className="mt-1"
                   disabled={goingBack === "busy"}
@@ -993,8 +993,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                     setGoingBack("busy");
                     cancelTablePayment(shared.token).then(
                       () => setGoingBack(null),
-                      () => {
-                        setGoingBack("failed");
+                      (error: unknown) => {
+                        // A payment that has ended already leaves nothing to say: the cart, read again, says how it stands.
+                        const code = error instanceof ApiError ? error.code : "error";
+                        setGoingBack(code === "already_paid" || code === "not_paying" ? null : whyNotStopped(error));
                         void reloadTableCart(shared.token).catch(() => undefined);
                       },
                     );
