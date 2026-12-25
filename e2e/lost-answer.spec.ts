@@ -515,6 +515,25 @@ test("an empty bill does not say to press a button it has not got (DAN-211, text
   await expect(page.getByTestId("bill-empty")).not.toContainText("Press the button");
 });
 
+test("the question is part of the bill that scrolls, not of its foot, and comes into view (DAN-211, text 76)", async ({ page }) => {
+  const line = await weakLine(page, { width: 320, height: 568 });
+  await menu(page);
+  await loseAnswers(page, line.caller);
+  line.questions = "lost";
+  await send(page, someone("Scrolls"));
+  await toNote(page);
+  await page.locator("#notes").fill("No onions");
+  await page.locator("#notes").focus();
+  line.questions = "arrive";
+  const asks = page.getByTestId("first-order");
+  await expect(asks).toBeAttached({ timeout: 15_000 });
+  // It does not take the field being typed in out from under the customer.
+  await expect(page.locator("#notes")).toBeInViewport({ ratio: 1 });
+  expect(await asks.evaluate((element) => element.closest(".overflow-y-auto") !== null)).toBe(true);
+  await page.locator("#notes").blur();
+  await expect(asks).toBeInViewport({ ratio: 1 });
+});
+
 test("the page asks about the order again where the cloud says there are too many requests (DAN-211, text 76)", async ({ page, request }) => {
   const line = await weakLine(page);
   await menu(page);
@@ -787,6 +806,7 @@ async function look(page: Page, name: string, buttons: string[] = []) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} at ${width}`).toBeLessThanOrEqual(width);
     for (const testId of buttons) {
       const button = page.getByTestId(testId);
+      await button.scrollIntoViewIfNeeded();
       const box = (await button.boundingBox())!;
       expect(box.height, `${testId} at ${width}`).toBeGreaterThanOrEqual(44);
       expect(box.width, `${testId} at ${width}`).toBeGreaterThanOrEqual(44);

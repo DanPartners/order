@@ -1653,6 +1653,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             </Collapse>
           </div>
         ) : null}
+        {first ? <FirstOrder order={first.order} busy={busy} atPay={paying} onSee={() => openFound(first)} onAlso={sendAsWell} /> : null}
       </div>
 
       {/* Why the order was not sent, or why what it comes to has just changed, said by the total and the button, so it is on the screen wherever the page is scrolled (DAN-218). */}
@@ -1710,8 +1711,6 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           </Collapse>
         </div>
       ) : null}
-
-      {first ? <FirstOrder order={first.order} busy={busy} onSee={() => openFound(first)} onAlso={sendAsWell} /> : null}
 
       {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): on to the next step, and on the last the button that sends the order. A demo's card, and one in Stripe's form (DAN-242) or Square's, is paid from this button, so it says so. Where the ways to pay are the buttons, there is no other. */}
       <BillFoot total={<Figure value={unpaid || figured ? formatPence(due) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" inert={!billOpen || undefined}>
