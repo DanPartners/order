@@ -119,6 +119,9 @@ export type BillHost = {
   wayBack: GiveUp;
   /** There is something to read though nothing may be left on the bill: it stays up (DAN-211, text 05). */
   onSaying: (saying: boolean) => void;
+  /** A payment is going through, whichever checkout began it: the tablet may have been turned since (DAN-211, text 05). */
+  goingThrough: boolean;
+  onGoingThrough: (going: boolean) => void;
 };
 
 /**
@@ -151,7 +154,7 @@ function useWaitingOrder(waits: boolean, table: string | null): string | null {
  * step is in the address after "#", so the phone's back goes from paying to
  * the ways to pay, on to the order, and from the order closes the bill.
  */
-export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, taken, unheard, onTaken, onBack, onPaidAfterAll, wayBack, onSaying } }: { shop: Shop; menu: Menu; bill: BillHost }) {
+export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, taken, unheard, onTaken, onBack, onPaidAfterAll, wayBack, onSaying, goingThrough, onGoingThrough } }: { shop: Shop; menu: Menu; bill: BillHost }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   // At a table, the table's shared cart (DAN-136): anyone there changes any line, and whoever sends it sends it all.
@@ -509,7 +512,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const byStripe = takesStripe(shop) && payWays.includes("card") && !free;
   // Or Square's form, on the last step as Stripe's is.
   const bySquare = takesSquare(shop) && payWays.includes("card") && !free;
-  const busy = sending || squarePaying || taken;
+  const busy = sending || squarePaying || taken || goingThrough;
   // Given up by the shop with its answer lost on the way, the order then reads as run out of time, which it has not. It
   // is asked once more, and the shop's word that it has ended brings the dishes back to the ways to pay (DAN-211, text 05).
   const endedUnheard = backable && lapsed && wayBack.said !== null && !wayBack.busy;
@@ -734,6 +737,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
    * again: it is never placed twice. Taken, the button keeps turning until the shop's word comes and the bill is stamped.
    */
   async function charge(placed: Placed, card: StripeForm, sheet?: StripeExpressCheckoutElementConfirmEvent) {
+    onGoingThrough(true);
+    try {
+      await confirmed(placed, card, sheet);
+    } finally {
+      onGoingThrough(false);
+    }
+  }
+
+  async function confirmed(placed: Placed, card: StripeForm, sheet?: StripeExpressCheckoutElementConfirmEvent) {
     const { error } = await card.stripe
       .confirmPayment({
         elements: sheet ? card.wallets : card.elements,
@@ -1555,6 +1567,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                       }}
                       onTyped={cardIsTyped}
                       onFailed={(why) => sayPayFailed(why && t(why))}
+                      onGoing={onGoingThrough}
                     />
                   </Suspense>
                 </div>

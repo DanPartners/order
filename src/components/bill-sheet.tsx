@@ -95,6 +95,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   // The order was refused for what an earlier one of this phone's may hold: that stays to be read, though the only dish
   // went with it (DAN-211, text 05).
   const [saying, setSaying] = useState(false);
+  // A payment is going through at Stripe or Square. Kept here: a turned tablet draws the checkout anew meanwhile.
+  const [goingThrough, setGoingThrough] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
@@ -134,13 +136,14 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     setPlaced(null);
     setTaken(false);
     setSaying(false);
+    setGoingThrough(false);
     // Once an order is placed, the next checkout has a card form of its own, and says nothing of what was typed in this one.
     if (placed) {
       setAnswer("cardTyped", false);
       setVisit((n) => n + 1);
     }
     putDown();
-  }, [placed, setSaying]);
+  }, [placed, setSaying, setGoingThrough]);
 
   // Up on a phone: the menu under it stays where it is, and Escape closes it (the wallet's sheet takes its own Escape).
   useEffect(() => {
@@ -482,7 +485,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       key={visit}
       shop={shop}
       menu={menu}
-      bill={{ open: state === "open", over: !wide, seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll, wayBack, onSaying: setSaying }}
+      bill={{ open: state === "open", over: !wide, seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll, wayBack, onSaying: setSaying, goingThrough, onGoingThrough: setGoingThrough }}
     />
   );
   const stamped = stamp ? (

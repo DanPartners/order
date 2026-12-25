@@ -705,3 +705,58 @@ test("the answer is lost after the shop gave the order up: the dishes come back 
   expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
 });
 
+const UPRIGHT = { width: 834, height: 1194 };
+const ACROSS = { width: 1194, height: 834 };
+
+/** Turned while a payment is going through: the phone's Back and the page's own do nothing, and nothing is given up. */
+async function turnedMidPayment(page: Page, told: Phone) {
+  await page.setViewportSize(ACROSS);
+  await expect(page.locator(".bill-sheet")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(backButton(page)).toBeDisabled();
+  await page.goBack();
+  await page.waitForTimeout(500);
+  await expect(step(page)).toHaveAttribute("data-step", "pay");
+  expect(told.givenUp).toBe(0);
+}
+
+test("a tablet turned while the payment is going through with Stripe: neither Back does anything until Stripe has answered", async ({ page }) => {
+  const told = await phone(page, { size: UPRIGHT });
+  await billOf(page, shop, [81]);
+  await toPay(page);
+  await expect(cardButton(page)).toBeEnabled();
+  await stripeSays(page, { hold: true, decline: "Your card was declined." });
+  await cardButton(page).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { stubStripe: { confirms: unknown[] } }).stubStripe.confirms.length)).toBe(1);
+  await turnedMidPayment(page, told);
+  await page.evaluate(() => (window as unknown as { stubStripe: { release: () => void } }).stubStripe.release());
+  // Answered: said on the bill as it now stands, and the way back is there again.
+  await expect(failed(page)).toHaveText("Your card was declined.");
+  await expect(backButton(page)).toBeEnabled();
+});
+
+test("at a Square shop, a tablet turned while the card is being charged: neither Back does anything until Square has answered", async ({ page, request }) => {
+  test.skip(!fakeSquare, squareSkip);
+  const square = await makeCloudShop(request, "anothersq");
+  await onSquare(request, square);
+  const told = await phone(page, { size: UPRIGHT, stripe: false });
+  await page.route("https://*.squarecdn.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: SQUARE_STUB }));
+  await billOf(page, square, [81]);
+  await toPay(page);
+  await expect(cardButton(page)).toBeEnabled();
+  let asked = false;
+  let answerNow = () => {};
+  const waits = new Promise<void>((done) => (answerNow = done));
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if ((route.request().postData() ?? "").includes("paySquareOrder(")) {
+      asked = true;
+      await waits;
+    }
+    await route.fallback();
+  });
+  await cardButton(page).click();
+  await expect.poll(() => asked).toBe(true);
+  await turnedMidPayment(page, told);
+  answerNow();
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 20_000 });
+});
