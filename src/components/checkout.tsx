@@ -10,6 +10,7 @@ import { amountLabel, formatPence, primaryName, secondaryName, signedPence } fro
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { writeLocal } from "@/lib/storage";
+import { doneField } from "@/lib/done-key";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
@@ -940,7 +941,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   );
   // Its field is open once it is asked for, and while there is a note in it.
   const noteOpen = noting || notes !== "";
-  const phoneField = <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={phoneGiven} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />;
+  const phoneField = <Field {...doneField} id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={phoneGiven} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />;
   return (
     // Three steps, each the whole bill (DAN-101, DAN-218). The gaps between a step's parts are each part's own, so a part that opens (the details, an error) brings its gap with it.
     <form ref={form} onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
@@ -1327,8 +1328,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 <div data-testid="delivery-address" className={asPlaced} inert={settled || undefined}>
                   {refusedAt("address")}
                   <div className="mt-3 space-y-stack">
-                    <Field id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
-                    <Field id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
+                    <Field {...doneField} id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
+                    <Field {...doneField} id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
                     {quoted ? (
                       <>
                         {/* Uber prices a delivery with the number its courier calls, so that is asked for here, and not again with the name. */}
@@ -1372,7 +1373,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                     <h3 className="type-sub">{t("yourDetails")}</h3>
                     {refusedAt("details")}
                     <div className="mt-3 space-y-stack">
-                      <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
+                      <Field {...doneField} id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
                       {quoted ? null : phoneField}
                     </div>
                   </div>

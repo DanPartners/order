@@ -364,7 +364,7 @@ for (const [language, wallet, size] of [["en", undefined, PHONE], ["en", "appleP
   });
 }
 
-test("Pay by the keyboard's own key on a small phone: the keyboard goes, and the message is in sight even while there is room for little else", async ({ page }) => {
+test("Pay pressed with a field still open on a small phone: the keyboard goes, and the message is in sight even while there is room for little else", async ({ page }) => {
   await phone(page, { size: SMALL, wallet: "applePay" });
   await page.goto(`/${shop.address}`);
   await add(page, 81);
@@ -379,7 +379,11 @@ test("Pay by the keyboard's own key on a small phone: the keyboard goes, and the
   await expect(page.getByTestId("send-order")).toBeEnabled();
   // A browser that makes the page smaller for its keyboard.
   await page.setViewportSize({ width: 320, height: 320 });
-  await page.locator("#phone").press("Enter");
+  // The return key sends nothing on this step (DAN-263). Pay is pressed with the field left open, as by a browser that
+  // leaves the focus there on a tap of a button, once the step takes a press.
+  await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
+  await page.locator("#phone").focus();
+  await page.getByTestId("send-order").dispatchEvent("click");
   await expect(page.getByTestId("pay-fill-in")).toHaveText("Fill in your payment details. Or use Apple Pay.");
   await expect(page.getByTestId("pay-fill-in")).toBeInViewport({ ratio: 1 });
   await page.waitForTimeout(500);
