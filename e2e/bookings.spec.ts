@@ -29,7 +29,7 @@ async function picture(page: Page, name: string) {
 const RULES = {
   online: true,
   hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, from: "12:00", to: "21:00" })),
-  closed: [],
+  closed: [] as string[],
   minutes: 90,
   every: 15,
   daysAhead: 30,
@@ -65,6 +65,13 @@ function tomorrow(): string {
   const next = new Date(`${today}T12:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);
   return next.toISOString().slice(0, 10);
+}
+
+/** Every day the shop looks ahead to is closed: nothing at all is open. */
+function nothingOpen(): typeof RULES {
+  const today = new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date())}T12:00:00Z`);
+  const closed = Array.from({ length: 9 }, (_, ahead) => new Date(today.getTime() + ahead * 86_400_000).toISOString().slice(0, 10));
+  return { ...RULES, daysAhead: 7, closed };
 }
 
 /** One start a day can be filled with one booking: it holds its table past the last start. */
@@ -766,6 +773,20 @@ test("switched off while the page is open: said in place of an older refusal", a
   await expect(error).toHaveText("We are not taking bookings online now. Please call us to book.");
   expect(sent.asked).toBe(1);
   await lookAtFoot(page, "fix1-switched-off");
+});
+
+test("nothing at all is open at a shop with no phone number: no number, and the sentence names nobody to call (DAN-211, text 53)", async ({ page, request }) => {
+  const shop = await bookingShop(request, "shut", [{ id: "t1", name: "1", seats: 2 }], nothingOpen());
+  await openBooking(page, shop);
+  const none = page.getByTestId("book-no-days");
+  await expect(none).toHaveText("There are no days to book online now.");
+  const form = page.getByTestId("book-form");
+  await expect(form.locator('a[href^="tel:"]')).toHaveCount(0);
+  await expect(form).not.toContainText("call us");
+  await expect(form).not.toContainText("could not be loaded");
+  await look(page, "fix1-nothing-open-no-phone");
+  await page.locator('[data-language="zh-Hant"]').click();
+  await expect(none).toHaveText("現時沒有可在網上訂座的日子。");
 });
 
 test.describe("a party the shop no longer takes online is told the new number (DAN-211, text 53)", () => {
