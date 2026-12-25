@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ApiError, loadOrder } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { cancelTablePayment, useTableCart, whyNotStopped } from "@/lib/table-cart";
+import { giveUpTablePayment, useTableCart } from "@/lib/table-cart";
 import type { PublicOrder } from "@/lib/types";
 import { ArrowIcon, LinkButton, Notice } from "./ui";
 
@@ -38,27 +37,15 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
   const goBack = async () => {
     if (back === "busy") return;
     setBack("busy");
-    try {
-      await cancelTablePayment(table);
-      onBack();
-      return;
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : "error";
-      if (code === "already_paid" || code === "not_paying") {
-        // Ended already: paid (stamped here too) or lapsed (back to the bill).
-        const now = await loadOrder(token).catch(() => null);
-        if (now?.status === "expired") {
-          onBack();
-          return;
-        }
-        if (code === "already_paid" || (now && now.status !== "awaiting_payment")) {
-          setBack("paid");
-          onPaidAfterAll(now);
-          return;
-        }
-      }
-      setBack(whyNotStopped(error));
+    const found = await giveUpTablePayment(table, token);
+    // Given up, or lapsed: either way the cart is back on the bill.
+    if (found.kind === "back" || found.kind === "lapsed") return onBack();
+    if (found.kind === "paid") {
+      // Stamped here too.
+      setBack("paid");
+      return onPaidAfterAll(found.order);
     }
+    setBack(found.why);
   };
   return (
     <div className="mt-4" data-testid="pay-table-back">

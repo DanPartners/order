@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api-error";
 import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
-import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, useOthersDid, type CartSent } from "@/lib/table-cart";
+import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, sayWentThrough, useOthersDid, useWentThrough, type CartSent } from "@/lib/table-cart";
 import type { TableGuest } from "@/lib/types";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -125,6 +125,17 @@ export function TableSentNote() {
   const cart = table?.cart ?? null;
   const did = useOthersDid(table?.token ?? null);
   const [shutEmptied, setShutEmptied] = useState(0);
+  // This guest's own payment, which went through as they gave it up, on a phone that cannot open its order (DAN-211, text 05).
+  const paid = useWentThrough(table?.token ?? null);
+  if (paid && cart?.lines.length === 0) {
+    return (
+      <AtTheFoot onClose={() => sayWentThrough(null)} data-testid="cart-paid-note">
+        <Notice tone="ok" className="min-w-0 flex-1">
+          {t("errAlreadyPaid")}
+        </Notice>
+      </AtTheFoot>
+    );
+  }
   if (did.emptied) {
     if (shutEmptied === did.changes) return null;
     return (

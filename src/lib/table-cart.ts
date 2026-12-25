@@ -1,11 +1,11 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { call } from "./api";
+import { call, loadOrder } from "./api";
 import { ApiError } from "./api-error";
 import type { Basket } from "./basket";
 import type { TakenOffItem } from "./serving";
-import type { TableGuest } from "./types";
+import type { PublicOrder, TableGuest } from "./types";
 
 /**
  * The table's shared cart (RK, 9 Dec 2026, DAN-136). Every phone at a table
@@ -131,6 +131,8 @@ export const sameGuest = (a: TableGuest | null | undefined, b: TableGuest | null
 const listeners = new Set<() => void>();
 let held: TableCart | null = null;
 let problem: { code: string; id: number } | null = null;
+/** The table this phone gave a payment up at and found it had gone through, not knowing its order (DAN-211, text 05). */
+let wentThrough: string | null = null;
 
 const tell = () => {
   for (const listener of listeners) listener();
@@ -179,6 +181,8 @@ export function setTableCart(token: string, table: { you?: unknown; cart?: unkno
   const was = held && held.token === token ? held : null;
   if (was && next.version < was.version) return;
   held = next;
+  // Said until it is closed, or somebody adds to the cart again.
+  if (wentThrough === token && was && was.lines.length === 0 && next.lines.length > 0) wentThrough = null;
   if (was && !mine) {
     if (asking > 0) unjudged.push({ was, next });
     else judge({ was, next });
@@ -209,9 +213,10 @@ async function changing<T>(work: () => Promise<T>): Promise<T> {
 
 /** Forgets the table's cart: the phone has left the table. */
 export function clearTableCart() {
-  if (!held && !problem) return;
+  if (!held && !problem && !wentThrough) return;
   held = null;
   problem = null;
+  wentThrough = null;
   others = NOTHING_DONE;
   own.clear();
   unjudged = [];
@@ -246,6 +251,18 @@ export function useCartProblem(): { code: string; id: number } | null {
 export function sayCartProblem(code: string | null) {
   problem = code ? { code, id: (problem?.id ?? 0) + 1 } : null;
   tell();
+}
+
+/** A payment given up at this table had gone through (`token`), or, with null, the guest has read that. */
+export function sayWentThrough(token: string | null) {
+  wentThrough = token;
+  tell();
+}
+
+export const wentThroughAt = (token: string | null) => Boolean(token) && wentThrough === token;
+
+export function useWentThrough(token: string | null): boolean {
+  return useSyncExternalStore(subscribe, () => wentThroughAt(token), () => false);
 }
 
 // One change at a time from this phone, each at the version the one before left.
@@ -344,6 +361,40 @@ export function cancelTablePayment(token: string): Promise<void> {
  */
 export function whyNotStopped(error: unknown): "bank" | "failed" {
   return error instanceof ApiError && error.code === "payment_processing" ? "bank" : "failed";
+}
+
+/**
+ * What giving a table's payment up came to: the cart is back; the time to pay
+ * had run out; the payment had gone through, with its order where that could
+ * be read; or nothing was given up, and why. `ended`: no payment waits.
+ */
+export type TableGaveUp =
+  | { kind: "back" }
+  | { kind: "lapsed" }
+  | { kind: "paid"; order: PublicOrder | null }
+  | { kind: "kept"; why: "bank" | "failed"; ended: boolean };
+
+/**
+ * Gives the table's waiting payment up, for both places that offer it
+ * (DAN-211, texts 05 and 26). `order`: the waiting order's code, where this
+ * phone knows it. Refused, the cart is read again, as the live channel may
+ * be down.
+ */
+export async function giveUpTablePayment(table: string, order: string | null): Promise<TableGaveUp> {
+  try {
+    await cancelTablePayment(table);
+    return { kind: "back" };
+  } catch (error) {
+    void reloadTableCart(table).catch(() => undefined);
+    const code = error instanceof ApiError ? error.code : "error";
+    const ended = code === "already_paid" || code === "not_paying";
+    const now = ended && order ? await loadOrder(order).catch(() => null) : null;
+    if (now?.status === "expired") return { kind: "lapsed" };
+    if (code === "already_paid" || (now && now.status !== "awaiting_payment")) return { kind: "paid", order: now };
+    // Let go with its bank still at work, the cart waits no more: the order does, and pressing again cannot stop it.
+    const atBank = code === "not_paying" && held?.token === table && held.paymentAtBank;
+    return { kind: "kept", why: atBank ? "bank" : whyNotStopped(error), ended };
+  }
 }
 
 /** Reads the cart again: after a send that was refused, say. */

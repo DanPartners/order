@@ -5,7 +5,8 @@ import { COPY, errorKey } from "./i18n";
 import type { MenuItem } from "./types";
 
 const call = vi.fn();
-vi.mock("./api", () => ({ call: (...args: unknown[]) => call(...args) }));
+const loadOrder = vi.fn();
+vi.mock("./api", () => ({ call: (...args: unknown[]) => call(...args), loadOrder: (...args: unknown[]) => loadOrder(...args) }));
 
 const cartModule = () => import("./table-cart");
 
@@ -19,6 +20,7 @@ const item = (number: number): MenuItem =>
 
 beforeEach(async () => {
   call.mockReset();
+  loadOrder.mockReset();
   (await cartModule()).clearTableCart();
 });
 
@@ -201,6 +203,89 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
     expect(COPY["zh-Hant"].cartPayingBy.replace("{name}", "Ana")).toBe("Ana 正在為這張枱付款。");
     expect(COPY.en.backToBill).toBe("Back to the bill");
     expect(COPY["zh-Hant"].backToBill).toBe("返回帳單");
+  });
+});
+
+describe("giving a table's payment up (DAN-211, text 05)", () => {
+  const paying = { you: ana, cart: { version: 3, lines: [line("l1", 81, 1)], sending: ana, paying: true, lastSent: null } };
+  const refusing = (code: string) => call.mockRejectedValueOnce(new ApiError(code, code));
+  const giveUp = async (order: string | null = "ord") => (await cartModule()).giveUpTablePayment("tok", order);
+
+  it("gives the cart back", async () => {
+    call.mockResolvedValueOnce({ cancelTablePayment: answer(4) });
+    expect(await giveUp()).toEqual({ kind: "back" });
+    expect(loadOrder).not.toHaveBeenCalled();
+  });
+
+  it("says a payment that went through did, with the order where it can be read", async () => {
+    refusing("already_paid");
+    loadOrder.mockResolvedValueOnce({ status: "new" });
+    expect(await giveUp()).toEqual({ kind: "paid", order: { status: "new" } });
+    // The shop's word that it went through is enough, where the order cannot be read or is not known here.
+    refusing("already_paid");
+    loadOrder.mockRejectedValueOnce(new ApiError("unreachable", "unreachable"));
+    expect(await giveUp()).toEqual({ kind: "paid", order: null });
+    refusing("already_paid");
+    expect(await giveUp(null)).toEqual({ kind: "paid", order: null });
+    // No longer waiting, so it went through, though the shop said only that no payment waits.
+    refusing("not_paying");
+    loadOrder.mockResolvedValueOnce({ status: "accepted" });
+    expect(await giveUp()).toEqual({ kind: "paid", order: { status: "accepted" } });
+  });
+
+  it("says when the time to pay ran out", async () => {
+    for (const code of ["not_paying", "already_paid"]) {
+      refusing(code);
+      loadOrder.mockResolvedValueOnce({ status: "expired" });
+      expect(await giveUp(), code).toEqual({ kind: "lapsed" });
+    }
+  });
+
+  it("says why nothing was given up, and reads the cart again", async () => {
+    const { setTableCart } = await cartModule();
+    setTableCart("tok", paying);
+    refusing("payment_processing");
+    call.mockResolvedValueOnce({ table: paying });
+    expect(await giveUp()).toEqual({ kind: "kept", why: "bank", ended: false });
+    await vi.waitFor(() => expect(call.mock.calls.at(-1)![0]).toContain("query Table"));
+    refusing("payment_unavailable");
+    expect(await giveUp()).toEqual({ kind: "kept", why: "failed", ended: false });
+    // Ended, and nothing says the order went through or ran out of time.
+    refusing("not_paying");
+    loadOrder.mockResolvedValueOnce({ status: "awaiting_payment" });
+    expect(await giveUp()).toEqual({ kind: "kept", why: "failed", ended: true });
+    refusing("not_paying");
+    expect(await giveUp(null)).toEqual({ kind: "kept", why: "failed", ended: true });
+  });
+
+  it("says the bank is still working, not to try again, once the cart was let go with the bank at work", async () => {
+    const { setTableCart } = await cartModule();
+    setTableCart("tok", { you: ana, cart: { version: 3, lines: [line("l1", 81, 1)], sending: null, paying: false, paymentAtBank: true, lastSent: null } });
+    refusing("not_paying");
+    loadOrder.mockResolvedValueOnce({ status: "awaiting_payment" });
+    expect(await giveUp()).toEqual({ kind: "kept", why: "bank", ended: true });
+    // A fault of the line is still only that.
+    refusing("payment_unavailable");
+    expect(await giveUp()).toEqual({ kind: "kept", why: "failed", ended: false });
+  });
+
+  it("keeps the word that it went through until it is closed or someone adds to the cart again", async () => {
+    const { sayWentThrough, setTableCart, wentThroughAt, clearTableCart } = await cartModule();
+    setTableCart("tok", paying);
+    sayWentThrough("tok");
+    expect(wentThroughAt("tok")).toBe(true);
+    expect(wentThroughAt("other")).toBe(false);
+    // The cart read again is empty: it is still said.
+    setTableCart("tok", answer(4, []));
+    expect(wentThroughAt("tok")).toBe(true);
+    setTableCart("tok", answer(5));
+    expect(wentThroughAt("tok")).toBe(false);
+    sayWentThrough("tok");
+    sayWentThrough(null);
+    expect(wentThroughAt("tok")).toBe(false);
+    sayWentThrough("tok");
+    clearTableCart();
+    expect(wentThroughAt("tok")).toBe(false);
   });
 });
 

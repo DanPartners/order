@@ -3,6 +3,7 @@
 import type { StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js";
 import { CreditCard, Landmark, ShoppingBag, Truck } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, deliveryQuote, isToken, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
@@ -14,7 +15,7 @@ import { writeLocal } from "@/lib/storage";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
-import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid, whyNotStopped } from "@/lib/table-cart";
+import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, useOthersDid, useWentThrough } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
@@ -34,7 +35,7 @@ import { prefersStill } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
 import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
 import { readAnswers, useAnswer } from "@/lib/checkout-answers";
-import { backToFirst, backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
+import { backToFirst, backToStep, clearStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
@@ -169,6 +170,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // As the shop says it now, not as the cart was sent.
   const atBank = Boolean(now.table?.cart?.paymentAtBank);
   const [goingBack, setGoingBack] = useStopping<"busy" | "bank" | "failed">(atBank);
+  // Their payment was found to have gone through, and the cart is not yet read as paid (DAN-211, text 05).
+  const paidThrough = useWentThrough(shared?.token ?? null);
+  const router = useRouter();
   const seat = useSeat();
   const table = seat?.name ?? null;
   // The order this guest's waiting payment is for, where this phone still knows it: to carry on paying it (DAN-211, text 26).
@@ -176,22 +180,21 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // This guest changes the order instead: the payment is given up, as under the card form (DAN-145).
   const giveUp = async (token: string) => {
     setGoingBack("busy");
-    try {
-      await cancelTablePayment(token);
-      setGoingBack(null);
-      return;
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : "error";
-      const ended = code === "already_paid" || code === "not_paying";
-      // Ended already: paid, and the order opens, or lapsed, and the cart read again is the bill to change.
-      const order = ended && waiting ? await loadOrder(waiting).catch(() => null) : null;
-      if (waiting && order && order.status !== "expired" && (code === "already_paid" || order.status !== "awaiting_payment")) {
+    const found = await giveUpTablePayment(token, waiting);
+    if (found.kind === "paid") {
+      // It went through after all, and the order is shown. A phone that does not know which it is says so, on the menu too.
+      if (!waiting) sayWentThrough(token);
+      else {
         notePlaced(waiting);
-        onPlaced({ token: waiting, order, table: token });
+        if (found.order) onPlaced({ token: waiting, order: found.order, table: token });
+        else {
+          // Not read just now: its own page reads for itself.
+          clearStep();
+          router.push(sitePath(`/order/${waiting}`), { transitionTypes: FORWARD });
+        }
       }
-      setGoingBack(ended ? null : whyNotStopped(error));
-      void reloadTableCart(token).catch(() => undefined);
     }
+    setGoingBack(found.kind === "kept" && !found.ended ? found.why : null);
   };
   const order = useMemo(() => lines(basket, menu.items, menu.addons), [basket, menu.items, menu.addons]);
   // A line taken out stays a moment, closing, so the lines under it move up and do not jump.
@@ -1080,17 +1083,19 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           <Collapse open={youPaying}>
             {youPaying && shared ? (
               <div className="pt-3" data-testid="cart-you-paying">
-                <Notice tone="warn">{t(goingBack === "failed" ? "payNotStopped" : "payStillWaiting")}</Notice>
-                <div className="mt-2 flex flex-col gap-2">
-                  {waiting ? (
-                    <Link href={sitePath(`/order/${waiting}`)} prefetch={false} transitionTypes={FORWARD} className={buttonClass("accent", "w-full")} data-testid="cart-carry-on">
-                      {t("payCarryOn")}
-                    </Link>
-                  ) : null}
-                  <Button type="button" variant="line" className="w-full" disabled={goingBack === "busy"} onClick={() => void giveUp(shared.token)} data-testid="cart-back-to-bill">
-                    {t("changeOrder")}
-                  </Button>
-                </div>
+                <Notice tone={paidThrough ? "ok" : "warn"}>{t(paidThrough ? "errAlreadyPaid" : goingBack === "failed" ? "payNotStopped" : "payStillWaiting")}</Notice>
+                {paidThrough ? null : (
+                  <div className="mt-2 flex flex-col gap-2">
+                    {waiting ? (
+                      <Link href={sitePath(`/order/${waiting}`)} prefetch={false} transitionTypes={FORWARD} className={buttonClass("accent", "w-full")} data-testid="cart-carry-on">
+                        {t("payCarryOn")}
+                      </Link>
+                    ) : null}
+                    <Button type="button" variant="line" className="w-full" disabled={goingBack === "busy"} onClick={() => void giveUp(shared.token)} data-testid="cart-back-to-bill">
+                      {t("changeOrder")}
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : null}
           </Collapse>
