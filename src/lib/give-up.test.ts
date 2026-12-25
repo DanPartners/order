@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { basketBack, canGiveUp, tryGiveUp } from "./give-up";
+import { basketBack, canGiveUp, canPayAnotherWay, orderedBasket, tryGiveUp } from "./give-up";
+import type { Addon, Ordering, PublicOrder, Shop } from "./types";
 
 /** The browser's storage, as much of it as the basket and the answers use. */
 function storage() {
@@ -141,5 +142,112 @@ describe("putting the order back", () => {
     answers.setAnswer("deliveryQuote", { for: "1 High Street|M11AE", quote: { token: "q1", feePence: 300, expiresAt: "2027-01-01T00:00:00Z" } });
     putOnBill([rice]);
     expect(answers.readAnswers()).toMatchObject({ address: "1 High Street", postcode: "M1 1AE", deliveryQuote: null });
+  });
+});
+
+const counterToo = { card: true, inPerson: true, bankTransfer: false };
+const cardOnly = { card: true, inPerson: false, bankTransfer: false };
+const takes = (over: Partial<Ordering> = {}) =>
+  ({ ordering: { acceptingOrders: true, open: true, table: true, collection: true, delivery: true, payments: { table: counterToo, collection: counterToo, delivery: cardOnly }, ...over } as Ordering }) as Shop;
+const waits = (over: Partial<PublicOrder> = {}) => ({ status: "awaiting_payment", fulfilment: "collection", payment: { method: "card", status: "due" }, ...over }) as PublicOrder;
+const offered = (over: Partial<Parameters<typeof canPayAnotherWay>[0]> = {}) => canPayAnotherWay({ order: waits(), shop: takes(), stand: "form", atTable: false, ...over });
+
+describe("whether an order's own page offers to pay another way (DAN-211, text 05)", () => {
+  it("does under the card form, after a refusal, where the shop cannot take a card, and at a Square shop", () => {
+    for (const stand of ["form", "refused", "no_card", null] as const) expect(offered({ stand })).toBe(true);
+  });
+
+  it("never does while Stripe may have the money", () => {
+    for (const stand of ["working", "checking", "unsure"] as const) expect(offered({ stand })).toBe(false);
+  });
+
+  it("does not for an order that does not wait for a card", () => {
+    expect(offered({ order: waits({ status: "new" }) })).toBe(false);
+    expect(offered({ order: waits({ status: "expired" }) })).toBe(false);
+    for (const method of ["bank_transfer", "at_shop"] as const) expect(offered({ order: waits({ payment: { method, status: "due" } }) })).toBe(false);
+  });
+
+  it("does not for a table's order, on a phone that is at a table, or in a demo", () => {
+    expect(offered({ order: waits({ fulfilment: "eat_in" }) })).toBe(false);
+    expect(offered({ atTable: true })).toBe(false);
+    expect(offered({ shop: { ...takes(), demo: true } })).toBe(false);
+  });
+
+  it("does not where the order's way of ordering has the card alone, so the link would lead nowhere", () => {
+    expect(offered({ order: waits({ fulfilment: "delivery" }) })).toBe(false);
+    expect(offered({ shop: takes({ payments: { table: cardOnly, collection: cardOnly, delivery: cardOnly } }) })).toBe(false);
+    expect(offered({ shop: takes({ payments: { table: cardOnly, collection: { ...cardOnly, bankTransfer: true }, delivery: cardOnly } }) })).toBe(true);
+  });
+
+  it("does not where the shop would not take the order again: closed, paused, or that way stopped", () => {
+    expect(offered({ shop: takes({ acceptingOrders: false }) })).toBe(false);
+    expect(offered({ shop: takes({ open: false }) })).toBe(false);
+    expect(offered({ shop: takes({ collection: false }) })).toBe(false);
+  });
+});
+
+const extra = (id: string, level: Addon["level"], required = false) => ({ id, level, required }) as Addon;
+
+describe("the basket an order was sent from, as the order says (DAN-211, text 05)", () => {
+  const shops = [extra("box", "bill"), extra("chilli", "item"), extra("fork", "category", true)];
+  const line = (number: number, qty: number, options: string[], addons: string[]) =>
+    ({ number, qty, options: options.map((choiceId) => ({ choiceId })), addons: addons.map((id) => ({ id })) }) as unknown as PublicOrder["lines"][number];
+
+  it("has each dish with its choices and the extras the customer ticked, not the ones the shop always adds", () => {
+    expect(orderedBasket({ lines: [line(81, 2, [], []), line(1, 1, ["half"], ["chilli", "fork"])] }, shops)).toEqual([
+      { number: 81, qty: 2, options: [], addons: [] },
+      { number: 1, qty: 1, options: ["half"], addons: ["chilli"] },
+    ]);
+  });
+
+  it("counts two lines of the order that are one line of a basket together", () => {
+    expect(orderedBasket({ lines: [line(81, 1, [], []), line(81, 2, [], ["fork"])] }, shops)).toEqual([{ number: 81, qty: 3, options: [], addons: [] }]);
+  });
+});
+
+describe("what else the order was sent with, back on the bill (DAN-211, text 05)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubGlobal("window", { localStorage: storage(), sessionStorage: storage(), location: { hostname: "localhost", pathname: "/shop" }, navigator: { language: "en" } });
+  });
+
+  const sent = {
+    fulfilment: "delivery",
+    notes: "No nuts",
+    customerName: "Ann Lee",
+    phone: "07700 900456",
+    address: "Flat 2, 1 High Street, M1 1AE",
+    promo: { code: "TEN" },
+    addons: [{ id: "box" }],
+    lines: [],
+  } as unknown as PublicOrder;
+  const shops = [extra("box", "bill"), extra("bag", "bill"), extra("fee", "bill", true)];
+
+  it("fills in the way, the note, who, where, the code and what was ticked for the whole bill", async () => {
+    const { answersBack } = await import("./give-up");
+    const answers = await import("./checkout-answers");
+    answersBack(sent, shops);
+    expect(answers.readAnswers()).toMatchObject({
+      way: "delivery",
+      notes: "No nuts",
+      name: "Ann Lee",
+      phone: "07700 900456",
+      address: "Flat 2, 1 High Street",
+      postcode: "M1 1AE",
+      promo: "TEN",
+      promoText: "TEN",
+      billTicked: ["box"],
+    });
+  });
+
+  it("keeps what has been written or chosen since", async () => {
+    const { answersBack } = await import("./give-up");
+    const answers = await import("./checkout-answers");
+    answers.setAnswer("way", "collection");
+    answers.setAnswer("notes", "Blue door");
+    answers.setAnswer("name", "Dev");
+    answers.setAnswer("billTicked", ["bag"]);
+    answersBack(sent, shops);
+    expect(answers.readAnswers()).toMatchObject({ way: "collection", notes: "Blue door", name: "Dev", billTicked: ["bag"], phone: "07700 900456" });
   });
 });

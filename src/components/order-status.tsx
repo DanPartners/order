@@ -2,7 +2,7 @@
 
 import { Check, Copy, Landmark } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isToken, photoUrl } from "@/lib/api";
 import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
@@ -11,10 +11,13 @@ import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
+import { askForWays, canPayAnotherWay } from "@/lib/give-up";
 import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
 import { paymentStand } from "@/lib/payment-stand";
 import { usePaymentIntent } from "@/lib/use-payment-intent";
 import { useFormWait } from "@/lib/stripe-wait";
+import { useSeat } from "@/lib/table";
+import { useGiveUpOnPage } from "@/lib/use-give-up";
 import { useShopReadAgain } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
@@ -34,7 +37,7 @@ import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
 import { ShopFrame, useOwnTitle } from "./shop-frame";
 import { FormFailed } from "./stripe-methods";
-import { ArrowIcon, Hint, IconButton, Notice } from "./ui";
+import { ArrowIcon, Button, Hint, IconButton, LinkButton, Notice } from "./ui";
 import { Words } from "./words";
 
 const STEPS: { status: PublicOrder["status"]; label: CopyKey }[] = [
@@ -104,7 +107,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const path = useSitePath();
   const params = useParams<{ token: string }>();
   const token = String(params.token ?? "");
-  const [order, setOrder] = useState<PublicOrder | null>(() => handedOrder(token));
+  const [live, setOrder] = useState<PublicOrder | null>(() => handedOrder(token));
   const [problem, setProblem] = useState<string | null>(isToken(token) ? null : "not_found");
   const [connection, setConnection] = useState<LiveStatus>("connecting");
   const [noAnswer, setNoAnswer] = useState(false);
@@ -163,6 +166,23 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
     });
   }, [token]);
 
+  // "Pay another way" (DAN-211, text 05): the order given up, its dishes on the bill, and the bill on the ways to pay.
+  const router = useRouter();
+  const seat = useSeat();
+  const wayBack = useGiveUpOnPage({
+    token,
+    live,
+    addons: menu.addons,
+    onBack: () => {
+      askForWays();
+      // In this page's place: there is nothing to come back to on it.
+      router.replace(path("/"), { transitionTypes: BACK });
+    },
+    onShow: setOrder,
+    onTaken: () => askUntilPaid(token),
+  });
+  const order = wayBack.order;
+
   // An owner who changes when tables pay during service is heard here, with no reload (DAN-211, text 71).
   useShopReadAgain(readsShopAgain(order));
 
@@ -187,6 +207,10 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
     if (checking) askUntilPaid(token);
   }, [checking, token]);
 
+  // A try to pay is going through, by the form's button or a wallet's: nothing is given up meanwhile.
+  const [trying, setTrying] = useState(false);
+  const [formPaying, setFormPaying] = useState(false);
+  const going = trying || formPaying;
   // While the order is ready the tab says so, with its number (a delivery: that it is on its way); the page's own title comes back after.
   const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
   useOwnTitle(readyTitle);
@@ -246,6 +270,13 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const unmade = transferNotMade(order);
   // Turned down, cancelled, or a transfer the shop never saw: the one thing left to do is ask the shop (RK, 21 Dec 2026).
   const callable = (order.status === "cancelled" || order.status === "rejected" || unmade) && Boolean(shop.phone);
+  // "Pay another way" (DAN-211, text 05), and why the order was not given up where that was tried.
+  const another = canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
+  const notStopped = wayBack.said ? (
+    <Notice tone="alert" data-testid="pay-failed">
+      {t(wayBack.said)}
+    </Notice>
+  ) : null;
   // The food in the order's own card: the first item on it with a photo. An item off the menu since has none.
   const photo = order.lines.map((line) => photoUrl(menu.items.find((item) => item.number === line.number)?.photo, "thumb")).find(Boolean) ?? null;
   return (
@@ -317,21 +348,39 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                   // Stripe's script has not come: no form to draw, and no answer either (DAN-262).
                   <FormFailed onRetry={askAgain} />
                 ) : (
-                  // Paying later, from the order's own page: the same as on the bill (DAN-101).
-                  <PayStep
-                    shop={shop}
-                    order={order}
-                    token={token}
-                    onPaid={() => {
-                      askUntilPaid(token);
-                      payment.ask();
-                    }}
-                    onPaying={payment.paying}
-                    onUnsure={payment.unsure}
-                    onState={(state) => setFormReady(state.ready)}
-                    formWait={formWait}
-                  />
+                  // Paying later, from the order's own page: the same as on the bill (DAN-101). Not while it is being given up.
+                  <div inert={wayBack.busy || undefined}>
+                    <PayStep
+                      shop={shop}
+                      order={order}
+                      token={token}
+                      onPaid={() => {
+                        askUntilPaid(token);
+                        payment.ask();
+                      }}
+                      onPaying={(on) => {
+                        setTrying(on);
+                        if (on) wayBack.forget();
+                        payment.paying(on);
+                      }}
+                      onUnsure={payment.unsure}
+                      onState={(state) => {
+                        setFormReady(state.ready);
+                        setFormPaying(state.paying);
+                        if (state.paying) wayBack.forget();
+                      }}
+                      formWait={formWait}
+                    />
+                  </div>
                 )}
+                {another ? (
+                  <div>
+                    {notStopped}
+                    <LinkButton className={notStopped ? "mt-1" : ""} disabled={wayBack.busy || going} onClick={wayBack.go} data-testid="pay-another-way">
+                      {t("payAnotherWay")}
+                    </LinkButton>
+                  </div>
+                ) : null}
               </section>
             )}
           </div>

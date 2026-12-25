@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { count, lines, total } from "@/lib/basket";
 import { numberOnBill } from "@/lib/bill";
 import { clearAnswers, holdAnswers, sentAs, setAnswer } from "@/lib/checkout-answers";
+import { waysAreAsked, waysShown } from "@/lib/give-up";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, orderLabel, primaryName, signedPence } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
@@ -124,6 +125,19 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     window.addEventListener("popstate", popped);
     return () => window.removeEventListener("popstate", popped);
   }, [wide, onlySaying]);
+
+  // Come to from an order's page that has just given its order up (DAN-211, text 05): the bill comes up as from the menu,
+  // and the checkout takes it on to the ways to pay. Put down before that, it is left where the customer put it.
+  const toWays = useRef<"unasked" | "asked" | "up">("unasked");
+  useEffect(() => {
+    if (!waysAreAsked()) return;
+    if (!has || (toWays.current === "up" && !isStepName(named))) waysShown();
+    else if (isStepName(named)) toWays.current = "up";
+    else if (toWays.current === "unasked") {
+      toWays.current = "asked";
+      goToStep("order");
+    }
+  }, [has, named]);
 
   // Nothing left on a phone's bill and nothing placed: it goes down.
   useEffect(() => {

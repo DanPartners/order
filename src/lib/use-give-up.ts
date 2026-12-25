@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { watchBackFromPay } from "./back-from-pay";
-import { putOnBill, tryGiveUp } from "./give-up";
+import { answersBack, orderedBasket, putOnBill, tryGiveUp } from "./give-up";
 import type { CopyKey } from "./i18n";
 import { forgetLatest } from "./placed";
-import type { PublicOrder } from "./types";
+import type { Addon, PublicOrder } from "./types";
 import { reloadShop } from "./use-shop";
 import type { Placed } from "@/components/bill-sheet";
 
@@ -86,6 +86,79 @@ export function useGiveUp({
     go: () => void go(),
     forget: () => setSaid(null),
   };
+}
+
+/**
+ * "Pay another way" on an order's own page (DAN-211, text 05). The page has no
+ * basket: once the shop has given the order up, what it was sent with is put
+ * back on the bill from the order itself. `live`: the order as the shop last
+ * said. `order`: the one to show. It does not read as run out of time while
+ * the customer's own giving up is what ended it, or may have been.
+ */
+export function useGiveUpOnPage({
+  token,
+  live,
+  addons,
+  onBack,
+  onShow,
+  onTaken,
+}: {
+  token: string;
+  live: PublicOrder | null;
+  /** The menu's, to tell the extras the customer ticked from the ones the shop adds. */
+  addons: Addon[];
+  /** The dishes are back: to the bill. */
+  onBack: () => void;
+  /** It is with the shop after all. */
+  onShow: (order: PublicOrder) => void;
+  /** It is paid, and the shop could not be read just now. */
+  onTaken: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<CopyKey | null>(null);
+  /** The order as it was when the link was pressed. */
+  const [pressed, setPressed] = useState<PublicOrder | null>(null);
+  const order = pressed && live?.status === "expired" ? pressed : live;
+  const running = useRef(false);
+  // Left meanwhile: the dishes still go back, and the customer stays where they went.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  async function go() {
+    if (!order || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setSaid(null);
+    setPressed(order);
+    const ending = await tryGiveUp(token);
+    if (ending.kind === "back") {
+      forgetLatest(token);
+      answersBack(order, addons);
+      putOnBill(orderedBasket(order, addons));
+      // The order may be what took the last of a dish.
+      await reloadShop();
+      if (here.current) onBack();
+      return;
+    }
+    running.current = false;
+    setBusy(false);
+    if (ending.kind === "said") return setSaid(ending.why);
+    setPressed(null);
+    if (ending.kind === "show") onShow(ending.order);
+    else onTaken();
+  }
+
+  const forget = useCallback(() => {
+    if (running.current) return;
+    setSaid(null);
+    setPressed(null);
+  }, []);
+  return { order, busy, said, go: () => void go(), forget };
 }
 
 /** The phone's Back while `on` (`watchBackFromPay`): the page stays on the last step, and `pressed` is told, as things are by then. */

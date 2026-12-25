@@ -778,3 +778,84 @@ test("at a Square shop, a tablet turned while the card is being charged: neither
   answerNow();
   await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 20_000 });
 });
+
+/** Closes the bill with its order still waiting, and follows the menu's strip to that order's own page. */
+async function toItsPage(page: Page) {
+  await page.getByTestId("bill-close").click();
+  await page.getByTestId("your-order").click();
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "awaiting_payment", { timeout: 20_000 });
+}
+
+const orderPage = (at: CloudShop, token: string) => `/${at.address}/order/${token}`;
+const AT_BANK = "Your bank is still working on this payment. It may still go through: wait a moment before you pay again.";
+const NOT_STOPPED = "We could not stop the payment just now. Try again in a moment.";
+/** What the Stripe stood in for in the browser says of the payment from now on. */
+const intentIs = (page: Page, intent: unknown) => page.evaluate((said) => void ((window as unknown as { stubIntent: unknown }).stubIntent = said), intent);
+
+test("on the order's own page, a refused card, 'Pay another way', then the counter: the bill comes up on the ways to pay, with the dishes, note and name", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81, 81, 2]);
+  await toPay(page, { payWith: "at_shop" });
+  await page.getByLabel("Name").fill("Page Patel");
+  await page.getByLabel("Phone number").fill(anyPhone());
+  await page.getByTestId("checkout-back").click();
+  await refused(page, "Red door");
+  await toItsPage(page);
+  await page.getByTestId("pay-button").click();
+  await expect(page.getByTestId("card-payment")).toContainText("Your card was declined.");
+  const link = another(page);
+  await expect(link).toHaveText("Pay another way");
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await link.click();
+  await atTheWays(page, "£12.00");
+  await expect(page.locator("#notes")).toHaveValue("Red door");
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "open");
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+  // The phone's Back goes on as from the menu: the order, then the bill is down. The order's page is not come back to.
+  await page.goBack();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("line-qty")).toHaveText(["2", "1"]);
+  await page.goBack();
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "peek");
+  expect(new URL(page.url()).pathname).toBe(`/${shop.address}`);
+  await page.getByTestId("basket-bar").click();
+  await atTheCounter(page, "not typed again");
+  expect((await orders(request, shop)).filter((order) => order.customerName === "Page Patel")).toEqual([
+    expect.objectContaining({ notes: "Red door", totalPence: 1200, payment: { method: "at_shop", status: "due" }, lines: [{ number: 81, qty: 2 }, { number: 2, qty: 1 }] }),
+  ]);
+});
+
+test("the order's page loaded afresh, after other dishes were chosen: both are on the bill, with the note and the code the order was sent with", async ({ page, request }) => {
+  await owner(request, pro.token, SAVE_CODE, { i: { code: "PAGE10", kind: "percent", value: 1000, ways: ["collection"] } });
+  const told = await phone(page);
+  await billOf(page, pro, [1]);
+  await page.getByTestId("promo-input").fill("PAGE10");
+  await page.getByTestId("promo-input").press("Enter");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£10.62");
+  await refused(page, "Side gate");
+  await page.getByTestId("bill-close").click();
+  await add(page, 81);
+  // A page loaded again has none of what was typed: only what the order says.
+  await page.goto(orderPage(pro, told.placed[0].token));
+  await another(page).click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
+  await expect(page.locator("#notes")).toHaveValue("Side gate");
+  await expect(page.getByTestId("allergen-confirm")).not.toBeChecked();
+  expect(await standing(request, pro, told.placed[0].token)).toBe("expired");
+  await page.getByTestId("checkout-back").click();
+  await expect(page.getByTestId("checkout-line")).toHaveCount(2);
+});
+
+test("on the order's page on a tablet, the link brings the bill beside the menu to its ways to pay", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  // Ordered on a phone's width, followed on a tablet's.
+  await page.setViewportSize(ACROSS);
+  await page.goto(orderPage(shop, told.placed[0].token));
+  await another(page).click();
+  await atTheWays(page, "£3.90");
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+});
+

@@ -28,14 +28,14 @@ import { sitePath } from "@/lib/site";
 import { useLeaving } from "@/lib/use-leaving";
 import type { StripeForm } from "@/lib/stripe-form";
 import { useStripeForm } from "@/lib/use-stripe-form";
-import { cameBack, canGiveUp, putOnBill } from "@/lib/give-up";
+import { cameBack, canGiveUp, putOnBill, waysAreAsked, waysShown } from "@/lib/give-up";
 import { useBackFromPay, type GiveUp } from "@/lib/use-give-up";
 import { mayBeHeld, useWaitingHolds } from "@/lib/waiting-holds";
 import { prefersStill, useMedia } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
 import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
 import { readAnswers, useAnswer } from "@/lib/checkout-answers";
-import { backToFirst, backToStep, clearStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
+import { backToFirst, backToStep, clearStep, goToStep, isStepName, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
@@ -506,6 +506,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (expected) setWay("delivery");
   }, [expected, setWay]);
 
+  // From an order's own page, given up there (DAN-211, text 05): on to the ways to pay, once the bill is up and worked out.
+  useEffect(() => {
+    if (!waysAreAsked() || !billOpen || !isStepName(named) || (!known && !priceFailed)) return;
+    waysShown();
+    if (reachable("check", problems) === "check") goToStep("check");
+  });
   // What is to pay: the bill, or once the order is placed what the shop made it.
   const due = unpaid ? unpaid.order.totalPence : sum;
   // Stripe's own ways to pay (DAN-242), asked for as soon as the bill is up, so they are ready when the customer comes to pay.
