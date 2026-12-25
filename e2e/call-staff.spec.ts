@@ -18,21 +18,32 @@ test.setTimeout(240_000);
 const LINE = "Nobody has come yet? Please ask a member of staff.";
 const LINE_ZH = "還沒有人來？請直接叫店員。";
 const TABLE = "tcalls0000000001";
+/** A table for each test of the open sheet: no other test has called from it, so no call keeps the button on show. */
+const OWN = { en: "tcalls0000000002", zh: "tcalls0000000003" };
 
 let shop: CloudShop;
 let code: string;
+const codes: Record<string, string> = {};
 const call = <T>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
 
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
   shop = await makeCloudShop(request, "calls");
   await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
-  await call(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables: [{ id: TABLE, name: "1", areaId: null }] } });
-  const { tableCodes } = await call<{ tableCodes: { code: string }[] }>(request, "{ tableCodes { tableId code } }");
-  code = tableCodes[0].code;
+  const tables = [TABLE, OWN.en, OWN.zh].map((id, at) => ({ id, name: String(at + 1), areaId: null }));
+  await call(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables } });
+  const { tableCodes } = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
+  for (const table of tableCodes) codes[table.tableId] = table.code;
+  code = codes[TABLE];
   cloudCommand(["shop", "plan", shop.address, "pro"]);
   await request.dispose();
 });
+
+/** The phone's own address: the cloud counts joins and calls by it. */
+async function ownAddress(page: Page) {
+  const caller = `10.115.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+  await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
+}
 
 const line = (page: Page) => page.getByTestId("call-unanswered");
 const said = (page: Page, kind: string) => page.locator(`[data-testid="call-staff-call"][data-kind="${kind}"]`);
@@ -100,6 +111,7 @@ async function looked(page: Page, name: string) {
 
 test("a guest whose call nobody has answered after five minutes is told to ask a member of staff (DAN-211, text 54)", async ({ page, request }) => {
   await standInStripe(page);
+  await ownAddress(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();
   await page.goto(`/${shop.address}/t/${code}`);
@@ -176,8 +188,9 @@ for (const language of ["en", "zh"] as const) {
   test(`an open sheet of Call staff stays when the owner switches calls off, says so, and never opens by itself (DAN-211, text 26) (${language})`, async ({ page, request }) => {
     const [off, hint] = language === "en" ? [OFF, HINT] : [OFF_ZH, HINT_ZH];
     await standInStripe(page);
+    await ownAddress(page);
     await page.setViewportSize({ width: 320, height: 568 });
-    await page.goto(`/${shop.address}/t/${code}`);
+    await page.goto(`/${shop.address}/t/${codes[OWN[language]]}`);
     await expect(page.getByTestId("ordering-for")).toBeVisible();
     await speak(page, language);
     await expect(async () => {
@@ -187,6 +200,8 @@ for (const language of ["en", "zh"] as const) {
     const open = page.getByTestId("call-staff-open");
     const sheet = page.getByTestId("call-sheet");
     try {
+      // Nothing on show: the button and the sheet have nothing else to stand on once calls are off.
+      await expect(page.getByTestId("call-staff-call")).toHaveCount(0);
       await open.click();
       await expect(sheet).toContainText(hint);
       await calling(request, false);
@@ -229,6 +244,17 @@ for (const language of ["en", "zh"] as const) {
       await expect(sheet).toContainText(hint, { timeout: 10_000 });
       await expect(sheet.locator('[data-testid="call-choice"][data-kind="napkins"]')).toBeEnabled();
       await expect(sheet.getByTestId("call-failed")).toHaveCount(0);
+
+      // With a call on show as calls go off: the same sentence, and once closed only the call is left.
+      await sheet.locator('[data-testid="call-choice"][data-kind="water"]').click();
+      await expect(sheet).toHaveCount(0);
+      await open.click();
+      await calling(request, false);
+      await expect(sheet).toContainText(off, { timeout: 10_000 });
+      await page.getByTestId("call-sheet-close").click();
+      await expect(sheet).toHaveCount(0);
+      await expect(page.getByTestId("call-staff-call")).toHaveCount(1);
+      await expect(open).toHaveCount(0);
     } finally {
       await calling(request, true);
     }
