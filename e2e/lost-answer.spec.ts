@@ -149,7 +149,10 @@ test("a bank transfer whose answer was lost counts as with the shop: its page op
   const line = await weakLine(page);
   await menu(page);
   const sent = await loseAnswers(page, line.caller);
+  // Held until the sentence has been read: the page opens the order as soon as it is answered.
+  line.questions = "lost";
   await send(page, { payWith: "bank_transfer" });
+  line.questions = "arrive";
   await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "awaiting_payment", { timeout: 15_000 });
   expect(sent).toHaveLength(1);
 });
@@ -232,10 +235,11 @@ test("a card order whose answer was lost says nothing of the shop having it, and
   await menu(page);
   const sent = await loseAnswers(page, line.caller);
   const before = await payments(request);
+  const answered = page.waitForResponse((response) => (response.request().postData() ?? "").includes("sentOrder("), { timeout: 15_000 });
   await send(page, { payWith: "card" });
   // Asked about by itself: the shop holds it for its payment, which is not the shop having it.
-  await expect.poll(() => line.asked.length, { timeout: 10_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(1000);
+  await (await answered).finished();
+  await page.waitForTimeout(300);
   await expect(page.getByTestId("first-order")).toHaveCount(0);
   await expect(page.getByTestId("checkout-refused")).toHaveText(SENT);
   await page.getByTestId("send-order").click();
