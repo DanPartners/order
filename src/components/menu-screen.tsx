@@ -87,7 +87,11 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   // The search looks in the names as the guest reads them too (DAN-137).
   const { names } = useMenuReading();
   const slices = menuSlices(menu.categories, menu.items, query, (item) => names.get(refs.item(item.id)));
-  const [choosing, setChoosing] = useState<MenuItem | null>(null);
+  // The dish whose sheet is up, and which tap asked for it. The sheet closes a moment before the menu hears of it: a tap
+  // on the same dish in that moment opens a sheet of its own, which the late word of the old one cannot take away (DAN-211).
+  const [choosing, setChoosing] = useState<{ item: MenuItem; tap: number } | null>(null);
+  const taps = useRef(0);
+  const choose = (item: MenuItem) => setChoosing({ item, tap: (taps.current += 1) });
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
@@ -148,10 +152,10 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
               {t("searchNone")}
             </p>
           ) : null}
-          {atTable ? <OrderAgain menu={menu} canOrder={canOrder} onChoose={setChoosing} /> : null}
+          {atTable ? <OrderAgain menu={menu} canOrder={canOrder} onChoose={choose} /> : null}
           <div className="space-y-10">
             {slices.map((slice) => (
-              <MenuSection key={slice.category.id} category={slice.category} menu={menu} items={slice.items} canOrder={canOrder} onChoose={setChoosing} />
+              <MenuSection key={slice.category.id} category={slice.category} menu={menu} items={slice.items} canOrder={canOrder} onChoose={choose} />
             ))}
           </div>
         </div>
@@ -174,12 +178,13 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
 
       {choosing ? (
         <DishChooser
-          item={choosing}
+          key={choosing.tap}
+          item={choosing.item}
           menu={menu}
-          dishAddons={extrasFor(choosing, menu.addons)}
-          canAdd={canOrder && !choosing.soldOut}
+          dishAddons={extrasFor(choosing.item, menu.addons)}
+          canAdd={canOrder && !choosing.item.soldOut}
           onClose={() => setChoosing(null)}
-          onAdd={(choice) => ordering.add({ number: choosing.number, options: choice.options, addons: choice.addons }, choice.qty)}
+          onAdd={(choice) => ordering.add({ number: choosing.item.number, options: choice.options, addons: choice.addons }, choice.qty)}
         />
       ) : null}
     </div>

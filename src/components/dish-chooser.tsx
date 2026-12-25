@@ -90,7 +90,13 @@ export function DishChooser({
     return () => window.cancelAnimationFrame(frame);
   }, []);
   // The phone's Back closes it, as its button does (DAN-211, text 30).
-  useEffect(() => backCloses("dish", () => leave(dialog.current)), []);
+  useEffect(() => {
+    const el = dialog.current;
+    const forget = backCloses("dish", () => leave(el));
+    // Gone while still open: the page is being left. Gone once shut, a newer sheet may have taken its place before the
+    // close was heard of: its entry of the history is gone back over here (DAN-211).
+    return () => (el?.open ? forget() : closed("dish"));
+  }, []);
 
   const pick = (groupId: string, choiceId: string, one: boolean) => {
     const group = groups.find((entry) => entry.id === groupId);

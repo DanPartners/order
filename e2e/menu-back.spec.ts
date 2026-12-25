@@ -146,6 +146,48 @@ test("what was closed by its own button takes no Back", async ({ page }) => {
   await expect(page).toHaveURL("about:blank");
 });
 
+test("a dish tapped again as its sheet closes opens and stays open, and Back still closes one thing", async ({ page }) => {
+  await freshMenu(page);
+  await page.getByTestId("choose-101").click();
+  await expect(chooser(page)).toBeVisible();
+  const entries = () => page.evaluate(() => history.length);
+  const before = await entries();
+  let lost = 0;
+  for (let go = 0; go < 30; go += 1) {
+    // Tapped from inside the page: it must come in the moment between the sheet closing and the menu hearing of it,
+    // which the robot's own taps only sometimes meet. By the sheet's button and by its cross, turn and turn about.
+    await page.evaluate(
+      (way) =>
+        new Promise<void>((done) => {
+          const sheet = document.querySelector<HTMLDialogElement>('[data-testid="dish-chooser"]')!;
+          new MutationObserver((_, watch) => {
+            if (sheet.open) return;
+            watch.disconnect();
+            document.querySelector<HTMLElement>('[data-testid="choose-101"]')!.click();
+            done();
+          }).observe(sheet, { attributes: true, attributeFilter: ["open"] });
+          sheet.querySelector<HTMLElement>(way)!.click();
+        }),
+      go % 2 ? '[aria-label="Close"]' : '[data-testid="chooser-add"]',
+    );
+    // Long enough for the late word of the close, and the step back, to have done their worst.
+    await page.waitForTimeout(150);
+    if (!(await chooser(page).isVisible())) {
+      lost += 1;
+      await page.getByTestId("choose-101").click();
+    }
+    await expect(chooser(page)).toBeVisible();
+  }
+  expect(lost, "sheets lost, of 30").toBe(0);
+  // No entry of the history is left behind by all that: one Back closes the sheet, and the next leaves the shop.
+  expect(await entries()).toBe(before);
+  await page.goBack();
+  await expect(chooser(page)).toHaveCount(0);
+  await inShop(page);
+  await page.goBack();
+  await expect(page).toHaveURL("about:blank");
+});
+
 for (const step of ["pay", "check"] as const) {
   test(`a bill put down on the step to ${step} does not come up again on Back`, async ({ page }) => {
     await freshMenu(page);
