@@ -44,6 +44,13 @@ describe("what a set meal carries, on its page and its row (DAN-211, text 69)", 
     expect(carriedBy(set, [wine, rice, set]).sort()).toEqual(["allergens/soya", "allergens/sulphites", "g-legal/e-18", "g-legal/e-knife"]);
     expect(carriedBy(rice, [wine, rice, set])).toEqual(["allergens/sulphites", "allergens/soya"]);
   });
+
+  it("counts a dish that is sold out, and one listed in two entries once", () => {
+    const wine = item(1, { soldOut: true, allergens: ["sulphites"], constraints: ["allergens/sulphites", "g-legal/e-18"] });
+    const set = item(3, { kind: "set", includes: [{ number: 1, qty: 1 }, { number: 1, qty: 2 }] });
+    expect(carriedBy(set, [wine, set])).toEqual(["allergens/sulphites", "g-legal/e-18"]);
+    expect(carriedIn([{ item: set, choices: [] }], [wine, set])).toEqual(["allergens/sulphites", "g-legal/e-18"]);
+  });
 });
 
 describe("the groups a customer confirms", () => {

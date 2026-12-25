@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
-import { toCheck } from "./checkout";
-import { cloudCommand, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, standInStripe, type CloudShop } from "./cloud-shop";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { toCheck, toPay } from "./checkout";
+import { cloudCommand, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * A set meal's sheet and its row say what its dishes contain, and how many of
@@ -29,7 +29,8 @@ const entry = { nameEn: "18+", nameZh: "18+" };
 let shop: CloudShop;
 let group: { id: string; entries: { id: string }[] };
 /** The allergen check on or off; the shop's own group stays. */
-let checkAllergens: (on: boolean) => Promise<void>;
+const checkAllergens = (request: APIRequestContext, on: boolean) =>
+  owner(request, shop.token, SAVE_GROUPS, { g: [{ id: "allergens", on }, { ...ageLimit, id: group.id, entries: [{ ...entry, id: group.entries[0].id }] }] });
 
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
@@ -89,6 +90,7 @@ const WORDS = {
     all: ["Crustaceans", "Eggs", "Gluten"],
     toast: ["Crustaceans", "Gluten"],
     age: "Age limit: 18+",
+    ownGroup: "Age limit",
   },
   "zh-Hant": {
     includes: "包括：蝦多士、咕嚕肉 ×2、招牌炒飯 ×2",
@@ -99,13 +101,14 @@ const WORDS = {
     all: ["甲殼類", "蛋", "麩質"],
     toast: ["甲殼類", "麩質"],
     age: "年齡限制: 18+",
+    ownGroup: "年齡限制",
   },
 } as const;
 
 for (const check of [true, false]) {
   for (const locale of ["en", "zh-Hant"] as const) {
     test(`a set's row and sheet say what its dishes contain, in ${locale}, with the allergen check ${check ? "on" : "off"}`, async ({ page, request }) => {
-      await owner(request, shop.token, SAVE_GROUPS, { g: [{ id: "allergens", on: check }, { ...ageLimit, id: group.id, entries: [{ ...entry, id: group.entries[0].id }] }] });
+      await checkAllergens(request, check);
       const words = WORDS[locale];
       await freshMenu(page);
       if (locale === "zh-Hant") await page.locator('[data-language="zh-Hant"]').click();
@@ -148,16 +151,62 @@ for (const check of [true, false]) {
       await open(page, 12);
       await expect(allergens(page)).toContainText(words.none);
       await shut(page);
-
-      // The bill says the same of the set, where it is asked.
-      if (!check) return;
-      await open(page, 101);
-      await page.getByTestId("chooser-add").click();
-      await page.getByTestId("basket-bar").click();
-      await toCheck(page);
-      for (const allergen of words.all) await expect(page.getByTestId("allergen-check")).toContainText(allergen);
     });
   }
+}
+
+/** The set of the finding, added from its sheet, on the bill's check. */
+async function setOnTheCheck(page: Page) {
+  await open(page, 101);
+  await page.getByTestId("chooser-add").click();
+  await page.getByTestId("basket-bar").click();
+  await toCheck(page);
+}
+
+for (const locale of ["en", "zh-Hant"] as const) {
+  test(`the bill names what the set's sheet does, and no other, in ${locale}`, async ({ page, request }) => {
+    await checkAllergens(request, true);
+    const words = WORDS[locale];
+    await freshMenu(page);
+    if (locale === "zh-Hant") await page.locator('[data-language="zh-Hant"]').click();
+    await setOnTheCheck(page);
+    await expect(page.getByTestId("allergen-check").getByRole("listitem")).toHaveText([...words.all]);
+    // The shop's own group beside them, and no third thing to confirm.
+    const own = page.getByTestId(`constraint-check-${group.id}`);
+    await expect(own.getByRole("heading")).toHaveText(words.ownGroup);
+    await expect(own.getByRole("listitem")).toHaveText(["18+"]);
+    await expect(page.locator("[data-constraint]")).toHaveCount(2);
+  });
+
+  test(`a set sent from a table carries its sign under "Order again", in ${locale}`, async ({ page, request }) => {
+    const staff = <T,>(query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
+    const SETTINGS = "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }";
+    await checkAllergens(request, true);
+    await staff(SETTINGS, { s: serving("table") });
+    try {
+      const tableId = `t${locale.toLowerCase().replace(/\W/g, "")}${Date.now()}`;
+      // The tables already there stay: the other language's has its order open.
+      const { floorPlan } = await staff<{ floorPlan: { tables: { id: string; name: string }[] } }>("{ floorPlan { tables { id name } } }");
+      const tables = [...floorPlan.tables, { id: tableId, name: `Nook ${locale.slice(0, 2)}` }].map((table) => ({ ...table, areaId: null }));
+      await staff("mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables } });
+      const { tableCodes } = await staff<{ tableCodes: { tableId: string; code: string }[] }>("{ tableCodes { tableId code } }");
+      await freshMenu(page);
+      await page.goto(`/${shop.address}/t/${tableCodes.find((each) => each.tableId === tableId)!.code}`);
+      await expect(page).toHaveURL(new RegExp(`\\?t=${tableId}&k=`));
+      if (locale === "zh-Hant") await page.locator('[data-language="zh-Hant"]').click();
+      await setOnTheCheck(page);
+      await page.getByTestId(`constraint-confirm-${group.id}`).check();
+      await toPay(page, { payWith: "at_shop" });
+      await page.getByTestId("send-order").click();
+      await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
+      // Back on the menu, the dishes this phone sent are offered again.
+      await page.goto(`/${shop.address}`);
+      await expect(page.getByTestId("again-101")).toBeVisible();
+      await expect(page.getByTestId("again-allergens-101")).toHaveText(WORDS[locale].heading);
+    } finally {
+      await staff(SETTINGS, { s: serving("collection") });
+    }
+  });
 }
 
 test("a set's dishes and their numbers are named in an added language", async ({ page, request }) => {

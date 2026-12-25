@@ -171,6 +171,22 @@ describe("basket", () => {
       expect(allergensOf(parts[0], parts)).toEqual(["gluten", "crustaceans"]);
     });
 
+    it("counts a dish that is sold out: it is still on the menu", () => {
+      const soldOut = [...parts.filter((each) => each.number !== 81), { ...parts[2], soldOut: true }];
+      const meal = set([81, 5]);
+      expect(allergensOf(meal, soldOut)).toEqual(["eggs"]);
+      expect(listsAllergens(meal, soldOut)).toBe(true);
+      expect(allergensIn(lines([entry(101, 1)], [...soldOut, meal]), [...soldOut, meal])).toEqual(["eggs"]);
+    });
+
+    it("counts a dish listed in two entries once", () => {
+      // The shop's cloud adds the two together as it reads a menu file, so this is the site's own care.
+      const meal = set([1, 1, 25]);
+      expect(withParts(meal, parts).map((each) => each.number)).toEqual([101, 1, 25]);
+      expect(allergensOf(meal, parts)).toEqual(["crustaceans", "gluten"]);
+      expect(allergensIn(lines([entry(101, 1)], [...parts, meal]), [...parts, meal])).toEqual(["crustaceans", "gluten"]);
+    });
+
     it("carries the mark when only a dish in it lists one", () => {
       expect(listsAllergens(set([81]), parts)).toBe(true);
       expect(listsAllergens(set([5]), parts)).toBe(false);
