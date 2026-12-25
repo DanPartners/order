@@ -61,9 +61,10 @@ describe("a shop with no phone number (DAN-273)", () => {
     expect(copyFor("en", true).send).toBe(COPY.en.send);
   });
 
-  // The button that calls is not drawn without a number. The words for booking a table are not this ticket's.
+  // The button that calls is not drawn without a number, and nor is the line under an order on its way (DAN-211, text 31).
+  // The words for booking a table are not this ticket's.
   it("has a twin for every sentence that says to call the shop", () => {
-    const button = ["call", "callShop"];
+    const button = ["call", "callShop", "orderLate"];
     for (const [locale, says] of [["en", /call the shop|call them/i], ["zh-Hant", /致電店舖/]] as const) {
       const calling = Object.entries(COPY[locale]).filter(([key, text]) => !button.includes(key) && says.test(text));
       expect(calling.length).toBeGreaterThan(8);

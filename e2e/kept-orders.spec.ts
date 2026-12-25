@@ -1,0 +1,170 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { toPay } from "./checkout";
+import { cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { spills } from "./spills";
+
+/**
+ * A customer whose order is forgotten, or who has two, is not left guessing
+ * (DAN-211, text 31): a line on the menu for each open order, a line under an
+ * order on its way that says how to ask the shop, no time for an order the
+ * shop has not started, and an order put back from Collected says so by
+ * itself. On shops of the spec's own in a local Dan cloud
+ * (e2e/cloud-shop.ts). Time is the page's clock, moved. No real payment.
+ *
+ * With DAN_PICTURES=<folder>, what changed is saved at 320 x 568 and
+ * 390 x 844, in both languages.
+ */
+test.skip(!cloudShopOn, cloudShopSkip);
+test.setTimeout(180_000);
+
+const SITE = "http://localhost:3001";
+const SMALL = { width: 320, height: 568 };
+const PHONE = { width: 390, height: 844 };
+const NUMBER = "020 7946 0018";
+
+/** A shop that can be called and shows the wait; and one with no number, with tables. */
+let shop: CloudShop;
+let quiet: CloudShop;
+test.beforeAll(async ({ playwright }) => {
+  const request = await playwright.request.newContext();
+  shop = await makeCloudShop(request, "kept");
+  await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { __typename } }", { p: { phone: NUMBER } });
+  await owner(request, shop.token, "mutation { setShowWait(show: true) { showWait } }");
+  quiet = await makeCloudShop(request, "nonumber");
+  await owner(request, quiet.token, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: { ...serving("collection"), table: true } });
+  await request.dispose();
+});
+
+const call = <T>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}, at: CloudShop = shop) => owner<T>(request, at.token, query, variables);
+const somebody = () => ({ address: `10.118.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`, phone: `07700 9${String(Math.floor(Math.random() * 100_000)).padStart(5, "0")}` });
+
+/** A call the ordering site makes, from a caller of its own. */
+async function asSite<T>(request: APIRequestContext, at: CloudShop, query: string, variables: Record<string, unknown>, address = somebody().address): Promise<T> {
+  const answer = await request.post(`${cloud}/graphql?shop=${at.address}`, { headers: { origin: SITE, "do-connecting-ip": address }, data: { query, variables } });
+  const body = (await answer.json()) as { data?: T; errors?: { message: string }[] };
+  expect(body.errors, JSON.stringify(body.errors)).toBeUndefined();
+  return body.data!;
+}
+
+type Sent = { token: string; number: string; id: string };
+
+/** An order placed as the ordering site places it, by somebody else than this page. */
+async function place(request: APIRequestContext, input: Record<string, unknown> = {}, at: CloudShop = shop): Promise<Sent> {
+  const who = somebody();
+  const { placeOrder } = await asSite<{ placeOrder: { token: string; order: { number: number | null } } }>(
+    request,
+    at,
+    "mutation($i: PlaceOrderInput!) { placeOrder(input: $i) { token order { number } } }",
+    { i: { customerName: "Sam Lee", phone: who.phone, notes: "", lines: [{ number: 81, qty: 1 }], payWith: "at_shop", allergensConfirmed: true, table: null, ...input } },
+    who.address,
+  );
+  const number = placeOrder.order.number;
+  if (number === null) return { token: placeOrder.token, number: "", id: "" };
+  const { orders } = await call<{ orders: { id: string; number: number }[] }>(request, "{ orders { id number } }", {}, at);
+  return { token: placeOrder.token, number: `#${String(number).padStart(4, "0")}`, id: orders.find((order) => order.number === number)!.id };
+}
+
+const move = (request: APIRequestContext, sent: Sent, to: string, at: CloudShop = shop) => call(request, "mutation($id: ID!, $s: OrderStatus!) { updateOrder(id: $id, status: $s) { id } }", { id: sent.id, s: to }, at);
+
+const lines = (page: Page) => page.getByTestId("your-order");
+const numbers = (page: Page) => page.getByTestId("your-order-number");
+const status = (page: Page) => page.getByTestId("order-status");
+const late = (page: Page) => page.getByTestId("order-late");
+const speak = (page: Page, language: "en" | "zh") => page.getByRole("button", { name: language === "en" ? "EN" : "中文", exact: true }).first().click();
+
+/** The order's own page, opened by its link: the phone keeps the order from then on. */
+async function open(page: Page, sent: Sent, at: CloudShop = shop) {
+  await page.goto(`/${at.address}/order/${sent.token}`);
+  await expect(status(page)).toBeVisible({ timeout: 15_000 });
+}
+const menu = async (page: Page, at: CloudShop = shop) => {
+  await page.goto(`/${at.address}`);
+  await expect(page.getByTestId("shop-hero")).toBeVisible();
+};
+
+/** An order placed on this phone, through the bill, to pay at the counter. */
+async function orderHere(page: Page): Promise<string> {
+  const who = somebody();
+  await menu(page);
+  await page.getByRole("button", { name: /^Add: 81 / }).first().click();
+  await page.getByTestId("basket-bar").click();
+  await toPay(page, { payWith: "at_shop", name: "Sam Lee", phone: who.phone });
+  await page.getByTestId("send-order").click();
+  await expect(status(page)).toBeVisible({ timeout: 20_000 });
+  return (await page.getByTestId("order-number").textContent())!.trim();
+}
+
+/** Nothing on the page is still moving: what never ends (a live dot, a shimmer) aside. */
+const settled = (page: Page) =>
+  page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getComputedTiming().iterations === Infinity));
+
+async function pictures(page: Page, name: string) {
+  const folder = process.env.DAN_PICTURES;
+  if (!folder) return;
+  for (const size of [SMALL, PHONE]) {
+    await page.setViewportSize(size);
+    for (const language of ["en", "zh"] as const) {
+      await speak(page, language);
+      await settled(page);
+      await page.screenshot({ path: `${folder}/${name}-${size.width}-${language}.png` });
+    }
+    await speak(page, "en");
+  }
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await standInStripe(page);
+  const from = somebody().address;
+  await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": from } }));
+});
+
+test("an order on its way says how to ask the shop, with the number as a link that calls", async ({ page, request }) => {
+  const card = await place(request, { payWith: "card" });
+  await open(page, card);
+  await expect(status(page)).toHaveAttribute("data-status", "awaiting_payment");
+  await expect(late(page)).toHaveCount(0);
+
+  const sent = await place(request);
+  await open(page, sent);
+  await expect(late(page)).toHaveText(`Late, or need to change or cancel? Call the shop: ${NUMBER}`);
+  const link = late(page).getByRole("link", { name: NUMBER });
+  await expect(link).toHaveAttribute("href", "tel:02079460018");
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await settled(page);
+  expect(await spills(page)).toEqual([]);
+  await pictures(page, "late-call");
+  await speak(page, "zh");
+  await expect(late(page)).toHaveText(`等了很久，或想更改、取消訂單？請致電店舖：${NUMBER}`);
+  await speak(page, "en");
+  for (const to of ["preparing", "ready"]) {
+    await move(request, sent, to);
+    await expect(status(page)).toHaveAttribute("data-status", to, { timeout: 15_000 });
+    await expect(late(page)).toContainText(NUMBER);
+  }
+  await move(request, sent, "completed");
+  await expect(status(page)).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
+  await expect(late(page)).toHaveCount(0);
+});
+
+test("a shop with no number has no such line; at a table it says to ask a member of staff", async ({ page, request }) => {
+  const collected = await place(request, {}, quiet);
+  await open(page, collected, quiet);
+  await expect(status(page)).toHaveAttribute("data-status", "new");
+  await expect(page.getByTestId("order-message")).toBeVisible();
+  await expect(late(page)).toHaveCount(0);
+
+  const id = `tkept${Date.now()}`;
+  await call(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables: [{ id, name: "Window 2", areaId: null }] } }, quiet);
+  const { tableCodes } = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }", {}, quiet);
+  const { joinTable } = await asSite<{ joinTable: { token: string } }>(request, quiet, "mutation($c: String) { joinTable(code: $c) { token } }", { c: tableCodes.find((entry) => entry.tableId === id)!.code });
+  const served = await place(request, { tableToken: joinTable.token, customerName: "", phone: "" }, quiet);
+  await open(page, served, quiet);
+  await expect(late(page)).toHaveText("Late, or need to change or cancel? Ask a member of staff.");
+  await expect(late(page).getByRole("link")).toHaveCount(0);
+  await settled(page);
+  expect(await spills(page)).toEqual([]);
+  await pictures(page, "late-table");
+  await speak(page, "zh");
+  await expect(late(page)).toHaveText("等了很久，或想更改、取消訂單？請問店員。");
+});

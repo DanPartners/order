@@ -24,7 +24,7 @@ import { Bill } from "./bill";
 import { buttonClass } from "./button-style";
 import { DemoNote } from "./demo";
 import { MyDetails } from "./my-details";
-import { CallShop, NoAnswer } from "./no-answer";
+import { callHref, CallShop, NoAnswer } from "./no-answer";
 import { GiveBack, OrderChanges } from "./order-money";
 import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
@@ -221,6 +221,9 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const unmade = transferNotMade(order);
   // Turned down, cancelled, or a transfer the shop never saw: the one thing left to do is ask the shop (RK, 21 Dec 2026).
   const callable = (order.status === "cancelled" || order.status === "rejected" || unmade) && Boolean(shop.phone);
+  // Late, or a wish to change it (DAN-211, text 31): whom to ask, while it is on its way. At a table, the staff; a shop
+  // with no number has nobody to call.
+  const ask = over || order.status === "awaiting_payment" ? null : atTable ? "table" : shop.phone ? "call" : null;
   // The food in the order's own card: the first item on it with a photo. An item off the menu since has none.
   const photo = order.lines.map((line) => photoUrl(menu.items.find((item) => item.number === line.number)?.photo, "thumb")).find(Boolean) ?? null;
   return (
@@ -366,6 +369,25 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           </div>
         ) : null}
       </section>
+
+      <Collapse open={ask !== null} className="grid-cols-1">
+        {ask === null ? null : (
+          <p className="px-5 pt-3 text-center type-hint text-ink-soft" data-testid="order-late">
+            {ask === "table" ? (
+              t("orderLateTable")
+            ) : (
+              <>
+                {t("orderLate")}
+                {/* The Chinese colon has its own room. */}
+                {locale === "en" ? " " : null}
+                <a className="inline-flex min-h-control items-center font-medium whitespace-nowrap text-ink tabular-nums underline underline-offset-4" href={callHref(shop.phone)}>
+                  {shop.phone}
+                </a>
+              </>
+            )}
+          </p>
+        )}
+      </Collapse>
 
       {/* Sent, and still on its way: the page asks whether to tell the phone when it is ready (DAN-187). */}
       <NotifyMe token={token} waiting={waiting} over={over} />
