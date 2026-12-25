@@ -1,3 +1,4 @@
+import type { CopyKey } from "./i18n";
 import { shopKey } from "./site";
 import type { PublicOrder } from "./types";
 
@@ -172,6 +173,13 @@ export function handedOrder(token: string): PublicOrder | null {
 /** The order's page has it now. */
 export function dropHanded() {
   handed = null;
+}
+
+/** What the menu's line says of an order that ended without the food, or null for one that did not (DAN-276). */
+export function endedWords({ status, rejected }: Pick<PublicOrder, "status" | "rejected">): CopyKey | null {
+  if (status === "cancelled") return rejected ? "lineTurnedDown" : "lineCancelled";
+  if (status === "expired") return "lineExpired";
+  return status === "rejected" ? "lineNoTransfer" : null;
 }
 
 /** An order the customer has nothing more to wait for. */

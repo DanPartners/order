@@ -1,5 +1,6 @@
 "use client";
 
+import { X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { isToken } from "@/lib/api";
@@ -8,7 +9,7 @@ import { followOrder } from "@/lib/follow";
 import { orderLabel } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { paidBeforeStart } from "@/lib/ordering";
-import { forgetLatest, handedOrder, isOver, keptOrders, noteLatest, subscribeKept, type KeptOrder } from "@/lib/placed";
+import { endedWords, forgetLatest, handedOrder, keptOrders, noteLatest, subscribeKept, type KeptOrder } from "@/lib/placed";
 import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -23,13 +24,16 @@ const STATUS: Partial<Record<PublicOrder["status"], CopyKey>> = {
   ready: "readyTitle",
 };
 
+/** As long as a line takes to close, before it is taken off the list. */
+const CLOSING_MS = 400;
+
 const keptList = () => JSON.stringify(keptOrders().filter((order) => isToken(order.token)));
 const none = () => "[]";
 
 /**
  * Above the menu, while this browser keeps orders of this shop (DAN-89; DAN-211, text 31): a line for each, the newest
  * first, with its number and where it has got to, live, and the way back to it. A line goes when its order is collected,
- * served or delivered.
+ * served or delivered. One turned down, cancelled or run out says so and stays until it is opened or closed (DAN-276).
  * Waiting to be paid for at the counter, it says so (DAN-118). A line opens its own space when the order is known and
  * closes it when the order is collected, so the menu under it is not jolted; ready, it takes the shop's colour, as the
  * order's page does (DAN-114). While the bill is being filled in or paid the lines keep out of the way (`hold`): an order
@@ -72,11 +76,12 @@ type LineProps = { shop: Shop; token: string; hold: boolean; many: boolean; firs
 function KeptLine({ shop, token, hold, many, first, onSilent }: LineProps) {
   const path = useSitePath();
   const [order, setOrder] = useState<PublicOrder | null>(null);
+  const [closed, setClosed] = useState(false);
 
   useEffect(() => {
     const stop = followOrder(token, {
       onData: ({ order: next }) => {
-        if (isOver(next.status)) {
+        if (next.status === "completed") {
           forgetLatest(token);
           return;
         }
@@ -92,13 +97,18 @@ function KeptLine({ shop, token, hold, many, first, onSilent }: LineProps) {
     };
   }, [token, onSilent]);
 
+  function close() {
+    setClosed(true);
+    window.setTimeout(() => forgetLatest(token), CLOSING_MS);
+  }
+
   // Not while the checkout is under way (`hold`), nor as the bill leaves for the order's own page: the menu keeps still under both.
-  const show = !hold && order !== null && handedOrder(token) === null;
+  const show = !closed && !hold && order !== null && handedOrder(token) === null;
   return (
     <Collapse open={show} className="grid-cols-1">
       {show ? (
         <div className={first ? "" : many ? "pt-1" : "pt-2"}>
-          <OrderLine href={path(`/order/${token}`)} shop={shop} order={order} many={many} />
+          <OrderLine href={path(`/order/${token}`)} shop={shop} order={order} many={many} onClose={close} />
         </div>
       ) : null}
     </Collapse>
@@ -109,23 +119,25 @@ function KeptLine({ shop, token, hold, many, first, onSilent }: LineProps) {
  * One order's line: what it is doing, or what is still to be done, in the top
  * line, and its number in the small line under it (DAN-211, text 26). The
  * state is never cut: on a narrow phone it takes a second line, and with the
- * browser's text much larger "Follow it" goes under it. Among three or more (`many`)
+ * browser's text much larger "Follow it" goes under it. One that ended without
+ * the food says so, offers why, and can be closed. Among three or more (`many`)
  * a line is as low as a button: the number stands beside the state where there
  * is room, and "Follow it" is its arrow.
  */
-function OrderLine({ href, shop, order, many }: { href: string; shop: Shop; order: PublicOrder; many: boolean }) {
+function OrderLine({ href, shop, order, many, onClose }: { href: string; shop: Shop; order: PublicOrder; many: boolean; onClose: () => void }) {
   const { t } = useI18n();
+  const ended = endedWords(order);
   const ready = order.status === "ready";
   const waitsForPay = order.status === "new" && toPayAtCounter(order) && paidBeforeStart(shop.ordering, order.fulfilment);
   // Ready reads by where it is going: a table's order comes to the table, and a delivery is on its way (DAN-211, text 26).
   const readyAs: CopyKey | null = !ready ? null : order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : null;
-  const state = readyAs ?? (waitsForPay ? "payAtCounter" : (STATUS[order.status] ?? "stepReceived"));
+  const state = ended ?? readyAs ?? (waitsForPay ? "payAtCounter" : (STATUS[order.status] ?? "stepReceived"));
   const number = order.number != null ? orderLabel(order.number) : null;
   const soft = ready ? "" : "text-ink-soft";
-  const dot = <span className={`live-dot shrink-0 ${ready ? "text-on-accent" : "text-ok"}`} aria-hidden />;
+  const dot = ended ? null : <span className={`live-dot shrink-0 ${ready ? "text-on-accent" : "text-ok"}`} aria-hidden />;
   return (
     <div
-      className={`flex items-center transition-colors duration-200 ${many ? "rounded-row" : "rounded-panel"} ${ready ? "bg-accent text-on-accent" : "bg-card shadow-card"}`}
+      className={`flex items-center transition-colors duration-200 ${many ? "rounded-row" : "rounded-panel"} ${ready ? "bg-accent text-on-accent" : "bg-card shadow-card"} ${ended ? "pr-1.5" : ""}`}
       data-testid="kept-order"
     >
       <Link
@@ -150,11 +162,18 @@ function OrderLine({ href, shop, order, many }: { href: string; shop: Shop; orde
                   {t("yourOrder")}
                 </span>
               </span>
+              {ended ? (
+                <span className="type-hint underline underline-offset-4" data-testid="your-order-follow">
+                  {t("lineSeeWhy")}
+                </span>
+              ) : null}
             </span>
-            <span className="flex shrink-0 items-center" data-testid="your-order-follow">
-              <span className="sr-only">{t("yourOrderOpen")}</span>
-              <ArrowIcon />
-            </span>
+            {ended ? null : (
+              <span className="flex shrink-0 items-center" data-testid="your-order-follow">
+                <span className="sr-only">{t("yourOrderOpen")}</span>
+                <ArrowIcon />
+              </span>
+            )}
           </>
         ) : (
           <>
@@ -173,12 +192,24 @@ function OrderLine({ href, shop, order, many }: { href: string; shop: Shop; orde
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-1.5 font-display" data-testid="your-order-follow">
-              {t("yourOrderOpen")}
+              {t(ended ? "lineSeeWhy" : "yourOrderOpen")}
               <ArrowIcon />
             </span>
           </>
         )}
       </Link>
+      {ended ? (
+        // Quiet beside the line's own words: a plain cross, as large as any button.
+        <button
+          type="button"
+          aria-label={number ? `${t("close")} ${number}` : t("close")}
+          onClick={onClose}
+          className="press grid size-control shrink-0 cursor-pointer place-items-center rounded-full text-ink-soft hover:bg-card-tint"
+          data-testid="your-order-close"
+        >
+          <X aria-hidden className="size-5" strokeWidth={2.25} />
+        </button>
+      ) : null}
     </div>
   );
 }

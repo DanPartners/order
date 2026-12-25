@@ -137,6 +137,58 @@ test("two orders have a line each, newest first; a friend's link adds one and ta
   await expect(page.getByTestId("order-number")).toHaveText(first);
 });
 
+test("an order turned down, cancelled or run out keeps its line, with why, until it is opened or closed", async ({ page, request }) => {
+  const turned = await place(request);
+  const cancelled = await place(request);
+  const unpaid = await place(request, { payWith: "card" });
+  const waiting = await place(request);
+  for (const sent of [turned, cancelled, unpaid, waiting]) await open(page, sent);
+  await menu(page);
+  await expect(lines(page)).toHaveCount(4);
+  await call(request, "mutation($id: ID!) { rejectOrder(id: $id) { id } }", { id: turned.id });
+  await move(request, cancelled, "preparing");
+  await call(request, "mutation($id: ID!) { cancelOrder(id: $id) { id } }", { id: cancelled.id });
+  // A payment that is over, as one that ran out is.
+  await asSite(request, shop, "mutation($t: String!) { giveUpPayment(token: $t) { status } }", { t: unpaid.token });
+  await page.reload();
+  const line = (words: string) => page.getByTestId("kept-order").filter({ hasText: words });
+  const turnedDown = line("The shop could not take your order");
+  const shopCancelled = line("The shop has cancelled your order");
+  const ranOut = line("Not paid in time");
+  for (const one of [turnedDown, shopCancelled, ranOut]) {
+    await expect(one.getByTestId("your-order-follow")).toHaveText("See why", { timeout: 15_000 });
+    const box = (await one.getByTestId("your-order-close").boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await expect(turnedDown.getByTestId("your-order-number")).toHaveText(`${turned.number} · Your order`);
+  await expect(ranOut.getByTestId("your-order-number")).toHaveText("Your order");
+  // The order still on its way is not hidden by them, and has nothing to close.
+  await expect(line("Pay at the counter").getByTestId("your-order-number")).toHaveText(`${waiting.number} · Your order`);
+  await expect(line("Pay at the counter").getByTestId("your-order-close")).toHaveCount(0);
+  await settled(page);
+  expect(await spills(page)).toEqual([]);
+  await pictures(page, "ended-lines");
+
+  await speak(page, "zh");
+  await expect(line("店舖未能接你的訂單").getByTestId("your-order-follow")).toHaveText("查看原因");
+  await expect(line("店舖已取消你的訂單")).toHaveCount(1);
+  await expect(line("未在時限內付款")).toHaveCount(1);
+  await speak(page, "en");
+
+  // Closed, it stays gone.
+  await shopCancelled.getByTestId("your-order-close").click();
+  await expect(shopCancelled).toHaveCount(0);
+  await page.reload();
+  await expect(lines(page)).toHaveCount(3);
+  await expect(shopCancelled).toHaveCount(0);
+  // Opened, its page says why, and its line is gone.
+  await turnedDown.getByTestId("your-order").click();
+  await expect(page.getByTestId("order-message")).toContainText("Sorry, the shop could not take your order this time.");
+  await menu(page);
+  await expect(lines(page)).toHaveCount(2);
+  await expect(turnedDown).toHaveCount(0);
+});
+
 test("an order placed more than a day ago has no line; its own page stays", async ({ page, request }) => {
   const old = await place(request);
   await page.clock.install();

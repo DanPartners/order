@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ApiError, loadOrder } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { forgetLatest } from "@/lib/placed";
 import { cancelTablePayment, useTableCart, whyNotStopped } from "@/lib/table-cart";
 import type { PublicOrder } from "@/lib/types";
 import { ArrowIcon, LinkButton, Notice } from "./ui";
@@ -40,6 +41,8 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
     setBack("busy");
     try {
       await cancelTablePayment(table);
+      // Given up by the guest, who knows it: the menu keeps no line for it (DAN-276).
+      forgetLatest(token);
       onBack();
       return;
     } catch (error) {
@@ -48,6 +51,7 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
         // Ended already: paid (stamped here too) or lapsed (back to the bill).
         const now = await loadOrder(token).catch(() => null);
         if (now?.status === "expired") {
+          forgetLatest(token);
           onBack();
           return;
         }

@@ -167,6 +167,16 @@ describe("this browser's latest order", () => {
     }
   });
 
+  it("says why on the line of an order that ended badly, and nothing for the others", async () => {
+    const { endedWords } = await browser("/goldendragon", new Map());
+    expect(endedWords({ status: "cancelled", rejected: true })).toBe("lineTurnedDown");
+    expect(endedWords({ status: "cancelled", rejected: false })).toBe("lineCancelled");
+    expect(endedWords({ status: "cancelled" })).toBe("lineCancelled");
+    expect(endedWords({ status: "expired" })).toBe("lineExpired");
+    expect(endedWords({ status: "rejected" })).toBe("lineNoTransfer");
+    for (const status of ["awaiting_payment", "new", "preparing", "ready", "completed"] as const) expect(endedWords({ status })).toBeNull();
+  });
+
   it("knows which orders are over", async () => {
     const { isOver } = await browser("/goldendragon", new Map());
     for (const status of ["completed", "cancelled", "rejected", "expired"]) expect(isOver(status)).toBe(true);

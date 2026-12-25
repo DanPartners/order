@@ -22,7 +22,7 @@ import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, of
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
-import { latestOrder, notePlaced } from "@/lib/placed";
+import { forgetLatest, latestOrder, notePlaced } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
 import { useLeaving } from "@/lib/use-leaving";
 import type { StripeForm } from "@/lib/stripe-form";
@@ -178,6 +178,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setGoingBack("busy");
     try {
       await cancelTablePayment(token);
+      // Given up by the guest, who knows it: the menu keeps no line for it (DAN-276).
+      if (waiting) forgetLatest(waiting);
       setGoingBack(null);
       return;
     } catch (error) {
@@ -1551,6 +1553,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 </Notice>
                 <LinkButton
                   onClick={() => {
+                    // Given up, as above: the dishes are back on the bill.
+                    forgetLatest(unpaid.token);
                     putOnBill(basket);
                     onBack();
                   }}
