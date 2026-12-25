@@ -861,6 +861,30 @@ test("at a shop with no phone number a refusal names nobody to call, on the form
   await expect(problem).toHaveText("此訂座連結已失效，請使用最新電郵中的連結，或到店舖查詢。");
 });
 
+test("switched off and then another day picked: Book leaves the words that say why in view (DAN-211, text 53)", async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const shop = await bookingShop(request, "off-day", [{ id: "t1", name: "1", seats: 2 }]);
+  const sent = await badLine(page, "BookTable");
+  await openBooking(page, shop);
+  await fillBooking(page, { name: "Ann Lee", phone: "07700 900123", email: "ann@e2e.example" });
+  await owner(request, shop.token, SETTINGS, { i: { ...RULES, online: false } });
+  // Another day asks for its times only, so they are what finds that bookings are off.
+  await page.getByTestId("book-day").selectOption(daysOn(2));
+  const error = page.getByTestId("book-error");
+  await expect(error).toHaveText("We are not taking bookings online now. Please ask at the shop.");
+  await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
+  const book = page.getByTestId("book-submit");
+  await book.scrollIntoViewIfNeeded();
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await book.click();
+  // A moment for the page to move, where it should stay.
+  await page.waitForTimeout(500);
+  await picture(page, "fix2-off-after-book");
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await expect(book).toBeInViewport();
+  expect(sent.asked).toBe(0);
+});
+
 test.describe("a party the shop no longer takes online is told the new number (DAN-211, text 53)", () => {
   test.use({ viewport: { width: 320, height: 568 } });
   const TABLES = [{ id: "t1", name: "1", seats: 8 }];

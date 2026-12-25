@@ -243,7 +243,8 @@ function BookTable({ shop }: { shop: Shop }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setTried(true);
-    if (!start) setMissed((was) => was + 1);
+    // Switched off, there is nothing missing to show: the words that say why stand beside the button (DAN-211, text 53).
+    if (!start && !off) setMissed((was) => was + 1);
     if (busy || problems.length > 0 || !start) return;
     setBusy(true);
     setRefusal(null);
