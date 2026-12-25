@@ -660,6 +660,34 @@ test("beside the menu, a press on the bill's button counts though the button mov
   await page.waitForTimeout(500);
   await expect(step).toHaveAttribute("data-step", "order");
   await push(0);
+
+  // On Pay it sends one order, and asks for one payment, however long the shop's answer takes.
+  await toPay(page);
+  let orders = 0;
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("placeOrder")) return route.fallback();
+    orders += 1;
+    await held;
+    return route.fallback();
+  });
+  await pressDown(page, "send-order");
+  await push(70);
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  await expect(page.getByTestId("send-order")).toHaveAttribute("data-state", "busy");
+  await page.waitForTimeout(500);
+  expect(orders).toBe(1);
+  // Pressed again meanwhile, where it is now.
+  const busy = (await page.getByTestId("send-order").boundingBox())!;
+  await page.mouse.click(busy.x + busy.width / 2, busy.y + busy.height / 2);
+  await page.waitForTimeout(500);
+  expect(orders).toBe(1);
+  answer();
+  await cardAsked(page);
+  await page.waitForTimeout(500);
+  expect(orders).toBe(1);
 });
 
 test("a table's order whose answer is lost opens by itself, as the table's cart has gone to the shop (DAN-257)", async ({ page, request }) => {
