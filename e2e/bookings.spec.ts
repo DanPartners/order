@@ -375,9 +375,11 @@ test("days and times that could not be loaded say so where they belong, and are 
   await expect(noDays).toHaveCount(0);
   await expect(page.getByTestId("book-time").first()).toBeVisible();
 
-  // The times, and the phone coming back online by itself.
+  // The times, and the phone coming back online by itself. The day after tomorrow, which the page has not picked by
+  // itself at any hour: late in the evening today is over and tomorrow is picked already, so choosing it asks for nothing.
+  const later = daysOn(2);
   times.on = true;
-  await page.getByTestId("book-day").selectOption(tomorrow());
+  await page.getByTestId("book-day").selectOption(later);
   const noTimes = page.getByTestId("book-times-failed");
   await expect(noTimes).toContainText("The times could not be loaded.");
   await expect(form).not.toContainText("No times left");
@@ -394,7 +396,7 @@ test("days and times that could not be loaded say so where they belong, and are 
   await expect(noDays).toBeVisible();
   days.on = false;
   await comeBack(page);
-  await expect(page.getByTestId("book-day")).toHaveValue(tomorrow());
+  await expect(page.getByTestId("book-day")).toHaveValue(later);
   await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
 });
 
