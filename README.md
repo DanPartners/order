@@ -325,6 +325,7 @@ The site and the dashboard share one set of cards, corners and colours (RK, 22 D
 - **Buttons** have 12px corners, and are 54px tall for the one that goes on and 44px for a second action ([`src/components/button-style.ts`](src/components/button-style.ts)). A button with only a picture is a filled circle (DAN-189).
 - **Colour.** The shop's colour leads: the next step, the item's number, a stage under way. Green says open, paid and done, amber says something to know before going on (the shop is closed, someone else is paying the table's bill), and red says something went wrong; none of the three is ever the shop's colour. A note is a soft tile in its own tint, with no rule down its side.
 - **Words.** Labels are plain 14px words, not small capitals. Figures that matter are large (`type-figure`), one a card.
+- **Text as type** (DAN-301). Curly apostrophes, one character for an ellipsis, a true minus (`signedPence` in [`src/lib/format.ts`](src/lib/format.ts)), and a space that does not end a line between a number and its unit; [`src/lib/i18n.test.ts`](src/lib/i18n.test.ts) holds the words to it, and to one name for one thing. Chinese labels take 「：」 and no space between sentences (`labelled`, `gap`). A wrapped title is evened out in English only: in Chinese that cuts a word in two (DAN-230).
 - **Paper.** The bill keeps its torn edge and has two dashed lines: under its head, and over its total. The saved bill ([`src/lib/bill-image.ts`](src/lib/bill-image.ts)) is drawn the same way.
 
 ## Security

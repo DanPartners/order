@@ -758,7 +758,7 @@ const zhHant: { [K in CopyKey]: string } = {
   yourFirstNameHint: "同枱的人會在你加入的項目上看到。最多 20\u00a0個字。",
   saveName: "儲存名字",
   cancel: "取消",
-  addedBy: "由 {name} 加入",
+  addedBy: "加入者：{name}",
   addedByYou: "由你加入",
   cartSharedHint: "同枱每個人都可以加入項目到這張賬單，任何人都可以送出。",
   cartSendingBy: "{name} 正在送出訂單。",

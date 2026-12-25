@@ -148,7 +148,7 @@ function BookTable({ shop }: { shop: Shop }) {
   const problems = bookingProblems({ start, name, phone, email, note });
   const show = (field: "name" | "phone" | "email" | "note") => (tried && problems.includes(field) ? t(PROBLEM_COPY[field]) : null);
   const shopName = primaryName(shop.name, shop.nameZh, locale);
-  const more = shop.phone ? t("bookMore").replace("{n}", String(largest)).replace("{phone}", shop.phone) : t("bookMoreCall").replace("{n}", String(largest));
+  const more = shop.phone ? t("bookMore").replace("{n}", String(largest)).replace("{phone}", shop.phone.replaceAll(" ", "\u00a0")) : t("bookMoreCall").replace("{n}", String(largest));
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

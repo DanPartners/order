@@ -169,7 +169,7 @@ test("above the button and the phone's wallet stand the items, the delivery, the
   await toPay(page);
   const summary = page.getByTestId("order-summary");
   // (A figure that rolls has a copy of itself in it, for its width.)
-  await expect(summary.getByTestId("summary-row")).toHaveText([/^2 × Egg fried rice£7\.80/, /^Delivery£2\.50/]);
+  await expect(summary.getByTestId("summary-row")).toHaveText([/^2\s×\sEgg fried rice£7\.80/, /^Delivery£2\.50/]);
   await expect(summary.getByTestId("summary-total")).toHaveText(/^Total£10\.30/);
   await expect(summary.getByTestId("summary-seller")).toHaveText(`You are buying from ${shop.name}. Placing this order means you agree to pay £10.30.`);
   await expect(summary.getByTestId("summary-fresh")).toHaveText("Freshly made food and drink, and other food that spoils quickly, cannot be cancelled once the shop has accepted the order.");
@@ -200,7 +200,7 @@ test("a charge the shop adds to the whole bill is in the list, and in the button
     await page.getByRole("radio", { name: /^Collection/ }).check();
     await toPay(page, { payWith: "at_shop" });
     const summary = page.getByTestId("order-summary");
-    await expect(summary.getByTestId("summary-row")).toHaveText([/^2 × Egg fried rice£7\.80/, /^Service charge£0\.78/]);
+    await expect(summary.getByTestId("summary-row")).toHaveText([/^2\s×\sEgg fried rice£7\.80/, /^Service charge£0\.78/]);
     await expect(summary.getByTestId("summary-total")).toHaveText(/£8\.58$/);
     await buttonSays(page, "Place order and pay £8.58 at the counter");
   } finally {

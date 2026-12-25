@@ -29,7 +29,19 @@ export const EmailDan = () => <TextLink href={`mailto:${DAN_EMAIL}`}>{DAN_EMAIL}
 
 export const CallNumber = ({ phone }: { phone: string }) => <TextLink href={`tel:${phone.replace(/\s/g, "")}`}>{phone}</TextLink>;
 
-/** A sentence with links in it: each mark, "{phone}", gives way to what it stands for, wherever the language puts it. */
+/** A sentence with links in it: each mark, "{phone}", gives way to what it stands for, wherever the language puts it.
+ * A link is a box in the line, and a line may end after it: the stop or comma that follows is held to it, or it stood alone on the next line (DAN-301). */
 export function Filled({ words, parts }: { words: string; parts: Record<string, React.ReactNode> }) {
-  return words.split(/(\{\w+\})/).map((piece, at) => <Fragment key={at}>{parts[piece.slice(1, -1)] ?? piece}</Fragment>);
+  return words.split(/(\{\w+\}[.,;:?!。，、；：？！]*)/).map((piece, at) => {
+    const [, mark, stop] = /^\{(\w+)\}(.*)$/.exec(piece) ?? [];
+    if (mark === undefined || parts[mark] === undefined) return <Fragment key={at}>{piece}</Fragment>;
+    return stop ? (
+      <span key={at} className="whitespace-nowrap">
+        {parts[mark]}
+        {stop}
+      </span>
+    ) : (
+      <Fragment key={at}>{parts[mark]}</Fragment>
+    );
+  });
 }

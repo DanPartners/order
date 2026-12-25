@@ -230,7 +230,7 @@ test("a tablet turned and turned back loses nothing, before the order is placed 
     await expect(step(page)).toHaveAttribute("data-step", "pay");
     await deliveryIsThere(page);
     // The card form is a new one, and the page says so until a card is typed again.
-    await expect(page.getByTestId("card-again")).toContainText("Please type your card again.");
+    await expect(page.getByTestId("card-again")).toContainText("Enter your card details again.");
     await page.getByTestId("card-again").scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await page.screenshot({ path: test.info().outputPath(`turned-${size.width}.png`) });
