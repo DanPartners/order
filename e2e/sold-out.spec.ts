@@ -685,7 +685,10 @@ for (const language of LANGUAGES) {
     await expect(lineRows(page).getByRole("button", { name: /: 100$/ }).last()).toBeDisabled();
     await expect(lineRows(page).getByRole("button", { name: /: 11$/ }).last()).toBeEnabled();
     await pictures(page, `set-step1-${language}`, words);
+    // The reading this press asks for is answered first: one that came after the dish was back would take the words away early.
+    const read = page.waitForResponse((response) => (response.request().postData() ?? "").includes("query Shop"));
     await page.getByTestId("checkout-next").click();
+    await read;
     await expect(step(page)).toHaveAttribute("data-step", "order");
     // Back on sale meanwhile: going on asks for the menu again, and the words go.
     await patch(request, 25, { soldOut: false });
