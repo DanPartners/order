@@ -165,10 +165,11 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // An owner who changes when tables pay during service is heard here, with no reload (DAN-211, text 71).
   useShopReadAgain(readsShopAgain(order));
 
-  // A card order that waits: Stripe is asked how its payment stands before any money is asked for (DAN-262).
+  // A card order that waits: Stripe is asked how its payment stands before any money is asked for (DAN-262). A shop that
+  // Stripe has paused gives no key to ask or to pay with, and the page says so.
   const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
-  const stand = card ? paymentStand(payment.intent) : null;
+  const stand = card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey)) : null;
   // Paid, and the shop has not heard: it is asked until it has, as after a payment made here (DAN-259).
   const checking = stand === "checking";
   useEffect(() => {
@@ -231,7 +232,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const paying =
     order.status === "awaiting_payment" &&
     !shop.demo &&
-    ((Boolean(order.clientSecret) && Boolean(shop.stripePublishableKey)) || (Boolean(order.squarePayment) && Boolean(shop.squareApplicationId) && Boolean(shop.squareLocationId)));
+    (stand !== null || (Boolean(order.squarePayment) && Boolean(shop.squareApplicationId) && Boolean(shop.squareLocationId)));
   const ready = order.status === "ready";
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
   const waiting = order.status === "new" || order.status === "preparing";
@@ -266,16 +267,26 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={paying} className="grid-cols-1">
         {paying ? (
           <div className="pb-4">
-            {card && !payment.answered && !payment.slow ? (
-              <section className="card p-5" data-testid="payment-asking">
-                <Hint>{t("paymentLoading")}</Hint>
-              </section>
-            ) : stand === "working" || stand === "checking" ? (
+            {stand === "working" || stand === "checking" ? (
               // No amount, no form and no button: nothing here asks for the money again (DAN-262).
               <section className="card p-5">
                 <p className="notice-strong rounded-tile px-3.5 py-3" role="status" data-testid={`payment-${stand}`}>
                   {t(stand === "working" ? "bankWorking" : "paymentChecking")}
                 </p>
+              </section>
+            ) : stand === "no_card" ? (
+              <section className="space-y-4 card p-5">
+                <Notice tone="strong" data-testid="payment-no_card">
+                  {t("orderNoCard")}
+                </Notice>
+                <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")} data-testid="new-order">
+                  {t("orderAgain")}
+                  <ArrowIcon />
+                </Link>
+              </section>
+            ) : card && !payment.answered && !payment.slow ? (
+              <section className="card p-5" data-testid="payment-asking">
+                <Hint>{t("paymentLoading")}</Hint>
               </section>
             ) : (
               <section className="space-y-4 card p-5" aria-labelledby="pay-title">

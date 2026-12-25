@@ -463,3 +463,85 @@ test("a card being typed stays when the language changes and when the shop is re
   await page.getByTestId("pay-button").click();
   await expect.poll(async () => (await seen(page)).confirms.length).toBe(1);
 });
+
+const NO_CARD = {
+  en: "Card payment is not available right now. Nothing was charged. Please order again and pay another way, or call the shop.",
+  zh: "現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式，或致電店舖。",
+};
+const NO_CARD_NO_PHONE = {
+  en: "Card payment is not available right now. Nothing was charged. Please order again and pay another way.",
+  zh: "現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式。",
+};
+
+/**
+ * The shop as the cloud answers for one Stripe has paused: with no key to take
+ * a card with. From now on unless `shopSays.paused` is turned off, and with no
+ * number to call where asked. The menu is about to give way to the next every
+ * half minute, so the page reads the shop again as its clock is moved.
+ */
+async function paused(page: Page, { phone = true, from = true } = {}) {
+  const shopSays = { paused: from, reads: 0 };
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("serving {")) return route.fallback();
+    const answer = await route.fetch({ headers: { ...route.request().headers(), origin: "http://localhost:3001" } });
+    const body = (await answer.json()) as { data: { shop: { stripePublishableKey: string | null; stripeAccount: string | null; phone: string }; serving: object } };
+    const now = await page.evaluate(() => Date.now());
+    shopSays.reads += 1;
+    if (shopSays.paused) Object.assign(body.data.shop, { stripePublishableKey: null, stripeAccount: null });
+    if (!phone) body.data.shop.phone = "";
+    body.data.serving = { menus: [], nothing: false, next: null, changesAt: new Date(now + 30_000).toISOString() };
+    await route.fulfill({ response: answer, json: body });
+  });
+  return shopSays;
+}
+
+for (const phone of [true, false]) {
+  test(`a shop that cannot take a card, ${phone ? "with" : "without"} a phone number: the words, "Start a new order", and no form`, async ({ page, request }) => {
+    const token = await place(request);
+    await paused(page, { phone });
+    await open(page, token);
+    const words = page.getByTestId("payment-no_card");
+    const said = phone ? NO_CARD : NO_CARD_NO_PHONE;
+    await expect(words).toHaveText(said.en);
+    await noWayToPay(page);
+    const again = page.getByTestId("new-order");
+    await expect(again).toHaveText("Start a new order");
+    expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await looked(page, phone ? "no-card" : "no-card-no-phone");
+    await speak(page, "zh");
+    await expect(words).toHaveText(said.zh);
+    await expect(again).toHaveText("重新點餐");
+    await speak(page, "en");
+    await again.click();
+    await expect(page).toHaveURL(new RegExp(`/${shop.address}/?$`));
+  });
+}
+
+test("Stripe pausing the shop while the page is open: the words take the form's place, and the form comes back", async ({ page, request }) => {
+  const token = await place(request);
+  const shopSays = await paused(page, { from: false });
+  await open(page, token);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  shopSays.paused = true;
+  await page.clock.runFor(32_000);
+  await expect(page.getByTestId("payment-no_card")).toHaveText(NO_CARD.en);
+  await noWayToPay(page);
+  shopSays.paused = false;
+  await page.clock.runFor(62_000);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await expect(page.getByTestId("payment-no_card")).toHaveCount(0);
+});
+
+test("a shop paused while the bank is working on the payment: the page still says so, and not that nothing was charged", async ({ page, request }) => {
+  const token = await place(request);
+  const shopSays = await paused(page, { from: false });
+  await open(page, token, { status: "processing" });
+  await expect(page.getByTestId("payment-working")).toBeVisible();
+  shopSays.paused = true;
+  const before = shopSays.reads;
+  await page.clock.runFor(32_000);
+  await expect.poll(() => shopSays.reads).toBeGreaterThan(before);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await expect(page.getByTestId("payment-no_card")).toHaveCount(0);
+  await noWayToPay(page);
+});
