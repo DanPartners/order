@@ -10,6 +10,7 @@ import { amountLabel, formatPence, primaryName, secondaryName, signedPence } fro
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { writeLocal } from "@/lib/storage";
+import { orderRefusalKey } from "@/lib/card-refusal";
 import { doneField } from "@/lib/done-key";
 import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
@@ -908,7 +909,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <Collapse open={here}>
         {here ? (
           <div className={spacing} data-testid="checkout-refused" data-code={refused.code} data-at={part}>
-            <Notice tone="alert">{t(placeRefusalKey(refused.code))}</Notice>
+            <Notice tone="alert">{t(orderRefusalKey(refused.code, payWays))}</Notice>
           </div>
         ) : null}
       </Collapse>

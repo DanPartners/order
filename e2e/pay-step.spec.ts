@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cloud, cloudShopOn, cloudShopSkip, fakeSquare, makeCloudShop, onSquare, owner, serving, SQUARE_STUB, squareSkip, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * The last step of the checkout (DAN-263), against a real Dan cloud with
@@ -45,6 +45,7 @@ async function phone(page: Page, size = PHONE) {
 const step = (page: Page) => page.getByTestId("checkout-step");
 const send = (page: Page) => page.getByTestId("send-order");
 const add = (page: Page, number: number) => page.getByRole("button", { name: new RegExp(`^(Add: |加入.*)${number} `) }).first().click();
+const chinese = (page: Page) => page.getByRole("button", { name: "中文", exact: true }).first().click();
 /** The cloud takes 3 orders from one number in 10 minutes. */
 const anyPhone = () => `07700 900${crypto.randomInt(100, 1000)}`;
 /** The bill, up: a phone's is opened from its bar, a wide screen's is beside the menu. */
@@ -248,5 +249,83 @@ test.describe("no press in the first half second of the last step", () => {
     await send(page).click();
     await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 20_000 });
     expect(sent.orders).toBe(1);
+  });
+});
+
+test.describe("Stripe or Square out of reach", () => {
+  const TRY_AGAIN = {
+    en: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or call the shop.",
+    zh: "現在未能用卡付款，沒有扣款。請幾分鐘後再試，或致電店舖。",
+  };
+  const ASK = {
+    en: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or ask at the shop.",
+    zh: "現在未能用卡付款，沒有扣款。請幾分鐘後再試，或到店舖查詢。",
+  };
+  const AT_THE_SHOP = { en: "Card payment is not available right now. Choose to pay at the shop.", zh: "現在未能用卡付款。請選擇到店付款。" };
+
+  const takes = (collection: { inPerson: boolean; card: boolean; bankTransfer: boolean }) => {
+    const base = serving("collection");
+    return { ...base, payInPerson: collection.inPerson, bankTransfer: collection.bankTransfer, payments: { ...base.payments, collection } };
+  };
+  const cardsOnly = takes({ inPerson: false, card: true, bankTransfer: false });
+
+  /** A shop of its own that takes cards, and the counter too where asked, with a phone number unless not. */
+  async function cardShop(request: APIRequestContext, { counter = false, number = true } = {}) {
+    const shop = await makeCloudShop(request, "paydown");
+    await owner(request, shop.token, SAVE, { s: counter ? serving("collection") : cardsOnly });
+    if (number) await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { __typename } }", { p: { phone: "020 7946 0018" } });
+    return shop;
+  }
+
+  /** One egg fried rice, on the last step, to pay by card. */
+  async function toCard(page: Page, shop: CloudShop, language: "en" | "zh") {
+    await page.goto(`/${shop.address}`);
+    if (language === "zh") await chinese(page);
+    await add(page, 81);
+    await openBill(page);
+    await toPay(page, { payWith: "card" });
+    await expect(send(page)).toBeEnabled();
+  }
+
+  async function refusedWith(page: Page, sent: { orders: number }, words: string) {
+    await expect(step(page)).toHaveAttribute("data-step", "check");
+    await expect(page.getByTestId("checkout-refused")).toHaveText(words);
+    await expect(page.getByTestId("checkout-refused")).toBeInViewport();
+    expect(sent.orders).toBe(1);
+  }
+
+  async function stripeDown(request: APIRequestContext, shop: CloudShop) {
+    expect((await request.post(`${process.env.DAN_E2E_FAKE_STRIPE}/__down?account=${shop.account}`)).ok()).toBe(true);
+  }
+
+  for (const [language, size] of [["en", SMALL], ["zh", PHONE]] as const) {
+    for (const [which, options, words] of [
+      ["cards only", {}, TRY_AGAIN],
+      ["cards only, with no phone number", { number: false }, ASK],
+      ["cards and the counter", { counter: true }, AT_THE_SHOP],
+    ] as const) {
+      test(`Stripe out of reach at a shop that takes ${which} (${language})`, async ({ page, request }) => {
+        const shop = await cardShop(request, options);
+        const sent = await phone(page, size);
+        await toCard(page, shop, language);
+        await stripeDown(request, shop);
+        await send(page).click();
+        await refusedWith(page, sent, words[language]);
+      });
+    }
+  }
+
+  test("a shop that takes cards through Square, and no longer can as the customer presses Pay", async ({ page, request }) => {
+    test.skip(!fakeSquare, squareSkip);
+    const shop = await cardShop(request);
+    await onSquare(request, shop);
+    const sent = await phone(page);
+    await page.route("https://*.squarecdn.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: SQUARE_STUB }));
+    await toCard(page, shop, "en");
+    await expect(page.getByTestId("stub-square-card")).toBeVisible({ timeout: 15_000 });
+    // The owner switches cards off with the page open: the cloud refuses the order, and no payment was asked of Square.
+    await owner(request, shop.token, SAVE, { s: takes({ inPerson: false, card: false, bankTransfer: true }), b: BANK });
+    await send(page).click();
+    await refusedWith(page, sent, TRY_AGAIN.en);
   });
 });

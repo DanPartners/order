@@ -344,6 +344,8 @@ const en = {
   errLimited: "Too many orders from here. Wait a few minutes and try again.",
   errTooLarge: "For an order this size, please call the shop.",
   errCardUnavailable: "Card payment is not available right now. Choose to pay at the shop.",
+  // For an order that was refused, at a shop with no counter to pay at (DAN-263).
+  errCardTryAgain: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or call the shop.",
   errGeneric: "That did not work. Try again, or call the shop.",
   allergenCelery: "Celery",
   allergenGluten: "Gluten",
@@ -856,6 +858,7 @@ const zhHant: { [K in CopyKey]: string } = {
   errLimited: "這裡送出太多訂單。請等幾分鐘再試。",
   errTooLarge: "這麼大的訂單，請致電店舖。",
   errCardUnavailable: "現在未能用卡付款。請選擇到店付款。",
+  errCardTryAgain: "現在未能用卡付款，沒有扣款。請幾分鐘後再試，或致電店舖。",
   errGeneric: "未能完成。請再試，或致電店舖。",
   allergenCelery: "芹菜",
   allergenGluten: "麩質",
@@ -1138,6 +1141,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     errGeneric: "That did not work. Try again, or ask at the shop.",
     giveBackTransfer: "You paid {sum} by bank transfer. The shop sends it back to you. Ask at the shop so they know where to send it.",
     changeDisagree: "If you did not agree to this, ask at the shop.",
+    errCardTryAgain: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or ask at the shop.",
   },
   "zh-Hant": {
     unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
@@ -1154,6 +1158,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     errGeneric: "未能完成。請再試，或到店舖查詢。",
     giveBackTransfer: "你已用銀行轉賬付款 {sum}，店舖會自行退回款項。請到店舖查詢。",
     changeDisagree: "如你並未同意，請到店舖查詢。",
+    errCardTryAgain: "現在未能用卡付款，沒有扣款。請幾分鐘後再試，或到店舖查詢。",
   },
 };
 
