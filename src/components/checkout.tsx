@@ -285,7 +285,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** Why Uber's price could not be had: the shop's code. */
   const [quoteFailed, setQuoteFailed] = useState<string | null>(null);
   // A refusal from the shop when the order was sent, and the part of a page it is said at: where it is put right (DAN-76, DAN-218).
-  const [refused, setRefused] = useState<{ code: string; at: Part | null } | null>(null);
+  // `sum`: what the bill came to as a card was said to be too small for it (DAN-263).
+  const [refused, setRefused] = useState<{ code: string; at: Part | null; sum?: number } | null>(null);
   // The order the shop has of a send that had no answer, while the customer says what to do about it (DAN-211, text 76).
   const [first, setFirst] = useState<NonNullable<Found> | null>(null);
   // The note that names what came off the order says a "no longer served" refusal better than its own line would.
@@ -990,6 +991,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (!whole || !underCardMinimum(pay, sum, free)) return false;
     setRefused({ code: "card_minimum", at: null });
     return true;
+  }
+  // The words about 30p are put away once the bill has become another sum, of 30p or more (DAN-263). Not merely while it is
+  // that much: the shop refuses a card too, where its price has fallen and this page still shows the old one.
+  if (refused?.code === "card_minimum" && whole) {
+    if (refused.sum === undefined) setRefused({ ...refused, sum });
+    else if (refused.sum !== sum && !underCardMinimum("card", sum, free)) setRefused(null);
   }
   // What holds the button: a price not worked out yet, or another guest sending the table's order. What is missing is said when it is pressed.
   const lapsedHere = unpaid !== null && lapsed && !stamp;

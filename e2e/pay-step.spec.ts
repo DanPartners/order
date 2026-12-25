@@ -427,6 +427,17 @@ test.describe("less than 30p to pay by card", () => {
     });
   }
 
+  test("the words go once a dish has made the sum enough for a card", async ({ page }) => {
+    await phone(page);
+    await riceWith(page, stripe, "TENLEFT");
+    await toCheck(page);
+    await page.getByTestId("pay-card").click();
+    await toldOnStepOne(page, WORDS.en);
+    await page.getByTestId("checkout-line").getByRole("button", { name: "Add: 81", exact: true }).click();
+    await expect(page.getByTestId("checkout-total")).toContainText("£4.00");
+    await expect(page.getByTestId("checkout-refused")).toHaveCount(0);
+  });
+
   // The wallet: Stripe's own button, whose sheet would open at the 30p its form is drawn with.
   for (const which of ["stripe", "square", "wallet"] as const) {
     test(`a friend at the table takes the bill under 30p: said at the press on Pay, and nothing is sent (${which})`, async ({ page, browser }) => {
