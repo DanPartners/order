@@ -79,6 +79,12 @@ describe("what a closed shop's bill says its dishes come to (DAN-211, text 70)",
     expect(priced([percent])).toEqual({ each: [{ pence: null, extras: [{ addon: percent, amountPence: null }] }, { pence: 820, extras: [] }], total: null });
   });
 
+  // A dish kept and not listed, or a promo code on the bill the customer saw.
+  it("says no total where the list would not come to what is charged, and still each line's price", () => {
+    const kept = keptPrices(lines(unticked, menu), [], true);
+    expect(kept).toEqual({ each: [{ pence: 1080, extras: [] }, { pence: 820, extras: [] }], total: null });
+  });
+
   it("says no total where the shop has something for the whole bill", () => {
     const bag = extra({ id: "bag", level: "bill", scope: "bill", targets: [], value: 10 });
     expect(priced([bag], unticked)).toEqual({ each: [{ pence: 1080, extras: [] }, { pence: 820, extras: [] }], total: null });

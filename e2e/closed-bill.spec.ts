@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { payingWith, toPay } from "./checkout";
-import { cloud, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
 /*
@@ -94,6 +94,7 @@ test.afterEach(async ({ request }) => {
   await setOpen(request, true);
   await settings(request, serving("collection"));
   await soldOut(request, 81, false);
+  await options(request, 81, SIZE);
 });
 
 /** A phone of its own: its caller's address, and Stripe stood in for. */
@@ -237,6 +238,21 @@ for (const language of LANGUAGES) {
   });
 }
 
+test("a closed shop's bill says no total where a dish kept on this phone cannot be listed (DAN-211, text 70)", async ({ page, request }) => {
+  await onAPhone(page);
+  await menu(page, "en");
+  await choose(page, 77, "hot");
+  await choose(page, 81, "large");
+  await setOpen(request, false);
+  // The size chosen is not offered any more, so the line cannot be drawn.
+  await options(request, 81, { ...SIZE, choices: SIZE.choices.slice(0, 1) });
+  await page.goto(`/${shop.address}`);
+  await page.getByTestId("basket-bar").click();
+  await expect(held(page)).toContainText(WORDS.en.kept);
+  await expect(held(page).getByTestId("kept-qty")).toHaveCount(1);
+  await expect(page.getByTestId("kept-total")).toHaveCount(0);
+});
+
 // A guard only: an empty order says it is empty before the closed bill is reached.
 test("a closed shop's bill with no dishes is as it was: nothing of kept dishes (DAN-211, text 70)", async ({ page, request }) => {
   await setOpen(request, false);
@@ -268,4 +284,38 @@ test("a table whose shop stops taking orders from tables reads what it did befor
   await expect(held(page)).toHaveText(WORDS.en.closed);
   await expect(held(page)).toHaveAttribute("data-reason", "table_off");
   await expect(held(page).getByRole("list")).toHaveCount(0);
+});
+
+test("a closed shop's bill says no total while a code is on it (DAN-211, text 70)", async ({ page, request }) => {
+  // A running cloud takes up to a minute to know the plan.
+  test.setTimeout(180_000);
+  cloudCommand(["shop", "plan", shop.address, "pro"]);
+  await expect
+    .poll(
+      async () => {
+        const answer = await request.post(`${cloud}/graphql`, {
+          headers: { authorization: `Bearer ${shop.token}` },
+          data: { query: "mutation($i: PromoCodeInput!) { savePromoCode(input: $i) { id } }", variables: { i: { code: "KEPT", kind: "fixed", value: 100, ways: ["collection"] } } },
+        });
+        return ((await answer.json()) as { errors?: unknown }).errors;
+      },
+      { timeout: 90_000, intervals: [2000] },
+    )
+    .toBeUndefined();
+  await onAPhone(page);
+  await menu(page, "en");
+  await choose(page, 77, "hot");
+  await choose(page, 81, "large");
+  await page.getByTestId("basket-bar").click();
+  await page.getByTestId("promo-input").fill("KEPT");
+  await page.getByTestId("promo-input").press("Enter");
+  // £12.40 and £5.90, less the code's £1.00, as the shop worked it out.
+  await expect(page.getByTestId("checkout-total")).toHaveText("£17.30");
+  // The shop closes while the bill is up, and the next price asked for finds a dish sold out: the page reads the shop again.
+  await setOpen(request, false);
+  await soldOut(request, 81, true);
+  await page.getByTestId("checkout-line").first().getByRole("button", { name: "Add: 77" }).click();
+  await expect(held(page)).toContainText(WORDS.en.kept);
+  await expect(held(page).getByTestId("kept-qty")).toHaveText("× 2");
+  await expect(page.getByTestId("kept-total")).toHaveCount(0);
 });

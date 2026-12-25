@@ -12,9 +12,9 @@ import type { Addon } from "@/lib/types";
  * (DAN-211, text 70): each drawn as the first step draws it, to read, with
  * nothing to press, and a word that they are kept on this phone.
  */
-export function KeptBill({ lines, addons }: { lines: BasketLine[]; addons: Addon[] }) {
+export function KeptBill({ lines, addons, differs }: { lines: BasketLine[]; addons: Addon[]; differs: boolean }) {
   const { t, locale } = useI18n();
-  const { each, total } = keptPrices(lines, addons);
+  const { each, total } = keptPrices(lines, addons, differs);
   return (
     <div className="pt-3">
       <p className="type-hint text-ink-soft">{t("dishesKept")}</p>

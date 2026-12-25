@@ -6,8 +6,10 @@ import type { Addon } from "./types";
  * no orders (DAN-211, text 70). The shop is not asked then, so this is what the
  * page holds: a dish with a percentage on it has no price here, and there is no
  * total where one is missing or the shop has something for the whole bill.
+ * `differs`: the list would not come to what is charged, so no total either: a
+ * dish kept that it cannot show, or a promo code on the bill the customer saw.
  */
-export function keptPrices(lines: BasketLine[], addons: Addon[]) {
+export function keptPrices(lines: BasketLine[], addons: Addon[], differs = false) {
   const each = lines.map((line) => {
     const onDish = extrasFor(line.item, addons);
     const unit = unitWithExtras(line.unitPence, onDish, line.entry.addons);
@@ -23,6 +25,6 @@ export function keptPrices(lines: BasketLine[], addons: Addon[]) {
       });
     return { pence: unit === null ? null : unit * line.qty, extras };
   });
-  const whole = !addons.some((addon) => addon.level === "bill") && each.every((line) => line.pence !== null);
+  const whole = !differs && !addons.some((addon) => addon.level === "bill") && each.every((line) => line.pence !== null);
   return { each, total: whole ? each.reduce((sum, line) => sum + (line.pence ?? 0), 0) : null };
 }
