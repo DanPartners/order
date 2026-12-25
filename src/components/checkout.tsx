@@ -1069,8 +1069,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // The step's heading: what it is about. On the last it is the way to pay. The order's is the bill's own name, and what is confirmed has headings of its own, so those are read out and not shown.
   const chosen = payWith && !free ? payText(payWith) : null;
   const title = shown === "order" ? t("yourOrder") : shown === "check" ? t("beforeYouPay") : (chosen?.title ?? t("freeOrder"));
-  // The whole bill is known: not while a delivery's price has still to be asked for.
-  const whole = figured && (!quoted || currentQuote !== null);
+  // The whole bill is known: not while a delivery's price has still to be asked for, nor while a held cart has a dish that
+  // cannot be drawn (DAN-261). The page that sent the order says the order's own total.
+  const whole = (Boolean(unpaid) || !partial) && figured && (!quoted || currentQuote !== null);
   /**
    * Less than a card can be charged (DAN-263): said on step 1, as the shop's own refusal of it is, before anything is sent,
    * so that no try counts against the orders the shop takes. Not while a delivery's price has still to be asked for.

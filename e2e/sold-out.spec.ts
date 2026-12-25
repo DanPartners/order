@@ -662,6 +662,63 @@ for (const language of LANGUAGES) {
   });
 }
 
+/** A second phone sends the table's order to be paid by card, and the payment is left on its way. */
+async function friendPaying(other: Page) {
+  await ready(other, "card");
+  await other.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
+  await other.getByTestId("send-order").click();
+  await expect.poll(async () => (await seen(other)).confirms.length).toBe(1);
+}
+
+/**
+ * A menu by time of day that is served round the clock: nothing changes, but the menu now names the next moment it might,
+ * midnight. Gives back what takes it off again. Part of Dan Pro.
+ */
+async function roundTheClock(request: APIRequestContext) {
+  const { catalog } = await staff<{ catalog: { categories: { id: string }[] } }>(request, "{ catalog { categories { id } } }");
+  const hours = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, from: "00:00", to: "24:00" }));
+  const { saveTimedMenu } = await staff<{ saveTimedMenu: { menus: { id: string }[] } }>(request, "mutation($i: TimedMenuInput!) { saveTimedMenu(input: $i) { menus { id } } }", {
+    i: { nameEn: "All day", hours, categories: [catalog.categories[0].id] },
+  });
+  return () => staff(request, "mutation($id: String!) { removeTimedMenu(id: $id) { menus { id } } }", { id: saveTimedMenu.menus[0].id });
+}
+
+/** The phone's clock passes the moment its menu names and the page is come back to: it reads the menu again, and stays. */
+async function menuReadAgain(page: Page) {
+  const read = page.waitForResponse((answer) => (answer.request().postData() ?? "").includes("changesAt"));
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 48 * 3_600_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    Date.now = now;
+  });
+  await read;
+}
+
+test("at a table where a friend is paying, a phone at the last step says no sum without a dish that has left the menu", async ({ page, request, browser }) => {
+  await pro(request);
+  const takeMenuOff = await roundTheClock(request);
+  await phone(page);
+  const card = table();
+  await sit(page, card);
+  const other = await friend(browser, card);
+  await addAtTable(page, 42);
+  await addAtTable(page, 81);
+  await ready(page, "card");
+  await friendPaying(other);
+  const pay = page.getByTestId("send-order");
+  await expect(pay).toContainText("£");
+  // The menu is read again, here with the page.
+  await offMenu(request, 42);
+  await menuReadAgain(page);
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await expect(pay).toBeDisabled();
+  await expect(pay).not.toContainText("£");
+  await pictures(page, "table-held-pay-en", pay);
+  await other.context().close();
+  await takeMenuOff();
+});
+
 test("a table on a cloud that does not say why: its cart still comes, and the channel is asked again without", async ({ page }) => {
   await phone(page);
   const unknown = { message: 'Unknown field "reason" on type "TableCartTakenOff".' };
