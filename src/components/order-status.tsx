@@ -394,7 +394,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
 
       <Collapse open={ask !== null} className="grid-cols-1">
         {ask === null ? null : (
-          <p className="px-5 pt-3 text-center type-hint text-ink-soft" data-testid="order-late">
+          // Chinese breaks at its punctuation here, so the words that ask to call stay together.
+          <p className="px-5 pt-3 text-center type-hint break-keep text-ink-soft [overflow-wrap:anywhere]" data-testid="order-late">
             {ask === "table" ? (
               t("orderLateTable")
             ) : (

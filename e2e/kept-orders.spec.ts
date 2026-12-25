@@ -254,6 +254,18 @@ test("an order on its way says how to ask the shop, with the number as a link th
   await pictures(page, "late-call");
   await speak(page, "zh");
   await expect(late(page)).toHaveText(`等了很久，或想更改、取消訂單？請致電店舖：${NUMBER}`);
+  // On the smallest phone the words that ask to call are not broken in two.
+  await page.setViewportSize(SMALL);
+  const rows = await late(page).evaluate((line) => {
+    const text = [...line.childNodes].find((node) => node.textContent!.includes("請致電店舖"))!;
+    const range = document.createRange();
+    const at = text.textContent!.indexOf("請致電店舖");
+    range.setStart(text, at);
+    range.setEnd(text, at + "請致電店舖：".length);
+    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+  });
+  expect(rows).toBe(1);
+  await page.setViewportSize(PHONE);
   await speak(page, "en");
   for (const to of ["preparing", "ready"]) {
     await move(request, sent, to);
