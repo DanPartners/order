@@ -51,8 +51,15 @@ export function graphqlUrl(base: string, shop: string): string {
   return `${base}/graphql?shop=${encodeURIComponent(shop)}`;
 }
 
-/** `signal`: gives the question up. */
-type Options = { fetchImpl?: typeof fetch; base?: string | null; shop?: string | null; signal?: AbortSignal };
+/**
+ * How long a request waits before the shop counts as not reached (DAN-211, text 70), from the press to the last of the
+ * answer. What changes something has longer: the shop may be at work on it.
+ */
+const READ_MS = 15_000;
+const CHANGE_MS = 30_000;
+
+/** `signal`: gives the question up. `limitMs`: another limit than the request's own, or null for none. */
+type Options = { fetchImpl?: typeof fetch; base?: string | null; shop?: string | null; signal?: AbortSignal; limitMs?: number | null };
 
 type Body<T> = { data?: T | null; errors?: { message?: string; extensions?: { code?: unknown } & Record<string, unknown> }[] };
 
@@ -64,25 +71,37 @@ export async function call<T>(
   const base = options.base === undefined ? apiBase() : options.base;
   const shop = options.shop === undefined ? shopName() : options.shop;
   if (!base || !shop) throw new ApiError("not_configured", "This site is not connected to a shop yet.");
+  // Given up at the limit or by the caller, whichever comes first. By hand: many phones are too old for AbortSignal.any.
+  const control = new AbortController();
+  const giveUp = () => control.abort();
+  if (options.signal?.aborted) giveUp();
+  else options.signal?.addEventListener("abort", giveUp);
+  const limit = options.limitMs === undefined ? (/^\s*mutation\b/.test(query) ? CHANGE_MS : READ_MS) : options.limitMs;
+  const late = limit === null ? undefined : setTimeout(giveUp, limit);
   let response: Response;
-  try {
-    response = await (options.fetchImpl ?? fetch)(graphqlUrl(base, shop), {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ query, variables }),
-      cache: "no-store",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      signal: options.signal,
-    });
-  } catch {
-    throw new ApiError("unreachable", "The shop could not be reached.");
-  }
   let body: Body<T> | null = null;
   try {
-    body = (await response.json()) as Body<T>;
-  } catch {
-    body = null;
+    try {
+      response = await (options.fetchImpl ?? fetch)(graphqlUrl(base, shop), {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ query, variables }),
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        signal: control.signal,
+      });
+    } catch {
+      throw new ApiError("unreachable", "The shop could not be reached.");
+    }
+    try {
+      body = (await response.json()) as Body<T>;
+    } catch {
+      body = null;
+    }
+  } finally {
+    clearTimeout(late);
+    options.signal?.removeEventListener("abort", giveUp);
   }
   const error = body?.errors?.[0];
   if (error) {
@@ -345,12 +364,15 @@ export async function deliveryQuote(
   return data.deliveryQuote;
 }
 
-/** Takes a Square card payment for a waiting order (DAN-98). `sourceId` is the Web Payments SDK token. */
+/**
+ * Takes a Square card payment for a waiting order (DAN-98). `sourceId` is the Web Payments SDK token. No time limit: a
+ * card being charged is not given up on (DAN-211, text 70).
+ */
 export async function paySquareOrder(token: string, sourceId: string, options?: Options): Promise<PublicOrder> {
   const data = await call<{ paySquareOrder: PublicOrder }>(
     `mutation PaySquare($token: String!, $sourceId: String!) { paySquareOrder(token: $token, sourceId: $sourceId) { ${orderFields()} } }`,
     { token, sourceId },
-    options,
+    { ...options, limitMs: null },
   );
   return data.paySquareOrder;
 }

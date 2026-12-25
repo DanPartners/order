@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { ApiError, apiBase, call, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints, knowsSendKeys } from "./api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, apiBase, call, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints, knowsSendKeys } from "./api";
 
 function fake(body: unknown, status = 200) {
   const seen: { url: string; init: RequestInit }[] = [];
@@ -576,5 +576,130 @@ describe("public API client", () => {
     expect(sent.query).toMatch(/notifyMe\(token: \$token, endpoint: \$endpoint, p256dh: \$p256dh, auth: \$auth, locale: \$locale\)/);
     const refused = fake({ errors: [{ message: "The order is ready.", extensions: { code: "already_ready" } }] });
     await expect(notifyMe(token, phone, "en", { base, shop: "golden", fetchImpl: refused.fetchImpl })).rejects.toMatchObject({ code: "already_ready" });
+  });
+});
+
+/**
+ * A line that answers nothing (DAN-211, text 70). The stand-in gives up as the browser's fetch does when its signal
+ * says so: before the first byte by refusing, after it by breaking the answer off.
+ */
+describe("a request that gets no answer", () => {
+  const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+  const READ = "query { menuLanguages }";
+  const CHANGE = "mutation Place { placeOrder }";
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const gaveUp = () => new DOMException("The operation was aborted.", "AbortError");
+  /** `after`: when the answer comes, if it does. `started`: its first bytes come at once, and the rest then or never. */
+  function line({ after, started = false, body = { data: { done: true } } as unknown }: { after?: number; started?: boolean; body?: unknown } = {}) {
+    const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) return reject(gaveUp());
+        const whole = JSON.stringify(body);
+        if (started) {
+          const bytes = new TextEncoder();
+          const stream = new ReadableStream<Uint8Array>({
+            start(answer) {
+              answer.enqueue(bytes.encode(whole.slice(0, 4)));
+              const rest = after === undefined ? undefined : setTimeout(() => (answer.enqueue(bytes.encode(whole.slice(4))), answer.close()), after);
+              signal?.addEventListener("abort", () => (clearTimeout(rest), answer.error(gaveUp())));
+            },
+          });
+          return resolve(new Response(stream, { status: 200 }));
+        }
+        const answered = after === undefined ? undefined : setTimeout(() => resolve(new Response(whole, { status: 200 })), after);
+        signal?.addEventListener("abort", () => (clearTimeout(answered), reject(gaveUp())));
+      });
+    return { fetchImpl: fetchImpl as typeof fetch, ...where };
+  }
+
+  /** How the request stands: still out, answered, or refused with a code. */
+  function watch(request: Promise<unknown>) {
+    const seen: { answer?: unknown; code?: string } = {};
+    void request.then(
+      (answer) => void (seen.answer = answer),
+      (error: unknown) => void (seen.code = error instanceof ApiError ? error.code : String(error)),
+    );
+    return seen;
+  }
+
+  async function unreachableAt(seen: ReturnType<typeof watch>, ms: number) {
+    await vi.advanceTimersByTimeAsync(ms - 1);
+    expect(seen).toEqual({});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen).toEqual({ code: "unreachable" });
+    expect(vi.getTimerCount()).toBe(0);
+  }
+
+  it("counts what is only read as not reached after 15 seconds, and not before", async () => {
+    await unreachableAt(watch(call(READ, {}, line())), 15_000);
+    await unreachableAt(watch(call("{ pushKey }", {}, line())), 15_000);
+  });
+
+  it("gives what changes something 30 seconds, and not less", async () => {
+    await unreachableAt(watch(call(CHANGE, {}, line())), 30_000);
+    await unreachableAt(watch(call(`\n  ${CHANGE}`, {}, line())), 30_000);
+  });
+
+  it("counts the time until the answer has been read whole", async () => {
+    await unreachableAt(watch(call(READ, {}, line({ started: true }))), 15_000);
+    await unreachableAt(watch(call(CHANGE, {}, line({ started: true }))), 30_000);
+  });
+
+  it("delivers a slow answer, and leaves no timer behind", async () => {
+    for (const started of [false, true]) {
+      const seen = watch(call(READ, {}, line({ after: 12_000, started })));
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(seen).toEqual({ answer: { done: true } });
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
+  it("leaves no timer behind a refusal or a line that drops", async () => {
+    const refused = watch(call(CHANGE, {}, line({ after: 1000, body: { errors: [{ message: "No.", extensions: { code: "sold_out" } }] } })));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(refused).toEqual({ code: "sold_out" });
+    const dropped = watch(call(READ, {}, { fetchImpl: () => Promise.reject(new TypeError("Failed to fetch")), ...where }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dropped).toEqual({ code: "unreachable" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not cut off a Square card payment", async () => {
+    const seen = watch(paySquareOrder("a".repeat(32), "cnon:card", line({ after: 90_000, body: { data: { paySquareOrder: { number: 3 } } } })));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(seen).toEqual({});
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(seen).toEqual({ answer: { number: 3 } });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("can be given another limit, or none", async () => {
+    await unreachableAt(watch(call(READ, {}, { ...line(), limitMs: 2000 })), 2000);
+    const seen = watch(call(READ, {}, { ...line({ after: 90_000 }), limitMs: null }));
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(seen).toEqual({ answer: { done: true } });
+  });
+
+  it("is still given up by its caller's own signal, at once", async () => {
+    for (const started of [false, true]) {
+      const caller = new AbortController();
+      const seen = watch(call(CHANGE, {}, { ...line({ started }), signal: caller.signal }));
+      await vi.advanceTimersByTimeAsync(1000);
+      caller.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(seen).toEqual({ code: "unreachable" });
+      expect(vi.getTimerCount()).toBe(0);
+    }
+    // Given up before it was asked.
+    const gone = new AbortController();
+    gone.abort();
+    const seen = watch(call(READ, {}, { ...line(), signal: gone.signal }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual({ code: "unreachable" });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
