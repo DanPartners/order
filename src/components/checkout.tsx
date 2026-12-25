@@ -289,6 +289,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [refused, setRefused] = useState<{ code: string; at: Part | null; sum?: number } | null>(null);
   // The order the shop has of a send that had no answer, while the customer says what to do about it (DAN-211, text 76).
   const [first, setFirst] = useState<NonNullable<Found> | null>(null);
+  // "Send this one too" was pressed: the first order's key, kept until the changed bill is placed, and not asked about again on its way there.
+  const alsoFor = useRef<string | null>(null);
   // The note that names what came off the order says a "no longer served" refusal better than its own line would.
   const goneNow = useGone();
   const saidWhich = billSeen && goneNow.length > 0 && refused?.code === "not_served";
@@ -508,6 +510,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       else if (changed && isOver(there.order.status)) forgetSent();
     },
   });
+  // The bill emptied while the question is up: there is nothing to send too, and the first order is asked about again, and opens.
+  if (first && order.length === 0) setFirst(null);
 
   if (order.length === 0) {
     return (
@@ -782,12 +786,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     goToStep("pay");
   }
 
-  /** "Send this one too": the changed bill as a new order, with a key of its own, and the first one forgotten. */
+  /**
+   * "Send this one too": the changed bill as a new order, with a key of its own. The first stays, to be seen, until the
+   * second is placed: the press may stop at an empty card, a field, or the shop's refusal.
+   */
   function sendAsWell() {
     // From an earlier step, on to the last one, stopping where something is still to do.
     if (shown !== "pay") return goToStep("pay");
-    sendAnswered();
-    setFirst(null);
+    alsoFor.current = unansweredKey();
     void send();
   }
 
@@ -808,7 +814,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     // An order sent from here had no answer, and this is another: the shop is asked about that one first, and nothing is
     // sent until it has said (DAN-211, text 76). The same order again goes with the same key, as before (DAN-257).
     const before = unansweredKey();
-    if (before && before !== sendKey) {
+    if (before && before !== sendKey && before !== alsoFor.current) {
       let there: Found;
       try {
         there = await sentOrder(before);
@@ -828,7 +834,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       }
       forgetSent();
     }
-    if (sendKey) keepSent(wants, basket);
+    const notSent = sendKey ? keepSent(wants, basket) : null;
     try {
       const placed = await placeOrder({ ...wants, ...once });
       sendAnswered();
@@ -849,9 +855,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       // Refused, there is no order of the table's cart to ask the shop about. Nor of this phone's own, unless it was sent
-      // before with the same key and not heard of.
+      // before with the same key and not heard of; one kept before it, for "Send this one too", is kept again.
       if (tableCart && !noAnswer(error)) cartRefused();
-      if (sendKey && sendKey !== before && !noAnswer(error)) forgetSent();
+      if (sendKey !== before && !noAnswer(error)) notSent?.();
+      // No answer for the changed bill: it may be there too, and is now the one asked about.
+      if (noAnswer(error)) setFirst(null);
       // A dish sold out after the menu loaded: show the menu as it is now.
       if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
       if (code === "not_served") {

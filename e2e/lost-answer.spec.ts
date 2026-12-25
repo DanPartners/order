@@ -37,6 +37,8 @@ const call = <T>(request: APIRequestContext, query: string, variables: Record<st
 type Order = { id: string; number: number; customerName: string; notes: string; table: string | null };
 const orders = async (request: APIRequestContext) => (await call<{ orders: Order[] }>(request, "{ orders { id number customerName notes table } }")).orders;
 const cancel = (request: APIRequestContext, id: string) => call(request, "mutation($id: ID!) { cancelOrder(id: $id) { id } }", { id });
+const soldOut = async (request: APIRequestContext, number: number, is: boolean) =>
+  call(request, "mutation($id: ID!, $c: ItemPatch!) { updateItem(id: $id, patch: $c) { id } }", { id: await itemId(request, shop, number), c: { soldOut: is } });
 const named = async (request: APIRequestContext, name: string) => (await orders(request)).filter((order) => order.customerName === name);
 const someone = (who: string) => ({ name: `${who} ${Date.now()}`, phone: `07700 9${String(Date.now()).slice(-5)}` });
 const kept = (page: Page) => page.evaluate((key) => localStorage.getItem(key), `dan.send:${shop.address}`);
@@ -424,6 +426,70 @@ test("a first order that is over does not hold back the changed one (DAN-211, te
   await expect(page.getByTestId("first-order")).toHaveCount(0);
   expect((await named(request, who.name)).map((order) => order.notes).sort()).toEqual(["", "No onions"]);
   expect(sent).toHaveLength(2);
+});
+
+test("'Send this one too' with the card not filled in leaves the first order to be seen (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  const sent = await loseAnswers(page, line.caller);
+  const who = someone("Empty card");
+  line.questions = "lost";
+  await send(page, who);
+  await page.getByTestId("checkout-back").click();
+  await page.getByTestId("pay-card").click();
+  await expect(page.getByTestId("stub-card-form")).toBeVisible();
+  await page.evaluate(() => void ((window as unknown as { stubStripe: { checks: boolean } }).stubStripe.checks = true));
+  line.questions = "arrive";
+  await expect(page.getByTestId("first-order")).toContainText(HAS, { timeout: 15_000 });
+  await page.getByTestId("send-too").click();
+  await expect(page.getByTestId("pay-fill-in")).toBeVisible();
+  await expect(page.getByTestId("first-order")).toContainText(HAS);
+  expect(sent).toHaveLength(1);
+  await page.getByTestId("see-first-order").click();
+  await opened(page, (await named(request, who.name))[0].number);
+  expect(await named(request, who.name)).toHaveLength(1);
+});
+
+test("'Send this one too' refused by the shop leaves the first order to be seen, after a reload too (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  const sent = await loseAnswers(page, line.caller);
+  const who = someone("Refused");
+  await page.getByRole("button", { name: /^Add: 1 / }).click();
+  line.questions = "lost";
+  await send(page, who);
+  await addNote(page, "No onions");
+  line.questions = "arrive";
+  await expect(page.getByTestId("first-order")).toContainText(HAS, { timeout: 15_000 });
+  try {
+    await soldOut(request, 81, true);
+    await page.getByTestId("send-too").click();
+    await expect(page.getByTestId("checkout-refused")).toBeVisible();
+    await expect(page.getByTestId("first-order")).toContainText(HAS);
+    expect(sent).toHaveLength(2);
+    await page.reload();
+    await opened(page, (await named(request, who.name))[0].number);
+    expect(await named(request, who.name)).toHaveLength(1);
+  } finally {
+    await soldOut(request, 81, false);
+  }
+});
+
+test("the bill emptied while the question is up, the first order opens (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  await loseAnswers(page, line.caller);
+  const who = someone("Emptied");
+  line.questions = "lost";
+  await send(page, who);
+  await addNote(page, "No onions");
+  line.questions = "arrive";
+  await expect(page.getByTestId("first-order")).toContainText(HAS, { timeout: 15_000 });
+  await page.getByTestId("checkout-back").click();
+  await page.getByTestId("checkout-back").click();
+  await page.getByRole("button", { name: "Remove one: 81", exact: true }).click();
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("order-number")).toHaveText(orderLabel((await named(request, who.name))[0].number));
 });
 
 test("what opens an order is gone from the phone 3 hours after it was sent, as soon as a page of the shop is loaded (DAN-211, text 76)", async ({ page }) => {

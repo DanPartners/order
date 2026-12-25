@@ -305,4 +305,24 @@ describe("the key an order is sent with", () => {
     expect(Object.keys(kept.sent).sort()).toEqual(["at", "dishes", "mark"]);
     expect(kept.sent.mark).toBe(key.slice(33));
   });
+
+  it("puts back the order kept before, where the one sent after it was refused", async () => {
+    const local = new Map<string, string>();
+    const { billChanged, keepSent, orderKey, sentByThisPage, unansweredKey } = await page(local);
+    const first = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    const changed = { ...order, notes: "No onions" };
+    orderKey(changed, NOW + 1000);
+    const undo = keepSent(changed, basket, NOW + 1000);
+    expect(unansweredKey(NOW + 1000)).not.toBe(first);
+    undo(NOW + 2000);
+    expect(unansweredKey(NOW + 2000)).toBe(first);
+    expect(sentByThisPage(NOW + 2000)).toBe(true);
+    expect(billChanged(order, basket, NOW + 2000)).toBe(false);
+    // With none before, there is none after.
+    const other = await page(new Map());
+    other.orderKey(order, NOW);
+    other.keepSent(order, basket, NOW)(NOW);
+    expect(other.unansweredKey(NOW)).toBeNull();
+  });
 });

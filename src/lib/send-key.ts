@@ -180,13 +180,24 @@ export function unansweredCart(tableToken: string, now = Date.now()): number | n
 const dishesMark = (basket: Basket) => markOf(JSON.stringify(basket.map(lineText).sort()));
 const restMark = (order: PlaceOrderInput) => orderMark({ ...order, lines: [] });
 
-/** This phone's own order is going to the shop: remembered until the shop answers, so that it can be asked about. */
-export function keepSent(order: PlaceOrderInput, basket: Basket, now = Date.now()) {
+/**
+ * This phone's own order is going to the shop: remembered until the shop
+ * answers, so that it can be asked about. Gives the way back, for where the
+ * shop refuses it: what was kept before is kept again, or nothing.
+ */
+export function keepSent(order: PlaceOrderInput, basket: Basket, now = Date.now()): (later?: number) => void {
   const kept = read(now);
-  if (!kept) return;
+  if (!kept) return () => undefined;
+  const before = kept.sent;
+  const here = sentHere;
   const mark = orderMark(order);
   sentHere = { mark, rest: restMark(order) };
-  write({ ...kept, sent: { mark, dishes: dishesMark(basket), at: kept.sent?.mark === mark ? kept.sent.at : now } });
+  write({ ...kept, sent: { mark, dishes: dishesMark(basket), at: before?.mark === mark ? before.at : now } });
+  return (later = Date.now()) => {
+    sentHere = here;
+    const current = read(later);
+    if (current) write({ seed: current.seed, at: current.at, ...(current.cart ? { cart: current.cart } : {}), ...(before ? { sent: before } : {}) });
+  };
 }
 
 /** The key of this phone's own order that has had no answer. Null when there is none. */
