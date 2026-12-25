@@ -328,12 +328,21 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
             ) : stand === "no_card" ? (
               <section className="space-y-4 card p-5">
                 <Notice tone="strong" data-testid="payment-no_card">
-                  {t("orderNoCard")}
+                  {t(another ? "orderNoCardAnother" : "orderNoCard")}
                 </Notice>
-                <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")} data-testid="new-order">
-                  {t("orderAgain")}
-                  <ArrowIcon />
-                </Link>
+                {another ? (
+                  <>
+                    {notStopped}
+                    <Button type="button" variant="accent" className="w-full" disabled={wayBack.busy} aria-busy={wayBack.busy || undefined} onClick={wayBack.go} data-testid="pay-another-way">
+                      {t("payAnotherWay")}
+                    </Button>
+                  </>
+                ) : (
+                  <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")} data-testid="new-order">
+                    {t("orderAgain")}
+                    <ArrowIcon />
+                  </Link>
+                )}
               </section>
             ) : card && !payment.answered && !payment.failed && !formWait.late ? (
               <section className="card p-5" data-testid="payment-asking">

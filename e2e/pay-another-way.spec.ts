@@ -929,6 +929,35 @@ test("on the order's page, the answer lost after the shop gave the order up: the
   expect(await page.evaluate(() => (window as unknown as { ranOut?: boolean }).ranOut ?? false)).toBe(false);
 });
 
+/** The shop as the cloud answers for one Stripe has paused: with no key to take a card with. */
+async function pausedByStripe(page: Page, told: Phone) {
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("serving {")) return route.fallback();
+    const answer = await route.fetch({ headers: { ...route.request().headers(), "do-connecting-ip": told.caller } });
+    const body = (await answer.json()) as { data: { shop: { stripePublishableKey: string | null; stripeAccount: string | null } } };
+    Object.assign(body.data.shop, { stripePublishableKey: null, stripeAccount: null });
+    await route.fulfill({ response: answer, json: body });
+  });
+}
+
+test("a shop with only the card has no link on its order's page, and where it cannot take one still offers a new order", async ({ page, request }) => {
+  const cards = await makeCloudShop(request, "anothercard");
+  const only = { inPerson: false, card: true, bankTransfer: false };
+  await owner(request, cards.token, SAVE, { s: { ...serving("collection"), payInPerson: false, payments: { table: way, collection: only, delivery: only } } });
+  const told = await phone(page);
+  await billOf(page, cards, [81]);
+  await refused(page);
+  await toItsPage(page);
+  await page.getByTestId("pay-button").click();
+  await expect(page.getByTestId("card-payment")).toContainText("Your card was declined.");
+  await expect(another(page)).toHaveCount(0);
+  await pausedByStripe(page, told);
+  await page.reload();
+  await expect(page.getByTestId("payment-no_card")).toContainText("Please order again and pay another way");
+  await expect(page.getByTestId("new-order")).toBeVisible();
+  await expect(another(page)).toHaveCount(0);
+});
+
 test("on the order's page on a tablet, the link brings the bill beside the menu to its ways to pay", async ({ page, request }) => {
   const told = await phone(page);
   await billOf(page, shop, [81]);
@@ -941,3 +970,34 @@ test("on the order's page on a tablet, the link brings the bill beside the menu 
   expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
 });
 
+for (const [width, height] of [[390, 844], [320, 568]] as const) {
+  for (const language of ["en", "zh"] as const) {
+    test(`the order's page with the link, at ${width}px in ${language}: under a form, and in place of 'Start a new order'`, async ({ page }) => {
+      const told = await phone(page);
+      await billOf(page, shop, [81]);
+      await refused(page);
+      await toItsPage(page);
+      await page.setViewportSize({ width, height });
+      if (language === "zh") await page.getByRole("button", { name: "中文", exact: true }).first().click();
+      const words = language === "en" ? "Pay another way" : "改用其他付款方式";
+      const look = async (name: string) => {
+        await expect(another(page)).toHaveText(words);
+        await another(page).scrollIntoViewIfNeeded();
+        expect((await another(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: test.info().outputPath(`${name}-${width}-${language}.png`) });
+      };
+      await expect(page.getByTestId("pay-button")).toBeEnabled();
+      await look("page-form");
+      await pausedByStripe(page, told);
+      await page.reload();
+      await expect(page.getByTestId("payment-no_card")).toContainText(language === "en" ? "Not paid? Pay another way." : "如未付款，請改用其他付款方式");
+      await expect(page.getByTestId("new-order")).toHaveCount(0);
+      await look("page-no-card");
+      await another(page).click();
+      await expect(step(page)).toHaveAttribute("data-step", "check");
+      await expect(page.getByTestId("pay-at_shop")).toBeVisible();
+    });
+  }
+}
