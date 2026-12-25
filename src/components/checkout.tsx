@@ -1081,7 +1081,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setRefused({ code: "card_minimum", at: null });
     return true;
   }
-  // What holds the button: a price not worked out yet, or another guest sending the table's order. What is missing is said when it is pressed.
+  // What holds the button: a price not worked out yet, or another guest sending the table's order, on the first step only where
+  // a dish of it cannot be drawn, so that no list of allergens leaves it out (DAN-261). What is missing is said when it is pressed.
   // Not while it is being given up: the shop's word that it has ended can come before the answer.
   const lapsedHere = unpaid !== null && lapsed && !stamp && !wayBack.busy;
   // Why a payment did not go through is said with the way it was tried, and not beside the others.
@@ -1098,7 +1099,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
   const waitsForCard = (byStripe || bySquare) && payWith === "card" && !cardReady;
-  const held = unpaid ? !cardReady || lapsedHere || wayBack.busy : shown === "order" ? !known && !priceFailed : !figured || locked || (paying && (!payWith || waitsForCard));
+  const held = unpaid ? !cardReady || lapsedHere || wayBack.busy : shown === "order" ? (!known && !priceFailed) || (locked && partial) : !figured || locked || (paying && (!payWith || waitsForCard));
   /** What the shop said when it refused the order, beside what puts it right. */
   const refusedAt = (part: Part, spacing = "pt-3") => {
     const here = refused !== null && refused.at === part && !saidWhich && stands(refused);

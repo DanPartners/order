@@ -719,6 +719,27 @@ test("at a table where a friend is paying, a phone at the last step says no sum 
   await takeMenuOff();
 });
 
+test("at a table where a friend is paying, a dish gone from the menu holds the first step, so that no list of allergens leaves it out", async ({ page, request, browser }) => {
+  await phone(page);
+  const card = table();
+  await sit(page, card);
+  const other = await friend(browser, card);
+  await addAtTable(page, 42);
+  await addAtTable(page, 81);
+  await friendPaying(other);
+  await openBill(page);
+  await expect(page.getByTestId("cart-sending")).toHaveAttribute("data-paying", "true");
+  const onward = page.getByTestId("checkout-next");
+  await expect(onward).toBeEnabled();
+  await offMenu(request, 42);
+  await page.reload();
+  await expect(lineRows(page)).toHaveCount(1);
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await expect(onward).toBeDisabled();
+  await pictures(page, "table-held-first-en", onward);
+  await other.context().close();
+});
+
 test("a table on a cloud that does not say why: its cart still comes, and the channel is asked again without", async ({ page }) => {
   await phone(page);
   const unknown = { message: 'Unknown field "reason" on type "TableCartTakenOff".' };
