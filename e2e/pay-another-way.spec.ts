@@ -633,6 +633,54 @@ test("on a phone that knows no earlier order, the bill whose only dish sold out 
   await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
 });
 
+/** How much of the screen is taken by what stays under the bill's scrolling body. */
+const footShare = (page: Page) =>
+  step(page).evaluate((shown) => {
+    const body = shown.parentElement!;
+    return (body.parentElement!.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom) / window.innerHeight;
+  });
+
+/** The reason and the way back are on the screen, in the bill's body, and what is fixed under it takes a third at most. */
+async function footLeavesRoom(page: Page) {
+  await expect(another(page)).toBeInViewport({ ratio: 1 });
+  await expect(failed(page)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("send-order")).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(600);
+  expect(await footShare(page)).toBeLessThanOrEqual(1 / 3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+}
+
+for (const language of ["en", "zh"] as const) {
+  test(`on a phone under 600px high the reason and the way back scroll with the bill, and the foot stays a third at most (${language})`, async ({ page, request }) => {
+    await phone(page, { size: { width: 320, height: 568 } });
+    await page.goto(`/${shop.address}`);
+    if (language === "zh") await page.getByRole("button", { name: "中文", exact: true }).first().click();
+    await add(page, 81);
+    await page.getByTestId("basket-bar").click();
+    await toPay(page);
+    await expect(cardButton(page)).toBeEnabled();
+    const id = await itemId(request, shop, 81);
+    await owner(request, shop.token, PRICE, { id, c: { pricePence: 450 } });
+    try {
+      await cardButton(page).click();
+      await expect(failed(page)).toContainText("£4.50");
+      await footLeavesRoom(page);
+      await page.screenshot({ path: test.info().outputPath(`short-total-${language}.png`) });
+      await another(page).click();
+      await expect(step(page)).toHaveAttribute("data-step", "check");
+      await page.getByTestId("pay-card").click();
+      await expect(cardButton(page)).toBeEnabled();
+      await stripeSays(page, { decline: "Your card was declined." });
+      await cardButton(page).click();
+      await expect(failed(page)).toHaveText("Your card was declined.");
+      await footLeavesRoom(page);
+      await page.screenshot({ path: test.info().outputPath(`short-refused-${language}.png`) });
+    } finally {
+      await owner(request, shop.token, PRICE, { id, c: { pricePence: 390 } });
+    }
+  });
+}
+
 test("the answer is lost after the shop gave the order up: the dishes come back on the ways to pay, and it is never said to have run out of time", async ({ page, request }) => {
   const told = await phone(page);
   await billOf(page, shop, [81]);

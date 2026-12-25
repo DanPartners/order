@@ -31,7 +31,7 @@ import { useStripeForm } from "@/lib/use-stripe-form";
 import { cameBack, canGiveUp, putOnBill } from "@/lib/give-up";
 import { useBackFromPay, type GiveUp } from "@/lib/use-give-up";
 import { mayBeHeld, useWaitingHolds } from "@/lib/waiting-holds";
-import { prefersStill } from "@/lib/use-media";
+import { prefersStill, useMedia } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
 import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
 import { readAnswers, useAnswer } from "@/lib/checkout-answers";
@@ -519,6 +519,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     askedAgain.current = orderNow;
     wayBack.go();
   }, [endedUnheard, orderNow, wayBack]);
+  // Under 600px of screen, the reason and the way back would make the fixed foot more than a third of it: they go to the
+  // end of the bill's body, and are brought into sight there (DAN-211, text 05).
+  const short = useMedia("(max-height: 599px)");
   useBackFromPay(backHeld, () => {
     // Nothing while the payment is going through.
     if (backable && !busy) wayBack.go();
@@ -1020,6 +1023,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const failedHere = paying && notice !== null && !lapsedHere;
   // Under why the payment did not go through, under a total that changed, and under why it could not be given up.
   const anotherWay = backable && (wayBack.said !== null || failedNow !== null);
+  const whyNot = (
+    <>
+      <div data-testid="pay-failed">
+        <Notice tone="alert">{notice}</Notice>
+      </div>
+      {anotherWay ? (
+        <LinkButton className="mt-1" disabled={busy || wayBack.busy} onClick={wayBack.go} data-testid="pay-another-way">
+          {t("payAnotherWay")}
+        </LinkButton>
+      ) : null}
+    </>
+  );
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
   const waitsForCard = (byStripe || bySquare) && payWith === "card" && !cardReady;
@@ -1600,6 +1615,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             </Collapse>
           </div>
         ) : null}
+        {/* On a short screen, here and not in the foot. Keyed by its words, so that new ones are brought into sight too. */}
+        {short && failedHere ? (
+          <div key={notice} ref={intoSight} className="pt-3">
+            {whyNot}
+          </div>
+        ) : null}
       </div>
 
       {/* Why the order was not sent, or why what it comes to has just changed, said by the total and the button, so it is on the screen wherever the page is scrolled (DAN-218). */}
@@ -1633,20 +1654,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               </div>
             ) : null}
           </Collapse>
-          <Collapse open={failedHere}>
-            {failedHere ? (
-              <div className="pb-3.5">
-                <div data-testid="pay-failed">
-                  <Notice tone="alert">{notice}</Notice>
-                </div>
-                {anotherWay ? (
-                  <LinkButton className="mt-1" disabled={busy || wayBack.busy} onClick={wayBack.go} data-testid="pay-another-way">
-                    {t("payAnotherWay")}
-                  </LinkButton>
-                ) : null}
-              </div>
-            ) : null}
-          </Collapse>
+          <Collapse open={failedHere && !short}>{failedHere && !short ? <div className="pb-3.5">{whyNot}</div> : null}</Collapse>
           {/* Paid, and the shop cannot be asked how the order stands: said here, while the button goes on turning (DAN-259). */}
           <Collapse open={unheard}>
             {unheard ? (
@@ -1701,6 +1709,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       ) : null}
     </form>
   );
+}
+
+/** Scrolls the bill's body as far as it takes to show this, as it is put there. */
+function intoSight(node: HTMLDivElement | null) {
+  node?.scrollIntoView({ block: "nearest" });
 }
 
 /**
