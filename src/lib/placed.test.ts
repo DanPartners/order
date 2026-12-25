@@ -97,6 +97,19 @@ describe("this browser's latest order", () => {
     expect(tokens(shop)).toEqual([5, 4, 3, 2, 1].map(code));
   });
 
+  it("gives no line to an order placed more than a day ago", async () => {
+    const shop = await browser("/goldendragon", new Map());
+    shop.notePlaced(first);
+    at(Date.now() + 23 * HOUR);
+    expect(tokens(shop)).toEqual([first]);
+    at(Date.now() + 2 * HOUR);
+    expect(tokens(shop)).toEqual([]);
+    expect(shop.latestOrder()).toBeNull();
+    // Opened by its link then, it is not given one either.
+    shop.noteLatest(second, Date.now() - 25 * HOUR);
+    expect(tokens(shop)).toEqual([]);
+  });
+
   it("keeps the one order a phone kept before there was a list, and dates it by the shop's word", async () => {
     const local = new Map([["dan.latest:goldendragon", first]]);
     const shop = await browser("/goldendragon", local);
@@ -106,6 +119,9 @@ describe("this browser's latest order", () => {
     shop.notePlaced(second);
     expect(tokens(shop)).toEqual([second, first]);
     expect(local.has("dan.latest:goldendragon")).toBe(false);
+    // Placed last week: the first word of the shop takes its line away.
+    shop.noteLatest(first, Date.now() - 7 * 24 * HOUR);
+    expect(tokens(shop)).toEqual([second]);
   });
 
   it("tells whoever draws the lines that they changed, and only then", async () => {

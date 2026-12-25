@@ -54,7 +54,7 @@ export function forgetPaid(token: string) {
 /**
  * The orders this browser keeps at this shop (DAN-89; DAN-211, text 31), so a customer who skips the queue and wanders
  * off finds each of them again from the menu. An order still on its way keeps its line until it is collected; one turned
- * down, cancelled or run out until it is opened or closed.
+ * down, cancelled or run out until it is opened or closed. None has a line a day after it was placed.
  */
 export type KeptOrder = {
   token: string;
@@ -65,11 +65,14 @@ export type KeptOrder = {
 };
 
 export const LINES_AT_MOST = 5;
+const DAY_MS = 24 * 60 * 60_000;
 
 const KEPT_KEY = "dan.orders";
 /** The one order a browser kept before there was a list. */
 const OLD_KEY = "dan.latest";
 const changed = new Set<() => void>();
+
+const stands = (order: KeptOrder, now: number) => order.at === null || now - order.at < DAY_MS;
 
 /** As it is in storage, the newest first. */
 function stored(): KeptOrder[] {
@@ -88,7 +91,9 @@ function stored(): KeptOrder[] {
 
 /** The orders that have a line here, the newest first. */
 export function keptOrders(): KeptOrder[] {
+  const now = Date.now();
   return stored()
+    .filter((order) => stands(order, now))
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
 }
 
@@ -113,7 +118,8 @@ export function subscribeKept(listener: () => void): () => void {
 
 function write(list: KeptOrder[]) {
   try {
-    const still = list;
+    const now = Date.now();
+    const still = list.filter((order) => stands(order, now));
     // One's own first, then the newest: what falls beyond the five is another's before it is one's own.
     const lines = [...still]
       .sort((a, b) => Number(b.own) - Number(a.own) || (b.at ?? 0) - (a.at ?? 0))

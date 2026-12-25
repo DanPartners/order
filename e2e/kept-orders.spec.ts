@@ -137,6 +137,28 @@ test("two orders have a line each, newest first; a friend's link adds one and ta
   await expect(page.getByTestId("order-number")).toHaveText(first);
 });
 
+test("an order placed more than a day ago has no line; its own page stays", async ({ page, request }) => {
+  const old = await place(request);
+  await page.clock.install();
+  await open(page, old);
+  await menu(page);
+  await expect(numbers(page)).toHaveText([`${old.number} · Your order`]);
+  await page.clock.setSystemTime(Date.now() + 23 * 3_600_000);
+  await page.reload();
+  await expect(lines(page)).toHaveCount(1);
+  await page.clock.setSystemTime(Date.now() + 25 * 3_600_000);
+  await page.reload();
+  await expect(page.getByTestId("dish-81")).toBeVisible();
+  // Everything the menu asks for has arrived: a line would be there by now.
+  await page.waitForLoadState("networkidle");
+  await expect(lines(page)).toHaveCount(0);
+  await open(page, old);
+  await expect(page.getByTestId("order-number")).toHaveText(old.number);
+  await menu(page);
+  await page.waitForLoadState("networkidle");
+  await expect(lines(page)).toHaveCount(0);
+});
+
 test("five lines at most, and on the smallest phone the menu is still in sight", async ({ page, request }) => {
   const sent: Sent[] = [];
   for (let i = 0; i < 6; i++) sent.push(await place(request));
