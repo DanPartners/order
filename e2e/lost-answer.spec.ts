@@ -1,13 +1,14 @@
 import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
-import { toPay } from "./checkout";
+import { toCheck, toPay } from "./checkout";
 import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, loseAnswers, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * An order whose answer is lost, against a real Dan cloud (DAN-211, text 76):
  * the page says it may have arrived, asks the shop by itself, and never sends
- * a second one for one that has changed without the customer saying so.
- * `loseAnswers` takes the answer away once the shop has the order; `weakLine` can lose the
+ * a second one for one that has changed without the customer saying so. At a
+ * table, a note that did not go is said on the order's page. `loseAnswers`
+ * takes the answer away once the shop has the order; `weakLine` can lose the
  * question too, or the whole line.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
@@ -18,7 +19,7 @@ const PHONE = "0161 496 0000";
 const SHOP = "mutation($p: ShopPatch!) { updateShop(patch: $p) { __typename } }";
 const SAVE = "mutation($s: OrderingSettingsInput!, $b: BankDetailsInput) { updateOrderingSettings(settings: $s, bank: $b) { __typename } }";
 const BANK = { accountName: "Mei Chan Kitchen", sortCode: "123456", accountNumber: "12345678", referencePrefix: "MC" };
-const settings = (service: "collection") => {
+const settings = (service: "collection" | "table") => {
   const all = { inPerson: true, card: true, bankTransfer: true };
   return { ...serving(service), bankTransfer: true, payments: { table: all, collection: all, delivery: { inPerson: false, card: true, bankTransfer: true } } };
 };
@@ -33,8 +34,8 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 const call = <T>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
-type Order = { number: number; customerName: string; notes: string };
-const orders = async (request: APIRequestContext) => (await call<{ orders: Order[] }>(request, "{ orders { number customerName notes } }")).orders;
+type Order = { number: number; customerName: string; notes: string; table: string | null };
+const orders = async (request: APIRequestContext) => (await call<{ orders: Order[] }>(request, "{ orders { number customerName notes table } }")).orders;
 const named = async (request: APIRequestContext, name: string) => (await orders(request)).filter((order) => order.customerName === name);
 const someone = (who: string) => ({ name: `${who} ${Date.now()}`, phone: `07700 9${String(Date.now()).slice(-5)}` });
 const kept = (page: Page) => page.evaluate((key) => localStorage.getItem(key), `dan.send:${shop.address}`);
@@ -359,6 +360,108 @@ test("a shop with no phone number is not to be called about the first order (DAN
   }
 });
 
+/** A table of its own at the shop, serving tables: its name and its card's code. */
+async function layTable(request: APIRequestContext, name: string) {
+  await call(request, SAVE, { s: settings("table"), b: BANK });
+  const id = `t${name.toLowerCase().replace(/\W+/g, "")}${Date.now()}`;
+  const { floorPlan } = await call<{ floorPlan: { tables: { id: string; name: string }[] } }>(request, "{ floorPlan { tables { id name } } }");
+  const tables = [...floorPlan.tables, { id, name }].map((table) => ({ ...table, areaId: null }));
+  await call(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables } });
+  const { tableCodes } = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
+  return { id, name, code: tableCodes.find((entry) => entry.tableId === id)!.code };
+}
+
+test.describe("at a table", () => {
+  test.afterEach(async ({ request }) => {
+    await call(request, SAVE, { s: settings("collection"), b: BANK });
+  });
+
+  const NOTE = "No peanuts, severe allergy";
+  const MISSED = `Your order had already gone, without your note. Tell the staff: ${NOTE}.`;
+  const at = async (request: APIRequestContext, table: string) => (await orders(request)).filter((order) => order.table === table);
+  const sit = async (page: Page, code: string, table: string) => {
+    await menu(page, `/${shop.address}/t/${code}`);
+    await expect(page.getByTestId("ordering-for")).toContainText(table);
+  };
+
+  /** Sends the table's order, whose answer is lost, with the rest of the line down from the press on. */
+  async function sendAndLoseLine(page: Page, line: Awaited<ReturnType<typeof weakLine>>) {
+    await page.getByRole("button", { name: /^Add: 81 / }).click();
+    await page.getByTestId("basket-bar").click();
+    await toPay(page, { payWith: "at_shop" });
+    line.down = true;
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("checkout-refused")).toHaveText(SENT);
+  }
+
+  test("a note written after the order had gone is said on its page, in red, until it is closed, and on that phone alone (DAN-211, text 76)", async ({ page, request, browser }) => {
+    const table = await layTable(request, "Alcove 1");
+    const line = await weakLine(page);
+    await sit(page, table.code, table.name);
+    const sent = await loseAnswers(page, line.caller);
+    await sendAndLoseLine(page, line);
+    await addNote(page, NOTE);
+    line.down = false;
+    await page.getByTestId("send-order").click();
+    const missed = page.getByTestId("missed-note");
+    await expect(missed).toContainText(MISSED, { timeout: 15_000 });
+    await expect(missed.getByRole("alert")).toBeVisible();
+    expect(await at(request, table.name)).toEqual([expect.objectContaining({ notes: "" })]);
+    expect(sent).toHaveLength(2);
+    // Still said after a reload, and in Chinese.
+    await page.reload();
+    await expect(missed).toContainText(MISSED);
+    await speak(page, "zh");
+    await expect(missed).toContainText(`你的訂單早前已送出，但沒有附上這個備註，請直接告訴店員：${NOTE}。`);
+    // A second phone at the table, with the order's own link, reads nothing of it.
+    const second = await browser.newPage();
+    await weakLine(second);
+    await second.goto(page.url());
+    await expect(second.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+    await expect(second.getByTestId("missed-note")).toHaveCount(0);
+    await second.close();
+    await page.getByTestId("missed-note-close").click();
+    await expect(missed).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId("order-status")).toBeVisible();
+    await expect(missed).toHaveCount(0);
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
+  });
+
+  test("the note is said too where the page finds the order by itself (DAN-211, text 76)", async ({ page, request }) => {
+    const table = await layTable(request, "Alcove 2");
+    const line = await weakLine(page);
+    await sit(page, table.code, table.name);
+    const sent = await loseAnswers(page, line.caller);
+    await sendAndLoseLine(page, line);
+    await addNote(page, NOTE);
+    await line.back();
+    await expect(page.getByTestId("missed-note")).toContainText(MISSED, { timeout: 20_000 });
+    expect(await at(request, table.name)).toEqual([expect.objectContaining({ notes: "" })]);
+    expect(sent).toHaveLength(2);
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
+  });
+
+  test("a guest whose note went with the order reads nothing (DAN-211, text 76)", async ({ page, request }) => {
+    const table = await layTable(request, "Alcove 3");
+    const line = await weakLine(page);
+    await sit(page, table.code, table.name);
+    await loseAnswers(page, line.caller);
+    await page.getByRole("button", { name: /^Add: 81 / }).click();
+    await page.getByTestId("basket-bar").click();
+    await toCheck(page);
+    await page.getByTestId("add-note").click();
+    await page.locator("#notes").fill(NOTE);
+    await page.getByTestId("pay-at_shop").click();
+    await page.getByTestId("send-order").click();
+    // Found by itself, as before (DAN-257).
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("missed-note")).toHaveCount(0);
+    expect(await at(request, table.name)).toEqual([expect.objectContaining({ notes: NOTE })]);
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
+  });
+});
+
 /** A changed screen at both phones, where DAN_PICTURES names a folder: nothing spills, and its buttons are whole and large enough. */
 async function look(page: Page, name: string, buttons: string[] = []) {
   for (const [width, height] of [
@@ -399,5 +502,32 @@ for (const language of ["en", "zh"] as const) {
     line.questions = "arrive";
     await expect(page.getByTestId("first-order")).toBeVisible({ timeout: 15_000 });
     await look(page, `question-${language}`, ["send-too", "see-first-order"]);
+  });
+
+  test(`the red note fits both phones (${language}) (DAN-211, text 76)`, async ({ page, request }) => {
+    const table = await layTable(request, `Window ${language}`);
+    try {
+      const line = await weakLine(page);
+      await menu(page, `/${shop.address}/t/${table.code}`);
+      await speak(page, language);
+      await loseAnswers(page, line.caller);
+      await page.getByTestId("add-81").click();
+      await page.getByTestId("basket-bar").click();
+      await toPay(page, { payWith: "at_shop" });
+      line.down = true;
+      await page.getByTestId("send-order").click();
+      await expect(page.getByTestId("checkout-refused")).toBeVisible();
+      await addNote(page, "No peanuts, severe allergy");
+      line.down = false;
+      await page.getByTestId("send-order").click();
+      await expect(page.getByTestId("missed-note")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("order-status")).toBeVisible();
+      // The bill's copy has lifted off the page.
+      await page.waitForTimeout(2500);
+      await look(page, `missed-note-${language}`, ["missed-note-close"]);
+      await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
+    } finally {
+      await call(request, SAVE, { s: settings("collection"), b: BANK });
+    }
   });
 }

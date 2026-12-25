@@ -16,7 +16,8 @@ import { doneField } from "@/lib/done-key";
 import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
-import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, sendAnswered, unansweredKey } from "@/lib/send-key";
+import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, sendAnswered, unansweredCart, unansweredKey } from "@/lib/send-key";
+import { keepMissedNote, missedNote } from "@/lib/missed-note";
 import { whatNow, type Found } from "@/lib/sent-order";
 import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
 import { noAnswer, useLostSend, useSentOrder } from "@/lib/use-lost-send";
@@ -482,6 +483,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     idle: !busy && !unpaid,
     billOpen,
     onFound: (found) => {
+      sayMissed(found);
       notePlaced(found.token);
       onPlaced({ ...found, ...(now.table ? { table: now.table.token } : {}) });
       goToStep("pay");
@@ -732,6 +734,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     };
   }
 
+  /** A table's order the shop already had, and a note on this phone's bill that is not on it: its page says so (DAN-211, text 76). */
+  function sayMissed(there: NonNullable<Found>) {
+    const missed = missedNote(notes, there.order.notes);
+    if (missed) keepMissedNote(there.token, missed);
+  }
+
   /** The order the shop already has, gone on with as one just placed: the bill empties and its page opens (DAN-211, text 76). */
   function openFound(there: NonNullable<Found>) {
     sendAnswered();
@@ -762,6 +770,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     const wants = wantsFor(pay);
     // With the key of this order, or of the table's cart as it is now: pressed again after its answer was lost, it opens
     // the order the shop already has, and makes no other (DAN-257).
+    // Whether the table's cart went from here before with no answer: the shop may then answer with that order.
+    const cartSentBefore = shared !== null && unansweredCart(shared.token) !== null;
     const tableCart = shared && cart ? { version: cart.version, sendKey: cartKey(shared.token, cart.version) } : null;
     const sendKey = !tableCart && knowsSendKeys() ? orderKey(wants) : null;
     const once = tableCart ? { tableCart } : sendKey ? { sendKey } : {};
@@ -793,6 +803,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       const placed = await placeOrder({ ...wants, ...once });
       sendAnswered();
       setFirst(null);
+      if (tableCart && cartSentBefore) sayMissed(placed);
       // To be paid here: this page stays up, as it is, before the basket under it is emptied.
       const here = inPage(placed.order);
       const next: Placed = { ...placed, ...(tableCart && shared ? { table: shared.token } : {}), ...(here ? { here: { basket, table: shared, way, payWays } } : {}) };
