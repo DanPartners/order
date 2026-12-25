@@ -13,6 +13,10 @@ import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { goneItself, readRefusal, refusalText, STOCK_CODES, stillSaid, usesShort, type StockRefusal } from "@/lib/refusal";
 import { readLocal, writeLocal } from "@/lib/storage";
+import { underCardMinimum } from "@/lib/card-minimum";
+import { orderRefusalKey } from "@/lib/card-refusal";
+import { doneField } from "@/lib/done-key";
+import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, forgetUnsent, markUnsent, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
@@ -488,6 +492,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const cardGoing = (sending || squarePlacing) && !shared && payWith === "card";
   const shown = kept || cardGoing ? "pay" : reachable(named ? (inAddress ?? lastStep) : null, problems);
   if (shown !== lastStep) setLastStep(shown);
+  // "Send order" and "Pay" take no press in the first half second of their step (DAN-263).
+  const fresh = useFreshStep(shown);
   // Which way the customer went, so the page arrives from that side (DAN-100): the next from the right, the one before from the left.
   const [travel, setTravel] = useState<{ step: Step | null; how: "arrive" | "step-forward" | "step-back" }>({ step: null, how: "arrive" });
   if (travel.step !== shown) setTravel({ step: shown, how: travel.step === null ? "arrive" : STEPS.indexOf(shown) < STEPS.indexOf(travel.step) ? "step-back" : "step-forward" });
@@ -499,7 +505,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (!landOn) return;
     goToStep(landOn);
     showProblem(form.current);
-  }, [landOn]);
+    // And for the same refusal again: found on the page (DAN-263), it replaces the one before with no wait between.
+  }, [landOn, refused]);
   // The address says the page that is shown, so the browser's back and forward are never a page out.
   // Not once there is no order to step through: the one just sent has emptied the basket, and the page is leaving.
   const stepping = order.length > 0 && (taking || kept !== null);
@@ -708,6 +715,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setFlagged(here);
     setRefused(stillShort);
     if (here.length) return showProblem(form.current);
+    if (tooSmallForCard(pay)) return;
     setPayWith(pay);
     sayPayFailed(null);
     setFillIn(false);
@@ -749,6 +757,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
   /** "Remove": the bill without the code. */
   function removePromo() {
+    setRefused(stillShort);
     setPromo(null);
     setPromoNote(null);
     setPromoText("");
@@ -822,7 +831,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setRefused(null);
     sayPayFailed(null);
     setFillIn(false);
-    if (isStuck(pay) || !way || !pay || !figured) return false;
+    if (isStuck(pay) || !way || !pay || !figured || tooSmallForCard(pay)) return false;
     // At a table, the cart as this phone shows it (DAN-136), while nobody else is sending it.
     return !(shared && (!cart || locked));
   }
@@ -1007,7 +1016,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     event.preventDefault();
     const agreed = pressTotal.current;
     pressTotal.current = null;
-    if (busy) return;
+    // Nor is a press taken in the first half second of the last step (DAN-263): nothing is said or shown of it.
+    if (busy || !fresh.takes()) return;
     // Another total by the release, by a friend at the table: the press was for the one before, so nothing is sent, whatever
     // the way to pay. They see the new one, and press again (DAN-211, text 44).
     if (shown === "pay" && agreed !== null && agreed !== due) {
@@ -1057,6 +1067,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const title = shown === "order" ? t("yourOrder") : shown === "check" ? t("beforeYouPay") : (chosen?.title ?? t("freeOrder"));
   // The whole bill is known: not while a delivery's price has still to be asked for.
   const whole = figured && (!quoted || currentQuote !== null);
+  /**
+   * Less than a card can be charged (DAN-263): said on step 1, as the shop's own refusal of it is, before anything is sent,
+   * so that no try counts against the orders the shop takes. Not while a delivery's price has still to be asked for.
+   */
+  function tooSmallForCard(pay: PayWith): boolean {
+    if (!whole || !underCardMinimum(pay, sum, free)) return false;
+    setRefused({ code: "card_minimum", at: null });
+    return true;
+  }
   // What holds the button: a price not worked out yet, or another guest sending the table's order. What is missing is said when it is pressed.
   // Not while it is being given up: the shop's word that it has ended can come before the answer.
   const lapsedHere = unpaid !== null && lapsed && !stamp && !wayBack.busy;
@@ -1082,7 +1101,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <Collapse open={here}>
         {here ? (
           <div className={spacing} data-testid="checkout-refused" data-code={refused.code} data-at={part}>
-            <Notice tone="alert">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code))}</Notice>
+            <Notice tone="alert">{refusalWords(refused.code, refused.short, orderRefusalKey(refused.code, payWays))}</Notice>
             {heldBy(refused.code)}
           </div>
         ) : null}
@@ -1130,7 +1149,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   );
   // Its field is open once it is asked for, and while there is a note in it.
   const noteOpen = noting || notes !== "";
-  const phoneField = <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={phoneGiven} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />;
+  const phoneField = <Field {...doneField} id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={phoneGiven} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />;
   return (
     // Three steps, each the whole bill (DAN-101, DAN-218). The gaps between a step's parts are each part's own, so a part that opens (the details, an error) brings its gap with it.
     <form ref={form} onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
@@ -1543,8 +1562,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 <div data-testid="delivery-address" className={asPlaced} inert={settled || undefined}>
                   {refusedAt("address")}
                   <div className="mt-3 space-y-stack">
-                    <Field id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
-                    <Field id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
+                    <Field {...doneField} id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
+                    <Field {...doneField} id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
                     {quoted ? (
                       <>
                         {/* Uber prices a delivery with the number its courier calls, so that is asked for here, and not again with the name. */}
@@ -1588,7 +1607,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                     <h3 className="type-sub">{t("yourDetails")}</h3>
                     {refusedAt("details")}
                     <div className="mt-3 space-y-stack">
-                      <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
+                      <Field {...doneField} id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
                       {quoted ? null : phoneField}
                     </div>
                   </div>
@@ -1649,7 +1668,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               onWallets={setWalletName}
               onWallet={(event) => {
                 // A wallet's button sends the order too, so what is missing is asked for before its sheet opens.
-                if (busy || wayBack.busy || (unpaid ? lapsedHere : locked || !figured || isStuck("card"))) return event.reject();
+                if (busy || wayBack.busy || (unpaid ? lapsedHere : locked || !figured || isStuck("card") || tooSmallForCard("card"))) return event.reject();
                 sheetTotal.current = due;
                 event.resolve();
               }}
@@ -1762,6 +1781,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             state={stamp ? "done" : busy ? "busy" : "idle"}
             done={t(stamp === "paid" ? "stampPaid" : "stampSent")}
             disabled={held && !busy && !stamp}
+            className={fresh.closed ? "pointer-events-none" : ""}
             onPress={() => {
               pressTotal.current = due;
             }}

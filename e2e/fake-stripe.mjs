@@ -26,6 +26,7 @@
 //                            (DAN-211, text 05). `as=succeeded`: it has gone
 //                            through. `as=down`: Stripe does not answer about
 //                            it. No `as`: as it was, waiting to be paid.
+//   POST /__down?account=acct_…   that account's new payments get a 503, as while Stripe is out of reach (DAN-263)
 //
 // Dan's card fee (DAN-41): the Free plan's price with the fee in its metadata.
 // Asked back on a payment that had none, the whole refund is refused, as Stripe
@@ -37,7 +38,7 @@
 import http from "node:http";
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 9130);
-const state = { accounts: 0, intents: [], refunds: [], cancelled: [], refundsAs: "succeeded", refundsAsFor: {}, payoutsHeld: [], wayFor: {}, intentAs: {} };
+const state = { accounts: 0, intents: [], refunds: [], cancelled: [], refundsAs: "succeeded", refundsAsFor: {}, payoutsHeld: [], wayFor: {}, intentAs: {}, down: [] };
 const refundBody = (refund) => ({ id: refund.id, status: refund.status, amount: refund.amount, payment_intent: refund.paymentIntent });
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
@@ -66,6 +67,10 @@ http
         if (only) state.refundsAsFor[only] = as;
         else state.refundsAs = as;
         return send(res, 200, { refundsAs: as, account: only });
+      }
+      if (path === "/__down") {
+        state.down.push(new URL(req.url, "http://x").searchParams.get("account") ?? "");
+        return send(res, 200, { down: state.down });
       }
       if (path === "/__way") {
         const asked = new URL(req.url, "http://x").searchParams;
@@ -102,6 +107,7 @@ http
       // The onboarding page names the account, so a test can tell which one its shop has.
       if (path === "/v1/account_links") return send(res, 200, { url: `https://connect.stripe.test/onboarding?account=${form.account ?? ""}` });
       if (path === "/v1/payment_intents" && req.method === "POST") {
+        if (state.down.includes(req.headers["stripe-account"])) return send(res, 503, { error: { type: "api_error", message: "Stripe is out of reach (stood in for)." } });
         // Each run gets its own ids, so a restart never reuses one an order already holds.
         const id = `pi_e2e${Date.now().toString(36)}${state.intents.length + 1}`;
         const pending = form["metadata[pending_id]"] ?? null;

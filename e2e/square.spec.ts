@@ -258,6 +258,8 @@ test("at a table, a friend's dish added while Pay is pressed or the wallet's she
     await expect(total).toHaveText("£3.90");
 
     // The card in Square's form: it is not even asked for.
+    // A press in the first half second of the step is not taken (DAN-263).
+    await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
     await pressDown(page, "send-order");
     await rice.click();
     await expect(total).toHaveText("£7.80");

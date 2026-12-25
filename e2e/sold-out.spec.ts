@@ -352,6 +352,29 @@ test("one rice and three sets where two rice are left: the guest is led out with
   expect(sent.orders).toBe(2);
 });
 
+// "Remove" puts away what was said of the code and of the 30p (DAN-263), not what the order is still short of.
+test("a code removed after a refusal for what is short leaves those words and the marked lines", async ({ page, request }) => {
+  await pro(request);
+  await staff(request, "mutation($i: PromoCodeInput!) { savePromoCode(input: $i) { id } }", { i: { code: "KEEP10", kind: "percent", value: 1000, ways: ["collection"] } });
+  await phone(page);
+  await menu(page);
+  await add(page, 81);
+  await add(page, 100, 3);
+  await openBill(page);
+  await page.getByTestId("promo-input").fill("KEEP10");
+  await page.getByTestId("promo-input").press("Enter");
+  await expect(page.getByTestId("promo-applied")).toBeVisible();
+  await toPay(page, { payWith: "at_shop" });
+  await details(page);
+  await count(request, 81, 2);
+  await page.getByTestId("send-order").click();
+  await expect(refused(page)).toHaveText(WORDS.en.left);
+  await page.getByTestId("promo-remove").click();
+  await expect(page.getByTestId("promo-applied")).toHaveCount(0);
+  await expect(refused(page)).toHaveText(WORDS.en.left);
+  await expect(lineRows(page).locator("[data-short]")).toHaveCount(2);
+});
+
 // Every way to pay: the refusal comes before any money is asked for.
 for (const way of ["card", "bank_transfer", "wallet", "free"] as const) {
   test(`nothing is charged when the shop refuses, paying by ${way}`, async ({ page, request }) => {
