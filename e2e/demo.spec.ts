@@ -459,6 +459,40 @@ test.describe("the demo shops", () => {
     await expect(shown).toHaveAttribute("data-step", "pay");
   });
 
+  // The strip said 'Demo shop: no car…' on a phone: that orders are deleted could not be read (DAN-230).
+  for (const width of [320, 390]) {
+    for (const [language, button, sentence, again] of [
+      ["English", "EN", "Demo shop: no card is charged, and orders are deleted after 2 hours.", "Start again"],
+      ["Chinese", "中文", "示範店舖：不會扣款，訂單會在 2 小時後刪除。", "重新開始"],
+    ]) {
+      test(`the whole strip can be read at ${width} wide in ${language}, and Start again is easy to hit (DAN-230)`, async ({ page }) => {
+        await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+        await fresh(page, "pearl-party", "Pearl Party");
+        await page.getByRole("button", { name: button, exact: true }).click();
+        const ribbon = page.getByTestId("demo-ribbon");
+        // The strip has finished opening.
+        await expect(page.locator(".ss-collapse[data-open]:not([data-moving])").filter({ has: ribbon })).toBeVisible();
+        const words = ribbon.getByText(sentence, { exact: true });
+        await expect(words).toBeVisible();
+        expect(await words.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+        // Not a narrow column of words either: three lines at the most.
+        expect(await words.evaluate((element) => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)))).toBeLessThanOrEqual(3);
+        // Nothing scrolls sideways. (The row of category tabs below scrolls within itself.)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+        // 44px of it take a tap: looked for from the middle of what can be hit, not from the words.
+        const tall = await ribbon.getByRole("button", { name: again }).evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          let hit = 0;
+          for (let y = Math.max(0, box.top - 30); y < box.bottom + 30; y += 0.5) if (document.elementFromPoint(x, y) === element) hit += 0.5;
+          return hit;
+        });
+        expect(tall).toBeGreaterThanOrEqual(44);
+        await page.screenshot({ path: `${process.env.DAN_PICTURES ?? test.info().outputDir}/strip-${width}-${language === "English" ? "en" : "zh"}.png` });
+      });
+    }
+  }
+
   test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {
     await page.goto("/?table=5");
     await expect(page).toHaveURL(/\/demo$/);
