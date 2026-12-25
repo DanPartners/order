@@ -62,15 +62,16 @@ test("a menu that gets no answer says so at 15 seconds, and opens with Try again
 
 test("a slow line that does deliver is not cut off: a menu answered after 12 seconds opens", async ({ page }) => {
   const line = await badLine(page);
+  // Stopped before the page is there: its clock moves only by the 12 seconds below, however slow the machine is.
+  await stopClock(page);
   await page.goto(`/${shop.address}`);
   await expect.poll(() => line.held.length).toBe(1);
-  await stopClock(page);
   await page.clock.runFor(12_000);
   await expect(page.getByTestId("shop-error")).toHaveCount(0);
 
+  // Answered with the clock still standing, so no more time passes before the menu is there.
   line.bad = false;
   await line.held[0].continue();
-  await page.clock.resume();
   await expect(page.getByTestId("dish-1")).toBeVisible();
 });
 
