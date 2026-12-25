@@ -24,8 +24,8 @@ const WORDS = {
     add: "Add",
     // What each line reads, on the first step and on the closed shop's bill.
     lines: [
-      { name: LONG.en, more: ["Extra hot"], qty: "1", price: "£12.40" },
-      { name: "Egg fried rice", more: ["Large", "+ Extra sauce £1.00"], qty: "2", price: "£11.80" },
+      { name: LONG.en, more: [LONG.zh, "Extra hot"], qty: "1", price: "£12.40" },
+      { name: "Egg fried rice", more: ["蛋炒飯", "Large", "+ Extra sauce £1.00"], qty: "2", price: "£11.80" },
     ],
   },
   zh: {
@@ -34,8 +34,8 @@ const WORDS = {
     total: "總數",
     add: "加入",
     lines: [
-      { name: LONG.zh, more: ["特辣"], qty: "1", price: "£12.40" },
-      { name: "蛋炒飯", more: ["大", "+ 加醬 £1.00"], qty: "2", price: "£11.80" },
+      { name: LONG.zh, more: [LONG.en, "特辣"], qty: "1", price: "£12.40" },
+      { name: "蛋炒飯", more: ["Egg fried rice", "大", "+ 加醬 £1.00"], qty: "2", price: "£11.80" },
     ],
   },
 };
@@ -49,7 +49,14 @@ const settings = (request: APIRequestContext, s: Record<string, unknown>) => cal
 const options = async (request: APIRequestContext, number: number, group: Record<string, unknown>) =>
   call(request, "mutation($id: ID!, $p: ItemPatch!) { updateItem(id: $id, patch: $p) { number } }", { id: await itemId(request, shop, number), p: { options: [group] } });
 
-test.beforeAll(async ({ playwright }) => {
+const SIZE = {
+  id: "size",
+  nameEn: "Size",
+  nameZh: "份量",
+  kind: "one",
+  choices: [{ id: "regular", nameEn: "Regular", nameZh: "正常" }, { id: "large", nameEn: "Large", nameZh: "大", pricePence: 150 }],
+};
+test.beforeAll(async ({ playwright, browser }) => {
   if (!cloudShopOn) return;
   const request = await playwright.request.newContext();
   shop = await makeCloudShop(request, "closedbill");
@@ -59,13 +66,14 @@ test.beforeAll(async ({ playwright }) => {
     i: { number: 77, nameEn: LONG.en, nameZh: LONG.zh, pricePence: 1240, allergens: ["crustaceans"], categoryId: catalog.categories.find((entry) => entry.nameEn === "Rice")!.id },
   });
   await options(request, 77, { id: "heat", nameEn: "Heat", nameZh: "辣度", kind: "one", choices: [{ id: "hot", nameEn: "Extra hot", nameZh: "特辣" }] });
-  await options(request, 81, {
-    id: "size",
-    nameEn: "Size",
-    nameZh: "份量",
-    kind: "one",
-    choices: [{ id: "regular", nameEn: "Regular", nameZh: "正常" }, { id: "large", nameEn: "Large", nameZh: "大", pricePence: 150 }],
-  });
+  await options(request, 81, SIZE);
+  // A photo on one dish: a picture of a small page will do.
+  const snap = await browser.newPage({ viewport: { width: 200, height: 200 } });
+  await snap.setContent('<body style="background: #c60">');
+  const photo = await snap.screenshot({ type: "jpeg" });
+  await snap.close();
+  const uploaded = await request.post(`${cloud}/photos/${await itemId(request, shop, 77)}`, { headers: { authorization: `Bearer ${shop.token}`, "content-type": "image/jpeg" }, data: photo });
+  expect(uploaded.ok()).toBe(true);
   // An extra the shop always includes on the rice: in its price, and said under it.
   await call(request, "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }", {
     a: [{ id: "sauce", nameEn: "Extra sauce", nameZh: "加醬", level: "item", targets: [await itemId(request, shop, 81)], kind: "fixed", value: 50, required: true }],
@@ -126,8 +134,8 @@ async function pictures(page: Page, name: string) {
   const folder = process.env.DAN_PICTURES;
   for (const [width, height] of [[390, 844], [320, 568]]) {
     await page.setViewportSize({ width, height });
-    // The bill has arrived.
-    await page.waitForTimeout(700);
+    // The bill has arrived: nothing on the page is still moving, but what never stops.
+    await page.waitForFunction(() => document.getAnimations().every((each) => each.playState !== "running" || each.effect?.getTiming().iterations === Infinity));
     // The menu's row of category tabs scrolls sideways, so the last of them is off the page by design.
     expect((await spills(page)).filter((entry) => !/^"(Appetisers|Rice|小食|飯)" off the page/.test(entry)), `${name} at ${width}`).toEqual([]);
     if (folder) await page.screenshot({ path: `${folder}/${name}-${width}.png` });
@@ -149,8 +157,9 @@ for (const language of LANGUAGES) {
     await choose(page, 77, "hot");
     await choose(page, 81, "large");
     await page.getByTestId("basket-bar").click();
-    await page.getByTestId("checkout-line").nth(1).getByRole("button", { name: `${words.add === "Add" ? "Add" : "加入"}: 81` }).click();
+    await page.getByTestId("checkout-line").nth(1).getByRole("button", { name: `${words.add}: 81` }).click();
     await firstStep(page, language);
+    const photo = (await page.getByTestId("checkout-line").first().locator("img").getAttribute("src"))!;
 
     await setOpen(request, false);
     await page.goto(`/${shop.address}`);
@@ -166,6 +175,10 @@ for (const language of LANGUAGES) {
       await expect(row.getByTestId("kept-qty")).toHaveText(`× ${line.qty}`);
       await expect(row.getByTestId("kept-price")).toHaveText(line.price);
     }
+    // The photo the first step had, and its number where a dish has none.
+    await expect(rows.first().locator("img")).toHaveAttribute("src", photo);
+    await expect(rows.nth(1).locator("img")).toHaveCount(0);
+    await expect(rows.nth(1).locator("span[aria-hidden]")).toHaveText("81");
     await expect(page.getByTestId("kept-total")).toHaveText(new RegExp(`^${words.total}\\s*${TOTAL}$`));
     // Nothing to press or type in, by hand or from the keyboard. (The bill itself may take the focus, to be scrolled.)
     await expect(held(page).locator("button, a, input, select, textarea, summary, [tabindex], [contenteditable]")).toHaveCount(0);
@@ -198,6 +211,7 @@ for (const language of LANGUAGES) {
   });
 }
 
+// A guard only: an empty order says it is empty before the closed bill is reached.
 test("a closed shop's bill with no dishes is as it was: nothing of kept dishes (DAN-211, text 70)", async ({ page, request }) => {
   await setOpen(request, false);
   await onAPhone(page);
