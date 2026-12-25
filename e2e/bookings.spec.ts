@@ -742,3 +742,28 @@ test.describe("Book with no time to send shows what is missing (DAN-211, text 53
     expect(sent.asked).toBe(0);
   });
 });
+
+test("switched off while the page is open: said in place of an older refusal", async ({ page, request }) => {
+  const shop = await bookingShop(request, "off", [{ id: "t1", name: "1", seats: 2 }]);
+  const sent = await badLine(page, "BookTable");
+  await openBooking(page, shop);
+  await fillBooking(page, { name: "Ann Lee", phone: "07700 900123", email: "ann@e2e.example" });
+  sent.on = true;
+  await page.getByTestId("book-submit").click();
+  const error = page.getByTestId("book-error");
+  await expect(error).toContainText("The shop could not be reached.");
+
+  await owner(request, shop.token, SETTINGS, { i: { ...RULES, online: false } });
+  await page.getByTestId("book-party").selectOption("1");
+  await expect(error).toHaveText("We are not taking bookings online now. Please call us to book.");
+  const form = page.getByTestId("book-form");
+  await expect(form).not.toContainText("could not be reached");
+  await expect(form).not.toContainText("could not be loaded");
+  await expect(form).not.toContainText("There are no days");
+  await expect(form.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
+  await page.getByTestId("book-submit").click();
+  await expect(error).toHaveText("We are not taking bookings online now. Please call us to book.");
+  expect(sent.asked).toBe(1);
+  await lookAtFoot(page, "fix1-switched-off");
+});
