@@ -561,6 +561,7 @@ test("at a table where a friend is paying by card, a dish that sells out changes
   await addAtTable(page, 81);
   await ready(other, "card");
   await other.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
+  const total = (await other.getByTestId("checkout-total").textContent())!;
   await other.getByTestId("send-order").click();
   await expect.poll(async () => (await seen(other)).confirms.length).toBe(1);
   await soldOut(request, 42);
@@ -570,6 +571,18 @@ test("at a table where a friend is paying by card, a dish that sells out changes
   // The shop keeps the cart as it is until the payment is done with: nothing is taken off, and nothing said.
   await expect(page.getByTestId("checkout-total")).toBeVisible();
   await expect(note(page)).toHaveCount(0);
+  // The friend's payment is still out, for the total they agreed to, with nothing said to them.
+  await expect(other.getByTestId("checkout-total")).toHaveText(total);
+  await expect(note(other)).toHaveCount(0);
+  await expect(other.getByTestId("checkout-refused")).toHaveCount(0);
+  expect((await seen(other)).confirms).toHaveLength(1);
+  // And the table's cart at the shop has both its dishes: back on sale, they are there as they were.
+  await patch(request, 42, { soldOut: false });
+  await page.goto(`/${shop.address}`);
+  await expect(page.getByTestId("dish-81")).toBeVisible();
+  await openBill(page);
+  await expect(lineRows(page)).toHaveCount(2);
+  await expect(page.getByTestId("checkout-total")).toHaveText(total);
   await other.context().close();
 });
 
