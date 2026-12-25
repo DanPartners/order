@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { ApiError, deliveryQuote, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
 import { allergensIn, asPriced, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { billRows } from "@/lib/bill";
-import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
+import { amountLabel, formatPence, gap, labelled, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { fill } from "@/lib/money";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
@@ -932,7 +932,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         <ChoiceGlyph icon={way === "delivery" ? "delivery" : "collect"} />
         <span className="min-w-0 flex-1 font-medium">{wayWords}</span>
         {settled || settledWay ? null : (
-          <LinkButton className="shrink-0" disabled={busy} aria-label={`${t("changeWay")}: ${wayWords}`} onClick={changeWay} data-testid="change-way">
+          <LinkButton className="shrink-0" disabled={busy} aria-label={labelled(t("changeWay"), wayWords, locale)} onClick={changeWay} data-testid="change-way">
             {t("changeWay")}
           </LinkButton>
         )}
@@ -1064,13 +1064,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                                 ) : null}
                               </span>
                               <span className="mt-1 ml-auto flex shrink-0 items-center gap-1">
-                                <QtyButton label={`${t("remove")}: ${item.number}`} className="size-10" disabled={locked} onClick={() => change(entry, -1)}>
+                                <QtyButton label={labelled(t("remove"), String(item.number), locale)} className="size-10" disabled={locked} onClick={() => change(entry, -1)}>
                                   <MinusIcon className="size-4" />
                                 </QtyButton>
                                 <span className="w-7 text-center font-display">
                                   <Figure value={String(qty)} live testId="line-qty" />
                                 </span>
-                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked} onClick={() => change(entry, 1)}>
+                                <QtyButton label={labelled(t("add"), String(item.number), locale)} tone="accent" className="size-10" disabled={locked} onClick={() => change(entry, 1)}>
                                   <PlusIcon className="size-4" />
                                 </QtyButton>
                               </span>
@@ -1214,8 +1214,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                           option !== "delivery"
                             ? t("wayCollectionHint")
                             : ordering.deliveryQuoted
-                              ? `${t("wayUberHint")} ${fill(t("minimumOrder"), { amount: formatPence(ordering.deliveryMinimumPence ?? 0) })}${ordering.deliveryFreeOverPence != null ? ` · ${fill(t("freeDeliveryOver"), { amount: formatPence(ordering.deliveryFreeOverPence) })}` : ""}`
-                              : `${t("wayDeliveryHint")} ${t("deliveryFee")} ${formatPence(ordering.deliveryFeePence ?? 0)} · ${fill(t("minimumOrder"), { amount: formatPence(ordering.deliveryMinimumPence ?? 0) })}`
+                              ? `${t("wayUberHint")}${gap(locale)}${fill(t("minimumOrder"), { amount: formatPence(ordering.deliveryMinimumPence ?? 0) })}${ordering.deliveryFreeOverPence != null ? ` · ${fill(t("freeDeliveryOver"), { amount: formatPence(ordering.deliveryFreeOverPence) })}` : ""}`
+                              : `${t("wayDeliveryHint")}${gap(locale)}${t("deliveryFee")} ${formatPence(ordering.deliveryFeePence ?? 0)} · ${fill(t("minimumOrder"), { amount: formatPence(ordering.deliveryMinimumPence ?? 0) })}`
                         }
                       />
                     ))}

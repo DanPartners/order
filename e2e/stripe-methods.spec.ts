@@ -86,7 +86,7 @@ test("Stripe is asked what the shop accepts as the customer comes to pay online,
   await toPay(page, { payWith: "bank_transfer" });
   // Stripe's form is kept with what is typed in it, and is out of sight (DAN-211, text 44).
   await expect(page.getByTestId("stripe-methods")).toBeHidden();
-  await expect(page.getByTestId("checkout-step")).toContainText("You will see the shop's bank details and a reference.");
+  await expect(page.getByTestId("checkout-step")).toContainText("You will see the shop’s bank details and a reference.");
   await expect(send).toContainText("Place order and pay £7.80 by bank transfer");
 
   // Back to the order and one more: the same form of Stripe's, for the new amount.

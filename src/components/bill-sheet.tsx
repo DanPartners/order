@@ -257,7 +257,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     setSeen(basket);
     if (grew) {
       const by = grew.entry.by && !sameGuest(grew.entry.by, you) ? ` · ${guestLabel(grew.entry.by, t("guestN"))}` : "";
-      setTicker({ text: `+ ${grew.qty - (before.get(grew.key) ?? 0)} × ${primaryName(grew.item.nameEn, grew.item.nameZh, locale)}${by}`, id: (ticker?.id ?? 0) + 1, on: true });
+      setTicker({ text: `+ ${grew.qty - (before.get(grew.key) ?? 0)}\u00a0×\u00a0${primaryName(grew.item.nameEn, grew.item.nameZh, locale)}${by}`, id: (ticker?.id ?? 0) + 1, on: true });
     }
   }
   // A change to the table's cart that did not take: said in the same place, a little longer.

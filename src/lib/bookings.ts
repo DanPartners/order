@@ -100,7 +100,7 @@ export function dayLabel(day: string, locale: Locale, today: string): string {
   const weekday = date.getUTCDay();
   return zh
     ? `${date.getUTCMonth() + 1}月${date.getUTCDate()}日（${WEEKDAYS_ZH[weekday]}）`
-    : `${WEEKDAYS_EN[weekday]} ${date.getUTCDate()} ${MONTHS_EN[date.getUTCMonth()]}`;
+    : `${WEEKDAYS_EN[weekday]} ${date.getUTCDate()}\u00a0${MONTHS_EN[date.getUTCMonth()]}`;
 }
 
 /** A time from the cloud (RFC 3339) on London's clock: "19:00". */

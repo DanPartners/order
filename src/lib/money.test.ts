@@ -160,8 +160,8 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
       { ...rice, beforeQty: 2, afterQty: 1 },
       { ...rice, detail: "Large, Extra chilli", beforeQty: 0, afterQty: 1 },
     ];
-    expect(words(change({ lines }))).toEqual(["Added: 2 × Spring rolls", "Removed: 1 × Egg fried rice", "Egg fried rice: 2 changed to 1", "Added: 1 × Egg fried rice (Large, Extra chilli)"]);
-    expect(words(change({ lines }), "zh-Hant")).toEqual(["新增：2 × 春卷", "移除：1 × 蛋炒飯", "蛋炒飯：由 2 改為 1", "新增：1 × 蛋炒飯（Large, Extra chilli）"]);
+    expect(words(change({ lines }))).toEqual(["Added: 2\u00a0×\u00a0Spring rolls", "Removed: 1\u00a0×\u00a0Egg fried rice", "Egg fried rice: 2 changed to 1", "Added: 1\u00a0×\u00a0Egg fried rice (Large, Extra chilli)"]);
+    expect(words(change({ lines }), "zh-Hant")).toEqual(["新增：2\u00a0×\u00a0春卷", "移除：1\u00a0×\u00a0蛋炒飯", "蛋炒飯：由 2 改為 1", "新增：1\u00a0×\u00a0蛋炒飯（Large, Extra chilli）"]);
   });
 
   it("says each detail that changed, was added or removed, under the page's own word for it", () => {
@@ -198,7 +198,7 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
   it("writes the time as the page writes times, with the date when it was not today in London", () => {
     const now = Date.parse("2026-12-26T23:30:00Z");
     expect(changedWhen("2026-12-26T09:05:00Z", "en", now)).toBe("09:05");
-    expect(changedWhen("2026-12-25T23:05:00Z", "en", now)).toBe("25 Dec 2026, 23:05");
+    expect(changedWhen("2026-12-25T23:05:00Z", "en", now)).toBe("25\u00a0Dec 2026, 23:05");
     // In summer London is an hour ahead of this: 23:30 UTC is already the next day there.
     expect(changedWhen("2026-06-30T23:30:00Z", "en", Date.parse("2026-07-01T10:00:00Z"))).toBe("00:30");
   });

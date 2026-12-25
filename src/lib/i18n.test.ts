@@ -61,6 +61,17 @@ describe("one name for one thing (DAN-301)", () => {
     for (const [key, text] of Object.entries(COPY.en)) if (!partOf.includes(key as CopyKey)) expect(text, key).toMatch(/^[A-Z{+0-9]/);
   });
 
+  it("is set with the marks of type, not the keyboard's: a curly apostrophe, one ellipsis, no space that lets a figure leave its unit", () => {
+    for (const locale of ["en", "zh-Hant"] as const) {
+      for (const noPhone of [false, true]) {
+        for (const [key, text] of Object.entries(copyFor(locale, noPhone))) {
+          expect(text, key).not.toMatch(/['"]|\.\.\.|\d x |[\u2013\u2014]/);
+          expect(text, key).not.toMatch(/(\d|\{n\}) (minutes?|hours?|people|person|letters|characters|分鐘|小時|位|個字)/);
+        }
+      }
+    }
+  });
+
   it("names the same figures and places in both languages", () => {
     const marks = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
     for (const key of Object.keys(COPY.en) as CopyKey[]) expect(marks(COPY["zh-Hant"][key]), key).toEqual(marks(COPY.en[key]));

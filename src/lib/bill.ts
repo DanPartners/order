@@ -80,7 +80,7 @@ type Words = (key: CopyKey) => string;
 export function billRows(billed: Pick<PublicOrder, "lines" | "addons" | "promo" | "deliveryFeePence">, locale: string, t: Words): BillRow[] {
   const name = (en: string, zh: string) => primaryName(en, zh, locale);
   const rows: BillRow[] = billed.lines.map((line) => ({
-    label: `${line.qty} × ${name(line.nameEn, line.nameZh)}`,
+    label: `${line.qty}\u00a0×\u00a0${name(line.nameEn, line.nameZh)}`,
     notes: [
       ...(line.options ?? []).map((option) => name(option.nameEn, option.nameZh)),
       ...(line.addons ?? []).map((addon) => `+ ${name(addon.nameEn, addon.nameZh)} ${signedPence(addon.amountPence)}`),

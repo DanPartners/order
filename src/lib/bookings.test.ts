@@ -12,9 +12,9 @@ describe("Book a table (DAN-157)", () => {
   it("names a day as Today, Tomorrow or the date, in English and Chinese", () => {
     expect(dayLabel("2026-12-15", "en", "2026-12-15")).toBe("Today");
     expect(dayLabel("2026-12-16", "en", "2026-12-15")).toBe("Tomorrow");
-    expect(dayLabel("2026-12-19", "en", "2026-12-15")).toBe("Sat 19 Dec");
+    expect(dayLabel("2026-12-19", "en", "2026-12-15")).toBe("Sat 19\u00a0Dec");
     expect(dayLabel("2027-01-01", "en", "2026-12-31")).toBe("Tomorrow");
-    expect(dayLabel("2027-01-04", "en", "2026-12-31")).toBe("Mon 4 Jan");
+    expect(dayLabel("2027-01-04", "en", "2026-12-31")).toBe("Mon 4\u00a0Jan");
     expect(dayLabel("2026-12-15", "zh-Hant", "2026-12-15")).toBe("今天");
     expect(dayLabel("2026-12-16", "zh-Hant", "2026-12-15")).toBe("明天");
     expect(dayLabel("2026-12-19", "zh-Hant", "2026-12-15")).toBe("12月19日（六）");
@@ -33,7 +33,7 @@ describe("Book a table (DAN-157)", () => {
 
   it("says a booking's day and time, and its number as staff say it", () => {
     expect(bookingWhen("2026-12-16T19:00:00.000Z", "en", "2026-12-15")).toBe("Tomorrow, 19:00");
-    expect(bookingWhen("2026-12-19T12:30:00.000Z", "en", "2026-12-15")).toBe("Sat 19 Dec, 12:30");
+    expect(bookingWhen("2026-12-19T12:30:00.000Z", "en", "2026-12-15")).toBe("Sat 19\u00a0Dec, 12:30");
     expect(bookingWhen("2026-12-19T12:30:00.000Z", "zh-Hant", "2026-12-15")).toBe("12月19日（六） 12:30");
     expect(bookingLabel(42)).toBe("0042");
     expect(bookingLabel(12345)).toBe("12345");

@@ -8,7 +8,7 @@ import { isToken, photoUrl } from "@/lib/api";
 import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
 import { askUntilPaid, followOrder } from "@/lib/follow";
-import { formatPence, formatTime, orderLabel } from "@/lib/format";
+import { formatPence, formatTime, gap, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { fill } from "@/lib/money";
 import type { LiveStatus } from "@/lib/live";
@@ -771,7 +771,7 @@ function Courier({ courier }: { courier: PublicOrder["courier"] }) {
       <h2 className="type-section">{t("courierTitle")}</h2>
       <p className="mt-1" data-testid="courier-status">
         {t(say)}
-        {moving && courier.dropoffEta ? `${locale === "en" ? " " : ""}${fill(t("courierArrives"), { time: formatTime(courier.dropoffEta, locale) })}` : null}
+        {moving && courier.dropoffEta ? `${gap(locale)}${fill(t("courierArrives"), { time: formatTime(courier.dropoffEta, locale) })}` : null}
       </p>
       {moving && courier.trackingUrl.startsWith("https://") ? (
         <a href={courier.trackingUrl} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex min-h-control items-center font-medium text-ink underline underline-offset-4" data-testid="courier-track">

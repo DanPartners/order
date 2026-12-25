@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { primaryName, secondaryName } from "@/lib/format";
+import { gap, primaryName, secondaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
 import { readLocal, type Locale } from "@/lib/storage";
@@ -352,7 +352,7 @@ export function ShopFrame({
         {offer?.open && offer.reason === "table_off" ? (
           <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-off">
             <Notice tone="warn" className="sm:flex-1">
-              {t("tableOff")} {t("tableOffCollection")}
+              {t("tableOff")}{gap(locale)}{t("tableOffCollection")}
             </Notice>
             <Button variant="line" onClick={() => setSeat(null)}>
               {t("collectionOnly")}

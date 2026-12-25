@@ -7,7 +7,7 @@ import { photoUrl } from "@/lib/api";
 import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
-import { formatPence, primaryName, secondaryName } from "@/lib/format";
+import { formatPence, labelled, primaryName, secondaryName } from "@/lib/format";
 import { closed, opened, watchBack } from "@/lib/history-back";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { fill } from "@/lib/money";
@@ -682,20 +682,20 @@ function Dish({
   const plus =
     item.soldOut || !canOrder ? null : simple && qty > 0 ? (
       <span className="pointer-events-auto relative z-10 inline-flex items-center gap-1" data-testid={`stepper-${item.number}`}>
-        <QtyButton label={`${t("remove")}: ${label}`} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
+        <QtyButton label={labelled(t("remove"), label, locale)} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
           <MinusIcon className="size-4" />
         </QtyButton>
         <span className="min-w-6 text-center font-display text-base tabular-nums" data-testid={`qty-${item.number}`}>
           {qty}
         </span>
-        <QtyButton label={`${t("add")}: ${label}`} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
+        <QtyButton label={labelled(t("add"), label, locale)} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
           {added ? <TickIcon className="size-4" /> : <PlusIcon className="size-4" />}
         </QtyButton>
       </span>
     ) : (
       <button
         type="button"
-        aria-label={`${t(asks ? "choose" : "add")}: ${label}`}
+        aria-label={labelled(t(asks ? "choose" : "add"), label, locale)}
         disabled={!asks && qty >= MAX_QTY}
         className={`press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${added ? "add-confirm" : ""}`}
         onClick={asks ? onChoose : addOne}
@@ -716,7 +716,7 @@ function Dish({
   // What it carries from the shop's own groups (DAN-69): an age limit, say. Said here, and confirmed at checkout.
   const carries = ownLabels(carriedBy(item, items), constraintGroups, locale).map((group) => (
     <p key={group.id} className="mt-1 text-[0.8125rem] leading-snug font-medium text-accent-ink" data-testid={`constraints-${item.number}`}>
-      {group.name}: {group.names.join(" · ")}
+      {labelled(group.name, group.names.join(" · "), locale)}
     </p>
   ));
 
@@ -845,7 +845,7 @@ function AgainCard({
   canOrder: boolean;
   onChoose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const ordering = useOrderBasket();
   const shown = useMenuNames()(item.nameEn, item.nameZh, refs.item(item.id));
   const [failed, setFailed] = useState(false);
@@ -884,7 +884,7 @@ function AgainCard({
           <div className="mt-auto flex items-end justify-between gap-2 pt-2">
             <span className="min-w-0 pb-2 font-display text-base leading-tight">{price}</span>
             {canOrder ? (
-              <button type="button" aria-label={`${t("add")}: ${item.number} ${shown.primary}`} className="press -mr-2 grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep" onClick={addAgain}>
+              <button type="button" aria-label={labelled(t("add"), `${item.number} ${shown.primary}`, locale)} className="press -mr-2 grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep" onClick={addAgain}>
                 <PlusIcon className="size-5" />
               </button>
             ) : null}

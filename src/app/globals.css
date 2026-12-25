@@ -157,6 +157,15 @@
     font-weight: 600;
     letter-spacing: -0.01em;
   }
+
+  /* No title ends on one word, and no paragraph's last line is one word alone (DAN-301). In English only: evened out,
+     a Chinese line broke in the middle of a word (DAN-230). */
+  :is(h1, h2, h3, h4):lang(en) {
+    text-wrap: balance;
+  }
+  :is(p, li):lang(en) {
+    text-wrap: pretty;
+  }
 }
 
 /*
@@ -437,7 +446,7 @@ body {
   font-family: var(--font-body);
   font-size: 1.0625rem;
   line-height: 1.5;
-  text-rendering: optimizeLegibility;
+  font-kerning: normal;
 }
 
 /*
