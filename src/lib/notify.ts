@@ -44,6 +44,8 @@ export type Browser = {
   /** Keeps a page's address on this phone under a name, and forgets it. */
   keep: (name: string, address: string) => Promise<void>;
   drop: (name: string) => Promise<void>;
+  /** Takes every notification shown under this name off the phone. */
+  close: (tag: string) => Promise<void>;
   href: () => string;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
 };
@@ -81,6 +83,11 @@ export function thisBrowser(): Browser | null {
     drop: async (name) => {
       const kept = await window.caches.open(KEPT);
       await kept.delete(name);
+    },
+    close: async (tag) => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      // Not every browser with a service worker can list what it has shown.
+      for (const shown of (await registration?.getNotifications?.({ tag })) ?? []) shown.close();
     },
     href: () => window.location.href,
     storage,
@@ -178,7 +185,11 @@ export async function allow(
   return "on";
 }
 
-/** The order is over: its page's address, and that this browser asked, are forgotten. */
+/**
+ * The order is over: its page's address, and that this browser asked, are
+ * forgotten. Its notification leaves the phone with them (DAN-276): tapped
+ * with no address kept, it would open the site's front page.
+ */
 export async function forget(token: string, browser: Browser | null = thisBrowser()): Promise<void> {
   if (!browser) return;
   const orders = remembered(browser);
@@ -190,5 +201,10 @@ export async function forget(token: string, browser: Browser | null = thisBrowse
     await browser.drop(keptAt(tag));
   } catch {
     // Nothing kept.
+  }
+  try {
+    await browser.close(tag);
+  } catch {
+    // It stays until the customer swipes it away.
   }
 }
