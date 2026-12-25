@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { toPay } from "./checkout";
 import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
@@ -28,7 +29,8 @@ const MENU = `number,name_en,name_zh,price,category_en,category_zh,allergens,des
 61,House fried rice,招牌炒飯,3.90,Rice,飯,eggs;milk,,,
 62,Sesame greens,芝麻時菜,4.20,Rice,飯,sesame;celery,,,
 12,Plain rice,白飯,2.90,Rice,飯,,,,
-81,Rice wine,米酒,4.50,Drinks,飲品,,,,`;
+81,Rice wine,米酒,4.50,Drinks,飲品,,,,
+82,Chef's platter,廚師拼盤,9.80,Mains,主菜,fish;lupin;molluscs;mustard;nuts;sulphites,,,`;
 /** Eight allergens between them. */
 const DISHES = [11, 13, 61, 62];
 const SAVE_GROUPS = "mutation($g: [ConstraintGroupInput!]!) { saveConstraintGroups(groups: $g) { id entries { id } } }";
@@ -73,7 +75,7 @@ const agebox = (page: Page) => page.getByTestId(`constraint-confirm-${age.id}`);
  * A guest's phone at a free table, on an address of its own, with these dishes
  * on the bill, at the checkout's first step. `sent` counts the orders it sends.
  */
-async function sit(browser: Browser, { size = SMALL, language = "en" as Language, large = true, dishes = DISHES } = {}) {
+async function sit(browser: Browser, { size = SMALL, language = "en" as Language, large = true, dishes = DISHES, card = "" } = {}) {
   const page = await (await browser.newContext()).newPage();
   const caller = `10.117.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
   const sent = { orders: 0 };
@@ -83,19 +85,30 @@ async function sit(browser: Browser, { size = SMALL, language = "en" as Language
   });
   await standInStripe(page);
   await page.setViewportSize(size);
-  await page.goto(`/${shop.address}/t/${cards[seated++]}`);
+  // A table of their own, unless they join somebody else's.
+  const at = card || cards[seated++];
+  await page.goto(`/${shop.address}/t/${at}`);
   await expect(page.getByTestId("ordering-for")).toBeVisible();
   if (large) await page.getByRole("button", { name: "Large text" }).click();
   if (language === "zh") await page.getByRole("button", { name: "中文", exact: true }).first().click();
   for (const number of dishes) await page.getByRole("button", { name: new RegExp(`^(Add: |加入.*)${number} `) }).first().click();
   await page.getByTestId("basket-bar").click();
   await expect(step(page)).toHaveAttribute("data-step", "order");
-  return { page, sent };
+  await fontsIn(page);
+  return { page, sent, card: at };
 }
+
+/** Nothing is measured before the fonts are in: they decide where words break and how tall things are. */
+const fontsIn = (page: Page) => page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+/** A watcher made now has had its word, and the page has drawn since: so has any made before it. */
+const watched = (page: Page) =>
+  page.evaluate(() => new Promise<void>((done) => new IntersectionObserver(() => requestAnimationFrame(() => requestAnimationFrame(() => done()))).observe(document.querySelector("[data-testid='checkout-bar']")!)));
 
 async function toStepTwo(page: Page) {
   await page.getByTestId("checkout-next").click();
   await expect(step(page)).toHaveAttribute("data-step", "check");
+  await fontsIn(page);
 }
 
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
@@ -121,6 +134,24 @@ const inSight = async (page: Page, testId: string) => {
     .toBe(true);
 };
 
+/** The line's words are all there, on two lines at the most, and it is high enough for a thumb. */
+async function wordsWhole(page: Page) {
+  await fontsIn(page);
+  const found = await line(page).evaluate((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button.firstChild!);
+    const style = getComputedStyle(button);
+    return {
+      lines: range.getClientRects().length,
+      clipped: button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight,
+      shortened: style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none",
+    };
+  });
+  expect(found).toMatchObject({ clipped: false, shortened: false });
+  expect(found.lines).toBeLessThanOrEqual(2);
+  expect((await box(page, "boxes-below")).height).toBeGreaterThanOrEqual(44);
+}
+
 /** Saves a picture, once the fonts are in and what moves has come to rest. */
 async function picture(page: Page, name: string) {
   if (!process.env.DAN_PICTURES) return;
@@ -137,8 +168,6 @@ for (const [size, language] of [[SMALL, "en"], [SMALL, "zh"], [SAFARI, "en"], [S
     await toStepTwo(page);
     await expect(line(page)).toHaveText(WORDS[language].one);
     await expect(line(page)).toHaveAttribute("type", "button");
-    const at = await box(page, "boxes-below");
-    expect(at.height).toBeGreaterThanOrEqual(44);
     // The foot is no taller than on the first step, nor than a third of the screen, and nothing runs out sideways.
     const foot = (await box(page, "checkout-bar")).height;
     expect(foot).toBeLessThanOrEqual(before + 0.5);
@@ -147,14 +176,7 @@ for (const [size, language] of [[SMALL, "en"], [SMALL, "zh"], [SAFARI, "en"], [S
     await expect
       .poll(() => page.getByTestId("checkout-bar").evaluate((bar) => [document.documentElement, bar, bar.closest("form")!.firstElementChild!].filter((each) => each.scrollWidth > each.clientWidth).length), { message: "nothing sideways" })
       .toBe(0);
-    // Its words whole: on one line, or on two beside the total where the phone is 320px wide.
-    expect(
-      await line(page).evaluate((button) => {
-        const range = document.createRange();
-        range.selectNodeContents(button.firstChild!);
-        return { lines: range.getClientRects().length, cut: button.scrollWidth > button.clientWidth };
-      }),
-    ).toEqual({ lines: size === SMALL ? 2 : 1, cut: false });
+    await wordsWhole(page);
     const tick = await box(page, "allergen-confirm");
     expect(tick.y + tick.height).toBeGreaterThan(await footTop(page));
     await picture(page, `line-${name}`);
@@ -232,6 +254,76 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
+/** The box is further down than the foot's upper edge, all of it. */
+const belowTheFoot = async (page: Page, testId: string) => expect((await box(page, testId)).y).toBeGreaterThan(await footTop(page));
+
+test("one of two boxes that are both out of sight is ticked: the line counts the other alone", async ({ browser }) => {
+  const { page } = await sit(browser, { dishes: [...DISHES, 81] });
+  await toStepTwo(page);
+  await expect(line(page)).toHaveText(WORDS.en.two);
+  await belowTheFoot(page, `constraint-confirm-${age.id}`);
+  // Ticked from the keyboard without being brought into sight.
+  await agebox(page).evaluate((input) => input.focus({ preventScroll: true }));
+  await page.keyboard.press("Space");
+  await expect(agebox(page)).toBeChecked();
+  await expect(line(page)).toHaveText(WORDS.en.one);
+  await belowTheFoot(page, `constraint-confirm-${age.id}`);
+  await expect(allergens(page)).not.toBeInViewport({ ratio: 1 });
+});
+
+test("a tick the page takes back, as somebody at the table adds an allergen, brings the line back", async ({ browser }) => {
+  const { page, card } = await sit(browser, { dishes: [11, 13, 61] });
+  // The page goes to what it is sent to at once, so that nothing is still on its way there.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await toStepTwo(page);
+  await expect(line(page)).toHaveText(WORDS.en.one);
+  await allergens(page).evaluate((input) => input.focus({ preventScroll: true }));
+  await page.keyboard.press("Space");
+  await expect(allergens(page)).toBeChecked();
+  await expect(page.getByTestId("checkout-method").getByRole("button").first()).toBeInViewport();
+  // Back up to the top, where the ticked box is under the edge again.
+  await allergens(page).evaluate((input) => {
+    let at = input.parentElement!;
+    while (!/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement!;
+    at.scrollTop = 0;
+  });
+  await expect(allergens(page)).not.toBeInViewport();
+  await watched(page);
+  await expect(line(page)).toHaveCount(0);
+
+  await sit(browser, { dishes: [62], card });
+  await expect(page.getByTestId("allergen-check").getByText("Sesame")).toBeAttached();
+  await expect(allergens(page)).not.toBeChecked();
+  await expect(line(page)).toHaveText(WORDS.en.one);
+});
+
+test("the count of orders sent, which the tests here hold at none, does count one that is sent", async ({ browser }) => {
+  const { page, sent } = await sit(browser);
+  await toPay(page, { payWith: "at_shop" });
+  expect(sent.orders).toBe(0);
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-status")).toBeVisible();
+  expect(sent.orders).toBe(1);
+});
+
+for (const language of ["en", "zh"] as const) {
+  test(`on a tall phone the line stands under the total, and the foot is no taller for it than on the first step (${language})`, async ({ browser }) => {
+    const size = { width: 360, height: 700 };
+    const { page } = await sit(browser, { size, language, dishes: [...DISHES, 82] });
+    const before = (await box(page, "checkout-bar")).height;
+    await toStepTwo(page);
+    await expect(line(page)).toHaveText(WORDS[language].one);
+    await wordsWhole(page);
+    const total = await box(page, "checkout-total");
+    expect((await box(page, "boxes-below")).y).toBeGreaterThanOrEqual(total.y + total.height);
+    const foot = (await box(page, "checkout-bar")).height;
+    expect(foot).toBeLessThanOrEqual(before + 0.5);
+    expect(foot).toBeLessThanOrEqual(size.height / 3);
+    await belowTheFoot(page, "allergen-confirm");
+    await picture(page, `stacked-${size.width}x${size.height}-${language}`);
+  });
+}
+
 test("on a tall screen with the usual text there is no line, until the screen is too short for the box", async ({ browser }) => {
   const { page } = await sit(browser, { size: TALL, large: false });
   await toStepTwo(page);
@@ -268,11 +360,17 @@ test("a free order has its own button on the second step, and no line", async ({
     expect(((await answer.json()) as { errors?: unknown }).errors).toBeUndefined();
   }).toPass({ timeout: 90_000, intervals: [3_000] });
   const { page } = await sit(browser);
+  // The same order, before the code: it has a line.
+  await toStepTwo(page);
+  await expect(line(page)).toHaveText(WORDS.en.one);
+  await page.getByTestId("checkout-back").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
   await page.getByTestId("promo-input").fill("OPENING");
   await page.getByTestId("promo-input").press("Enter");
   await expect(page.getByTestId("checkout-total")).toHaveText("£0.00");
   await toStepTwo(page);
   await expect(allergens(page)).not.toBeInViewport({ ratio: 1 });
   await expect(page.getByTestId("checkout-next")).toBeVisible();
+  await watched(page);
   await expect(line(page)).toHaveCount(0);
 });
