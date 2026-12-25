@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
@@ -31,6 +31,22 @@ import { BACK } from "./page-transition";
 import { ChevronDown } from "lucide-react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
+
+/** Gives the frame a screen's own words for the browser's tab, or takes them back. */
+const OwnTitle = createContext<(title: string | null) => void>(() => undefined);
+
+/**
+ * What a screen has to say in the browser's tab while it has something to say there (a ready order), in place of the
+ * page's own title; null for nothing. The frame alone writes the title, so neither writes over the other when the
+ * language or the shop's words change (DAN-211, text 26).
+ */
+export function useOwnTitle(title: string | null) {
+  const say = useContext(OwnTitle);
+  useEffect(() => {
+    say(title);
+    return () => say(null);
+  }, [say, title]);
+}
 
 /**
  * The page around every screen (DAN-100): a bar that stays at the top with
@@ -125,12 +141,14 @@ export function ShopFrame({
   const whichShop = state.status === "error" && state.code === "which_shop";
   const noShop = state.status === "error" && (state.code === "no_shop" || whichShop);
   const tab = state.status === "ready" ? `${state.shop.name} · ${page ? t(page) : ordering}` : noShop ? t(whichShop ? "whichShopTitle" : "noShopTitle") : null;
+  const [own, setOwn] = useState<string | null>(null);
+  const title = own ?? tab;
   useEffect(() => {
-    if (tab) document.title = tab;
+    if (title) document.title = title;
     // Asked of what the browser keeps, not of this draw: the first one is the server's, in English, and would undo
     // what the script in <head> has said (DAN-231).
     document.documentElement.lang = readLocal().locale;
-  }, [tab, locale]);
+  }, [title, locale]);
   // An address that cannot be a shop's is known before the page's first title has arrived, which would then take the tab back (DAN-278).
   useEffect(() => {
     if (!noShop || !tab) return;
@@ -368,7 +386,7 @@ export function ShopFrame({
             </LinkButton>
           </div>
         ) : null}
-        {state.status === "ready" ? children(state.shop, state.menu) : null}
+        {state.status === "ready" ? <OwnTitle value={setOwn}>{children(state.shop, state.menu)}</OwnTitle> : null}
       </main>
 
       {/* Once there is a page to stand under. Drawn while the menu is on its way, it was pushed off the screen as the menu came, and the whole page counted as jumping (DAN-217). */}
