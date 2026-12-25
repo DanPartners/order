@@ -552,39 +552,62 @@ test("at a table, a dish with some left and a set short of a dish stay, with the
   await expect(lineRows(page)).toHaveCount(2);
 });
 
-test("at a table where a friend is paying by card, a dish that sells out changes nothing under them", async ({ page, request, browser }) => {
-  await phone(page);
-  const card = table();
-  await sit(page, card);
-  const other = await friend(browser, card);
-  await addAtTable(page, 42);
-  await addAtTable(page, 81);
-  await ready(other, "card");
-  await other.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
-  const total = (await other.getByTestId("checkout-total").textContent())!;
-  await other.getByTestId("send-order").click();
-  await expect.poll(async () => (await seen(other)).confirms.length).toBe(1);
-  await soldOut(request, 42);
-  await page.reload();
-  await expect(page.getByTestId("dish-81")).toBeVisible();
-  await openBill(page);
-  // The shop keeps the cart as it is until the payment is done with: nothing is taken off, and nothing said.
-  await expect(page.getByTestId("checkout-total")).toBeVisible();
-  await expect(note(page)).toHaveCount(0);
-  // The friend's payment is still out, for the total they agreed to, with nothing said to them.
-  await expect(other.getByTestId("checkout-total")).toHaveText(total);
-  await expect(note(other)).toHaveCount(0);
-  await expect(other.getByTestId("checkout-refused")).toHaveCount(0);
-  expect((await seen(other)).confirms).toHaveLength(1);
-  // And the table's cart at the shop has both its dishes: back on sale, they are there as they were.
-  await patch(request, 42, { soldOut: false });
-  await page.goto(`/${shop.address}`);
-  await expect(page.getByTestId("dish-81")).toBeVisible();
-  await openBill(page);
-  await expect(lineRows(page)).toHaveCount(2);
-  await expect(page.getByTestId("checkout-total")).toHaveText(total);
-  await other.context().close();
-});
+for (const language of LANGUAGES) {
+  test(`at a table where a friend is paying by card, a dish that sells out changes nothing under them (${language})`, async ({ page, request, browser }) => {
+    await phone(page);
+    const card = table();
+    await sit(page, card, language);
+    const other = await friend(browser, card, language);
+    await addAtTable(page, 42);
+    await addAtTable(page, 81);
+    await ready(other, "card");
+    await other.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
+    const total = (await other.getByTestId("checkout-total").textContent())!;
+    await other.getByTestId("send-order").click();
+    await expect.poll(async () => (await seen(other)).confirms.length).toBe(1);
+    await soldOut(request, 42);
+    await page.reload();
+    await expect(page.getByTestId("dish-81")).toBeVisible();
+    await openBill(page);
+    // The shop keeps the cart as it is until the payment is done with: nothing is taken off, and nothing said. The other
+    // phone shows it whole, at the total being paid.
+    await expect(lineRows(page)).toHaveCount(2);
+    await expect(page.getByTestId("checkout-total")).toHaveText(total);
+    await expect(page.getByTestId("cart-sending")).toHaveAttribute("data-paying", "true");
+    await expect(note(page)).toHaveCount(0);
+    await expect(page.getByTestId("set-short")).toHaveCount(0);
+    await expect(lineRows(page).locator("[data-short]")).toHaveCount(0);
+    await pictures(page, `table-held-${language}`, lineRows(page).first());
+    // And the allergens of every dish being paid for, the one now sold out too.
+    await page.getByTestId("checkout-next").click();
+    await expect(page.getByTestId("allergen-check")).toContainText(language === "en" ? "Soya" : "大豆");
+    await expect(page.getByTestId("allergen-check")).toContainText(language === "en" ? "Eggs" : "蛋");
+    // The friend's payment is still out, for the total they agreed to, with nothing said to them.
+    await expect(other.getByTestId("checkout-total")).toHaveText(total);
+    await expect(note(other)).toHaveCount(0);
+    await expect(other.getByTestId("checkout-refused")).toHaveCount(0);
+    expect((await seen(other)).confirms).toHaveLength(1);
+    // Off the menu, the dish cannot be drawn: no total is shown rather than one without it.
+    await offMenu(request, 42);
+    await page.goto(`/${shop.address}`);
+    await expect(page.getByTestId("dish-81")).toBeVisible();
+    await expect(page.getByTestId("basket-bar")).toBeVisible();
+    await expect(page.getByTestId("basket-total")).toHaveCount(0);
+    await openBill(page);
+    await expect(lineRows(page)).toHaveCount(1);
+    await expect(page.getByTestId("checkout-total")).toHaveText("…");
+    await pictures(page, `table-held-off-${language}`, lineRows(page).first());
+    await patch(request, 42, { draft: false });
+    // And the table's cart at the shop has both its dishes: back on sale, they are there as they were.
+    await patch(request, 42, { soldOut: false });
+    await page.goto(`/${shop.address}`);
+    await expect(page.getByTestId("dish-81")).toBeVisible();
+    await openBill(page);
+    await expect(lineRows(page)).toHaveCount(2);
+    await expect(page.getByTestId("checkout-total")).toHaveText(total);
+    await other.context().close();
+  });
+}
 
 test("a table on a cloud that does not say why: its cart still comes, and the channel is asked again without", async ({ page }) => {
   await phone(page);

@@ -84,6 +84,17 @@ describe("basket", () => {
     expect(total(found)).toBe(780);
   });
 
+  it("keeps every dish of a cart held while it is paid for, as the shop does (DAN-261)", () => {
+    const later = [...menu, dish(6, 200, { notServed: true }), dish(7, 250, { soldOut: true, allergens: ["milk"] })];
+    const cart = [entry(81, 1), entry(7, 1), entry(6, 1), entry(777, 1)];
+    expect(lines(cart, later).map((line) => line.item.number)).toEqual([81]);
+    const held = lines(cart, later, [], true);
+    // One the menu no longer has cannot be drawn at all.
+    expect(held.map((line) => line.item.number)).toEqual([81, 7, 6]);
+    expect(total(held)).toBe(390 + 250 + 200);
+    expect(allergensIn(held, later)).toEqual(expect.arrayContaining(["eggs", "soya", "milk"]));
+  });
+
   it("adds what each choice costs to the dish, and says exactly how each line is taken", () => {
     const sauce = addon("sauce", "item");
     const found = lines([entry(25, 2, ["egg", "large"], ["sauce"]), entry(25, 1, ["regular"]), entry(81, 1)], withSizes, [sauce, addon("bag", "bill")]);

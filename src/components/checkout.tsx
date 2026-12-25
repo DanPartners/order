@@ -5,7 +5,7 @@ import { CreditCard, Landmark, ShoppingBag, Truck } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, deliveryQuote, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
-import { allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
+import { allergensIn, lines, MAX_ORDER_PENCE, offSale, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
@@ -140,7 +140,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [goingBack, setGoingBack] = useState<"busy" | "failed" | null>(null);
   const seat = useSeat();
   const table = seat?.name ?? null;
-  const order = useMemo(() => lines(basket, menu.items, menu.addons), [basket, menu.items, menu.addons]);
+  // While the table's cart is being sent or paid for, and on the page that sent this order, the shop keeps it as it is: every dish of it is shown (DAN-261).
+  const asHeld = Boolean(kept) || Boolean(cart?.sending);
+  const order = useMemo(() => lines(basket, menu.items, menu.addons, asHeld), [basket, menu.items, menu.addons, asHeld]);
+  // A dish of a held cart that the menu no longer has cannot be drawn: no total is said then, rather than one without it.
+  const partial = asHeld && order.length < basket.length;
   // A line taken out stays a moment, closing, so the lines under it move up and do not jump.
   const rows = useLeaving(order, (line) => line.key);
   const allergens = allergensIn(order, menu.items);
@@ -217,9 +221,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [attempt, setAttempt] = useState(0);
   // An order that is placed is the shop's to work out: its code is used by the order itself.
   const isPlaced = unpaid !== null;
+  // The shop refuses to price a cart that someone else has and that has a dish it cannot take now: the last answer still fits it (DAN-261).
+  const unaskable = locked && (partial || order.some((line) => offSale(line.item) || line.item.notServed));
   useEffect(() => {
     // Only while the bill is up on this phone (DAN-260): at a table every phone would ask at each dish, and one Wi-Fi counts as one.
-    if (!quoteKey || isPlaced || !billOpen) return;
+    if (!quoteKey || isPlaced || !billOpen || unaskable) return;
     let stale = false;
     // A moment's wait, so three quick taps on "+" ask once.
     const timer = window.setTimeout(() => {
@@ -257,7 +263,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [quoteKey, attempt, isPlaced, billOpen, setAnswer, setPromo, setPromoNote]);
+  }, [quoteKey, attempt, isPlaced, billOpen, unaskable, setAnswer, setPromo, setPromoNote]);
   const payWays = kept ? kept.payWays : way ? payWaysFor(ordering, way) : [];
   // The shop's answer for the bill as it is now.
   const exact = quoteKey && answer?.key === quoteKey ? answer : null;
@@ -399,7 +405,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   if (!known && !rechecking && !reworking) found.push("price");
   if (tooLarge) found.push("size");
   // A set meal short of a dish (DAN-261): the guest takes it off before going on.
-  const shortSets = kept ? [] : order.filter((line, at) => line.item.short && order.findIndex((other) => other.item.number === line.item.number) === at).map((line) => line.item);
+  const shortSets = kept || locked ? [] : order.filter((line, at) => line.item.short && order.findIndex((other) => other.item.number === line.item.number) === at).map((line) => line.item);
   if (shortSets.length > 0) found.push("short");
   if (belowMinimum) found.push("minimum");
   if (way === "delivery") {
@@ -1101,7 +1107,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   const onDish = shops?.addons ?? [];
                   const thumb = photoUrl(item.photo, "thumb");
                   // One to take from, for what the shop refused the order for, or a set it says cannot be made (DAN-261).
-                  const short = !leaving && Boolean(item.short || (refused?.short && stands(refused) && usesShort(refused.short, line)));
+                  const short = !leaving && !locked && Boolean(item.short || (refused?.short && stands(refused) && usesShort(refused.short, line)));
                   return (
                     // A line printed on: it feeds out (DAN-101). Going, it fades as its space closes, and is not to be used.
                     <li key={key} className={leaving ? "line-leaving" : "print-in"} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
@@ -1626,7 +1632,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       ) : null}
 
       {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): on to the next step, and on the last the button that sends the order. A demo's card, and one in Stripe's form (DAN-242) or Square's, is paid from this button, so it says so. Where the ways to pay are the buttons, there is no other. */}
-      <BillFoot total={<Figure value={unpaid || figured ? formatPence(due) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" inert={!billOpen || undefined}>
+      <BillFoot total={<Figure value={!unpaid && partial ? "…" : unpaid || figured ? formatPence(due) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" inert={!billOpen || undefined}>
         {shown === "check" && !free ? null : (
           <BillButton
             type="submit"

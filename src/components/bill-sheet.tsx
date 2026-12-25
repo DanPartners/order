@@ -70,10 +70,13 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const you = table?.cart?.you ?? null;
   // Another guest is paying for the table's cart (DAN-145): the bill says who, even peeking under the menu.
   const payingBy = table?.cart?.paying && table.cart.sending && !sameGuest(table.cart.sending, you) ? table.cart.sending : null;
-  const rows = lines(basket, menu.items, menu.addons);
+  // Being sent or paid for, the table's cart is as the shop holds it: every dish of it is shown (DAN-261).
+  const held = Boolean(table?.cart?.sending);
+  const rows = lines(basket, menu.items, menu.addons, held);
   const items = count(rows);
   // Where the shop has add-ons the bill is the shop's to work out, at the checkout: no figure here that could be wrong.
-  const sum = menu.addons.length === 0 ? total(rows) : null;
+  // Nor where a dish of a held cart cannot be drawn, being off the menu.
+  const sum = menu.addons.length === 0 && !(held && rows.length < basket.length) ? total(rows) : null;
   const named = useStepName();
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [stamp, setStamp] = useState<"paid" | "sent" | null>(null);
@@ -242,7 +245,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const [seen, setSeen] = useState(basket);
   const [ticker, setTicker] = useState<{ text: string; id: number; on: boolean; alert?: boolean } | null>(null);
   if (seen !== basket) {
-    const before = new Map(lines(seen, menu.items, menu.addons).map((line) => [line.key, line.qty]));
+    const before = new Map(lines(seen, menu.items, menu.addons, held).map((line) => [line.key, line.qty]));
     const grew = rows.find((line) => line.qty > (before.get(line.key) ?? 0));
     setSeen(basket);
     if (grew) {
