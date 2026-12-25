@@ -970,6 +970,54 @@ test("on the order's page on a tablet, the link brings the bill beside the menu 
   expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
 });
 
+/** The shop answers every try to give an order up from this page: too many of them. */
+const tooMany = (page: Page) =>
+  page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("giveUpPayment(")) return route.fallback();
+    await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: null, errors: [{ message: "Refused.", extensions: { code: "rate_limited" } }] } });
+  });
+
+/** The order ends at the shop without the page asking, as when its time is up. */
+async function endedAtTheShop(request: APIRequestContext, at: CloudShop, told: Phone) {
+  const ended = await request.post(`${cloud}/graphql?shop=${at.address}`, {
+    headers: { origin: "http://localhost:3001", "do-connecting-ip": told.caller },
+    data: { query: "mutation($t: String!) { giveUpPayment(token: $t) { status } }", variables: { t: told.placed[0].token } },
+  });
+  expect(await ended.text()).toContain("expired");
+}
+
+const TOO_MANY = { en: "Too many tries to stop this payment. Try again later.", zh: "嘗試停止付款的次數太多，請稍後再試。" };
+
+test("on the order's page, too many tries and then the time runs out: the dishes still come back to the ways to pay", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await toItsPage(page);
+  await tooMany(page);
+  await another(page).click();
+  await expect(failed(page)).toHaveText(TOO_MANY.en);
+  await endedAtTheShop(request, shop, told);
+  await atTheWays(page, "£3.90");
+  // The press, and one more on hearing that the order had ended.
+  expect(told.givenUp).toBe(2);
+  await page.getByTestId("checkout-back").click();
+  await expect(page.getByTestId("checkout-line")).toHaveCount(1);
+});
+
+test("too many tries on the bill and then the time runs out: the dishes still come back to the ways to pay", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await tooMany(page);
+  await another(page).click();
+  await expect(failed(page)).toHaveText(TOO_MANY.en);
+  await endedAtTheShop(request, shop, told);
+  await atTheWays(page, "£3.90");
+  expect(told.givenUp).toBe(2);
+  await page.getByTestId("checkout-back").click();
+  await expect(page.getByTestId("checkout-line")).toHaveCount(1);
+});
+
 for (const [width, height] of [[390, 844], [320, 568]] as const) {
   for (const language of ["en", "zh"] as const) {
     test(`the order's page with the link, at ${width}px in ${language}: under a form, and in place of 'Start a new order'`, async ({ page }) => {

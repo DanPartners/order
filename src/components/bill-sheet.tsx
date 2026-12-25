@@ -265,7 +265,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     setNumber(order.number);
     setStamp(order.payment.status === "paid" ? "paid" : "sent");
   }, []);
-  const wayBack = useGiveUp({ placed, onBack: backToWays, onShow: showPlaced, onTaken });
+  const wayBack = useGiveUp({ placed, lapsed, onBack: backToWays, onShow: showPlaced, onTaken });
 
   // A table order that has gone to the shop: its dishes can be ordered again during this sitting.
   useEffect(() => {

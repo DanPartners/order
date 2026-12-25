@@ -28,11 +28,14 @@ export type GiveUp = {
  */
 export function useGiveUp({
   placed,
+  lapsed,
   onBack,
   onShow,
   onTaken,
 }: {
   placed: Placed | null;
+  /** The shop has said that its time ran out. */
+  lapsed: boolean;
   /** The dishes are back: to the ways to pay. `done` once it is there. */
   onBack: (done: () => void) => void;
   /** It is with the shop after all: stamped, and its page opens. */
@@ -43,10 +46,12 @@ export function useGiveUp({
   /** The order being given up, by its code. */
   const [asking, setAsking] = useState<string | null>(null);
   const [said, setSaid] = useState<{ token: string; key: CopyKey } | null>(null);
-  // As it is when the answer comes.
+  // As they are when the answer comes.
   const now = useRef(placed);
+  const over = useRef(lapsed);
   useEffect(() => {
     now.current = placed;
+    over.current = lapsed;
   });
   const running = useRef<string | null>(null);
 
@@ -56,6 +61,8 @@ export function useGiveUp({
     const { token, here } = order;
     running.current = token;
     setAsking(token);
+    /** A try before this one was refused. */
+    const again = said?.token === token;
     setSaid(null);
     /** The bill still shows this order: it was not closed meanwhile. */
     const still = () => now.current?.token === token;
@@ -66,8 +73,9 @@ export function useGiveUp({
     };
 
     const ending = await tryGiveUp(token);
-    if (ending.kind === "said") return stays(ending.why);
-    if (ending.kind === "back") {
+    // An order that has run out of time is never paid: the shop stops the payment before it says so. So where a try was
+    // refused already, a second refusal of one that has ended is no reason to keep its dishes (DAN-211, text 05).
+    if (ending.kind === "back" || (ending.kind === "said" && again && over.current && still())) {
       forgetLatest(token);
       putOnBill(here.basket);
       // The order may be what took the last of a dish, and prices can have moved since the menu was read.
@@ -75,6 +83,7 @@ export function useGiveUp({
       if (still()) onBack(() => setAsking(null));
       return;
     }
+    if (ending.kind === "said") return stays(ending.why);
     if (!still()) return;
     if (ending.kind === "show") onShow(ending.order);
     else onTaken(token);
@@ -119,6 +128,11 @@ export function useGiveUpOnPage({
   /** The order as it was when the link was pressed. */
   const [pressed, setPressed] = useState<PublicOrder | null>(null);
   const order = pressed && live?.status === "expired" ? pressed : live;
+  // As it is when the answer comes.
+  const latest = useRef(live);
+  useEffect(() => {
+    latest.current = live;
+  });
   const running = useRef(false);
   const askedAgain = useRef(false);
   // Left meanwhile: the dishes still go back, and the customer stays where they went.
@@ -134,10 +148,13 @@ export function useGiveUpOnPage({
     if (!order || running.current) return;
     running.current = true;
     setBusy(true);
+    /** A try before this one was refused. */
+    const again = said !== null;
     setSaid(null);
     setPressed(order);
     const ending = await tryGiveUp(token);
-    if (ending.kind === "back") {
+    // As on the bill: a second refusal of an order that has run out of time is no reason to keep its dishes.
+    if (ending.kind === "back" || (ending.kind === "said" && again && latest.current?.status === "expired")) {
       forgetLatest(token);
       answersBack(order, addons);
       putOnBill(orderedBasket(order, addons));
