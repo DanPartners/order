@@ -114,8 +114,8 @@ test("a card on Square: refused, then paid once for the whole bill, and Square m
   await pay.click();
   await expect(page.getByTestId("pay-failed")).toContainText("The payment did not go through.");
   await expect(pay).toHaveAttribute("data-state", "idle");
-  // The order is with the shop now, waiting for its payment: it is that one that is paid.
-  await expect(page.getByTestId("checkout-back")).toHaveCount(0);
+  // The order is with the shop now, waiting for its payment: it is that one that is paid. "Back" would give it up (DAN-211, text 05).
+  await expect(page.getByTestId("checkout-back")).toBeEnabled();
 
   await pay.click();
   const status = page.getByTestId("order-status");

@@ -125,7 +125,8 @@ test("a payment Stripe refuses is paid again on the same page, for the same orde
   // The page is where it was, with the form and the total; what the order was sent with can no longer be changed.
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
   await expect(page.getByTestId("stub-card-form")).toBeVisible();
-  await expect(page.getByTestId("checkout-back")).toHaveCount(0);
+  // "Back" stays: it gives the order up, to pay another way (DAN-211, text 05).
+  await expect(page.getByTestId("checkout-back")).toBeEnabled();
   const send = page.getByTestId("send-order");
   await expect(send).toContainText("Pay £7.80");
   await expect(send).toBeEnabled();

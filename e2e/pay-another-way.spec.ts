@@ -553,6 +553,8 @@ async function againAfterClosing(page: Page, numbers: number[]) {
 
 test("a code that the waiting order holds: the refusal says which order may be using it, and not on a phone without one", async ({ page, browser, request }) => {
   await owner(request, pro.token, SAVE_CODE, { i: { code: "HELD1", kind: "percent", value: 1000, maxUses: 1, ways: ["collection"] } });
+  // A code that stays good, so that the shop goes on showing the field.
+  await owner(request, pro.token, SAVE_CODE, { i: { code: "ALWAYS5", kind: "percent", value: 500, ways: ["collection"] } });
   const useCode = async (on: Page) => {
     await on.getByTestId("promo-input").fill("HELD1");
     await on.getByTestId("promo-input").press("Enter");
