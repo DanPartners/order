@@ -37,7 +37,7 @@ function order(patch: Partial<PublicOrder> = {}): PublicOrder {
 }
 
 describe("a customer's bill", () => {
-  it("says what was ordered, and unpaid says it is not proof of payment", () => {
+  it("says what was ordered, and one still to pay at the counter says it is not paid yet", () => {
     const bill = billModel(shop, order(), "en", t);
     expect(bill.shopName).toBe("Golden Dragon");
     expect(bill.shopLines).toEqual(["1 High St", "Leeds", "0113 496 0000"]);
@@ -50,7 +50,7 @@ describe("a customer's bill", () => {
       { label: "Service", notes: [], amount: "£1.10" },
     ]);
     expect(bill.total).toBe("£12.10");
-    expect(bill.notProof).toBe("[billNotProof]");
+    expect(bill.notProof).toBe("[billNotPaid]");
     // Unpaid: no payment receipt.
     expect(bill.payment).toBeNull();
   });
@@ -74,14 +74,17 @@ describe("a customer's bill", () => {
       expect(bill.notProof, JSON.stringify(payment)).toBeNull();
       expect(bill.payment, JSON.stringify(payment)).toBeNull();
     }
-    for (const payment of [
-      { method: "at_shop", status: "due" },
-      { method: "card", status: "due" },
+    // Still to pay: no payment receipt. At the counter it is not paid yet; any other, and one that is over, is not proof of payment.
+    for (const [patch, said] of [
+      [{ payment: { method: "at_shop", status: "due" } }, "[billNotPaid]"],
+      [{ payment: { method: "at_shop", status: "due" }, status: "completed", fulfilment: "eat_in" }, "[billNotPaid]"],
+      [{ payment: { method: "at_shop", status: "due" }, status: "cancelled" }, "[billNotProof]"],
+      [{ payment: { method: "bank_transfer", status: "due" } }, "[billNotProof]"],
+      [{ payment: { method: "card", status: "due" } }, "[billNotProof]"],
     ] as const) {
-      const bill = billModel(shop, order({ payment }), "en", t);
-      // Still to pay: the not-proof line, and no payment receipt.
-      expect(bill.notProof, JSON.stringify(payment)).toBe("[billNotProof]");
-      expect(bill.payment, JSON.stringify(payment)).toBeNull();
+      const bill = billModel(shop, order(patch), "en", t);
+      expect(bill.notProof, JSON.stringify(patch)).toBe(said);
+      expect(bill.payment, JSON.stringify(patch)).toBeNull();
     }
     const due = billModel(shop, order({ payment: { method: "card", status: "due" } }), "en", t);
     expect(due.notProof).toBe("[billNotProof]");
