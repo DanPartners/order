@@ -25,11 +25,17 @@ const settings = (service: "collection" | "table") => {
 };
 
 let shop: CloudShop;
-test.beforeAll(async ({ playwright }) => {
+let madeAt = 0;
+// The cloud closes a shop that has had no dashboard open for five minutes, and this file runs for longer: a case that
+// starts when the shop is three minutes old gets a new one.
+test.beforeEach(async ({ playwright }) => {
+  if (Date.now() - madeAt < 3 * 60_000) return;
   const request = await playwright.request.newContext();
+  const started = Date.now();
   shop = await makeCloudShop(request, "lost");
   await owner(request, shop.token, SAVE, { s: settings("collection"), b: BANK });
   await owner(request, shop.token, SHOP, { p: { phone: PHONE } });
+  madeAt = started;
   await request.dispose();
 });
 
