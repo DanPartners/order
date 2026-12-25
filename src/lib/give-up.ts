@@ -15,7 +15,7 @@ export type Ending =
   /** It is given up, or gone, or had ended already: its dishes come back. */
   | { kind: "back" }
   /** It was not given up, and can be tried again: what to say. */
-  | { kind: "said"; why: "payAtBank" | "payNotStopped" }
+  | { kind: "said"; why: "payAtBank" | "payNotStopped" | "payStopLimited" }
   /** It stands otherwise, with the shop: shown as it is. */
   | { kind: "show"; order: PublicOrder }
   /** The money is taken, and the shop's word that it has the order is still to come. */
@@ -42,6 +42,8 @@ export async function tryGiveUp(token: string, options?: Parameters<typeof giveU
   }
   if (code === "not_found") return BACK;
   if (code === "payment_processing") return { kind: "said", why: "payAtBank" };
+  // The shop counts tries by the hour: "in a moment" would not be true.
+  if (code === "rate_limited") return { kind: "said", why: "payStopLimited" };
   const paid = code === "already_paid";
   // The two with nothing to stop. Anything else could not be stopped just now.
   if (!paid && code !== "bank_transfer" && code !== "not_paying") return NOT_STOPPED;

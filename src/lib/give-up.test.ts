@@ -47,9 +47,13 @@ describe("what comes of giving an order up (DAN-211, text 05)", () => {
   });
 
   it("says it could not be stopped for every other refusal, and for no answer at all", async () => {
-    for (const code of ["payment_unavailable", "rate_limited", "something_new", null]) expect(await ask(code)).toEqual({ kind: "said", why: "payNotStopped" });
+    for (const code of ["payment_unavailable", "something_new", null]) expect(await ask(code)).toEqual({ kind: "said", why: "payNotStopped" });
     // Not ended, whatever the answer says of it.
     expect(await ask({ status: "awaiting_payment" })).toEqual({ kind: "said", why: "payNotStopped" });
+  });
+
+  it("says to try later once there were too many tries: the shop's count runs for an hour", async () => {
+    expect(await ask("rate_limited")).toEqual({ kind: "said", why: "payStopLimited" });
   });
 
   it("opens a payment that went through as the paid order, and never as given up", async () => {
