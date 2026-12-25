@@ -627,10 +627,12 @@ textarea {
 }
 
 /* One on its way out for good (DAN-272) fades inside the room of the sentences that stay: it may have wrapped onto
-   more lines since it was read, and the card is not to grow for it. */
+   more lines since it was read, and the card is not to grow for it: what runs past that room is cut. */
 .words > .ss-states__item:has(> [data-leaving]) {
   position: relative;
   align-self: stretch;
+  /* Its words are out of the flow, so it has no width of its own to be lined up by. */
+  justify-self: stretch;
 }
 
 .words [data-leaving] {

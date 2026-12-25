@@ -171,6 +171,21 @@ async function made(page: Page, reference: string, language: Language = "en") {
   await expect(page.getByTestId("call-shop")).toHaveCount(0);
 }
 
+type Leaving = { text: string; width: number; stack: number };
+
+/** From now on, notes each frame's sentence on its way out of the status line: too quick to be asked for from here. */
+const noteLeaving = (page: Page) =>
+  page.evaluate(() => {
+    const leaving: Leaving[] = [];
+    Object.assign(window, { leaving });
+    const look = () => {
+      const gone = document.querySelector("[data-leaving]");
+      if (gone) leaving.push({ text: gone.textContent ?? "", width: gone.getBoundingClientRect().width, stack: gone.closest(".words")!.getBoundingClientRect().width });
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+
 type Answered = Record<string, unknown> & { status: string };
 
 /** The cloud's answer to `query Order`, changed on its way to this page. */
@@ -235,10 +250,19 @@ test("the time runs out (the cloud's answer changed on its way to the page): the
   await other.close();
 
   await mark(page);
+  await noteLeaving(page);
   await markPaid(request, id);
   await made(page, reference);
   expect(await stayed(page), "without a reload").toBe(true);
   expect(await buzzed(page)).toEqual([30]);
+  // The transfer's sentence fades where it stood: its words, as wide as the stack, for as long as it is on its way out.
+  await expect(page.locator("[data-leaving]")).toHaveCount(0);
+  const leaving = await page.evaluate(() => (window as unknown as { leaving: Leaving[] }).leaving);
+  expect(leaving.length, "frames with the sentence on its way out").toBeGreaterThan(0);
+  for (const frame of leaving) {
+    expect(frame.text).toBe(WORDS.en.ranOut);
+    expect(Math.abs(frame.width - frame.stack), `${frame.width}px wide in a stack of ${frame.stack}px`).toBeLessThanOrEqual(2);
+  }
   // No room is left for the sentence about the transfer: the card stands as it does when the page is opened afresh.
   const asIs = await stagesAt(page);
   await page.reload();

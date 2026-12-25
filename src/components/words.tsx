@@ -16,7 +16,7 @@ import { States } from "@/stageshow/kit/motion/States";
  * come back: they leave the stack, and the box no longer holds room for them.
  * The one on show stays until the next has taken over from it (DAN-272), so
  * that here too there is no frame with no words; meanwhile it takes no room
- * of its own.
+ * of its own, and is cut where it runs past the room of the others.
  */
 export function Words<K extends string>({ value, ahead, gone, say, testId }: { value: K; ahead: readonly K[]; gone?: readonly K[]; say: (key: K) => string; testId?: string }) {
   const [keys, setKeys] = useState<K[]>(() => Array.from(new Set([...ahead, value])));
