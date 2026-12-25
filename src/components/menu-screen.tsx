@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { photoUrl } from "@/lib/api";
 import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
-import { carried, ownLabels } from "@/lib/constraints";
+import { carriedBy, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { closed, opened, watchBack } from "@/lib/history-back";
 import { useI18n, type CopyKey } from "@/lib/i18n";
@@ -582,6 +582,7 @@ function MenuSection({
             key={item.id}
             index={index}
             item={item}
+            items={menu.items}
             layout={pictured ? "card" : "row"}
             qty={countOf(basket, item.number)}
             line={plainLineOf(basket, item.number)}
@@ -608,6 +609,7 @@ function MenuSection({
 function Dish({
   index,
   item,
+  items,
   layout,
   qty,
   line,
@@ -617,6 +619,8 @@ function Dish({
 }: {
   index: number;
   item: MenuItem;
+  /** The whole menu: a set meal carries what its dishes do, whatever the search shows. */
+  items: MenuItem[];
   layout: "card" | "row";
   qty: number;
   line: ReturnType<typeof plainLineOf>;
@@ -681,7 +685,7 @@ function Dish({
       </button>
     );
 
-  const mark = listsAllergens(item) ? (
+  const mark = listsAllergens(item, items) ? (
     <span className="flex items-center gap-1 text-[0.8125rem] leading-4 text-ink-soft" data-testid={`allergens-${item.number}`}>
       <Info className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />
       {t("allergens")}
@@ -689,7 +693,7 @@ function Dish({
   ) : null;
 
   // What it carries from the shop's own groups (DAN-69): an age limit, say. Said here, and confirmed at checkout.
-  const carries = ownLabels(carried(item), constraintGroups, locale).map((group) => (
+  const carries = ownLabels(carriedBy(item, items), constraintGroups, locale).map((group) => (
     <p key={group.id} className="mt-1 text-[0.8125rem] leading-snug font-medium text-accent-ink" data-testid={`constraints-${item.number}`}>
       {group.name}: {group.names.join(" · ")}
     </p>
@@ -850,7 +854,7 @@ function AgainCard({
             {shown.primary}
           </p>
           {shown.secondary ? <p className={`mt-0.5 text-[0.8125rem] text-ink-soft ${secondaryZh(shown)}`}>{shown.secondary}</p> : null}
-          {listsAllergens(item) ? (
+          {listsAllergens(item, menu.items) ? (
             <p className="mt-1 flex items-center gap-1 text-[0.8125rem] leading-4 text-ink-soft" data-testid={`again-allergens-${item.number}`}>
               <Info className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />
               {t("allergens")}

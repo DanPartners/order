@@ -1,4 +1,4 @@
-import type { BasketLine } from "./basket";
+import { withParts, type BasketLine } from "./basket";
 import { ALLERGENS, type Allergen, type MenuItem } from "./types";
 
 /**
@@ -72,16 +72,17 @@ export function carried(thing: { constraints?: string[] | null; allergens?: Alle
   return [...new Set([...(thing.allergens ?? []).map((allergen) => `${ALLERGENS_GROUP}/${allergen}`), ...(thing.constraints ?? [])])];
 }
 
+/** Everything a dish carries, itself and in the dishes it includes (DAN-211, text 69). */
+export function carriedBy(item: MenuItem, items: MenuItem[]): string[] {
+  return [...new Set(withParts(item, items).flatMap(carried))];
+}
+
 /** Everything the order carries: the dishes, the dishes of a set meal, and the choices taken. */
 export function carriedIn(basketLines: Pick<BasketLine, "item" | "choices">[], items: MenuItem[]): string[] {
   const found = new Set<string>();
   for (const { item, choices } of basketLines) {
-    for (const ref of carried(item)) found.add(ref);
+    for (const ref of carriedBy(item, items)) found.add(ref);
     for (const choice of choices) for (const ref of carried(choice)) found.add(ref);
-    for (const include of item.includes) {
-      const part = items.find((entry) => entry.number === include.number);
-      if (part) for (const ref of carried(part)) found.add(ref);
-    }
   }
   return [...found];
 }

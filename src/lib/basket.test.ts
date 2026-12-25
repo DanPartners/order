@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, unitWithExtras, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -145,11 +145,37 @@ describe("basket", () => {
   });
 
   it("says whether an item's card carries the Allergens mark: its own, or one only a choice brings", () => {
-    expect(listsAllergens(dish(81, 390, { allergens: ["eggs"] }))).toBe(true);
+    expect(listsAllergens(dish(81, 390, { allergens: ["eggs"] }), menu)).toBe(true);
     // Nothing of its own, but the fried egg it can be taken with brings eggs and milk.
-    expect(listsAllergens(dish(7, 500, { options: SIZES }))).toBe(true);
-    expect(listsAllergens(dish(7, 500, { options: [SIZES[0]] }))).toBe(false);
-    expect(listsAllergens(dish(5, 300))).toBe(false);
+    expect(listsAllergens(dish(7, 500, { options: SIZES }), menu)).toBe(true);
+    expect(listsAllergens(dish(7, 500, { options: [SIZES[0]] }), menu)).toBe(false);
+    expect(listsAllergens(dish(5, 300), menu)).toBe(false);
+  });
+
+  describe("a set meal brings what its dishes bring (DAN-211, text 69)", () => {
+    const parts = [dish(1, 560, { allergens: ["gluten", "crustaceans"] }), dish(25, 790, { allergens: ["gluten"] }), dish(81, 390, { allergens: ["eggs"] }), dish(5, 300)];
+    const set = (includes: number[], extra: Partial<MenuItem> = {}) => dish(101, 2400, { kind: "set", includes: includes.map((number) => ({ number, qty: 2 })), ...extra });
+
+    it("is the set and the dishes it includes, in the menu's order, without one taken off the menu", () => {
+      const meal = set([81, 1, 99]);
+      expect(withParts(meal, [...parts, meal]).map((each) => each.number)).toEqual([101, 1, 81]);
+      expect(withParts(parts[0], parts)).toEqual([parts[0]]);
+    });
+
+    it("lists the set's own allergens and each dish's, once, as the bill does", () => {
+      const meal = set([1, 25, 81, 5], { allergens: ["sesame"] });
+      expect(allergensOf(meal, parts)).toEqual(["crustaceans", "eggs", "gluten", "sesame"]);
+      expect(allergensOf(meal, parts)).toEqual(allergensIn(lines([entry(101, 1)], [...parts, meal]), [...parts, meal]));
+      expect(allergensOf(set([99, 5]), parts)).toEqual([]);
+      // A dish alone is as it was.
+      expect(allergensOf(parts[0], parts)).toEqual(["gluten", "crustaceans"]);
+    });
+
+    it("carries the mark when only a dish in it lists one", () => {
+      expect(listsAllergens(set([81]), parts)).toBe(true);
+      expect(listsAllergens(set([5]), parts)).toBe(false);
+      expect(listsAllergens(set([99]), parts)).toBe(false);
+    });
   });
 
   it("reads a stored basket defensively, one saved before options included", () => {

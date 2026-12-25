@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allergensGroup, applying, carried, carriedIn, carriedOf, namesIn, normalizeGroups, ownLabels, sentenceOf, stillTicked, type ConstraintGroup } from "./constraints";
+import { allergensGroup, applying, carried, carriedBy, carriedIn, carriedOf, namesIn, normalizeGroups, ownLabels, sentenceOf, stillTicked, type ConstraintGroup } from "./constraints";
 import type { MenuItem, OptionChoice } from "./types";
 
 const legal: ConstraintGroup = {
@@ -33,6 +33,16 @@ describe("what an order carries", () => {
       [wine, bread, set],
     );
     expect(refs.sort()).toEqual(["allergens/gluten", "allergens/sulphites", "g-legal/e-18", "g-legal/e-knife"]);
+  });
+});
+
+describe("what a set meal carries, on its page and its row (DAN-211, text 69)", () => {
+  it("is its own and each of its dishes', the shop's groups among them, once", () => {
+    const wine = item(1, { allergens: ["sulphites"], constraints: ["allergens/sulphites", "g-legal/e-18"] });
+    const rice = item(2, { allergens: ["sulphites", "soya"] });
+    const set = item(3, { kind: "set", constraints: ["g-legal/e-knife"], includes: [{ number: 1, qty: 1 }, { number: 2, qty: 2 }, { number: 9, qty: 1 }] });
+    expect(carriedBy(set, [wine, rice, set]).sort()).toEqual(["allergens/soya", "allergens/sulphites", "g-legal/e-18", "g-legal/e-knife"]);
+    expect(carriedBy(rice, [wine, rice, set])).toEqual(["allergens/sulphites", "allergens/soya"]);
   });
 });
 

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { firstChoices, MAX_QTY, unitWithExtras } from "@/lib/basket";
-import { carried, ownLabels } from "@/lib/constraints";
+import { allergensOf, firstChoices, MAX_QTY, unitWithExtras, withParts } from "@/lib/basket";
+import { carried, carriedBy, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, plusPence } from "@/lib/format";
 import { closed, opened as backCloses } from "@/lib/history-back";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
@@ -35,7 +35,8 @@ function leave(el: HTMLDialogElement | null) {
 
 /**
  * An item, up close (DAN-100): its picture large, what it is and what it
- * contains, and how it is taken. One of each "choose one" group, any of each
+ * contains (a set meal, what its dishes contain too, and how many of each:
+ * DAN-211, text 69), and how it is taken. One of each "choose one" group, any of each
  * "choose any" group, and the shop's extras for it; each choice says what it
  * adds to the price and the allergens it brings, before it is chosen. A
  * required extra is shown as included: the shop always applies it.
@@ -70,6 +71,7 @@ export function DishChooser({
   onClose: () => void;
 }) {
   const { t, locale } = useI18n();
+  const zh = locale === "zh-Hant";
   const constraintGroups = useConstraintGroups();
   const dialog = useRef<HTMLDialogElement>(null);
   const [options, setOptions] = useState<string[]>(() => firstChoices(item));
@@ -113,7 +115,18 @@ export function DishChooser({
   const shown = named(item.nameEn, item.nameZh, refs.item(item.id));
   const name = shown.primary;
   const photo = photoFailed ? null : photoUrl(item.photo, "large");
-  const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
+  // The dishes of a set meal. One taken off the menu is not here, and what it contains is not known.
+  const [, ...parts] = withParts(item, menu?.items ?? []);
+  const allKnown = item.includes.every((include) => parts.some((part) => part.number === include.number));
+  const allergens = allergensOf(item, menu?.items ?? []);
+  const labels = ownLabels(carriedBy(item, menu?.items ?? []), constraintGroups, locale);
+  // "2 × Sweet & sour pork" / 「咕嚕肉 ×2」, with no break between the number and its ×. One of a dish has no number.
+  const included = (part: MenuItem) => {
+    const partName = named(part.nameEn, part.nameZh, refs.item(part.id)).primary;
+    const qty = item.includes.reduce((sum, include) => sum + (include.number === part.number ? include.qty : 0), 0);
+    if (qty < 2) return partName;
+    return zh ? `${partName}\u00a0×${qty}` : `${qty}\u00a0×\u00a0${partName}`;
+  };
   const choice = "choice flex min-h-[3.25rem] items-center gap-3 px-3.5 py-2";
 
   const soldOut = item.soldOut ? <span className="inline-block rounded-small bg-ink px-3 py-1 type-tag text-paper">{t("soldOut")}</span> : null;
@@ -183,30 +196,39 @@ export function DishChooser({
               {item.descriptionEn ? <p className="mt-2 type-lede text-ink-soft">{item.descriptionEn}</p> : null}
               {parts.length ? (
                 <p className="mt-2 type-hint text-ink-soft">
-                  {t("setIncludes")}: {parts.map((part) => named(part.nameEn, part.nameZh, refs.item(part.id)).primary).join(", ")}
+                  {t("setIncludes")}
+                  {zh ? "：" : ": "}
+                  {parts.map(included).join(zh ? "、" : ", ")}
                 </p>
               ) : null}
             </div>
 
-            <div data-testid="chooser-allergens">
-              <p className="type-label text-ink-soft">{t("allergens")}</p>
-              {item.allergens.length ? (
-                <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                  {item.allergens.map((allergen) => (
-                    <li key={allergen} className="rounded-small bg-tint-2 px-3 py-1 text-[0.9375rem]">
-                      {t(ALLERGEN_KEY[allergen])}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-0.5">{t("noAllergens")}</p>
-              )}
-              {ownLabels(carried(item), constraintGroups, locale).map((group) => (
-                <p key={group.id} className="mt-2 type-hint font-medium text-accent-ink">
-                  {group.name}: {group.names.join(" · ")}
-                </p>
-              ))}
-            </div>
+            {/* With a dish of a set not known, "No listed allergens" could be untrue: nothing is said of the allergens then. */}
+            {allergens.length || allKnown || labels.length ? (
+              <div data-testid="chooser-allergens">
+                {allergens.length || allKnown ? (
+                  <>
+                    <p className="type-label text-ink-soft">{t("allergens")}</p>
+                    {allergens.length ? (
+                      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                        {allergens.map((allergen) => (
+                          <li key={allergen} className="rounded-small bg-tint-2 px-3 py-1 text-[0.9375rem]">
+                            {t(ALLERGEN_KEY[allergen])}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-0.5">{t("noAllergens")}</p>
+                    )}
+                  </>
+                ) : null}
+                {labels.map((group) => (
+                  <p key={group.id} className="mt-2 type-hint font-medium text-accent-ink">
+                    {group.name}: {group.names.join(" · ")}
+                  </p>
+                ))}
+              </div>
+            ) : null}
 
             {groups.map((group) => {
               const groupName = named(group.nameEn, group.nameZh, refs.option(item.id, group.id));

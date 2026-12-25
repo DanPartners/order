@@ -168,23 +168,37 @@ export function total(basketLines: BasketLine[]): number {
 }
 
 /**
- * Whether an item's card carries the small "Allergens" mark (DAN-114, back
- * with DAN-188): it lists an allergen of its own, or a choice it can be taken
- * with brings one. What they are is on the item's sheet and at the checkout.
+ * A dish with the dishes it includes, as a set meal does (DAN-211, text 69):
+ * what any of them brings, the dish brings. The one sum behind its sheet, its
+ * card and the bill. A dish taken off the menu is not sent to this site, so it
+ * is not among them. In the menu's order.
  */
-export function listsAllergens(item: MenuItem): boolean {
-  return item.allergens.length > 0 || (item.options ?? []).some((group) => group.choices.some((choice) => choice.allergens.length > 0));
+export function withParts(item: MenuItem, items: MenuItem[]): MenuItem[] {
+  return [item, ...items.filter((entry) => item.includes.some((include) => include.number === entry.number))];
+}
+
+/** A dish's allergens, its own and those of the dishes it includes. A dish alone keeps its own as they come. */
+export function allergensOf(item: MenuItem, items: MenuItem[]): Allergen[] {
+  if (item.includes.length === 0) return item.allergens;
+  return [...new Set(withParts(item, items).flatMap((each) => each.allergens))].sort();
+}
+
+/**
+ * Whether an item's card carries the small "Allergens" mark (DAN-114, back
+ * with DAN-188): it lists an allergen, itself or in a dish it includes, or a
+ * choice it can be taken with brings one. What they are is on the item's sheet
+ * and at the checkout.
+ */
+export function listsAllergens(item: MenuItem, items: MenuItem[]): boolean {
+  return allergensOf(item, items).length > 0 || (item.options ?? []).some((group) => group.choices.some((choice) => choice.allergens.length > 0));
 }
 
 /** Every allergen in the order: the dishes, the dishes of a set meal, and the choices taken. */
 export function allergensIn(basketLines: BasketLine[], items: MenuItem[]): Allergen[] {
   const found = new Set<Allergen>();
   for (const { item, choices } of basketLines) {
-    for (const allergen of item.allergens) found.add(allergen);
+    for (const allergen of allergensOf(item, items)) found.add(allergen);
     for (const choice of choices) for (const allergen of choice.allergens) found.add(allergen);
-    for (const include of item.includes) {
-      for (const allergen of items.find((entry) => entry.number === include.number)?.allergens ?? []) found.add(allergen);
-    }
   }
   return [...found].sort();
 }
