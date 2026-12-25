@@ -39,7 +39,6 @@ const STATUS: Partial<Record<PublicOrder["status"], CopyKey>> = {
 const noChanges = () => () => undefined;
 
 export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }) {
-  const { t } = useI18n();
   const path = useSitePath();
   // Read in the browser only: storage is the browser's, not the server's.
   const saved = useSyncExternalStore(noChanges, latestOrder, () => null);
