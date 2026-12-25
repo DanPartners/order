@@ -224,7 +224,8 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
     question = null;
     if (!answer) return;
     take(answer, false);
-    if (finished(answer)) return;
+    // Whoever was told may have left as they heard it: then no channel is opened, which nobody would close.
+    if (!followers.size || finished(answer)) return;
     over = false;
     from = performance.now();
     moved("connecting");

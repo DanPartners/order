@@ -662,4 +662,29 @@ describe("an order that is over, when the page comes back into view (DAN-211, te
     expect(asked).toEqual([0, 1, 11, 21]);
     expect(told).toEqual(["completed", "ready"]);
   });
+
+  it("left by its only follower as that reading is told, opens no live channel", async () => {
+    Socket.refused = false;
+    answer = order("completed");
+    const told: string[] = [];
+    const stop = followOrder(
+      token,
+      {
+        onData: ({ order: next }) => {
+          told.push(next.status);
+          if (next.status === "ready") stop();
+        },
+      },
+      { fetchImpl, WebSocketImpl: Socket as unknown as typeof WebSocket, base: "https://api.shop.example", shop: "goldendragon" },
+    );
+    await seconds(1);
+    const before = Socket.all.length;
+    view("hidden");
+    answer = order("ready");
+    view("visible");
+    await seconds(60);
+    expect(told).toEqual(["completed", "ready"]);
+    expect(Socket.all.length).toBe(before);
+    expect(asked).toEqual([0, 1]);
+  });
 });
