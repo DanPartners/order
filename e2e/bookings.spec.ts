@@ -135,6 +135,20 @@ async function look(page: Page, state: string) {
   await page.setViewportSize(was);
 }
 
+/** The foot of the form, above Book, at the small phone in both languages. Ends in English. */
+async function lookAtFoot(page: Page, state: string) {
+  const was = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const language of ["zh-Hant", "en"]) {
+    await page.locator(`[data-language="${language}"]`).click();
+    await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
+    await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
+    await expect.poll(() => spills(page), { message: `${state}, 320px wide, in ${language}`, timeout: 6_000 }).toEqual([]);
+    if (pictures) await page.screenshot({ path: `${pictures}/${state}-320-${language === "en" ? "en" : "zh"}.png`, animations: "disabled" });
+  }
+  await page.setViewportSize(was);
+}
+
 /** Cuts the answers to these calls while `on`: the page hears nothing, as on a bad line. */
 async function badLine(page: Page, operation: string) {
   const line = { on: false, asked: 0 };
@@ -519,4 +533,50 @@ test("a party that no day has a table for is told so, and whom to call, and Book
   // A party that fits: the line goes.
   await page.getByTestId("book-party").selectOption("2");
   await expect(line).toHaveCount(0);
+});
+
+test("a guest whose Book got no answer is told to look in their email before booking again", async ({ page, request }) => {
+  const shop = await bookingShop(request, "lost", [
+    { id: "t1", name: "1", seats: 2 },
+    { id: "t2", name: "2", seats: 2 },
+  ]);
+  // The booking reaches the cloud, and its answer is dropped on the way back (DAN-211, text 57).
+  let lose = true;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!lose || !(route.request().postData() ?? "").includes("BookTable(")) return route.fallback();
+    lose = false;
+    const answer = await route.fetch({ headers: { ...route.request().headers(), origin: new URL(page.url()).origin, "do-connecting-ip": caller() } });
+    expect(await answer.json(), "the shop took the booking").toMatchObject({ data: { bookTable: { token: expect.any(String) } } });
+    await route.abort("connectionreset");
+  });
+  await openBooking(page, shop);
+  await fillBooking(page, { name: "Ann Lee", phone: "07700 900123", email: "ann@e2e.example" });
+  const error = page.getByTestId("book-error");
+  const maybe = page.getByTestId("book-maybe");
+
+  await page.getByTestId("book-submit").click();
+  await expect(error).toContainText("The shop could not be reached.");
+  await expect(maybe).toHaveText("Your booking may have gone through. Look in your email before you book again.");
+  await lookAtFoot(page, "book-answer-lost");
+
+  // Pressed again: the cloud answers, and the first sentence stays.
+  await page.getByTestId("book-submit").click();
+  await expect(error).toHaveText("There is already a booking for this phone number at that time. If it is yours, look in your email.");
+  await expect(maybe).toBeVisible();
+  await lookAtFoot(page, "book-pressed-again");
+
+  // A booking made on this page ends it.
+  await page.getByTestId("book-time").filter({ hasText: /^12:00$/ }).click();
+  await page.getByTestId("book-submit").click();
+  await expect(page.getByTestId("booked")).toBeVisible();
+  await page.getByTestId("book-another").click();
+  await expect(page.getByTestId("book-form")).toBeVisible();
+  await expect(maybe).toHaveCount(0);
+
+  // Nothing is kept on the phone: loaded again, a refusal the cloud answered says nothing of a lost one.
+  await openBooking(page, shop);
+  await fillBooking(page, { name: "Ann Lee", phone: "07700 900123", email: "ann@e2e.example" });
+  await page.getByTestId("book-submit").click();
+  await expect(error).toContainText("If it is yours, look in your email.");
+  await expect(maybe).toHaveCount(0);
 });

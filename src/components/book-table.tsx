@@ -87,6 +87,8 @@ function BookTable({ shop }: { shop: Shop }) {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
+  // A press of Book that got no answer may have booked (DAN-211, text 57). Kept until a booking is made here; nothing on the phone.
+  const [unanswered, setUnanswered] = useState(false);
   // Presses of Book while no day had a table: each one brings that line into view and has it said again.
   const [missed, setMissed] = useState(0);
   const noneLine = useRef<HTMLDivElement>(null);
@@ -221,11 +223,13 @@ function BookTable({ shop }: { shop: Shop }) {
         note: note.trim() || null,
         locale,
       });
+      setUnanswered(false);
       setBooked({ ...made, email: email.trim() });
       window.scrollTo({ top: 0 });
     } catch (error) {
       const code = codeOf(error);
       setRefusal(code);
+      if (code === "unreachable") setUnanswered(true);
       // The time went meanwhile: the day's times again, and the days, as one may now be full.
       if (code === "slot_taken") {
         setPicked(null);
@@ -378,12 +382,20 @@ function BookTable({ shop }: { shop: Shop }) {
       </section>
 
       <div className="space-y-stack pt-1">
-        <Collapse open={Boolean(said)}>
-          {said ? (
-            <div className="pb-1">
-              <Notice tone="alert" data-testid="book-error">
-                {t(bookingErrorKey(said))}
-              </Notice>
+        <Collapse open={Boolean(said) || unanswered}>
+          {said || unanswered ? (
+            <div className="space-y-2 pb-1">
+              {said ? (
+                <Notice tone="alert" data-testid="book-error">
+                  {t(bookingErrorKey(said))}
+                  {said === "already_booked" ? `${locale === "en" ? " " : ""}${t("bookIfYours")}` : null}
+                </Notice>
+              ) : null}
+              {unanswered ? (
+                <Notice tone="warn" data-testid="book-maybe">
+                  {t("bookMaybeMade")}
+                </Notice>
+              ) : null}
             </div>
           ) : null}
         </Collapse>
