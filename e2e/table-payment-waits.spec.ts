@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { toPay } from "./checkout";
+import { toCheck, toPay } from "./checkout";
 import { cloud, cloudShopOn, cloudShopSkip, fakeStripe, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
@@ -80,6 +80,7 @@ const openBill = async (page: Page) => {
 };
 const note = (page: Page) => page.getByTestId("cart-you-paying");
 const atBank = (page: Page) => page.getByTestId("cart-at-bank");
+const carryOn = (page: Page) => page.getByTestId("cart-carry-on");
 const change = (page: Page) => page.getByTestId("cart-back-to-bill");
 
 /** A dish on the table's bill, sent to be paid by card, and the card refused. */
@@ -141,6 +142,33 @@ async function look(page: Page, name: string, shown: string) {
 
 for (const language of ["en", "zh"] as const) {
   const words = WORDS[language];
+
+  test(`after a refused card the bill says the payment waits, with Carry on paying first and Change the order second (${language})`, async ({ page, request }) => {
+    await sitDown(page, await layTable(request), language);
+    await refused(page);
+    await closedAndOpened(page);
+    await expect(note(page).locator("p")).toHaveText(words.waiting);
+    await expect(note(page).locator("a, button")).toHaveText([words.carryOn, words.change]);
+    await look(page, `waits-step1-${language}`, "cart-you-paying");
+    await toCheck(page);
+    await expect(page.getByTestId("pay-card")).toBeDisabled();
+    await expect(note(page).locator("a, button")).toHaveText([words.carryOn, words.change]);
+    await look(page, `waits-step2-${language}`, "cart-you-paying");
+
+    // Carry on paying: the waiting order's own page, with its card form.
+    const token = await keptOrder(page);
+    await carryOn(page).click();
+    await expect(page).toHaveURL(new RegExp(`/order/${token}$`));
+    await expect(page.getByTestId("stub-card-form")).toBeVisible({ timeout: 15_000 });
+
+    // Change the order: the payment is given up, and the ways to pay work again.
+    await page.goBack();
+    if (!(await page.getByTestId("checkout-step").isVisible())) await openBill(page);
+    await change(page).click();
+    await expect(note(page)).toHaveCount(0);
+    await toCheck(page);
+    await expect(page.getByTestId("pay-card")).toBeEnabled();
+  });
 
   test(`while the bank still works, both ways back say so, and every phone at the table reads it until the bank has answered (${language})`, async ({ page, request, browser }) => {
     const path = await layTable(request);
@@ -217,3 +245,52 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
+test("a phone that no longer knows the waiting order, or has opened another since, shows only Change the order", async ({ page, request }) => {
+  const path = await layTable(request);
+  await sitDown(page, path);
+  // The menu's own address: the card's link would take the phone to the table again, as another guest.
+  const menu = `/${shop.address}`;
+  // An order of the table's sent before, to be paid at the counter: its page is opened again later.
+  await page.getByTestId("add-81").click();
+  await openBill(page);
+  await toPay(page, { payWith: "at_shop" });
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  const earlier = page.url();
+  await page.goto(menu);
+  await expect(page.getByTestId("ordering-for")).toBeVisible();
+  await refused(page);
+  const waiting = await keptOrder(page);
+
+  // Nothing kept.
+  await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("dan.latest")).forEach((key) => localStorage.removeItem(key)));
+  await page.goto(menu);
+  await openBill(page);
+  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
+  await look(page, "forgotten-en", "cart-you-paying");
+
+  // Another order opened since.
+  await page.goto(earlier);
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  expect(await keptOrder(page)).not.toBe(waiting);
+  await page.goto(menu);
+  await openBill(page);
+  await expect(note(page)).toBeVisible();
+  // Long enough for the page to have asked about the order it keeps.
+  await page.waitForTimeout(1_500);
+  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
+  await change(page).click();
+  await expect(note(page)).toHaveCount(0);
+});
+
+test("a payment that goes through as the guest presses Change the order opens the order", async ({ page, request }) => {
+  await sitDown(page, await layTable(request));
+  await refused(page);
+  const token = await keptOrder(page);
+  await closedAndOpened(page);
+  await expect(carryOn(page)).toBeVisible();
+  await stripeSays(request, "succeeded");
+  await change(page).click();
+  await expect(page).toHaveURL(new RegExp(`/order/${token}$`), { timeout: 15_000 });
+  await expect(page.getByTestId("order-number")).toBeVisible({ timeout: 15_000 });
+});
