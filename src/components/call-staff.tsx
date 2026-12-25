@@ -141,6 +141,11 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
   // made meanwhile has nothing left to say, now or when the choices return.
   const none = callable.length === 0;
   if (none && failed) setFailed(null);
+  // The choices take the keyboard with them when they go: it moves to the cross, so it does not drop to the page behind.
+  const head = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (none) head.current?.querySelector("button")?.focus();
+  }, [none]);
 
   const small = callable.filter((kind) => kind !== "bill");
   const bill = callable.includes("bill");
@@ -148,7 +153,7 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
     <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-labelledby={titleId} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="call-sheet">
       <div className="call-dim absolute inset-0 bg-black/45" onClick={() => setLeaving(true)} />
       <div className="call-sheet absolute inset-x-0 bottom-0 mx-auto max-w-[30rem] rounded-t-panel bg-card px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-float sm:bottom-6 sm:rounded-panel">
-        <div className="flex items-center justify-between gap-3">
+        <div ref={head} className="flex items-center justify-between gap-3">
           <h2 id={titleId} className="type-section">
             {t("callStaffTitle")}
           </h2>

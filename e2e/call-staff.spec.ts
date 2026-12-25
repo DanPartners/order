@@ -211,6 +211,8 @@ for (const language of ["en", "zh"] as const) {
       await expect(sheet).not.toContainText(hint);
       await expect(sheet.getByRole("button")).toHaveCount(1);
       await expect(sheet.getByTestId("call-sheet-close")).toBeVisible();
+      // The choice that had the keyboard is gone: it is on the cross, not on the page behind the sheet.
+      await expect(sheet.getByTestId("call-sheet-close")).toBeFocused();
       await expect.poll(() => spills(page)).toEqual([]);
       if (process.env.DAN_PICTURES) {
         await page.waitForTimeout(700);
