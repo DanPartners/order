@@ -41,6 +41,12 @@ export type TableCart = {
    * go back to the bill (then it is as it was).
    */
   paying: boolean;
+  /**
+   * A bank is still working on a card payment for this table that may yet go
+   * through (DAN-211, text 05), also after `paying` is false again: every
+   * phone at the table says so, so that nobody pays twice.
+   */
+  paymentAtBank: boolean;
   lastSent: CartSent | null;
   /**
    * What the shop took off the cart because it is no longer served at this
@@ -53,7 +59,7 @@ export type TableCart = {
 
 /** What the cloud is asked for, with the table, to know the cart. */
 export const CART_FIELDS =
-  "you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } takenOff { number nameEn nameZh } }";
+  "you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying paymentAtBank lastSent { by { number name } number at } takenOff { number nameEn nameZh } }";
 
 /** A guest's first name, at most, as the cloud keeps it. */
 export const MAX_NAME = 20;
@@ -102,6 +108,7 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
     lines,
     sending,
     paying: sending !== null && raw.paying === true,
+    paymentAtBank: raw.paymentAtBank === true,
     lastSent: sent && sentBy ? { by: sentBy, number: Number.isInteger(sent.number) ? (sent.number as number) : null, at: typeof sent.at === "string" ? sent.at : "" } : null,
     takenOff,
     you: guestFrom(table.you),

@@ -1,5 +1,5 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { toCheck, toPay } from "./checkout";
+import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { toPay } from "./checkout";
 import { cloud, cloudShopOn, cloudShopSkip, fakeStripe, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
@@ -66,12 +66,20 @@ async function sitDown(page: Page, path: string, language: Language = "en") {
   await page.getByRole("button", { name: WORDS[language].button, exact: true }).click();
 }
 
+async function secondPhone(browser: Browser, path: string, language: Language = "en") {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await sitDown(page, path, language);
+  return { context, page };
+}
+
 const failNext = (page: Page, words: string | null) => page.evaluate((said) => void ((window as unknown as { stubStripe: { decline: string | null } }).stubStripe.decline = said), words);
 const openBill = async (page: Page) => {
   await page.getByTestId("basket-bar").click();
   await expect(page.getByTestId("checkout-step")).toBeVisible();
 };
 const note = (page: Page) => page.getByTestId("cart-you-paying");
+const atBank = (page: Page) => page.getByTestId("cart-at-bank");
 const change = (page: Page) => page.getByTestId("cart-back-to-bill");
 
 /** A dish on the table's bill, sent to be paid by card, and the card refused. */
@@ -94,11 +102,23 @@ async function closedAndOpened(page: Page) {
   await expect(note(page)).toBeVisible();
 }
 
+/** The waiting order's own code, as this phone keeps it. */
+const keptOrder = (page: Page) => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("dan.latest"))?.[1] ?? "");
+
 /** What Stripe says of the shop's latest payment from now on (e2e/fake-stripe.mjs). */
 async function stripeSays(request: APIRequestContext, as: "processing" | "succeeded" | "down" | "") {
   const state = (await (await request.get(`${fakeStripe}/__state`)).json()) as { intents: { id: string; account: string | null }[] };
   const intent = state.intents.filter((entry) => entry.account === shop.account).at(-1)!;
   await request.post(`${fakeStripe}/__intent?id=${intent.id}&as=${as}`);
+}
+
+/** The order's page asks about the payment, as anybody's look at it does: so the shop hears what the bank has said. */
+async function shopAsks(request: APIRequestContext, token: string) {
+  const answer = await request.post(`${cloud}/graphql?shop=${shop.address}`, {
+    headers: { origin: "http://localhost:3001", "do-connecting-ip": "10.113.0.1" },
+    data: { query: "query($t: String!) { order(token: $t) { status } }", variables: { t: token } },
+  });
+  expect((await answer.json()) as unknown).toMatchObject({ data: { order: { status: expect.any(String) } } });
 }
 
 /** At both phones: nothing spills, each button is a thumb's size, and a picture where DAN_PICTURES names a folder. */
@@ -122,23 +142,57 @@ async function look(page: Page, name: string, shown: string) {
 for (const language of ["en", "zh"] as const) {
   const words = WORDS[language];
 
-  test(`while the bank still works, both ways back say so (${language})`, async ({ page, request }) => {
-    await sitDown(page, await layTable(request), language);
-    await refused(page);
+  test(`while the bank still works, both ways back say so, and every phone at the table reads it until the bank has answered (${language})`, async ({ page, request, browser }) => {
+    const path = await layTable(request);
+    await sitDown(page, path, language);
+    const other = await secondPhone(browser, path, language);
     try {
+      await refused(page);
+      const token = await keptOrder(page);
+      await closedAndOpened(page);
+      await openBill(other.page);
+      await expect(atBank(other.page)).toHaveCount(0);
+
+      // Change the order.
+      await stripeSays(request, "processing");
+      await change(page).click();
+      await expect(atBank(page)).toHaveText(words.atBank);
+      await expect(atBank(other.page)).toHaveText(words.atBank);
+      await look(page, `bank-payer-${language}`, "cart-at-bank");
+      await look(other.page, `bank-other-${language}`, "cart-at-bank");
+
+      // The bank says no: the line goes on both, with no reload.
+      await stripeSays(request, "");
+      await expect(async () => {
+        await shopAsks(request, token);
+        await expect(atBank(other.page)).toHaveCount(0, { timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+      await expect(atBank(page)).toHaveCount(0);
+      await change(page).click();
+      await expect(note(page)).toHaveCount(0);
+
+      // Back to the bill, under the card form.
+      await payRefused(page);
+      const next = await keptOrder(page);
       await stripeSays(request, "processing");
       await page.getByTestId("pay-back-to-bill").click();
-      await expect(page.getByTestId("pay-at-bank")).toHaveText(words.atBank);
+      const back = page.getByTestId("pay-table-back");
+      await expect(back.getByText(words.atBank)).toBeVisible();
+      await expect(page.getByText(words.atBank).filter({ visible: true })).toHaveCount(1);
       await expect(page.getByTestId("pay-back-to-bill")).toHaveText(words.back);
+      await expect(page.getByTestId("pay-back-to-bill")).toBeEnabled();
+      await expect(atBank(other.page)).toHaveText(words.atBank);
       await look(page, `bank-under-the-card-${language}`, "pay-table-back");
-      await closedAndOpened(page);
-      await change(page).click();
-      await expect(note(page).locator("p")).toHaveText(words.atBank);
+      await stripeSays(request, "");
+      await expect(async () => {
+        await shopAsks(request, next);
+        await expect(atBank(other.page)).toHaveCount(0, { timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+      await expect(back.getByText(words.atBank)).toHaveCount(0);
     } finally {
       await stripeSays(request, "");
+      await other.context.close();
     }
-    await change(page).click();
-    await expect(note(page)).toHaveCount(0);
   });
 
   test(`a payment that cannot be stopped just now says to try again, and nothing is given back (${language})`, async ({ page, request }) => {

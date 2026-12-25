@@ -40,7 +40,7 @@ import { Figure } from "./rolling";
 import type { SquarePay } from "./square-payment";
 import { StripeMethods } from "./stripe-methods";
 import { TableGuestName } from "./table-cart";
-import { TablePaymentBack } from "./table-payment-back";
+import { TablePaymentBack, useStopping } from "./table-payment-back";
 import { TakenOffNote, useGone } from "./taken-off-note";
 import { ArrowIcon, Button, Field, Hint, Label, LinkButton, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
 
@@ -136,7 +136,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // This guest is paying for it, on its own page (the bill was closed meanwhile): going back to the bill lets it change.
   const youPaying = Boolean(cart?.paying && cart.sending && sameGuest(cart.sending, you));
   const locked = Boolean(othersSending) || youPaying;
-  const [goingBack, setGoingBack] = useState<"busy" | "bank" | "failed" | null>(null);
+  // A bank still working on a payment for the table (DAN-211, text 05): a line for every phone there, which holds nothing back.
+  // As the shop says it now, not as the cart was sent.
+  const atBank = Boolean(now.table?.cart?.paymentAtBank);
+  const [goingBack, setGoingBack] = useStopping<"busy" | "bank" | "failed">(atBank);
   const seat = useSeat();
   const table = seat?.name ?? null;
   const order = useMemo(() => lines(basket, menu.items, menu.addons), [basket, menu.items, menu.addons]);
@@ -985,7 +988,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           <Collapse open={youPaying}>
             {youPaying && shared ? (
               <div className="pt-3" data-testid="cart-you-paying">
-                <Notice tone="warn">{t(goingBack === "bank" ? "payAtBank" : goingBack === "failed" ? "payNotStopped" : "cartYouPaying")}</Notice>
+                <Notice tone="warn">{t(goingBack === "failed" ? "payNotStopped" : "cartYouPaying")}</Notice>
                 <LinkButton
                   className="mt-1"
                   disabled={goingBack === "busy"}
@@ -1006,6 +1009,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   <ArrowIcon back />
                   {t("backToBill")}
                 </LinkButton>
+              </div>
+            ) : null}
+          </Collapse>
+          {/* The bank is still working on a payment for this table (DAN-211, text 05). Under the card form it is said there. */}
+          <Collapse open={!unpaid && (atBank || (youPaying && goingBack === "bank"))}>
+            {!unpaid && (atBank || (youPaying && goingBack === "bank")) ? (
+              <div className="pt-3" data-testid="cart-at-bank">
+                <Notice tone="warn">{t("payAtBank")}</Notice>
               </div>
             ) : null}
           </Collapse>
