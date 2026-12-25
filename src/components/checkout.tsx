@@ -10,6 +10,7 @@ import { amountLabel, formatPence, primaryName, secondaryName, signedPence } fro
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { writeLocal } from "@/lib/storage";
+import { underCardMinimum } from "@/lib/card-minimum";
 import { orderRefusalKey } from "@/lib/card-refusal";
 import { doneField } from "@/lib/done-key";
 import { useFreshStep } from "@/lib/fresh-step";
@@ -405,7 +406,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (!landOn) return;
     goToStep(landOn);
     showProblem(form.current);
-  }, [landOn]);
+    // And for the same refusal again: found on the page (DAN-263), it replaces the one before with no wait between.
+  }, [landOn, refused]);
   // The address says the page that is shown, so the browser's back and forward are never a page out.
   // Not once there is no order to step through: the one just sent has emptied the basket, and the page is leaving.
   const stepping = order.length > 0 && (taking || kept !== null);
@@ -562,6 +564,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setFlagged(here);
     setRefused(null);
     if (here.length) return showProblem(form.current);
+    if (tooSmallForCard(pay)) return;
     setPayWith(pay);
     sayPayFailed(null);
     setFillIn(false);
@@ -603,6 +606,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
   /** "Remove": the bill without the code. */
   function removePromo() {
+    setRefused(null);
     setPromo(null);
     setPromoNote(null);
     setPromoText("");
@@ -676,7 +680,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setRefused(null);
     sayPayFailed(null);
     setFillIn(false);
-    if (isStuck(pay) || !way || !pay || !figured) return false;
+    if (isStuck(pay) || !way || !pay || !figured || tooSmallForCard(pay)) return false;
     // At a table, the cart as this phone shows it (DAN-136), while nobody else is sending it.
     return !(shared && (!cart || locked));
   }
@@ -889,6 +893,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const title = shown === "order" ? t("yourOrder") : shown === "check" ? t("beforeYouPay") : (chosen?.title ?? t("freeOrder"));
   // The whole bill is known: not while a delivery's price has still to be asked for.
   const whole = figured && (!quoted || currentQuote !== null);
+  /**
+   * Less than a card can be charged (DAN-263): said on step 1, as the shop's own refusal of it is, before anything is sent,
+   * so that no try counts against the orders the shop takes. Not while a delivery's price has still to be asked for.
+   */
+  function tooSmallForCard(pay: PayWith): boolean {
+    if (!whole || !underCardMinimum(pay, sum, free)) return false;
+    setRefused({ code: "card_minimum", at: null });
+    return true;
+  }
   // What holds the button: a price not worked out yet, or another guest sending the table's order. What is missing is said when it is pressed.
   const lapsedHere = unpaid !== null && lapsed && !stamp;
   // Why a payment did not go through is said with the way it was tried, and not beside the others.
@@ -1439,7 +1452,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               onWallets={setWalletName}
               onWallet={(event) => {
                 // A wallet's button sends the order too, so what is missing is asked for before its sheet opens.
-                if (busy || (unpaid ? lapsedHere : locked || !figured || isStuck("card"))) return event.reject();
+                if (busy || (unpaid ? lapsedHere : locked || !figured || isStuck("card") || tooSmallForCard("card"))) return event.reject();
                 sheetTotal.current = due;
                 event.resolve();
               }}

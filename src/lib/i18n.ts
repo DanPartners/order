@@ -346,6 +346,7 @@ const en = {
   errCardUnavailable: "Card payment is not available right now. Choose to pay at the shop.",
   // For an order that was refused, at a shop with no counter to pay at (DAN-263).
   errCardTryAgain: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or call the shop.",
+  errCardMinimum: "Card payments start at 30p. Add something, or take the promo code off.",
   errGeneric: "That did not work. Try again, or call the shop.",
   allergenCelery: "Celery",
   allergenGluten: "Gluten",
@@ -859,6 +860,7 @@ const zhHant: { [K in CopyKey]: string } = {
   errTooLarge: "這麼大的訂單，請致電店舖。",
   errCardUnavailable: "現在未能用卡付款。請選擇到店付款。",
   errCardTryAgain: "現在未能用卡付款，沒有扣款。請幾分鐘後再試，或致電店舖。",
+  errCardMinimum: "用卡付款最少 30p。請加點其他項目，或移除優惠碼。",
   errGeneric: "未能完成。請再試，或致電店舖。",
   allergenCelery: "芹菜",
   allergenGluten: "麩質",
@@ -1062,6 +1064,7 @@ export function errorKey(code: string): CopyKey {
     too_large_order: "errTooLarge",
     card_unavailable: "errCardUnavailable",
     payment_unavailable: "errCardUnavailable",
+    card_minimum: "errCardMinimum",
     unreachable: "unreachable",
     not_configured: "notConfigured",
     no_shop: "noShopTitle",
