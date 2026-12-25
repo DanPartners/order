@@ -52,7 +52,7 @@ export function openNow(): { danOpen: string[] } {
 /* Going back takes a moment, and an entry added or a step back asked for meanwhile would be lost or land in the wrong place: it waits. */
 let going = false;
 /** How many entries it is going back over; fewer than none is forward. */
-let over = 0;
+let backBy = 0;
 const waiting: (() => void)[] = [];
 
 /** Does this now, or once the browser has arrived where it is going. */
@@ -62,12 +62,12 @@ export function onceArrived(run: () => void) {
 }
 
 /** Whether the browser is on its way back because the page asked it to: not the customer's Back (DAN-211, text 05). */
-export const goingBackItself = () => going && over > 0;
+export const goingBackItself = () => going && backBy > 0;
 
 /** Goes back over a number of entries. `arrived` runs before anything else hears of it. Ask for it through `onceArrived`, which knows the entry it starts from. */
 export function goBackOver(entries: number, arrived?: () => void) {
   going = true;
-  over = entries;
+  backBy = entries;
   const done = () => {
     window.clearTimeout(timer);
     window.removeEventListener("popstate", done, true);

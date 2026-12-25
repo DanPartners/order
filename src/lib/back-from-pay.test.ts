@@ -92,6 +92,16 @@ describe("the phone's Back while an order waits for its payment (DAN-211, text 0
     expect(pressed).not.toHaveBeenCalled();
   });
 
+  it("is done once the page has put the bill down: Back among the pages under it is the browser's own", () => {
+    watch(() => {});
+    steps.putDown();
+    settle();
+    for (let n = 0; n < 5; n += 1) page.win.history.pushState(null, "", "");
+    page.press(4);
+    settle();
+    expect(page.place()).toBe(1);
+  });
+
   it("does not take a link within the page for Back", () => {
     const pressed = vi.fn();
     watch(pressed);

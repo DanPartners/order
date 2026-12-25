@@ -466,7 +466,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // A card order that waits for its payment, and is not a table's: it can be given up, to pay another way (DAN-211, text 05).
   const canGiveUp = Boolean(unpaid?.here && !unpaid.table) && unpaid?.order.payment.method === "card" && !stamp;
   // Meanwhile, and while it is being sent, the phone's Back is not a step back (`watchBackFromPay`).
-  const backHeld = canGiveUp || cardGoing;
+  const backHeld = canGiveUp || (cardGoing && !stamp);
   // Nor while it is given up: the address is then on its way to the ways to pay, ahead of the bill.
   const movingBack = backHeld || wayBack.busy;
   useEffect(() => {

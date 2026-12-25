@@ -14,8 +14,11 @@ export function watchBackFromPay(pressed: () => void): () => void {
   const paying = () => stepNamed(window.location.hash.slice(1)) === "pay";
   let payAt = entryNow().danBill;
   const popped = () => {
-    // Putting the bill down, or on the way back to the ways to pay: not a press.
-    if (goingBackItself()) return;
+    // Putting the bill down, or on the way back to the ways to pay: not a press. Off the last step that way, no later Back is.
+    if (goingBackItself()) {
+      if (!paying()) payAt = undefined;
+      return;
+    }
     if (paying()) {
       payAt = entryNow().danBill;
       return;
