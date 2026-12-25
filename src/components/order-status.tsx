@@ -191,7 +191,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Stripe has paused gives no key to ask or to pay with, and the page says so.
   const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
-  const stand = card ? (tookIt ? "checking" : paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted)) : null;
+  const stand = tookIt ? "checking" : card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted) : null;
   // The one clock for Stripe's form: from when the page wants one until one is ready, whatever it waits for in between.
   const [formReady, setFormReady] = useState(false);
   const formWait = useFormWait((stand === "form" || stand === "refused") && !formReady);
@@ -371,7 +371,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                 ) : (
                   // Paying later, from the order's own page: the same as on the bill (DAN-101). Not while it is being given up.
                   // Nor once the shop says it is over, which a failed try to give it up can leave on the page.
-                  <div inert={wayBack.busy || tookIt || live?.status === "expired" || undefined}>
+                  <div inert={wayBack.busy || live?.status === "expired" || undefined}>
                     <PayStep
                       shop={shop}
                       order={order}

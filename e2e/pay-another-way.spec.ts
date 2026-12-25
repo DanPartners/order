@@ -1054,6 +1054,41 @@ test("on a phone that did not place the order, 'Pay another way' brings its dish
   await context.close();
 });
 
+test("at a Square shop, paid as it was given up and the order cannot be read: the page says the payment is being checked, and shows no form", async ({ page, request }) => {
+  test.skip(!fakeSquare, squareSkip);
+  const square = await makeCloudShop(request, "anothersq");
+  await onSquare(request, square);
+  const told = await phone(page, { stripe: false });
+  await page.route("https://*.squarecdn.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: SQUARE_STUB }));
+  // The page hears nothing by itself: what it knows, it asks for.
+  await page.routeWebSocket(/\/graphql/, () => {});
+  await billOf(page, square, [81]);
+  await toPay(page);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  await page.evaluate(() => (window as unknown as { squareAnswers: unknown[] }).squareAnswers.push({ status: "OK", token: "cnon:declined" }));
+  await page.getByTestId("send-order").click();
+  await expect(failed(page)).toContainText("The payment did not go through.");
+  await toItsPage(page);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  let readable = false;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (readable || !(route.request().postData() ?? "").includes("query Order(")) return route.fallback();
+    await route.abort("connectionreset");
+  });
+  // Paid meanwhile, as from another tab.
+  const paid = await request.post(`${cloud}/graphql?shop=${square.address}`, {
+    headers: { origin: "http://localhost:3001", "do-connecting-ip": told.caller },
+    data: { query: "mutation($t: String!, $s: String!) { paySquareOrder(token: $t, sourceId: $s) { status } }", variables: { t: told.placed[0].token, s: "cnon:ok" } },
+  });
+  expect(await paid.text()).toContain('"new"');
+  await another(page).click();
+  await expect(page.getByTestId("payment-checking")).toHaveText("We are checking your payment. Do not pay again.");
+  await expect(page.getByTestId("pay-button")).toHaveCount(0);
+  await expect(another(page)).toHaveCount(0);
+  readable = true;
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 30_000 });
+});
+
 for (const [width, height] of [[390, 844], [320, 568]] as const) {
   for (const language of ["en", "zh"] as const) {
     test(`the order's page with the link, at ${width}px in ${language}: under a form, and in place of 'Start a new order'`, async ({ page }) => {
