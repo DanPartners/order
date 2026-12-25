@@ -26,9 +26,9 @@ type Ways = { publishableKey: string | null; stripeAccount?: string | null; clie
  * not answer changes nothing, and neither does a shop that can no longer take a
  * card (no key to ask with).
  *
- * An answer later than 8 seconds is still heard, where it is to the newest
- * question. Where a form stands it takes its place only for money with the bank
- * or taken, so that what is typed stays. Money is news even where a try has
+ * An answer later than 8 seconds is still heard, until a later question has
+ * been answered. Where a form stands it takes its place only for money with the
+ * bank or taken, so that what is typed stays. Money is news even where a try has
  * started since the question was put.
  *
  * A try to pay made on the page: `paying` says one has started, and that what
@@ -61,8 +61,9 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
     let asking: number | null = null;
     // Asked for while a question was out: another follows it, as that one may be older than what happened.
     let more = false;
-    // How many questions have been put: a late answer is heard only for the newest.
-    let newest = 0;
+    // How many questions have been put, and the latest of them that Stripe has answered: an older one's answer is old news.
+    let put = 0;
+    let heard = 0;
     let next: ReturnType<typeof setTimeout> | undefined;
     const away = () => document.visibilityState === "hidden";
     const before = () => (latest.current?.secret === clientSecret ? latest.current : null);
@@ -124,21 +125,24 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
       }
       asking = mine;
       more = false;
-      const number = ++newest;
+      const number = ++put;
       // Put while a try was on its way, a question may answer with the payment as it was before that try ended.
       const during = trying.current;
       const intent = await question((answer) => {
         // A try or a fault since it was put (the round has moved on): only money is still news.
-        if (gone || number !== newest || (mine !== round.current && !MONEY.includes(answer.status))) return;
+        if (gone || number < heard || (mine !== round.current && !MONEY.includes(answer.status))) return;
+        heard = number;
         const now = before();
         // A form that stands keeps what is typed in it.
         const formStands = now?.intent?.status !== "processing" && !(now?.faulted && !now.intent);
         if (!formStands || MONEY.includes(answer.status)) take(answer, during);
       });
       if (gone) return;
+      const stale = number < heard;
+      if (intent) heard = Math.max(heard, number);
       if (mine !== round.current) {
         // Pay was pressed meanwhile. A card not filled in tries nothing, and nothing else is asked then (DAN-262).
-        if (intent && MONEY.includes(intent.status)) take(intent, true);
+        if (!stale && intent && MONEY.includes(intent.status)) take(intent, true);
         return;
       }
       asking = null;

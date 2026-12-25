@@ -359,6 +359,25 @@ for (const { name, status, shows, words } of [
   });
 }
 
+test("a line slower than the next question is still heard, while no later question has been answered", async ({ page, request }) => {
+  await open(page, await place(request), { status: "processing" });
+  await expect(page.getByTestId("payment-working")).toBeVisible();
+  await stripeSays(page, "held");
+  const before = await asked(page);
+  await page.clock.runFor(10_000);
+  await expect.poll(() => asked(page)).toBe(before + 1);
+  await page.evaluate(() => {
+    const stub = (window as unknown as { stubStripe: { answer: unknown; earlier: unknown } }).stubStripe;
+    stub.earlier = stub.answer;
+  });
+  // Given up on after 8 seconds, and asked again 10 seconds later.
+  await page.clock.runFor(18_500);
+  await expect.poll(() => asked(page)).toBe(before + 2);
+  await page.evaluate((said) => (window as unknown as { stubStripe: { earlier: (intent: unknown) => void } }).stubStripe.earlier(said), refusal);
+  await expect(page.getByTestId("payment-refused")).toHaveText(REFUSED.en);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+});
+
 test("after a fault of the line, an answer that takes more than 8 seconds is still heard", async ({ page, request }) => {
   await open(page, await place(request));
   await expect(page.getByTestId("pay-button")).toBeEnabled();
