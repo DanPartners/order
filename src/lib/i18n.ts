@@ -347,6 +347,8 @@ const en = {
   // For an order that was refused, at a shop with no counter to pay at (DAN-263).
   errCardTryAgain: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or call the shop.",
   errCardMinimum: "Card payments start at 30p. Add something, or take the promo code off.",
+  // An order that was sent and never heard back about (DAN-211, text 76).
+  sendUnanswered: "We could not hear back from the shop. Your order may have arrived. Press the button again to check: the same order is never sent twice.",
   errGeneric: "That did not work. Try again, or call the shop.",
   allergenCelery: "Celery",
   allergenGluten: "Gluten",
@@ -861,6 +863,7 @@ const zhHant: { [K in CopyKey]: string } = {
   errCardUnavailable: "現在未能用卡付款。請選擇到店付款。",
   errCardTryAgain: "現在未能用卡付款，沒有扣款。請幾分鐘後再試，或致電店舖。",
   errCardMinimum: "用卡付款最少 30p。請加點其他項目，或移除優惠碼。",
+  sendUnanswered: "未能收到店舖回覆，訂單可能已送達。請再按一次按鈕查看，同一張單不會重複送出。",
   errGeneric: "未能完成。請再試，或致電店舖。",
   allergenCelery: "芹菜",
   allergenGluten: "麩質",
@@ -1065,6 +1068,8 @@ export function errorKey(code: string): CopyKey {
     card_unavailable: "errCardUnavailable",
     payment_unavailable: "errCardUnavailable",
     card_minimum: "errCardMinimum",
+    // A send that had no answer (DAN-211, text 76), as the checkout says it: every other request keeps "unreachable".
+    no_answer: "sendUnanswered",
     unreachable: "unreachable",
     not_configured: "notConfigured",
     no_shop: "noShopTitle",

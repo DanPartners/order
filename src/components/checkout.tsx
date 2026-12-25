@@ -16,9 +16,10 @@ import { doneField } from "@/lib/done-key";
 import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
-import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
+import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, sendAnswered, unansweredKey } from "@/lib/send-key";
+import { whatNow, type Found } from "@/lib/sent-order";
 import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
-import { noAnswer, useLostSend } from "@/lib/use-lost-send";
+import { noAnswer, useLostSend, useSentOrder } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
@@ -484,6 +485,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     },
   });
 
+  // This phone's own order, sent and never heard back about, is asked about the same way, after a reload too (DAN-211,
+  // text 76). With something else on the bill since, it waits for a press.
+  useSentOrder({
+    idle: !busy && !squarePaying && !wallet && !unpaid,
+    onFound: (there) => {
+      // Nothing on the bill to be sent, or a table's bill in its place: there is nothing changed that could go too.
+      const changed = taking && !shared && order.length > 0 && billChanged(way && payWith ? wantsFor(payWith) : null, basket);
+      if (whatNow(there, changed) === "open") openFound(there);
+    },
+  });
+
   if (order.length === 0) {
     return (
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
@@ -685,14 +697,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     return !(shared && (!cart || locked));
   }
 
-  /**
-   * Places the order with the shop. `inPage`: whether it is then paid for on this page, which stays up as it is. Null when
-   * the shop refused it, which is said where it is put right.
-   */
-  async function placeWith(pay: PayWith, inPage: (order: PublicOrder) => boolean): Promise<Placed | null> {
-    if (!way) return null;
+  /** The order as a press would send it now, paid this way. */
+  function wantsFor(pay: PayWith): PlaceOrderInput {
     const bare = optionalFor(pay) && detailProblems.length > 0;
-    const wants: PlaceOrderInput = {
+    return {
       // An order that may go without them (DAN-165): sent without, unless they were given whole on the way here
       // (for pay at the counter, before another way was chosen after all). The customer adds them on the order page.
       customerName: bare ? "" : name.trim(),
@@ -714,10 +722,34 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       // The code the bill was worked out with: the shop checks it again (DAN-67).
       ...(applied ? { promoCode: applied.code } : {}),
     };
+  }
+
+  /** The order the shop already has, gone on with as one just placed: the bill empties and its page opens (DAN-211, text 76). */
+  function openFound(there: NonNullable<Found>) {
+    sendAnswered();
+    setRefused(null);
+    notePlaced(there.token);
+    onPlaced(there);
+    writeLocal({ basket: [] });
+    clearTakenOff();
+    goToStep("pay");
+  }
+
+  /**
+   * Places the order with the shop. `inPage`: whether it is then paid for on this page, which stays up as it is. Null when
+   * the shop refused it, which is said where it is put right.
+   */
+  async function placeWith(pay: PayWith, inPage: (order: PublicOrder) => boolean): Promise<Placed | null> {
+    if (!way) return null;
+    const wants = wantsFor(pay);
     // With the key of this order, or of the table's cart as it is now: pressed again after its answer was lost, it opens
     // the order the shop already has, and makes no other (DAN-257).
     const tableCart = shared && cart ? { version: cart.version, sendKey: cartKey(shared.token, cart.version) } : null;
-    const once = tableCart ? { tableCart } : knowsSendKeys() ? { sendKey: orderKey(wants) } : {};
+    const sendKey = !tableCart && knowsSendKeys() ? orderKey(wants) : null;
+    const once = tableCart ? { tableCart } : sendKey ? { sendKey } : {};
+    // Whether an order of this phone's own already waits for an answer.
+    const before = unansweredKey();
+    if (sendKey) keepSent(wants, basket);
     try {
       const placed = await placeOrder({ ...wants, ...once });
       sendAnswered();
@@ -735,8 +767,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       return next;
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
-      // Refused, there is no order of the table's cart to ask the shop about.
+      // Refused, there is no order of the table's cart to ask the shop about. Nor of this phone's own, unless it was sent
+      // before with the same key and not heard of.
       if (tableCart && !noAnswer(error)) cartRefused();
+      if (sendKey && sendKey !== before && !noAnswer(error)) forgetSent();
       // A dish sold out after the menu loaded: show the menu as it is now.
       if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
       if (code === "not_served") {
@@ -773,11 +807,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         setPromo(null);
         setPromoNote(null);
       }
-      // Said where it is put right, on the step the customer is taken to (DAN-76).
-      setRefused({ code, at: null });
-      setBusy(false);
+      sayNotSent(code);
       return null;
     }
+  }
+
+  /** Said where it is put right, on the step the customer is taken to (DAN-76). No answer may mean it arrived (DAN-211, text 76). */
+  function sayNotSent(code: string) {
+    setRefused({ code: code === "unreachable" ? "no_answer" : code, at: null });
+    setBusy(false);
   }
 
   /** The shop's prices moved while the page was open. Nobody is charged a total they were not shown: they see it, and press Pay again. */

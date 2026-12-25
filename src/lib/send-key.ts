@@ -1,3 +1,4 @@
+import type { Basket } from "./basket";
 import { ordinary } from "./full-width";
 import { shopKey } from "./site";
 import type { PlaceOrderInput } from "./types";
@@ -10,7 +11,8 @@ import type { PlaceOrderInput } from "./types";
  * and makes no other.
  *
  * What the phone keeps beside the basket is a random seed and when it was
- * last used: nothing of the order. The key is the seed and a short mark of
+ * last used, and while its own order has had no answer, short marks of that
+ * order (DAN-211, text 76): nothing of it that can be read. The key is the seed and a short mark of
  * the order as it is sent, so the same order gives the same key, after a
  * reload too, and an order that has changed gives another. The seed goes once
  * the shop answers with the order: the same dishes later are a new order.
@@ -24,18 +26,33 @@ const KEY = "dan.send";
 const GOOD_FOR = 3 * 60 * 60 * 1000;
 const SEED = /^[0-9a-f]{32}$/;
 
+/**
+ * This phone's own order that was sent and has had no answer (DAN-211, text
+ * 76). `mark`: its key's. To tell a change since: `dishes` marks the basket,
+ * and `rest` all else the key is made of.
+ */
+type Sent = { mark: string; dishes: string; rest: string };
+
 /** `cart`: the version of the table's shared cart that was sent, and its mark, while there is no answer for it. */
-type Kept = { seed: string; at: number; cart?: { version: number; mark: string } };
+type Kept = { seed: string; at: number; cart?: { version: number; mark: string }; sent?: Sent };
 
 /** For this visit, where the browser keeps nothing. */
 let memory: Kept | null = null;
+/** The mark of the order this page sent itself: after a reload there is none. */
+let sentHere: string | null = null;
 
 function keptFrom(value: unknown): Kept | null {
   if (!value || typeof value !== "object") return null;
-  const { seed, at, cart } = value as Record<string, unknown>;
+  const { seed, at, cart, sent } = value as Record<string, unknown>;
   if (typeof seed !== "string" || !SEED.test(seed) || typeof at !== "number" || !Number.isFinite(at)) return null;
   const { version, mark } = (cart && typeof cart === "object" ? cart : {}) as Record<string, unknown>;
-  return { seed, at, ...(Number.isInteger(version) && typeof mark === "string" ? { cart: { version: version as number, mark } } : {}) };
+  const own = (sent && typeof sent === "object" ? sent : {}) as Record<string, unknown>;
+  return {
+    seed,
+    at,
+    ...(Number.isInteger(version) && typeof mark === "string" ? { cart: { version: version as number, mark } } : {}),
+    ...(typeof own.mark === "string" && typeof own.dishes === "string" && typeof own.rest === "string" ? { sent: { mark: own.mark, dishes: own.dishes, rest: own.rest } } : {}),
+  };
 }
 
 function read(now: number): Kept | null {
@@ -79,10 +96,13 @@ function markOf(text: string): string {
 }
 
 /** What was typed, the same however it was spaced or capitalised: after a reload it is typed again. */
-const words = (text = "") => text.trim().replace(/\s+/g, " ").toLowerCase();
+export const words = (text = "") => text.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** A phone number's digits, a UK one the same with its 0 or its +44. */
 const digits = (phone: string) => `0${phone.replace(/\D+/g, "").replace(/^(00)?44/, "").replace(/^0+/, "")}`;
+
+/** One line of an order, or of the basket, the same however its choices were picked. */
+const lineText = (line: PlaceOrderInput["lines"][number]) => JSON.stringify([line.number, line.qty, [...(line.options ?? [])].sort(), [...(line.addons ?? [])].sort()]);
 
 /**
  * What makes this order this order: what is on it, how it is had and paid,
@@ -90,7 +110,7 @@ const digits = (phone: string) => `0${phone.replace(/\D+/g, "").replace(/^(00)?4
  * the courier's price, which is asked for again.
  */
 function orderMark(order: PlaceOrderInput): string {
-  const lines = order.lines.map((line) => JSON.stringify([line.number, line.qty, [...(line.options ?? [])].sort(), [...(line.addons ?? [])].sort()]));
+  const lines = order.lines.map(lineText);
   return markOf(
     JSON.stringify([
       order.tableToken ?? "",
@@ -112,9 +132,10 @@ function orderMark(order: PlaceOrderInput): string {
 const cartMark = (tableToken: string, version: number) => markOf(JSON.stringify([tableToken, version]));
 
 function keyWith(mark: string, now: number, cart?: { version: number }): string {
-  const seed = read(now)?.seed ?? newSeed();
+  const kept = read(now);
+  const seed = kept?.seed ?? newSeed();
   // Kept before the order goes: a page closed or reloaded meanwhile sends the same one.
-  write({ seed, at: now, ...(cart ? { cart: { version: cart.version, mark } } : {}) });
+  write({ seed, at: now, ...(cart ? { cart: { version: cart.version, mark } } : {}), ...(kept?.sent ? { sent: kept.sent } : {}) });
   return `${seed}-${mark}`;
 }
 
@@ -134,6 +155,53 @@ export function unansweredCart(tableToken: string, now = Date.now()): number | n
   return cart && cart.mark === cartMark(tableToken, cart.version) ? cart.version : null;
 }
 
+/** The marks of an order and of the basket it was made from. */
+const marksOf = (order: PlaceOrderInput, basket: Basket): Sent => ({
+  mark: orderMark(order),
+  dishes: markOf(JSON.stringify(basket.map(lineText).sort())),
+  rest: orderMark({ ...order, lines: [] }),
+});
+
+/** This phone's own order is going to the shop: remembered until the shop answers, so that it can be asked about. */
+export function keepSent(order: PlaceOrderInput, basket: Basket, now = Date.now()) {
+  const kept = read(now);
+  if (!kept) return;
+  const sent = marksOf(order, basket);
+  sentHere = sent.mark;
+  write({ ...kept, sent });
+}
+
+/** The key of this phone's own order that has had no answer. Null when there is none. */
+export function unansweredKey(now = Date.now()): string | null {
+  const kept = read(now);
+  return kept?.sent ? `${kept.seed}-${kept.sent.mark}` : null;
+}
+
+/** Whether that order was sent by this page, and not by one from before it was loaded again. */
+export function sentByThisPage(now = Date.now()): boolean {
+  const sent = read(now)?.sent;
+  return Boolean(sent) && sent?.mark === sentHere;
+}
+
+/**
+ * Whether the bill has been changed since that order was sent, as its key
+ * would tell it. `order`: what a press would send now, or null where that is
+ * not a whole order. A page loaded again has only the basket to go by: what
+ * was typed and chosen is not kept on the phone.
+ */
+export function billChanged(order: PlaceOrderInput | null, basket: Basket, now = Date.now()): boolean {
+  const sent = read(now)?.sent;
+  if (!sent) return false;
+  if (markOf(JSON.stringify(basket.map(lineText).sort())) !== sent.dishes) return true;
+  return sent.mark === sentHere && (order === null || orderMark({ ...order, lines: [] }) !== sent.rest);
+}
+
+/** The shop has no such order: there is nothing to ask about. The seed stays. */
+export function forgetSent(now = Date.now()) {
+  const kept = read(now);
+  if (kept?.sent) write({ seed: kept.seed, at: kept.at, ...(kept.cart ? { cart: kept.cart } : {}) });
+}
+
 /** The shop answered with the order: the next one is a new order, whatever is on it. */
 export function sendAnswered() {
   write(null);
@@ -142,5 +210,5 @@ export function sendAnswered() {
 /** The shop refused the table's cart: this phone has no order there to ask about. */
 export function cartRefused(now = Date.now()) {
   const kept = read(now);
-  if (kept?.cart) write({ seed: kept.seed, at: kept.at });
+  if (kept?.cart) write({ seed: kept.seed, at: kept.at, ...(kept.sent ? { sent: kept.sent } : {}) });
 }

@@ -645,6 +645,8 @@ test("an order whose answer is lost is sent again, after a reload too, and the s
   const caller = await ownCaller(page);
   await freshMenu(page);
   const sent = await loseAnswers(page, caller, 2);
+  // The page asks about the order by itself (DAN-211, text 76): the question is lost too, so that it is the press that finds it.
+  await page.route(`${cloud}/graphql**`, (route) => ((route.request().postData() ?? "").includes("sentOrder(") ? route.abort("connectionreset") : route.fallback()));
   const name = `Lost ${Date.now()}`;
   const phone = `7700 9${String(Date.now()).slice(-5)}`;
   const mine = async () => (await call<{ orders: { number: number; customerName: string }[] }>(request, "{ orders { number customerName } }")).orders.filter((order) => order.customerName === name);
@@ -656,7 +658,7 @@ test("an order whose answer is lost is sent again, after a reload too, and the s
   for (const tries of [1, 2]) {
     await send.click();
     await expect.poll(() => sent.length).toBe(tries);
-    await expect(page.getByText("The shop could not be reached.")).toBeVisible();
+    await expect(page.getByText("We could not hear back from the shop.")).toBeVisible();
     await expect(send).toBeEnabled();
     expect(await mine()).toHaveLength(1);
   }

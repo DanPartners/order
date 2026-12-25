@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
-import { placeOrder } from "./api";
+import { placeOrder, sentOrder } from "./api";
 import { ApiError } from "./api-error";
-import { cartKey, cartRefused, sendAnswered, unansweredCart } from "./send-key";
+import { cartKey, cartRefused, sendAnswered, sentByThisPage, unansweredCart, unansweredKey } from "./send-key";
 import { sameGuest, type TableCart } from "./table-cart";
 import type { PublicOrder } from "./types";
 
@@ -79,4 +79,59 @@ export function useLostSend({
       window.clearTimeout(timer);
     };
   }, [idle, token, version, toPay, tries]);
+}
+
+/**
+ * This phone's own order that was sent and never heard back about (DAN-211,
+ * text 76). The shop is asked whether it has it, with no press: when the
+ * browser says it is online again, when the page is seen again, when the page
+ * is loaded, and otherwise every few seconds until it answers. Asking places
+ * nothing. `onFound` hears of an order the shop has; where it has none,
+ * nothing is said.
+ *
+ * `idle`: nothing is being sent, and no order is on the bill.
+ */
+export function useSentOrder({ idle, onFound }: { idle: boolean; onFound: (placed: { token: string; order: PublicOrder }) => void }) {
+  const found = useEffectEvent(onFound);
+  useEffect(() => {
+    if (!idle) return;
+    let left = false;
+    let asking = false;
+    let timer: number | undefined;
+    const later = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void ask(), AGAIN);
+    };
+    async function ask() {
+      window.clearTimeout(timer);
+      // One question at a time, and none while the page is out of sight: it is asked when the page is seen again.
+      if (left || asking || document.visibilityState === "hidden") return;
+      const key = unansweredKey();
+      if (!key) return;
+      asking = true;
+      try {
+        const there = await sentOrder(key);
+        // Not an answer about an order that is no longer the one asked about: it was answered or sent again meanwhile.
+        if (!left && there && unansweredKey() === key) found(there);
+      } catch (error) {
+        if (!left && noAnswer(error)) later();
+      } finally {
+        asking = false;
+      }
+    }
+    // Sent by this page: the line has a moment to come back. From before the page was loaded: asked now.
+    if (sentByThisPage()) later();
+    else void ask();
+    const back = () => void ask();
+    window.addEventListener("online", back);
+    window.addEventListener("pageshow", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      left = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("online", back);
+      window.removeEventListener("pageshow", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [idle]);
 }

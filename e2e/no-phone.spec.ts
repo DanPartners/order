@@ -25,6 +25,11 @@ const settings = () => {
   return { ...base, bankTransfer: true, payments: { ...base.payments, collection: { inPerson: true, card: false, bankTransfer: true } } };
 };
 
+const UNANSWERED = [
+  "We could not hear back from the shop. Your order may have arrived. Press the button again to check: the same order is never sent twice.",
+  "未能收到店舖回覆，訂單可能已送達。請再按一次按鈕查看，同一張單不會重複送出。",
+];
+
 let shop: CloudShop;
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
@@ -174,7 +179,8 @@ for (const [name, phone, words] of [
 
     for (const [code, expected] of [
       ["something_else", words.generic],
-      ["unreachable", words.unreachable],
+      // No answer to an order says it may have arrived, with a number or without (DAN-211, text 76).
+      ["unreachable", UNANSWERED],
     ] as const) {
       await add(page, 90);
       await refuse(page, "placeOrder", code);
