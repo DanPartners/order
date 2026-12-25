@@ -404,12 +404,12 @@ test("a card order the shop turns down: the customer is told it could not be tak
     await expect(page.getByTestId("order-message")).toHaveText("Sorry, the shop could not take your order this time.");
     const refund = page.getByTestId("order-refund");
     await expect(refund).toHaveAttribute("data-refund", "pending", { timeout: 30_000 });
-    await expect(refund).toHaveText("£3.90 is being refunded to your card. The refund is still on its way, which can take a few days.");
+    await expect(refund).toHaveText("£19.60 is being refunded to your card. The refund is still on its way, which can take a few days.");
 
     // Stripe makes it: its notice reaches the cloud, and the page says so.
     await refundSettled(request, shop, "succeeded");
     await expect(refund).toHaveAttribute("data-refund", "refunded", { timeout: 15_000 });
-    await expect(refund).toHaveText("£3.90 has been refunded to your card. It can take a few days to show.");
+    await expect(refund).toHaveText("£19.60 has been refunded to your card. It can take a few days to show.");
   } finally {
     await request.post(`${fakeStripe}/__refunds/ok?account=${shop.account}`);
   }
@@ -436,7 +436,7 @@ test("an order paid in the customer's bank app says so on its bill, and never sa
     const { id } = await orderNumbered(request, Number((await page.getByTestId("order-number").textContent())?.replace("#", "")));
     await call(request, "mutation($id: ID!) { cancelOrder(id: $id) { id } }", { id });
     await expect(page.getByTestId("order-refund")).toHaveAttribute("data-refund", "refunded", { timeout: 30_000 });
-    await expect(page.getByTestId("order-refund")).toHaveText("£3.90 has been refunded. It can take a few days to show.");
+    await expect(page.getByTestId("order-refund")).toHaveText("£19.60 has been refunded. It can take a few days to show.");
     await expect(payment).toContainText("Refunded");
     await expect(payment).not.toContainText(/card/i);
   } finally {

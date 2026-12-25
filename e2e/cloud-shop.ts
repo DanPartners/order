@@ -77,8 +77,8 @@ function ensureTerms(): string {
 }
 
 /** One call to the cloud's one GraphQL address, as the owner when a token is given. */
-export async function owner<T>(request: APIRequestContext, token: string | null, query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  const answer = await request.post(`${cloud}/graphql`, { headers: token ? { authorization: `Bearer ${token}` } : {}, data: { query, variables } });
+export async function owner<T>(request: APIRequestContext, token: string | null, query: string, variables: Record<string, unknown> = {}, headers: Record<string, string> = {}): Promise<T> {
+  const answer = await request.post(`${cloud}/graphql`, { headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) }, data: { query, variables } });
   const body = (await answer.json()) as { data?: T; errors?: { message: string }[] };
   expect(body.errors, `${query.slice(0, 60)}: ${JSON.stringify(body.errors)}`).toBeUndefined();
   return body.data!;
@@ -106,9 +106,12 @@ export async function makeCloudShop(request: APIRequestContext, label: string): 
   const invite = cloudCommand(["waitlist", "invite", email]).match(/\/join#([0-9a-f]{64})/)![1];
   const address = `${label}-${stamp}`;
   const name = `${label} ${stamp}`;
-  const { join } = await owner<{ join: { token: string } }>(request, null, "mutation($i: JoinInput!) { join(input: $i) { token } }", {
-    i: { invite, ownerName: "Mei Chan", password: "three small words", shopName: name, addressName: address, termsVersion },
-  });
+  const { join } = await owner<{ join: { token: string } }>(
+    request, null, "mutation($i: JoinInput!) { join(input: $i) { token } }",
+    { i: { invite, ownerName: "Mei Chan", password: "three small words", shopName: name, addressName: address, termsVersion } },
+    // An address of its own for each: the cloud takes only 20 joins an hour from one, fewer than the suite makes (DAN-273).
+    { "do-connecting-ip": `203.0.113.${crypto.randomInt(1, 255)}` },
+  );
   const token = join.token;
   await owner(request, token, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });
   const categories: Record<string, string> = {};
