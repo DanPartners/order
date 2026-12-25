@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatPence } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { changedWhen, changeWords, fill, moneyBack, shopChanges, type ShopChanges, type ToldChange } from "@/lib/money";
@@ -42,25 +42,54 @@ function dueWords(due: NonNullable<ShopChanges["due"]>, locale: string, t: (key:
 }
 
 /**
+ * The time, for saying "today": read when the page comes, when a change
+ * arrives and when the page comes back into view, never while drawing. A page
+ * left open past midnight would otherwise give yesterday's change its time
+ * alone. `count`: how many changes the time was read for.
+ */
+function useClock(count: number | undefined) {
+  const [clock, setClock] = useState(() => ({ count, now: Date.now() }));
+  useEffect(() => {
+    if (count === clock.count) return;
+    const timer = window.setTimeout(() => setClock({ count, now: Date.now() }));
+    return () => window.clearTimeout(timer);
+  }, [count, clock.count]);
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState === "visible") setClock((was) => ({ ...was, now: Date.now() }));
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, []);
+  return clock;
+}
+
+/**
  * What the shop changed since the order was paid, under how it was paid. A
  * change that arrives on the open page is also read out, once: what was
  * already there when the page came is left for the reader to find.
  */
 export function OrderChanges({ order, phone }: { order: PublicOrder; phone: string }) {
   const { t, locale } = useI18n();
-  const [now] = useState(() => Date.now());
   const told = shopChanges(order);
   // Undefined until the cloud has said: an order just sent is handed over without them.
   const count = order.changes?.length;
-  const [heard, setHeard] = useState({ count, said: "" });
+  const clock = useClock(count);
+  // The sums a line read out would name. Null where no changes are shown.
+  const sumsNow = told ? `${told.paidPence} ${told.totalPence}` : null;
+  const [heard, setHeard] = useState({ count, said: "", about: sumsNow });
 
-  const lead = (change: ToldChange) => fill(t("changedAt"), { time: changedWhen(change.at, locale, now) });
+  const lead = (change: ToldChange) => fill(t("changedAt"), { time: changedWhen(change.at, locale, clock.now) });
   const sums = (shown: ShopChanges) => fill(t("changePaidTotal"), { paid: formatPence(shown.paidPence), total: formatPence(shown.totalPence) });
 
-  if (count !== heard.count) {
-    const latest = heard.count !== undefined && count !== undefined && count > heard.count ? told?.changes.at(-1) : undefined;
+  // A change is read out once the time has been read for it.
+  if (clock.count !== heard.count) {
+    const latest = heard.count !== undefined && clock.count !== undefined && clock.count > heard.count ? told?.changes.at(-1) : undefined;
     const said = told && latest ? [lead(latest), ...changeWords(latest, locale, t), sums(told), ...(told.due ? [dueWords(told.due, locale, t)] : [])].join(" ") : "";
-    setHeard({ count, said });
+    setHeard({ count: clock.count, said, about: sumsNow });
+  } else if (heard.said && sumsNow !== heard.about) {
+    // Settled or called off since: the line is emptied, not written again, so nothing is read out for it.
+    setHeard({ ...heard, said: "" });
   }
 
   // With no number the sentence names none, and there is nothing to split.

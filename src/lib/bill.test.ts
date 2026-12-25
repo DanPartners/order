@@ -130,6 +130,13 @@ describe("a customer's bill", () => {
     expect(toPayAtCounter(free)).toBe(false);
   });
 
+  it("says what was paid for a free order the shop has added to and taken the money for (DAN-273)", () => {
+    const free = (paidPence?: number) => order({ totalPence: paidPence ?? 0, paidPence, payment: { method: "at_shop", status: "paid", free: true } });
+    expect(billModel(shop, free(1240), "en", t).payment).toEqual({ title: "[billPayment]", method: "[billPaidAtShop]", amountLabel: "[billAmountPaid]", amount: "£12.40", refunded: null });
+    // Nothing held, or a cloud that does not say: free, as before.
+    for (const nothing of [0, undefined]) expect(billModel(shop, free(nothing), "en", t).payment).toEqual({ title: "[billPayment]", method: "[freeOrder]", amountLabel: "[billAmountPaid]", amount: "£0.00", refunded: null });
+  });
+
   it("is still to pay at the counter until the shop marks it paid, while it is open (DAN-118)", () => {
     const due = { payment: { method: "at_shop", status: "due" }, status: "new", fulfilment: "collection" } as const;
     expect(toPayAtCounter(due)).toBe(true);

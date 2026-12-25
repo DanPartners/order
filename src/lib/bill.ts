@@ -109,8 +109,9 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     total: formatPence(order.totalPence),
     // Only while unpaid: once paid, the slip does not say it is not proof of payment.
     notProof: order.payment.status === "paid" ? null : t("billNotProof"),
-    payment: order.payment.free
-      ? // A code took it to £0 (DAN-67): nothing was paid, and the bill says it was free.
+    payment: order.payment.free && !((order.paidPence ?? 0) > 0)
+      ? // A code took it to £0 (DAN-67): nothing was paid, and the bill says it was free. Money held for one since is
+        // money the shop took by hand (DAN-273), so it reads as paid at the shop.
         { title: t("billPayment"), method: t("freeOrder"), amountLabel: t("billAmountPaid"), amount: formatPence(0), refunded: null }
       : paidOnline(order) || paidAtShop(order)
         ? {

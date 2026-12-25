@@ -202,6 +202,53 @@ test("a paid card order changed down, then up: each sentence comes by itself and
   await expect(amountPaid(page)).toContainText("£12.30");
 });
 
+test("the line for a screen reader is emptied once what it said is no longer so, and a later change fills it again", async ({ page, request }) => {
+  const order = await paidAtCounter(request, [{ number: RICE, qty: 1 }]);
+  await open(page, order.token);
+  const said = page.getByTestId("order-changes-said");
+  await expect(page.getByTestId("order-changes")).toHaveCount(0);
+  await edit(request, order.id, { lines: [{ number: RICE, qty: 2 }] });
+  await expect(said).toContainText("£3.90 is still to pay", { timeout: 15_000 });
+
+  await settle(request, order.id, 390);
+  await expect(due(page)).toHaveCount(0, { timeout: 15_000 });
+  await expect(said).toHaveText("");
+
+  await edit(request, order.id, { lines: [{ number: RICE, qty: 3 }] });
+  await expect(said).toContainText("Egg fried rice: 2 changed to 3", { timeout: 15_000 });
+  await expect(said).toContainText("£3.90 is still to pay");
+  await expect(said).not.toContainText("1 changed to 2");
+
+  await cancel(request, order.id);
+  await expect(page.getByTestId("order-changes")).toHaveCount(0, { timeout: 15_000 });
+  await expect(said).toHaveText("");
+});
+
+test("on a page left open past midnight, yesterday's change gets its date: as the page comes back into view, and as a change arrives", async ({ page, request }) => {
+  const order = await paidAtCounter(request, [{ number: RICE, qty: 1 }]);
+  await open(page, order.token);
+  await edit(request, order.id, { lines: [{ number: RICE, qty: 2 }] });
+  const lead = page.getByTestId("order-change").first();
+  const timeAlone = /changed this order at \d\d:\d\d:/;
+  const dated = /changed this order at \d{1,2} \w{3} \d{4}, \d\d:\d\d:/;
+  await expect(lead).toContainText(timeAlone, { timeout: 15_000 });
+  const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
+
+  // Only the page's clock: the cloud's stays, so what it has dated is now yesterday to the page.
+  await page.clock.setFixedTime(tomorrow);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(lead).toContainText(dated);
+
+  await page.clock.setFixedTime(Date.now());
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(lead).toContainText(timeAlone);
+  // And with no coming back into view: the change that arrives brings the time up to date.
+  await page.clock.setFixedTime(tomorrow);
+  await edit(request, order.id, { lines: [{ number: RICE, qty: 3 }] });
+  await expect(page.getByTestId("order-change")).toHaveCount(2, { timeout: 15_000 });
+  await expect(lead).toContainText(dated);
+});
+
 test("a cash order changed up has the rest to pay; cancelled, the customer asks the shop for what they paid", async ({ page, request }) => {
   const order = await paidAtCounter(request, [{ number: RICE, qty: 1 }]);
   await open(page, order.token);
@@ -262,7 +309,7 @@ test("with nothing left to give back, a cancelled card order says nothing of mon
   await expect(page.getByTestId("order-refund")).toHaveCount(0);
 });
 
-test("a free order the shop adds to has that to pay; cancelled, it says nothing of money", async ({ page, request }) => {
+test("a free order the shop adds to has that to pay; settled, its bill says what was paid, and cancelled, that it comes back", async ({ page, request }) => {
   // A code worth more than the bill, on a shop of its own on Dan Pro, makes a free order.
   const free = await makeCloudShop(request, "paidfree");
   await owner(request, free.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { __typename } }", { p: { phone: PHONE } });
@@ -287,10 +334,20 @@ test("a free order the shop adds to has that to pay; cancelled, it says nothing 
     await edit(request, id, { lines: [{ number: RICE, qty: 16 }] });
     await expect(page.getByTestId("order-changes-total")).toHaveText("You paid £0.00. The total is now £12.40.", { timeout: 15_000 });
     await expect(due(page)).toHaveText(TO_PAY("£12.40"));
+    // Taken at the counter and settled: no longer a free order, on the bill as in the notice.
+    await settle(request, id, 1240);
+    await expect(due(page)).toHaveCount(0, { timeout: 15_000 });
+    // The cloud still counts it as a free order: it is the money held that says otherwise.
+    const { orders } = await call<{ orders: { number: number; payment: { free: boolean } }[] }>(request, "{ orders { number payment { free } } }");
+    expect(orders.find((entry) => entry.number === order.number)!.payment.free).toBe(true);
+    await expect(page.getByTestId("order-changes-total")).toHaveText("You paid £12.40. The total is now £12.40.");
+    await expect(amountPaid(page)).toContainText("Paid at the shop");
+    await expect(amountPaid(page)).toContainText(/Amount paid\s*£12\.40/);
+    await expect(amountPaid(page)).not.toContainText("Free order");
+    await looked(page, request, "free-settled");
     await move(request, id, "preparing");
     await cancel(request, id);
-    await expect(page.getByTestId("order-message")).toHaveText("The shop has cancelled this order.", { timeout: 15_000 });
-    await expect(page.getByTestId("order-give-back-counter")).toHaveCount(0);
+    await expect(page.getByTestId("order-give-back-counter")).toHaveText("You paid £12.40 at the shop. Ask the shop for it back and show this page.", { timeout: 15_000 });
     await expect(page.getByTestId("order-refund")).toHaveCount(0);
   } finally {
     shop = usual;
