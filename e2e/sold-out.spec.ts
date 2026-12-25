@@ -889,3 +889,48 @@ test("a wallet's sheet is told that the order was refused at once, however long 
   slow!();
   await expect(note(page)).toHaveText("Just sold out, so taken off your order: 42 Crispy chilli beef.");
 });
+
+// Uber is parked (DAN-89): the cloud prices no delivery, and there is no stand-in for Uber. So, for this test alone, the
+// cloud's answer is stood in for as to two things: that this shop's deliveries are priced, and the price's refusal. Every
+// other call goes to the test cloud.
+test("the refusal of a delivery's price goes with the set it was about", async ({ page, request }) => {
+  await phone(page);
+  let prices = 0;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    const body = route.request().postData() ?? "";
+    if (body.includes("deliveryQuote(")) {
+      prices += 1;
+      return route.fulfill({
+        headers: { "access-control-allow-origin": "*" },
+        json: { data: null, errors: [{ message: "Sold out.", extensions: { code: "sold_out", item: 100, short: 25, left: 0 } }] },
+      });
+    }
+    if (!body.includes("query Shop")) return route.fallback();
+    const answer = await route.fetch({ headers: { ...route.request().headers(), origin: new URL(page.url()).origin, "do-connecting-ip": "10.119.252.1" } });
+    const json = (await answer.json()) as { data: { shop: { ordering: Record<string, unknown> } } };
+    Object.assign(json.data.shop.ordering, { delivery: true, deliveryQuoted: true });
+    await route.fulfill({ response: answer, json });
+  });
+  await menu(page);
+  await add(page, 100);
+  await add(page, 13);
+  await openBill(page);
+  await page.getByTestId("way-delivery").check();
+  await toCheck(page);
+  await page.getByTestId("pay-card").click();
+  await page.locator("#address").fill("1 High Street");
+  await page.locator("#postcode").fill("M1 2AB");
+  await page.getByLabel("Phone number").fill("07700 900123");
+  await soldOut(request, 25);
+  await page.getByTestId("get-quote").click();
+  // The set cannot be made: the bill is back at its dishes, where it comes off.
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("set-short").getByRole("alert")).toHaveText(WORDS.en.setSold);
+  expect(prices).toBe(1);
+  await lineRows(page).getByRole("button", { name: /: 100$/ }).first().click();
+  await expect(lineRows(page)).toHaveCount(1);
+  await toCheck(page);
+  await page.getByTestId("pay-card").click();
+  await expect(page.getByTestId("get-quote")).toBeVisible();
+  await expect(page.getByTestId("delivery-quote").getByRole("alert")).toHaveCount(0);
+});
