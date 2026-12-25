@@ -610,6 +610,37 @@ test.describe("at a table", () => {
     expect(await at(request, table.name)).toEqual([expect.objectContaining({ notes: NOTE })]);
     await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
   });
+  test("an order not yet paid is not said to have gone without the note, and one that is over is not said at all (DAN-211, text 76)", async ({ page, request }) => {
+    const table = await layTable(request, "Alcove 7");
+    const line = await weakLine(page);
+    await sit(page, table.code, table.name);
+    await loseAnswers(page, line.caller);
+    await page.getByRole("button", { name: /^Add: 81 / }).click();
+    await page.getByTestId("basket-bar").click();
+    await toPay(page, { payWith: "card" });
+    line.down = true;
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("checkout-refused")).toHaveText(SENT);
+    await addNote(page, NOTE, "card");
+    await page.evaluate(() => void ((window as unknown as { stubStripe: { decline: string } }).stubStripe.decline = "Your card was declined."));
+    line.down = false;
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("pay-failed")).toBeVisible({ timeout: 15_000 });
+    const token = await page.evaluate((key) => localStorage.getItem(key), `dan.latest:${shop.address}`);
+    await page.goto(`/${shop.address}/order/${token}`);
+    const status = page.getByTestId("order-status");
+    await expect(status).toHaveAttribute("data-status", "awaiting_payment", { timeout: 15_000 });
+    const missed = page.getByTestId("missed-note");
+    await expect(missed).toHaveCount(0);
+    await cardPaid(request, shop);
+    await expect(status).toHaveAttribute("data-status", "new", { timeout: 15_000 });
+    await expect(missed).toContainText(MISSED);
+    await cancel(request, (await at(request, table.name))[0].id);
+    await expect(status).toHaveAttribute("data-status", "cancelled", { timeout: 15_000 });
+    await expect(missed).toHaveCount(0);
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), `dan.note-missed:${token}`)).toBeNull();
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
+  });
 });
 
 /** A changed screen at both phones, where DAN_PICTURES names a folder: nothing spills, and its buttons are whole and large enough. */
