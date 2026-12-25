@@ -29,7 +29,7 @@ import { GiveBack, OrderChanges } from "./order-money";
 import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
-import { ShopFrame } from "./shop-frame";
+import { ShopFrame, useOwnTitle } from "./shop-frame";
 import { ArrowIcon, Hint, IconButton, Notice } from "./ui";
 import { Words } from "./words";
 
@@ -162,16 +162,9 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // An owner who changes when tables pay during service is heard here, with no reload (DAN-211, text 71).
   useShopReadAgain(readsShopAgain(order));
 
-  // While the order is ready the tab says so, with its number; the page's own title comes back after.
-  const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
-  useEffect(() => {
-    if (!readyTitle) return;
-    const was = document.title;
-    document.title = readyTitle;
-    return () => {
-      document.title = was;
-    };
-  }, [readyTitle]);
+  // While the order is ready the tab says so, with its number (a delivery: that it is on its way); the page's own title comes back after.
+  const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
+  useOwnTitle(readyTitle);
 
   if (problem) {
     return (

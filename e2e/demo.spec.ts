@@ -146,7 +146,21 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
     const number = await page.getByTestId("order-number").textContent();
     await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
-    await expect(page.getByTestId("demo-note")).toContainText("moves on by itself");
+    const note = page.getByTestId("demo-note");
+    // Said for both cases: an open dashboard, anybody's, stops the order moving by itself (DAN-211, text 26).
+    await expect(note).toContainText("If nobody has the demo's dashboard open, it moves on by itself within about a minute. If somebody has, it waits to be moved by hand.");
+    const size = page.viewportSize()!;
+    for (const [button, words] of [["中文", "沒有人開啟示範管理介面時，訂單約一分鐘內會自動推進；有人開啟時，則要在管理介面親手推進。"], ["EN", "it waits to be moved by hand."]]) {
+      await page.getByRole("button", { name: button, exact: true }).click();
+      await expect(note).toContainText(words);
+      if (process.env.DAN_PICTURES) {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await note.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: `${process.env.DAN_PICTURES}/demo-note-320-${button === "EN" ? "en" : "zh"}.png` });
+        await page.setViewportSize(size);
+      }
+    }
     // Seen from the shop's side: the demo's board on its dashboard, as its visitor, in a new tab (DAN-111).
     const dashboard = page.getByTestId("demo-dashboard");
     await expect(dashboard).toHaveAccessibleName("Open the shop's dashboard (opens in a new tab)");

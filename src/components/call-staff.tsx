@@ -4,7 +4,7 @@ import { BellRing, Check } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError } from "@/lib/api-error";
-import { callStaff, shownCalls, unanswered, unansweredAt, useTableCalls, waiting, type CallKind, type TableCall } from "@/lib/calls";
+import { callOffKey, callStaff, shownCalls, unanswered, unansweredAt, useTableCalls, waiting, type CallKind, type TableCall } from "@/lib/calls";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { seatClosed } from "@/lib/table";
 import { prefersStill } from "@/lib/use-media";
@@ -20,7 +20,8 @@ const SAID: Record<CallKind, CopyKey> = { ...CHOICE, bill: "callBillShort" };
  * each call then reads "Sent" until staff tap Seen on the floor plan, and
  * "Staff have seen it" for ten minutes after. Nothing to type. A call nobody
  * has seen after five minutes puts one line under them: ask a member of staff
- * (DAN-211, text 54).
+ * (DAN-211, text 54). An open sheet is the guest's to close: with nothing left
+ * to call for, it says so (DAN-211, text 26).
  */
 export function CallStaff({ token, dock = false }: { token: string; dock?: boolean }) {
   const { t } = useI18n();
@@ -41,7 +42,8 @@ export function CallStaff({ token, dock = false }: { token: string; dock?: boole
   }, [due]);
   if (!calls) return null;
   const shown = shownCalls(calls.calls, clock);
-  if (calls.callable.length === 0 && shown.length === 0) return null;
+  // Not while the sheet is open: it would go with the button, and come back by itself when calls are switched on again.
+  if (calls.callable.length === 0 && shown.length === 0 && !open) return null;
   const button =
     calls.callable.length > 0 ? (
       <Button variant="line" onClick={() => setOpen(true)} data-testid="call-staff-open">
@@ -92,7 +94,8 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
   const titleId = useId();
   const [leaving, setLeaving] = useState(false);
   const [busy, setBusy] = useState<CallKind | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  // A call refused as off is kept by its kind, and worded as the sheet is drawn: the live list may come after the refusal.
+  const [failed, setFailed] = useState<{ key: CopyKey } | { off: CallKind } | null>(null);
   const first = useRef<HTMLButtonElement>(null);
   const told = useRef(onClose);
   useEffect(() => {
@@ -128,11 +131,21 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
         seatClosed();
         return;
       }
-      setFailed(t(code === "calls_off" ? "errCallsOff" : code === "rate_limited" ? "errCallsLimited" : errorKey(code)));
+      setFailed(code === "calls_off" ? { off: kind } : { key: code === "rate_limited" ? "errCallsLimited" : errorKey(code) });
     } finally {
       setBusy(null);
     }
   };
+
+  // Nothing left to call for (the owner switched calls off): the line under the title says so, and a refusal from a tap
+  // made meanwhile has nothing left to say, now or when the choices return.
+  const none = callable.length === 0;
+  if (none && failed) setFailed(null);
+  // The choices take the keyboard with them when they go: it moves to the cross, so it does not drop to the page behind.
+  const head = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (none) head.current?.querySelector("button")?.focus();
+  }, [none]);
 
   const small = callable.filter((kind) => kind !== "bill");
   const bill = callable.includes("bill");
@@ -140,7 +153,7 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
     <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-labelledby={titleId} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="call-sheet">
       <div className="call-dim absolute inset-0 bg-black/45" onClick={() => setLeaving(true)} />
       <div className="call-sheet absolute inset-x-0 bottom-0 mx-auto max-w-[30rem] rounded-t-panel bg-card px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-float sm:bottom-6 sm:rounded-panel">
-        <div className="flex items-center justify-between gap-3">
+        <div ref={head} className="flex items-center justify-between gap-3">
           <h2 id={titleId} className="type-section">
             {t("callStaffTitle")}
           </h2>
@@ -148,7 +161,10 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
             <CloseIcon />
           </IconButton>
         </div>
-        <p className="mt-1 type-hint text-ink-soft">{t("callStaffHint")}</p>
+        {/* A region that was there before the sentence changed, so the change is read out. */}
+        <p role="status" className="mt-1 type-hint text-ink-soft">
+          {t(none ? "errCallsOff" : "callStaffHint")}
+        </p>
         {small.length > 0 ? (
           <div className="mt-4 grid grid-cols-2 gap-2">
             {small.map((kind, at) => {
@@ -190,7 +206,7 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
         ) : null}
         {failed ? (
           <Notice tone="alert" className="mt-3" data-testid="call-failed">
-            {failed}
+            {t("off" in failed ? callOffKey(failed.off, callable) : failed.key)}
           </Notice>
         ) : null}
       </div>

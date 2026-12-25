@@ -12,7 +12,6 @@ import { forgetLatest, handedOrder, isOver, latestOrder } from "@/lib/placed";
 import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
-import { Roll } from "@/stageshow/kit/motion/Roll";
 import { NoAnswer } from "./no-answer";
 import { FORWARD } from "./page-transition";
 import { ArrowIcon } from "./ui";
@@ -40,7 +39,6 @@ const STATUS: Partial<Record<PublicOrder["status"], CopyKey>> = {
 const noChanges = () => () => undefined;
 
 export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }) {
-  const { t } = useI18n();
   const path = useSitePath();
   // Read in the browser only: storage is the browser's, not the server's.
   const saved = useSyncExternalStore(noChanges, latestOrder, () => null);
@@ -74,34 +72,15 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
   const show = out && order !== null;
   const ready = order?.status === "ready";
   const waitsForPay = order !== null && order.status === "new" && toPayAtCounter(order) && paidBeforeStart(shop.ordering, order.fulfilment);
-  const say = !order ? "stepReceived" : ready && order.fulfilment === "eat_in" ? "readyTableTitle" : waitsForPay ? "payAtCounter" : (STATUS[order.status] ?? "stepReceived");
+  // Ready reads by where it is going: a table's order comes to the table, and a delivery is on its way (DAN-211, text 26).
+  const readyAs: CopyKey | null = !ready ? null : order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : null;
+  const say = !order ? "stepReceived" : (readyAs ?? (waitsForPay ? "payAtCounter" : (STATUS[order.status] ?? "stepReceived")));
   return (
     <>
       <Collapse open={show} className="grid-cols-1">
         {show && order ? (
           <div>
-            <Link
-              href={path(`/order/${token}`)}
-              prefetch={false}
-              transitionTypes={FORWARD}
-              className={`press flex items-center justify-between gap-3 rounded-panel px-5 py-4 transition-colors duration-200 ${ready ? "bg-accent text-on-accent hover:bg-accent-deep" : "bg-card shadow-card hover:bg-card-tint"}`}
-              data-testid="your-order"
-              data-status={order.status}
-            >
-              <span className="flex min-w-0 items-center gap-3">
-                <span className={`live-dot shrink-0 ${ready ? "text-on-accent" : "text-ok"}`} aria-hidden />
-                <span className="min-w-0">
-                  <span className="block truncate type-sub tabular-nums">
-                    <Roll variant="fade">{`${order.number != null ? `${orderLabel(order.number)} · ` : ""}${t(say)}`}</Roll>
-                  </span>
-                  <span className={`block type-hint transition-colors duration-150 ${ready ? "" : "text-ink-soft"}`}>{t("yourOrder")}</span>
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-1.5 font-display">
-                {t("yourOrderOpen")}
-                <ArrowIcon />
-              </span>
-            </Link>
+            <OrderLine href={path(`/order/${token}`)} status={order.status} ready={ready} state={say} number={order.number} />
           </div>
         ) : null}
       </Collapse>
@@ -113,5 +92,44 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
         ) : null}
       </Collapse>
     </>
+  );
+}
+
+/**
+ * One order's line: what it is doing, or what is still to be done, in the top
+ * line, and its number in the small line under it (DAN-211, text 26). The
+ * state is never cut: on a narrow phone it takes a second line, and with the
+ * browser's text much larger "Follow it" goes under it. One for each order.
+ */
+function OrderLine({ href, status, ready, state, number }: { href: string; status: PublicOrder["status"]; ready: boolean; state: CopyKey; number: number | null }) {
+  const { t } = useI18n();
+  return (
+    <Link
+      href={href}
+      prefetch={false}
+      transitionTypes={FORWARD}
+      className={`press flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-panel px-[20px] py-4 transition-colors duration-200 ${ready ? "bg-accent text-on-accent hover:bg-accent-deep" : "bg-card shadow-card hover:bg-card-tint"}`}
+      data-testid="your-order"
+      data-status={status}
+    >
+      {/* The least room the words take beside "Follow it": it grows with the browser's text, and then "Follow it" goes under. */}
+      <span className="flex min-w-0 flex-1 basis-[7rem] items-center gap-[12px]">
+        <span className={`live-dot shrink-0 ${ready ? "text-on-accent" : "text-ok"}`} aria-hidden />
+        <span className="min-w-0 flex-1">
+          {/* A new state fades in whole: the kit's Roll keeps its words on one line. */}
+          <span key={state} className="arrive block type-sub [overflow-wrap:anywhere]" data-testid="your-order-state">
+            {t(state)}
+          </span>
+          <span className={`block type-hint tabular-nums transition-colors duration-150 ${ready ? "" : "text-ink-soft"}`} data-testid="your-order-number">
+            {number != null ? `${orderLabel(number)} · ` : ""}
+            {t("yourOrder")}
+          </span>
+        </span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5 font-display" data-testid="your-order-follow">
+        {t("yourOrderOpen")}
+        <ArrowIcon />
+      </span>
+    </Link>
   );
 }
