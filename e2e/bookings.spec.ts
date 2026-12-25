@@ -59,19 +59,27 @@ async function bookingShop(request: APIRequestContext, label: string, tables: { 
   return shop;
 }
 
-/** Tomorrow in London, YYYY-MM-DD: its 19:00 is always still to come. */
-function tomorrow(): string {
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
-  const next = new Date(`${today}T12:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  return next.toISOString().slice(0, 10);
-}
+const londonToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+
+/** The day this many days after London's today, YYYY-MM-DD. */
+const daysOn = (ahead: number) => new Date(Date.parse(`${londonToday()}T12:00:00Z`) + ahead * 86_400_000).toISOString().slice(0, 10);
+
+/*
+ * Tomorrow in London, worked out once as each test starts, so that a run across
+ * midnight books and reads one day throughout: its 19:00 is always still to come.
+ */
+let next = "";
+const tomorrow = () => next;
+test.beforeEach(() => {
+  next = daysOn(1);
+});
+
+/** What the page calls that day: Tomorrow, or Today once midnight has passed. */
+const dayWord = () => (tomorrow() === londonToday() ? "Today" : "Tomorrow");
 
 /** Every day the shop looks ahead to is closed: nothing at all is open. */
 function nothingOpen(): typeof RULES {
-  const today = new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date())}T12:00:00Z`);
-  const closed = Array.from({ length: 9 }, (_, ahead) => new Date(today.getTime() + ahead * 86_400_000).toISOString().slice(0, 10));
-  return { ...RULES, daysAhead: 7, closed };
+  return { ...RULES, daysAhead: 7, closed: Array.from({ length: 9 }, (_, ahead) => daysOn(ahead)) };
 }
 
 /** One start a day can be filled with one booking: it holds its table past the last start. */
@@ -83,7 +91,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** A booking made for tomorrow, as its guest reads it: "Tomorrow, Sat 26 Dec, 19:00" (DAN-211, text 53). */
 function tomorrowAt(time: string): string {
   const date = new Date(`${tomorrow()}T12:00:00Z`);
-  return `Tomorrow, ${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}, ${time}`;
+  return `${dayWord()}, ${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}, ${time}`;
 }
 
 /** A London time on a day, as the cloud takes it. */
@@ -120,10 +128,16 @@ async function guestBooked(request: APIRequestContext, shop: CloudShop, name: st
 /** A made-up caller address: the cloud counts tries to book and to cancel by address. */
 const caller = () => `10.${1 + Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`;
 
-// Each test's page at an address of its own, so that no run meets the cloud's limit on tries from one.
-test.beforeEach(async ({ page }) => {
+/** A page of its own address. */
+async function ownAddress(page: Page): Promise<Page> {
   const from = caller();
   await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": from } }));
+  return page;
+}
+
+// Each test's page at an address of its own, so that no run meets the cloud's limit on tries from one.
+test.beforeEach(async ({ page }) => {
+  await ownAddress(page);
 });
 
 /** At both phones and in both languages: nothing spills, and a picture where DAN_PICTURES names a folder. Ends in English. */
@@ -243,8 +257,8 @@ test("a guest books a table and cancels it from the booking page", async ({ page
 test("a time that has just gone says so and shows the times again", async ({ browser, request }) => {
   // One table: whoever books 19:00 first has it.
   const shop = await bookingShop(request, "last", [{ id: "t1", name: "1", seats: 2 }]);
-  const first = await (await browser.newContext()).newPage();
-  const second = await (await browser.newContext()).newPage();
+  const first = await ownAddress(await (await browser.newContext()).newPage());
+  const second = await ownAddress(await (await browser.newContext()).newPage());
   await openBooking(first, shop);
   await openBooking(second, shop);
   await fillBooking(first, { name: "Ada Lovelace", phone: "07700 900123", email: "ada@e2e.example" });
@@ -283,9 +297,9 @@ test("the day a guest picked fills up while they type: it stays, says Full, and 
   await expect(page.getByTestId("book-error")).toHaveText("That time has just gone. Pick another.");
 
   const day = page.getByTestId("book-day");
-  await expect(page.getByTestId("book-day-full")).toHaveText("Tomorrow is now full. Pick another day.");
+  await expect(page.getByTestId("book-day-full")).toHaveText(`${dayWord()} is now full. Pick another day.`);
   await expect(day).toHaveValue(tomorrow());
-  await expect(day.locator("option:checked")).toHaveText("Tomorrow · Full");
+  await expect(day.locator("option:checked")).toHaveText(`${dayWord()} · Full`);
   await expect(page.getByTestId("book-time")).toHaveCount(0);
   await expect(page.getByTestId("book-form")).not.toContainText("Pick a time.");
   await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
@@ -319,7 +333,7 @@ test("the picked day stays through another number of people, and a day the resta
   await page.getByTestId("book-name").fill("Ann Lee");
 
   await page.getByTestId("book-party").selectOption("4");
-  await expect(page.getByTestId("book-day-full")).toHaveText("Tomorrow is now full. Pick another day.");
+  await expect(page.getByTestId("book-day-full")).toHaveText(`${dayWord()} is now full. Pick another day.`);
   await expect(day).toHaveValue(tomorrow());
   await expect(page.getByTestId("book-time")).toHaveCount(0);
   // And back: the day has its times again, the picked one still picked.
@@ -391,7 +405,7 @@ test("at midnight in London the days are loaded again and named by the new day",
   await openBooking(page, shop);
   const day = page.getByTestId("book-day");
   await day.selectOption(tomorrow());
-  await expect(day.locator("option:checked")).toHaveText("Tomorrow");
+  await expect(day.locator("option:checked")).toHaveText(dayWord());
   const asked = days.asked;
   // Only the page's clock moves, to a minute past the coming midnight.
   const midnight = Date.parse(londonInstant(tomorrow(), "00:00"));
@@ -425,9 +439,11 @@ test("a booking page left open shows what staff did when the guest comes back to
 
   // A look that fails changes nothing.
   line.on = true;
-  const asked = line.asked;
+  const failed = page.waitForEvent("requestfailed", (sent) => (sent.postData() ?? "").includes("Booking("));
   await comeBack(page);
-  await expect.poll(() => line.asked).toBeGreaterThan(asked);
+  await failed;
+  // The page hears of it just after the browser does.
+  await page.waitForTimeout(500);
   await expect(status).toContainText("Booked. See you then!");
   line.on = false;
 
@@ -572,13 +588,19 @@ test("a guest whose Book got no answer is told to look in their email before boo
   await expect(maybe).toBeVisible();
   await lookAtFoot(page, "book-pressed-again");
 
-  // A booking made on this page ends it.
+  // A booking made on this page ends it. It is for a later day than the one the form opens on.
+  const day = page.getByTestId("book-day");
+  await day.selectOption(daysOn(3));
   await page.getByTestId("book-time").filter({ hasText: /^12:00$/ }).click();
   await page.getByTestId("book-submit").click();
   await expect(page.getByTestId("booked")).toBeVisible();
   await page.getByTestId("book-another").click();
   await expect(page.getByTestId("book-form")).toBeVisible();
   await expect(maybe).toHaveCount(0);
+  // Another table: the first open day is offered again, as when the form opened, not the day just booked.
+  await expect(page.getByTestId("book-time").first()).toBeVisible();
+  await expect(day).toHaveValue((await day.locator("option:not([disabled])").first().getAttribute("value"))!);
+  await expect(day).not.toHaveValue(daysOn(3));
 
   // Nothing is kept on the phone: loaded again, a refusal the cloud answered says nothing of a lost one.
   await openBooking(page, shop);
@@ -590,9 +612,15 @@ test("a guest whose Book got no answer is told to look in their email before boo
 
 test.describe("Book with no time to send shows what is missing (DAN-211, text 53)", () => {
   let shop: CloudShop;
+  let taken = "";
   test.use({ viewport: { width: 320, height: 568 } });
+  // The day the table for four is taken, for every test here.
+  test.beforeEach(() => {
+    next = taken;
+  });
 
   test.beforeAll(async ({ request }) => {
+    next = taken = daysOn(1);
     shop = await bookingShop(request, "dead", [
       { id: "t1", name: "1", seats: 2 },
       { id: "t2", name: "2", seats: 4 },
@@ -665,7 +693,7 @@ test.describe("Book with no time to send shows what is missing (DAN-211, text 53
     await page.getByTestId("book-day").selectOption(tomorrow());
     await page.getByTestId("book-party").selectOption("4");
     const full = page.getByTestId("book-day-full");
-    await expect(full).toHaveText("Tomorrow is now full. Pick another day.");
+    await expect(full).toHaveText(`${dayWord()} is now full. Pick another day.`);
     await expect(full).toHaveAttribute("role", "status");
     await press(page, full);
     await expect(full).toHaveAttribute("role", "alert");
@@ -773,6 +801,21 @@ test("switched off while the page is open: said in place of an older refusal", a
   await expect(error).toHaveText("We are not taking bookings online now. Please call us to book.");
   expect(sent.asked).toBe(1);
   await lookAtFoot(page, "fix1-switched-off");
+});
+
+test("nothing at all is open: the page says so and gives the shop's number, and nothing is said to have failed (DAN-211, text 53)", async ({ page, request }) => {
+  const shop = await bookingShop(request, "closed", [{ id: "t1", name: "1", seats: 2 }], nothingOpen());
+  await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
+  await openBooking(page, shop);
+  const none = page.getByTestId("book-no-days");
+  await expect(none).toHaveText("There are no days to book online now. Please call us.");
+  const form = page.getByTestId("book-form");
+  await expect(form.getByRole("link", { name: "0118 496 0123" })).toHaveAttribute("href", "tel:01184960123");
+  await expect(form).not.toContainText("could not be loaded");
+  await expect(form.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByTestId("book-day")).toHaveCount(0);
+  await expect(page.getByTestId("book-time")).toHaveCount(0);
+  await look(page, "fix1-nothing-open");
 });
 
 test("nothing at all is open at a shop with no phone number: no number, and the sentence names nobody to call (DAN-211, text 53)", async ({ page, request }) => {
@@ -992,14 +1035,14 @@ test.describe("asking again, midnight out of sight, and the date line (DAN-211, 
     await openBooking(page, shop);
     const day = page.getByTestId("book-day");
     await day.selectOption(tomorrow());
-    await expect(day.locator("option:checked")).toHaveText("Tomorrow");
+    await expect(day.locator("option:checked")).toHaveText(dayWord());
     await inSight(page, false);
     const asked = days.asked;
     await page.clock.fastForward(Date.parse(londonInstant(tomorrow(), "00:00")) - Date.now() + 60_000);
     // Nothing to wait for where nothing should happen: a moment for a request that should not be made.
     await page.waitForTimeout(1_000);
     expect(days.asked).toBe(asked);
-    await expect(day.locator("option:checked")).toHaveText("Tomorrow");
+    await expect(day.locator("option:checked")).toHaveText(dayWord());
     await inSight(page, true);
     await expect(day.locator("option:checked")).toHaveText("Today");
     await expect.poll(() => days.asked).toBeGreaterThan(asked);
