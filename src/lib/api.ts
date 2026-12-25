@@ -1,5 +1,6 @@
 import { ApiError } from "./api-error";
 import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./constraints";
+import { ordinary } from "./full-width";
 import { readServing, withServed } from "./serving";
 import { placeOf } from "./site";
 import { brandTheme } from "./brand";
@@ -341,11 +342,14 @@ export async function quote(input: QuoteInput, options?: Options): Promise<Quote
   return data.quote;
 }
 
+/** The shop reads a postcode in ordinary letters only (DAN-211, text 27). The address and the rest go as typed. */
+const withOrdinaryPostcode = <T extends { postcode?: string }>(input: T): T => (input.postcode ? { ...input, postcode: ordinary(input.postcode) } : input);
+
 export async function placeOrder(input: PlaceOrderInput, options?: Options) {
   const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
     // Without the wait: the order's own page asks for it. With a code, what it took off and whether the order was free.
     `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)}${input.promoCode ? ` ${PROMO}` : ""} } } }`,
-    { input },
+    { input: withOrdinaryPostcode(input) },
     options,
   );
   return data.placeOrder;
@@ -358,7 +362,7 @@ export async function deliveryQuote(
 ): Promise<DeliveryQuote> {
   const data = await call<{ deliveryQuote: DeliveryQuote }>(
     "mutation Quote($input: DeliveryQuoteInput!) { deliveryQuote(input: $input) { token feePence expiresAt } }",
-    { input },
+    { input: withOrdinaryPostcode(input) },
     options,
   );
   return data.deliveryQuote;

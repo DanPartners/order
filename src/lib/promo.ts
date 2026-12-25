@@ -1,4 +1,5 @@
 import { formatPence } from "./format";
+import { ordinary } from "./full-width";
 import { errorKey, type CopyKey } from "./i18n";
 import type { AppliedPromo, Fulfilment, QuoteInput } from "./types";
 
@@ -16,11 +17,12 @@ export type PromoRefusal = { code: string; details: Record<string, unknown> };
  * The code as the shop keeps it: letters and numbers, in capitals. Spaces
  * typed by mistake are taken out. Null when it cannot be a code (3 to 20
  * letters and numbers), so the shop is not asked: a code that cannot exist is
- * one the shop would not recognise.
+ * one the shop would not recognise. Full-width letters are read as ordinary ones. Checked before it is put in
+ * capitals, which would make "FI" of "ﬁ" and "SS" of "ß".
  */
 export function promoCodeOf(typed: string): string | null {
-  const code = typed.replace(/\s+/g, "").toUpperCase();
-  return /^[A-Z0-9]{3,20}$/.test(code) ? code : null;
+  const code = ordinary(typed).replace(/\s+/g, "");
+  return /^[A-Z0-9]{3,20}$/i.test(code) ? code.toUpperCase() : null;
 }
 
 /** A refusal about the code itself, or the tries at codes from here. */

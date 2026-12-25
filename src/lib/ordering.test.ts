@@ -84,6 +84,12 @@ describe("ways to pay", () => {
     expect(postcodeLooksRight("M1 1AE")).toBe(true);
     expect(postcodeLooksRight("12345")).toBe(false);
   });
+
+  it("reads a postcode in full-width letters, numbers and spaces as an ordinary one (DAN-211, text 27)", () => {
+    for (const right of ["ＲＧ１\u3000８ＥＡ", "ｗｄ１７ １ａｂ", "Ｍ１１ＡＥ", "RG1\u3000８eａ"]) expect(postcodeLooksRight(right), right).toBe(true);
+    // A wrong one is still wrong, and shapes that only look like letters and numbers are none.
+    for (const wrong of ["１２３４５", "ＲＧ１－８ＥＡ", "RG① 8EA", "RG1 8ﬁ", "RG1 8ß"]) expect(postcodeLooksRight(wrong), wrong).toBe(false);
+  });
 });
 
 describe("when an order to pay at the counter is paid (DAN-239)", () => {

@@ -15,6 +15,21 @@ describe("promo codes at checkout (DAN-67)", () => {
     expect(promoCodeOf("A".repeat(20))).toBe("A".repeat(20));
   });
 
+  it("reads full-width letters, numbers and spaces as ordinary ones (DAN-211, text 27)", () => {
+    expect(promoCodeOf("ＬＥＡＦ１０")).toBe("LEAF10");
+    expect(promoCodeOf("ｌｅａｆ１０")).toBe("LEAF10");
+    expect(promoCodeOf("１２３")).toBe("123");
+    expect(promoCodeOf("\u3000ＬＥＡＦ\u3000１０ ")).toBe("LEAF10");
+    expect(promoCodeOf("LEａｆ1０")).toBe("LEAF10");
+  });
+
+  it("still takes nothing else for a letter or a number (DAN-211, text 27)", () => {
+    // Too short, too long, and full-width marks, which are no part of a code however they are typed.
+    for (const wrong of ["ＡＢ", "Ａ".repeat(21), "ＬＥＡＦ！", "ＬＥＡＦ－１０"]) expect(promoCodeOf(wrong), wrong).toBeNull();
+    // Shapes that only look like letters and numbers: none is read as one, in either case.
+    for (const wrong of ["LEAF①", "LEAF⑩", "ﬁve10", "STRAß", "ſale10", "ıtem10", "LEAF¹⁰", "Ⓛeaf10", "𝐋eaf10"]) expect(promoCodeOf(wrong), wrong).toBeNull();
+  });
+
   it("knows a code nobody can use any more from one this order cannot (DAN-211, text 28)", () => {
     for (const code of ["promo_unknown", "promo_paused", "promo_ended", "promo_used_up"]) expect(isPromoOver(code), code).toBe(true);
     for (const code of ["promo_not_started", "promo_wrong_way", "promo_below_minimum", "promo_used_by_you", "promo_needs_phone", "rate_limited"]) expect(isPromoOver(code), code).toBe(false);

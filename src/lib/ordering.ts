@@ -1,3 +1,4 @@
+import { ordinary } from "./full-width";
 import { toPayAtCounter } from "./bill";
 import type { Ordering, PublicOrder, Shop } from "./types";
 
@@ -138,7 +139,7 @@ export function deliveryFeeFor(ordering: Ordering, quoteFeePence: number | null,
   return quoteFeePence;
 }
 
-/** A UK postcode, roughly, as the server checks it. */
+/** A UK postcode, roughly, as the server checks it, once any full-width letters are ordinary ones (DAN-211, text 27). */
 export function postcodeLooksRight(value: string): boolean {
-  return /^[A-Z][A-Z0-9]{1,3}[0-9][A-Z]{2}$/.test(value.replace(/\s+/g, "").toUpperCase());
+  return /^[A-Z][A-Z0-9]{1,3}[0-9][A-Z]{2}$/i.test(ordinary(value).replace(/\s+/g, ""));
 }

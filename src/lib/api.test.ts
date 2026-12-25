@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiBase, call, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints, knowsSendKeys } from "./api";
+import { ApiError, apiBase, call, deliveryQuote, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints, knowsSendKeys } from "./api";
 
 function fake(body: unknown, status = 200) {
   const seen: { url: string; init: RequestInit }[] = [];
@@ -104,6 +104,25 @@ describe("public API client", () => {
     expect(body.variables.input.lines).toEqual([{ number: 81, qty: 2, options: ["large"], addons: ["sauce"] }]);
     expect(body.variables.input.addons).toEqual(["bag"]);
     expect(JSON.stringify(body.variables)).not.toContain("Pence");
+  });
+
+  it("sends a postcode typed in full-width letters in ordinary ones, and an address and the rest as typed (DAN-211, text 27)", async () => {
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    const typed = { address: "２７ Long Road", postcode: "ＲＧ１\u3000８ｅａ", phone: "０7700 900123" };
+    const placed = fake({ data: { placeOrder: { token: "t", order: {} } } });
+    await placeOrder(
+      { ...typed, customerName: "Ｓａｍ", notes: "１ fork", lines: [{ number: 81, qty: 1 }], payWith: "at_shop", allergensConfirmed: true, table: null },
+      { fetchImpl: placed.fetchImpl, ...where },
+    );
+    const quoted = fake({ data: { deliveryQuote: { token: "q", feePence: 250, expiresAt: "" } } });
+    await deliveryQuote({ ...typed, lines: [{ number: 81, qty: 1 }] }, { fetchImpl: quoted.fetchImpl, ...where });
+    const input = (seen: typeof placed.seen) => (JSON.parse(String(seen[0].init.body)) as { variables: { input: Record<string, unknown> } }).variables.input;
+    expect(input(placed.seen)).toMatchObject({ address: typed.address, postcode: "RG1 8ea", phone: typed.phone, customerName: "Ｓａｍ", notes: "１ fork" });
+    expect(input(quoted.seen)).toMatchObject({ address: typed.address, postcode: "RG1 8ea", phone: typed.phone });
+    // An order with no postcode is sent with none.
+    const collected = fake({ data: { placeOrder: { token: "t", order: {} } } });
+    await placeOrder({ customerName: "Sam", phone: "", notes: "", lines: [], payWith: "at_shop", allergensConfirmed: true, table: null }, { fetchImpl: collected.fetchImpl, ...where });
+    expect(input(collected.seen)).not.toHaveProperty("postcode");
   });
 
   it("asks the shop what a basket comes to", async () => {
