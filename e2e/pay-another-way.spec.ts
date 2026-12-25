@@ -568,6 +568,7 @@ test("a code that the waiting order holds: the refusal says which order may be u
   // The code was still on: the shop takes it off, and says so by the button.
   await expect(page.getByTestId("promo-dropped")).toHaveAttribute("data-code", "promo_used_up");
   await expect(holds(page)).toHaveText(HOLDS);
+  await expect(holds(page)).toBeInViewport();
   // The page loaded again has forgotten the code: typed again, it is refused under its field.
   await page.reload();
   await billOf(page, pro, [1]);
@@ -589,12 +590,14 @@ test("a code that the waiting order holds: the refusal says which order may be u
 test("the last portion that the waiting order holds: the refusal as the order is sent says so too", async ({ page, request }) => {
   await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
   await phone(page);
-  await billOf(page, pro, [2]);
+  await billOf(page, pro, [2, 81]);
   await refused(page);
-  // The menu on this phone was read before the order took it.
-  await againAfterClosing(page, [2]);
+  // The menu on this phone was read before the order took it. With another dish, so that the bill stays up: a phone's
+  // bill with nothing left on it goes down, and takes the refusal with it.
+  await againAfterClosing(page, [2, 81]);
   await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("bill")).toContainText("An item in your order has just sold out.");
   await expect(holds(page)).toHaveText(HOLDS);
+  await expect(holds(page)).toBeInViewport();
 });
