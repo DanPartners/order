@@ -76,9 +76,20 @@ function ensureTerms(): string {
   return TERMS_VERSION;
 }
 
+/**
+ * A made-up caller address for one call the cloud counts by address, such as joining: it lets 20 new shops an hour
+ * join from one address, and a whole run makes more. The cloud takes the caller's address from do-connecting-ip
+ * (DAN_CLIENT_IP_HEADER's default, DAN-158), so a run never meets a limit meant for one person at one address.
+ * On the live cloud App Platform sets that header and a caller cannot.
+ */
+const ownerAddress = () => `10.${crypto.randomInt(1, 255)}.${crypto.randomInt(1, 255)}.${crypto.randomInt(1, 255)}`;
+
 /** One call to the cloud's one GraphQL address, as the owner when a token is given. */
 export async function owner<T>(request: APIRequestContext, token: string | null, query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  const answer = await request.post(`${cloud}/graphql`, { headers: token ? { authorization: `Bearer ${token}` } : {}, data: { query, variables } });
+  const answer = await request.post(`${cloud}/graphql`, {
+    headers: { "do-connecting-ip": ownerAddress(), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    data: { query, variables },
+  });
   const body = (await answer.json()) as { data?: T; errors?: { message: string }[] };
   expect(body.errors, `${query.slice(0, 60)}: ${JSON.stringify(body.errors)}`).toBeUndefined();
   return body.data!;
