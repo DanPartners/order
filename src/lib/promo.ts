@@ -1,6 +1,6 @@
 import { formatPence } from "./format";
 import { ordinary } from "./full-width";
-import { errorKey, type CopyKey } from "./i18n";
+import { busyKey, errorKey, type CopyKey } from "./i18n";
 import type { AppliedPromo, Fulfilment, QuoteInput } from "./types";
 
 /**
@@ -69,7 +69,9 @@ export function promoRefusalText(refusal: PromoRefusal, t: (key: CopyKey) => str
  * other refusal means the code has gone since the bill was worked out, so it
  * is taken off and the new total is to be checked.
  */
-export function placeRefusalKey(code: string): CopyKey {
+export function placeRefusalKey(code: string, details: Record<string, unknown> = {}): CopyKey {
+  // No room for the order: worded by what the shop says is busy (DAN-265).
+  if (code === "busy") return busyKey(details);
   if (code === "promo_used_by_you") return "errPromoUsedByYou";
   if (code === "promo_needs_phone") return "errPromoNeedsPhone";
   return isPromoRefusal(code) ? "promoGone" : errorKey(code);

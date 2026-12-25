@@ -60,6 +60,10 @@ describe("promo codes at checkout (DAN-67)", () => {
     expect(en(placeRefusalKey("promo_ended"))).toBe("This code can no longer be used, so it was taken off. Check the new total.");
     expect(placeRefusalKey("promo_paused")).toBe("promoGone");
     expect(placeRefusalKey("sold_out")).toBe("errSoldOut");
+    // What the shop says is busy words the refusal (DAN-265); beside any other code it says nothing.
+    expect(placeRefusalKey("busy", { kind: "payment_busy", otherWay: true })).toBe("errPayBusyOtherWay");
+    expect(placeRefusalKey("busy")).toBe("errBusy");
+    expect(placeRefusalKey("sold_out", { kind: "payment_busy", otherWay: true })).toBe("errSoldOut");
     expect(isPromoRefusal("promo_unknown")).toBe(true);
     expect(isPromoRefusal("rate_limited")).toBe(false);
   });

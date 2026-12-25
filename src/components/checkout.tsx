@@ -293,7 +293,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [quoteFailed, setQuoteFailed] = useState<{ code: string; short: StockRefusal | null; menu: Menu } | null>(null);
   // A refusal from the shop when the order was sent, and the part of a page it is said at: where it is put right (DAN-76, DAN-218).
   // `short`: what it named (DAN-261). `said`: the note has named the dish it was about, so its own line says no more.
-  const [refused, setRefused] = useState<{ code: string; at: Part | null; short?: StockRefusal | null; said?: boolean; menu?: Menu } | null>(null);
+  // `details`: all it sent beside the code, which words some of them (DAN-265).
+  const [refused, setRefused] = useState<{ code: string; at: Part | null; short?: StockRefusal | null; said?: boolean; menu?: Menu; details?: Record<string, unknown> } | null>(null);
   // The note that names what came off the order says a "no longer served" refusal better than its own line would.
   const goneNow = useGone();
   const namedGone = Boolean(refused?.short && goneItself(refused.short) && goneNow.some((item) => item.number === refused.short?.item.number));
@@ -524,7 +525,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
-        {refused && !saidWhich && stands(refused) ? <Notice tone="alert" className="mb-4 text-left">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code))}</Notice> : null}
+        {refused && !saidWhich && stands(refused) ? <Notice tone="alert" className="mb-4 text-left">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code, refused.details))}</Notice> : null}
         <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-accent-tint text-accent-ink">
           <PlusIcon className="size-6" />
         </span>
@@ -830,7 +831,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         setPromoNote(null);
       }
       // Said where it is put right, on the step the customer is taken to (DAN-76).
-      setRefused({ code, at: null, short });
+      setRefused({ code, at: null, short, details: error instanceof ApiError ? error.details : undefined });
       setBusy(false);
       return null;
     }
@@ -968,7 +969,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <Collapse open={here}>
         {here ? (
           <div className={spacing} data-testid="checkout-refused" data-code={refused.code} data-at={part}>
-            <Notice tone="alert">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code))}</Notice>
+            <Notice tone="alert">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code, refused.details))}</Notice>
           </div>
         ) : null}
       </Collapse>

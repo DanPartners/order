@@ -336,6 +336,9 @@ const en = {
   checking: "Checking…",
   poweredBy: "Ordering by",
   errBusy: "The shop has a lot of orders waiting. Try again in a few minutes, or call the shop.",
+  errBusyOtherWay: "The shop has a lot of orders waiting. Go back and choose another way to pay, or try again in a few minutes.",
+  errPayBusy: "Online payment is very busy just now. Try again in a few minutes, or call the shop.",
+  errPayBusyOtherWay: "Online payment is very busy just now. Go back and choose another way to pay, or try again in a few minutes.",
   errSoldOut: "An item in your order has just sold out. Check your order and try again.",
   errUnknownItem: "An item in your order is no longer on the menu. Check your order and try again.",
   // A restaurant's own Wi-Fi gives all its phones one address, and the cloud counts by address (DAN-260). What was refused says which words fit.
@@ -858,6 +861,9 @@ const zhHant: { [K in CopyKey]: string } = {
   checking: "查看中…",
   poweredBy: "點餐系統",
   errBusy: "店舖現在很多訂單。請幾分鐘後再試，或致電店舖。",
+  errBusyOtherWay: "店舖現在很多訂單。請返回選擇其他付款方式，或過幾分鐘再試。",
+  errPayBusy: "網上付款暫時繁忙。請過幾分鐘再試，或致電店舖。",
+  errPayBusyOtherWay: "網上付款暫時繁忙。請返回選擇其他付款方式，或過幾分鐘再試。",
   errSoldOut: "你訂單裡有項目剛剛沽清。請檢查訂單再試。",
   errUnknownItem: "你訂單裡有項目已不在餐牌內。請檢查訂單再試。",
   wifiFull: "這個 Wi-Fi 現時太多手機連線。請過幾分鐘再試，或改用手機數據。",
@@ -1128,6 +1134,16 @@ export function errorKey(code: string): CopyKey {
   return map[code] ?? "errGeneric";
 }
 
+/**
+ * What an order the shop had no room for reads, by the two things said beside `busy` (DAN-265): whether this way to
+ * order or paying online is what is busy, and whether another way to pay could send the order now. An older cloud and a
+ * demo say neither: today's words, as for anything else.
+ */
+export function busyKey({ kind, otherWay }: Record<string, unknown>): CopyKey {
+  if (kind === "payment_busy" && typeof otherWay === "boolean") return otherWay ? "errPayBusyOtherWay" : "errPayBusy";
+  return kind === "way_busy" && otherWay === true ? "errBusyOtherWay" : "errBusy";
+}
+
 /** Why the menu could not be loaded or a table joined: too many asked for from one address is said of the Wi-Fi, not of orders (DAN-260). */
 export const loadErrorKey = (code: string): CopyKey => (code === "rate_limited" ? "wifiFull" : errorKey(code));
 
@@ -1151,6 +1167,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     refundFailed: "The shop will refund your payment. Ask at the shop if you have questions.",
     notTakingOrders: "This shop is not taking online orders right now. Ask at the shop to order.",
     errBusy: "The shop has a lot of orders waiting. Try again in a few minutes, or ask at the shop.",
+    errPayBusy: "Online payment is very busy just now. Try again in a few minutes, or ask at the shop.",
     errTooLarge: "For an order this size, please ask at the shop.",
     errGeneric: "That did not work. Try again, or ask at the shop.",
     giveBackTransfer: "You paid {sum} by bank transfer. The shop sends it back to you. Ask at the shop so they know where to send it.",
@@ -1167,6 +1184,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     refundFailed: "店舖會退回你的款項，如有疑問請到店舖查詢。",
     notTakingOrders: "這間店舖現在不接受網上訂單。請到店舖落單。",
     errBusy: "店舖現在很多訂單。請幾分鐘後再試，或到店舖查詢。",
+    errPayBusy: "網上付款暫時繁忙。請過幾分鐘再試，或到店舖查詢。",
     errTooLarge: "這麼大的訂單，請到店舖查詢。",
     errGeneric: "未能完成。請再試，或到店舖查詢。",
     giveBackTransfer: "你已用銀行轉賬付款 {sum}，店舖會自行退回款項。請到店舖查詢。",
