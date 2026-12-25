@@ -35,6 +35,7 @@ import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
 import type { Placed } from "./bill-sheet";
+import { KeptBill } from "./kept-bill";
 import { NoAnswer } from "./no-answer";
 import { WalletSheet } from "./pay";
 import { Figure } from "./rolling";
@@ -919,9 +920,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
   if (!taking && !kept) {
     // The shop frame says why (not taking orders, or a table link to switch); the bill only that it cannot be sent now, or that the table's bill is out.
+    // The dishes kept on this phone stay under it, to read, and a long list scrolls inside the bill (DAN-211, text 70). A table's are kept by the shop.
+    const reading = !table && order.length > 0;
     return (
-      <div className="px-clear-5 py-6" data-testid="checkout-held" data-reason={offer.reason ?? ""}>
+      <div
+        ref={reading ? scroller : undefined}
+        className={`px-clear-5 py-6 ${reading ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : ""}`}
+        inert={(reading && !billOpen) || undefined}
+        data-testid="checkout-held"
+        data-reason={offer.reason ?? ""}
+      >
         <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : "orderingClosed")}</Notice>
+        {reading ? <KeptBill lines={order} addons={menu.addons} /> : null}
       </div>
     );
   }

@@ -1,0 +1,231 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { payingWith, toPay } from "./checkout";
+import { cloud, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { spills } from "./spills";
+
+/*
+ * The bill of a shop that takes no orders (DAN-211, text 70): the dishes a customer chose stay on it, to read and with
+ * nothing to press, and it says they are kept on this phone. The shop closes through the cloud's own call, as its
+ * owner does it.
+ */
+test.skip(!cloudShopOn, cloudShopSkip);
+
+let shop: CloudShop;
+/** The card of a table of `shop`. */
+let table: string;
+
+const LONG = { en: "Stir-fried king prawns with ginger, spring onion and black bean sauce on crispy noodles", zh: "薑蔥豉汁炒大蝦配香脆麵底（廚師推介，份量特大）" };
+
+const WORDS = {
+  en: {
+    closed: "Not taking online orders",
+    kept: "We keep your dishes on this phone. Order when the shop opens again.",
+    total: "Total",
+    add: "Add",
+    // What each line reads, on the first step and on the closed shop's bill.
+    lines: [
+      { name: LONG.en, more: ["Extra hot"], qty: "1", price: "£12.40" },
+      { name: "Egg fried rice", more: ["Large", "+ Extra sauce £1.00"], qty: "2", price: "£11.80" },
+    ],
+  },
+  zh: {
+    closed: "暫停網上點餐",
+    kept: "你選的項目會保留在這部手機。店舖恢復接單後，便可送出訂單。",
+    total: "總數",
+    add: "加入",
+    lines: [
+      { name: LONG.zh, more: ["特辣"], qty: "1", price: "£12.40" },
+      { name: "蛋炒飯", more: ["大", "+ 加醬 £1.00"], qty: "2", price: "£11.80" },
+    ],
+  },
+};
+type Language = keyof typeof WORDS;
+const LANGUAGES = Object.keys(WORDS) as Language[];
+const TOTAL = "£24.20";
+
+const call = <T>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
+const setOpen = (request: APIRequestContext, open: boolean) => call(request, "mutation($o: Boolean!) { setOpen(open: $o) { open } }", { o: open });
+const settings = (request: APIRequestContext, s: Record<string, unknown>) => call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s });
+const options = async (request: APIRequestContext, number: number, group: Record<string, unknown>) =>
+  call(request, "mutation($id: ID!, $p: ItemPatch!) { updateItem(id: $id, patch: $p) { number } }", { id: await itemId(request, shop, number), p: { options: [group] } });
+
+test.beforeAll(async ({ playwright }) => {
+  if (!cloudShopOn) return;
+  const request = await playwright.request.newContext();
+  shop = await makeCloudShop(request, "closedbill");
+  await call(request, "mutation($p: ShopPatch!) { updateShop(patch: $p) { __typename } }", { p: { phone: "020 7946 0018" } });
+  const { catalog } = await call<{ catalog: { categories: { id: string; nameEn: string }[] } }>(request, "{ catalog { categories { id nameEn } } }");
+  await call(request, "mutation($i: NewItem!) { createItem(input: $i) { id } }", {
+    i: { number: 77, nameEn: LONG.en, nameZh: LONG.zh, pricePence: 1240, allergens: ["crustaceans"], categoryId: catalog.categories.find((entry) => entry.nameEn === "Rice")!.id },
+  });
+  await options(request, 77, { id: "heat", nameEn: "Heat", nameZh: "辣度", kind: "one", choices: [{ id: "hot", nameEn: "Extra hot", nameZh: "特辣" }] });
+  await options(request, 81, {
+    id: "size",
+    nameEn: "Size",
+    nameZh: "份量",
+    kind: "one",
+    choices: [{ id: "regular", nameEn: "Regular", nameZh: "正常" }, { id: "large", nameEn: "Large", nameZh: "大", pricePence: 150 }],
+  });
+  // An extra the shop always includes on the rice: in its price, and said under it.
+  await call(request, "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }", {
+    a: [{ id: "sauce", nameEn: "Extra sauce", nameZh: "加醬", level: "item", targets: [await itemId(request, shop, 81)], kind: "fixed", value: 50, required: true }],
+  });
+  const tableId = `tclosed${Date.now()}`;
+  await call(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables: [{ id: tableId, name: "Table 3", areaId: null }] } });
+  const { tableCodes } = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
+  table = tableCodes.find((entry) => entry.tableId === tableId)!.code;
+  await request.dispose();
+});
+
+test.afterEach(async ({ request }) => {
+  await setOpen(request, true);
+  await settings(request, serving("collection"));
+});
+
+/** A phone of its own: its caller's address, and Stripe stood in for. */
+async function onAPhone(page: Page) {
+  const caller = `10.131.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+  await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
+  await standInStripe(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+}
+
+/** The menu, in this language. */
+async function menu(page: Page, language: Language, path = `/${shop.address}`) {
+  await page.goto(path);
+  await expect(page.getByTestId("dish-81")).toBeVisible({ timeout: 15_000 });
+  if (language === "zh") await page.getByRole("button", { name: "中文", exact: true }).first().click();
+}
+
+/** Takes a dish from its sheet, with this choice. */
+async function choose(page: Page, number: number, choice: string) {
+  await page.getByTestId(`choose-${number}`).click();
+  await page.getByTestId(`choice-${choice}`).check();
+  await page.getByTestId("chooser-add").click();
+  await expect(page.getByTestId("dish-chooser")).toBeHidden();
+}
+
+const step = (page: Page) => page.getByTestId("checkout-step");
+const held = (page: Page) => page.getByTestId("checkout-held");
+
+/** The first step's lines and total, as this language reads them. */
+async function firstStep(page: Page, language: Language) {
+  const rows = page.getByTestId("checkout-line");
+  await expect(rows).toHaveCount(2);
+  for (const [at, line] of WORDS[language].lines.entries()) {
+    const row = rows.nth(at);
+    for (const words of [line.name, ...line.more]) await expect(row).toContainText(words);
+    await expect(row.getByTestId("line-qty")).toHaveText(line.qty);
+    await expect(row.getByTestId("line-total")).toHaveText(line.price);
+  }
+  await expect(page.getByTestId("checkout-total")).toHaveText(TOTAL);
+}
+
+/** Both phones: nothing runs off the page, and a picture of each where DAN_PICTURES names a folder. */
+async function pictures(page: Page, name: string) {
+  const folder = process.env.DAN_PICTURES;
+  for (const [width, height] of [[390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    // The bill has arrived.
+    await page.waitForTimeout(700);
+    // The menu's row of category tabs scrolls sideways, so the last of them is off the page by design.
+    expect((await spills(page)).filter((entry) => !/^"(Appetisers|Rice|小食|飯)" off the page/.test(entry)), `${name} at ${width}`).toEqual([]);
+    if (folder) await page.screenshot({ path: `${folder}/${name}-${width}.png` });
+    // A long bill scrolls inside itself: its end can be brought up.
+    const total = page.getByTestId("kept-total");
+    await total.scrollIntoViewIfNeeded();
+    await expect(total).toBeInViewport();
+    if (folder) await page.screenshot({ path: `${folder}/${name}-end-${width}.png` });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+}
+
+for (const language of LANGUAGES) {
+  const words = WORDS[language];
+
+  test(`a closed shop's bill keeps the dishes chosen, to read, and they are sent once it opens again, in ${language} (DAN-211, text 70)`, async ({ page, request }) => {
+    await onAPhone(page);
+    await menu(page, language);
+    await choose(page, 77, "hot");
+    await choose(page, 81, "large");
+    await page.getByTestId("basket-bar").click();
+    await page.getByTestId("checkout-line").nth(1).getByRole("button", { name: `${words.add === "Add" ? "Add" : "加入"}: 81` }).click();
+    await firstStep(page, language);
+
+    await setOpen(request, false);
+    await page.goto(`/${shop.address}`);
+    await page.getByTestId("basket-bar").click();
+    await expect(held(page)).toContainText(words.closed);
+    await expect(held(page)).toContainText(words.kept);
+    const list = held(page).getByRole("list");
+    const rows = list.getByRole("listitem").filter({ has: page.getByTestId("kept-qty") });
+    await expect(rows).toHaveCount(2);
+    for (const [at, line] of words.lines.entries()) {
+      const row = rows.nth(at);
+      for (const text of [line.name, ...line.more]) await expect(row).toContainText(text);
+      await expect(row.getByTestId("kept-qty")).toHaveText(`× ${line.qty}`);
+      await expect(row.getByTestId("kept-price")).toHaveText(line.price);
+    }
+    await expect(page.getByTestId("kept-total")).toHaveText(new RegExp(`^${words.total}\\s*${TOTAL}$`));
+    // Nothing to press or type in, by hand or from the keyboard. (The bill itself may take the focus, to be scrolled.)
+    await expect(held(page).locator("button, a, input, select, textarea, summary, [tabindex], [contenteditable]")).toHaveCount(0);
+    await expect(step(page)).toHaveCount(0);
+    for (let tab = 0; tab < 12; tab++) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="checkout-held"] ul')))).toBe(false);
+    }
+    await pictures(page, `closed-${language}`);
+    // Beside the menu on a wide screen too.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(list).toBeVisible();
+    await page.getByTestId("kept-total").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("kept-total")).toBeInViewport();
+    if (process.env.DAN_PICTURES) await page.screenshot({ path: `${process.env.DAN_PICTURES}/closed-${language}-wide.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    // Open again, and read again: the ordinary bill with the same dishes, and it goes.
+    await setOpen(request, true);
+    await page.goto(`/${shop.address}`);
+    await page.getByTestId("basket-bar").click();
+    await firstStep(page, language);
+    await expect(held(page)).toHaveCount(0);
+    await toPay(page, { payWith: "at_shop" });
+    await expect(payingWith(page, "at_shop")).toHaveCount(1);
+    await page.locator("#name").fill("Ann Wong");
+    await page.locator("#phone").fill(`07700 9${String(Math.floor(Math.random() * 100000)).padStart(5, "0")}`);
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  });
+}
+
+test("a closed shop's bill with no dishes is as it was: nothing of kept dishes (DAN-211, text 70)", async ({ page, request }) => {
+  await setOpen(request, false);
+  await onAPhone(page);
+  for (const [width, height] of [[390, 844], [1280, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/${shop.address}/checkout`);
+    await expect(page.getByTestId("dish-81")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("basket-bar")).toHaveCount(0);
+    await expect(page.getByText(WORDS.en.kept)).toHaveCount(0);
+    await expect(page.getByTestId("kept-total")).toHaveCount(0);
+  }
+});
+
+test("a table whose shop stops taking orders from tables reads what it did before, with no list (DAN-211, text 70)", async ({ page, request }) => {
+  await onAPhone(page);
+  await menu(page, "en");
+  // A dish on the phone's own order, from before it sat down.
+  await choose(page, 81, "large");
+  await settings(request, { ...serving("collection"), table: true });
+  await page.goto(`/${shop.address}/t/${table}`);
+  await expect(page).toHaveURL(/[?&]k=[0-9a-f]{64}$/, { timeout: 15_000 });
+  await choose(page, 77, "hot");
+  await expect(page.getByTestId("basket-bar")).toBeVisible();
+
+  await settings(request, serving("collection"));
+  await page.goto(`/${shop.address}`);
+  await page.getByTestId("basket-bar").click();
+  await expect(held(page)).toHaveText(WORDS.en.closed);
+  await expect(held(page)).toHaveAttribute("data-reason", "table_off");
+  await expect(held(page).getByRole("list")).toHaveCount(0);
+});
