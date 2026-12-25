@@ -19,6 +19,10 @@ const WORKING = {
 };
 const CHECKING = { en: "We are checking your payment. Do not pay again.", zh: "正在核對你的付款，請勿重複付款。" };
 const REFUSED = { en: "The payment did not go through. Nothing was charged. Please try again.", zh: "付款未能完成，沒有扣款。請再試一次。" };
+const UNSURE = {
+  en: "We are checking whether this payment went through. Do not pay again: this page updates by itself.",
+  zh: "正在確認這次付款是否成功。請勿再次付款，本頁會自動更新。",
+};
 const refusal = { status: "requires_payment_method", last_payment_error: { type: "card_error", message: "Your card was declined." } };
 
 let shop: CloudShop;
@@ -46,8 +50,8 @@ async function place(request: APIRequestContext): Promise<string> {
   return answer.data!.placeOrder.token;
 }
 
-type Stub = { asked: string[]; confirms: string[]; made: unknown[]; updates: unknown[]; decline: string | null; declineType: string | null };
-const seen = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe?: Stub }).stubStripe ?? { asked: [], confirms: [], made: [], updates: [], decline: null, declineType: null });
+type Stub = { asked: string[]; confirms: string[]; made: unknown[]; updates: unknown[]; decline: string | null; declineType: string | null; hold: boolean; reject: boolean };
+const seen = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe?: Stub }).stubStripe ?? { asked: [], confirms: [], made: [], updates: [], decline: null, declineType: null, hold: false, reject: false });
 const asked = async (page: Page) => (await seen(page)).asked.length;
 /** What Stripe answers from now on, and after a reload where `keep` is given. */
 const stripeSays = (page: Page, intent: unknown) => page.evaluate((said) => void ((window as unknown as { stubIntent: unknown }).stubIntent = said), intent);
@@ -252,10 +256,133 @@ test("a card's own refusal is said in Stripe's words, any other fault in the pag
   await pay.click();
   await expect(page.getByRole("alert").filter({ hasText: "Your card was declined." })).toBeVisible();
   await decline("Something only Stripe's makers would say.", "api_error");
+  await stripeSays(page, "error");
   await pay.click();
-  await expect(page.getByRole("alert").filter({ hasText: "The payment did not go through. Check the details, or choose another card." })).toBeVisible();
+  await expect(page.getByTestId("payment-unsure")).toHaveText(UNSURE.en);
   await expect(page.getByText("Something only Stripe")).toHaveCount(0);
 });
+
+/** Sets how the stand-in takes the next tries. */
+const tries = (page: Page, how: Partial<Stub>) => page.evaluate((said) => void Object.assign((window as unknown as { stubStripe: object }).stubStripe, said), how);
+const release = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe: { release: () => void } }).stubStripe.release());
+/** Nowhere does the page say that no money moved. */
+const nothingSaidCharged = (page: Page) => expect(page.getByText(/Nothing was charged|沒有扣款/)).toHaveCount(0);
+
+for (const way of ["the Pay button", "the wallet"]) {
+  test(`an older refusal does not stand over a payment started with ${way}`, async ({ page, request }) => {
+    if (way === "the wallet") await page.addInitScript(() => void ((window as unknown as { stubWallet: boolean }).stubWallet = true));
+    await open(page, await place(request), refusal);
+    await expect(page.getByTestId("payment-refused")).toBeVisible();
+    await expect(page.getByTestId("pay-button")).toBeEnabled();
+    await tries(page, { hold: true });
+    if (way === "the wallet") await page.getByTestId("wallet-buttons").getByRole("button").click();
+    else await page.getByTestId("pay-button").click();
+    await expect.poll(async () => (await seen(page)).confirms.length).toBe(1);
+    await expect(page.getByTestId("payment-refused")).toHaveCount(0);
+    await nothingSaidCharged(page);
+    // Back from the bank's own app while it turns: the old refusal Stripe still has is not said again.
+    const before = await asked(page);
+    await view(page, "hidden");
+    await view(page, "visible");
+    await expect.poll(() => asked(page)).toBe(before + 1);
+    await page.clock.runFor(1_000);
+    await expect(page.getByTestId("payment-refused")).toHaveCount(0);
+    await stripeSays(page, { status: "succeeded" });
+    await release(page);
+    await expect(page.getByTestId("payment-checking")).toHaveText(CHECKING.en);
+    await noWayToPay(page);
+  });
+}
+
+test("a question put while a payment was on its way, answered after it, does not bring the old refusal back", async ({ page, request }) => {
+  await open(page, await place(request), refusal);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await tries(page, { hold: true });
+  await page.getByTestId("pay-button").click();
+  await expect.poll(async () => (await seen(page)).confirms.length).toBe(1);
+  // Asked as the customer comes back from the bank's own check, and still out when the payment goes through.
+  await stripeSays(page, "held");
+  const before = await asked(page);
+  await view(page, "hidden");
+  await view(page, "visible");
+  await expect.poll(() => asked(page)).toBe(before + 1);
+  await stripeSays(page, "error");
+  await release(page);
+  // It answers with the payment as it was before this try.
+  await page.evaluate((said) => (window as unknown as { stubStripe: { answer: (intent: unknown) => void } }).stubStripe.answer(said), refusal);
+  await expect.poll(() => asked(page), { message: "asked again after the try" }).toBe(before + 2);
+  await page.clock.runFor(1_000);
+  await expect(page.getByTestId("payment-refused")).toHaveCount(0);
+  await nothingSaidCharged(page);
+});
+
+test("Pay meets a fault of the line and Stripe cannot be asked: being checked, no form, asked every 10 seconds and on return", async ({ page, request }) => {
+  await open(page, await place(request), refusal);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await stripeSays(page, "error");
+  await tries(page, { decline: "An error occurred with our connection to Stripe.", declineType: "api_connection_error" });
+  const before = await asked(page);
+  await page.getByTestId("pay-button").click();
+  const words = page.getByTestId("payment-unsure");
+  await expect(words).toHaveText(UNSURE.en);
+  await expect.poll(() => asked(page), { message: "asked at once" }).toBe(before + 1);
+  await noWayToPay(page);
+  await nothingSaidCharged(page);
+  await looked(page, "fix1-unsure");
+  await speak(page, "zh");
+  await expect(words).toHaveText(UNSURE.zh);
+  await speak(page, "en");
+  const then = await asked(page);
+  await page.clock.runFor(10_000);
+  await expect.poll(() => asked(page)).toBe(then + 1);
+  await view(page, "hidden");
+  await page.clock.runFor(35_000);
+  expect(await asked(page)).toBe(then + 1);
+  await view(page, "visible");
+  await expect.poll(() => asked(page)).toBe(then + 2);
+  await expect(words).toBeVisible();
+  await noWayToPay(page);
+  await nothingSaidCharged(page);
+});
+
+const ANSWERS = [
+  { name: "still with the bank", answer: { status: "processing" }, shows: "payment-working", form: false },
+  { name: "made", answer: { status: "succeeded" }, shows: "payment-checking", form: false },
+  { name: "still to be paid", answer: { status: "requires_payment_method" }, shows: "payment-refused", form: true },
+  { name: "anything else", answer: { status: "requires_action" }, shows: null, form: true },
+];
+
+for (const { name, answer, shows, form } of ANSWERS) {
+  test(`after a fault of the line Stripe answers: ${name}`, async ({ page, request }) => {
+    await open(page, await place(request), refusal);
+    await expect(page.getByTestId("pay-button")).toBeEnabled();
+    await stripeSays(page, "error");
+    await tries(page, { decline: "stood in for", declineType: "api_error" });
+    await page.getByTestId("pay-button").click();
+    await expect(page.getByTestId("payment-unsure")).toBeVisible();
+    await stripeSays(page, answer);
+    await page.clock.runFor(10_000);
+    if (shows) await expect(page.getByTestId(shows)).toBeVisible();
+    await expect(page.getByTestId("payment-unsure")).toHaveCount(0);
+    if (form) await expect(page.getByTestId("pay-button")).toBeEnabled();
+    else await noWayToPay(page);
+    if (!shows) await expect(page.getByTestId("payment-refused")).toHaveCount(0);
+  });
+}
+
+for (const way of ["the Pay button", "the wallet"]) {
+  test(`Stripe's call itself failing, from ${way}: the payment is being checked`, async ({ page, request }) => {
+    if (way === "the wallet") await page.addInitScript(() => void ((window as unknown as { stubWallet: boolean }).stubWallet = true));
+    await open(page, await place(request));
+    await expect(page.getByTestId("pay-button")).toBeEnabled();
+    await stripeSays(page, "error");
+    await tries(page, { reject: true });
+    if (way === "the wallet") await page.getByTestId("wallet-buttons").getByRole("button").click();
+    else await page.getByTestId("pay-button").click();
+    await expect(page.getByTestId("payment-unsure")).toHaveText(UNSURE.en);
+    await noWayToPay(page);
+  });
+}
 
 test("a payment made here: the form gives way to the checking words", async ({ page, request }) => {
   await open(page, await place(request));

@@ -47,6 +47,7 @@ export function CardPayment({
   theme,
   returnUrl,
   onPaid,
+  onPaying,
   onUnsure,
   formId,
   onState,
@@ -57,7 +58,12 @@ export function CardPayment({
   theme: ThemeChoice;
   returnUrl?: string;
   onPaid: () => void;
-  /** The payment met a fault that is not the card's or the form's: it may be with the bank, or made. */
+  /** A try to pay has started (`true`), or is over. */
+  onPaying?: (paying: boolean) => void;
+  /**
+   * A try met a fault that is not the card's or the form's: it may be with the bank, or made. With this the page says so
+   * itself; without it (the bill) the form says what Stripe said.
+   */
   onUnsure?: () => void;
   formId?: string;
   onState?: (state: CardState) => void;
@@ -78,18 +84,35 @@ export function CardPayment({
   const given = useRef({ locale, look });
   const [wallets, setWallets] = useState(false);
   const [paying, setPaying] = useState(false);
-  // Why a payment did not go through: Stripe's own words where they are the card's or the form's, else null and the page's.
+  // Why a payment did not go through: Stripe's words, or null where it has none and the page's are said.
   const [failed, setFailed] = useState<{ words: string | null } | null>(null);
   const unsure = useRef(onUnsure);
+  const trying = useRef(onPaying);
   useEffect(() => {
     unsure.current = onUnsure;
-  }, [onUnsure]);
+    trying.current = onPaying;
+  }, [onUnsure, onPaying]);
 
-  /** Stripe's other sentences are its makers', and are never shown (DAN-262); the page asks how the payment stands. */
-  function refused(error: StripeError) {
-    const plain = error.type === "card_error" || error.type === "validation_error";
-    setFailed({ words: plain ? (error.message ?? null) : null });
-    if (!plain) unsure.current?.();
+  /** Confirms the payment: null where it went through, else Stripe's error, or "rejected" where the call itself failed. */
+  const confirm = (stripe: Stripe, elements: StripeElements, back: string): Promise<StripeError | "rejected" | null> =>
+    stripe.confirmPayment({ elements, redirect: "if_required", confirmParams: { return_url: back } }).then(
+      (result) => result.error ?? null,
+      () => "rejected" as const,
+    );
+
+  function started() {
+    setFailed(null);
+    trying.current?.(true);
+  }
+
+  /** A try is over. Where the page takes a fault of the line itself, Stripe's sentence for it is never shown (DAN-262). */
+  function over(fault: StripeError | "rejected" | null) {
+    trying.current?.(false);
+    if (!fault) return onPaid();
+    setPaying(false);
+    const error = fault === "rejected" ? null : fault;
+    if (error?.type !== "card_error" && error?.type !== "validation_error" && unsure.current) return unsure.current();
+    setFailed({ words: error?.message ?? null });
   }
 
   useEffect(() => {
@@ -109,14 +132,10 @@ export function CardPayment({
       const express = walletButtons(elements);
       express.on("ready", (event) => setWallets(Boolean(event.availablePaymentMethods)));
       express.on("confirm", (event) => {
-        setFailed(null);
-        void stripe.confirmPayment({ elements, redirect: "if_required", confirmParams: { return_url: back } }).then((result) => {
-          if (result.error) {
-            event.paymentFailed({ reason: "fail" });
-            refused(result.error);
-            return;
-          }
-          onPaid();
+        started();
+        void confirm(stripe, elements, back).then((fault) => {
+          if (fault) event.paymentFailed({ reason: "fail" });
+          over(fault);
         });
       });
       express.mount(expressRef.current);
@@ -178,18 +197,8 @@ export function CardPayment({
     const current = stripeRef.current;
     if (!current) return;
     setPaying(true);
-    setFailed(null);
-    const result = await current.stripe.confirmPayment({
-      elements: current.elements,
-      redirect: "if_required",
-      confirmParams: { return_url: returnUrl ?? window.location.href },
-    });
-    if (result.error) {
-      refused(result.error);
-      setPaying(false);
-      return;
-    }
-    onPaid();
+    started();
+    over(await confirm(current.stripe, current.elements, returnUrl ?? window.location.href));
   }
 
   return (

@@ -6,19 +6,24 @@ export type Intent = { status: string; last_payment_error?: unknown };
  * `form`, Stripe's form; `refused`, the form under the words for a payment that
  * did not go through; `working`, no form while the bank is still on it;
  * `checking`, no form for a payment that is made and not yet known to the shop;
+ * `unsure`, no form after a fault of the line, until Stripe has answered;
  * `no_card`, no form at a shop that cannot take a card just now.
  */
-export type PaymentStand = "form" | "refused" | "working" | "checking" | "no_card";
+export type PaymentStand = "form" | "refused" | "working" | "checking" | "unsure" | "no_card";
 
 /**
  * `intent`: the payment as Stripe answered, or null where it did not. `canPay`:
  * the shop can take a card. Money Stripe has said is with the bank, or taken,
- * comes first: nothing then says that nothing was charged.
+ * comes first: nothing then says that nothing was charged. `faulted`: a try made
+ * on this page met a fault that is not the card's or the form's, so it may have
+ * taken the money. Until Stripe answers nothing is offered; where it then says
+ * the payment still needs a way to pay, nothing came of that try.
  */
-export function paymentStand(intent: Intent | null, canPay: boolean): PaymentStand {
+export function paymentStand(intent: Intent | null, canPay: boolean, faulted = false): PaymentStand {
   if (intent?.status === "processing") return "working";
   if (intent?.status === "succeeded" || intent?.status === "requires_capture") return "checking";
+  if (faulted && !intent) return "unsure";
   if (!canPay) return "no_card";
-  if (intent?.status === "requires_payment_method" && intent.last_payment_error) return "refused";
+  if (intent?.status === "requires_payment_method" && (intent.last_payment_error || faulted)) return "refused";
   return "form";
 }

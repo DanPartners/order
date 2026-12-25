@@ -169,7 +169,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Stripe has paused gives no key to ask or to pay with, and the page says so.
   const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
-  const stand = card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey)) : null;
+  const stand = card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted) : null;
   // Paid, and the shop has not heard: it is asked until it has, as after a payment made here (DAN-259).
   const checking = stand === "checking";
   useEffect(() => {
@@ -267,11 +267,11 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={paying} className="grid-cols-1">
         {paying ? (
           <div className="pb-4">
-            {stand === "working" || stand === "checking" ? (
+            {stand === "working" || stand === "checking" || stand === "unsure" ? (
               // No amount, no form and no button: nothing here asks for the money again (DAN-262).
               <section className="card p-5">
                 <p className="notice-strong rounded-tile px-3.5 py-3" role="status" data-testid={`payment-${stand}`}>
-                  {t(stand === "working" ? "bankWorking" : "paymentChecking")}
+                  {t(stand === "working" ? "bankWorking" : stand === "checking" ? "paymentChecking" : "paymentUnsure")}
                 </p>
               </section>
             ) : stand === "no_card" ? (
@@ -322,7 +322,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                       askUntilPaid(token);
                       payment.ask();
                     }}
-                    onUnsure={payment.ask}
+                    onPaying={payment.paying}
+                    onUnsure={payment.unsure}
                   />
                 )}
               </section>

@@ -23,6 +23,12 @@ type Ways = { publishableKey: string | null; stripeAccount?: string | null; clie
  * not answer changes nothing, and neither does a shop that can no longer take a
  * card (no key to ask with).
  *
+ * A try to pay made on the page: `paying` says one has started, and that what
+ * Stripe said before is forgotten, then that it is over. A question put or
+ * answered while it is on its way is news only of money with the bank or taken. `unsure` says it met a
+ * fault that is not the card's or the form's: `faulted` stands until the next
+ * try, and Stripe is asked at once and every 10 seconds until it answers.
+ *
  * `slow`: 15 seconds are gone and Stripe's script is not there, so neither is an
  * answer: the page says the form did not load, and `retry` asks for the script
  * anew. The question is asked when it comes.
@@ -30,9 +36,12 @@ type Ways = { publishableKey: string | null; stripeAccount?: string | null; clie
  * Stripe's script is imported as it is first needed: a demo's page and a Square
  * shop's never load it (DAN-110).
  */
-export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }: Ways): { answered: boolean; slow: boolean; intent: Intent | null; ask: () => void; retry: () => void } {
-  const [known, setKnown] = useState<{ secret: string; intent: Intent | null } | null>(null);
+export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }: Ways) {
+  const [known, setKnown] = useState<{ secret: string; intent: Intent | null; faulted: boolean } | null>(null);
   const latest = useRef(known);
+  // Goes up as a try starts or faults: an answer to a question from before then is not heard.
+  const round = useRef(0);
+  const trying = useRef(false);
   const asker = useRef<() => void>(() => undefined);
   const [slow, setSlow] = useState(false);
   const scriptWait = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -45,14 +54,15 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
   useEffect(() => {
     if (!publishableKey || !clientSecret) return;
     let gone = false;
-    let asking = false;
+    // The round of the question that is out, if one is.
+    let asking: number | null = null;
     // Asked for while a question was out: another follows it, as that one may be older than what happened.
     let more = false;
     let next: ReturnType<typeof setTimeout> | undefined;
-    let limit: ReturnType<typeof setTimeout> | undefined;
     const away = () => document.visibilityState === "hidden";
 
     async function question(): Promise<Intent | null> {
+      let limit: ReturnType<typeof setTimeout> | undefined;
       try {
         const { loadStripe } = await import("@stripe/stripe-js");
         const stripe = await loadStripe(publishableKey!, stripeAccount ? { stripeAccount } : undefined);
@@ -74,21 +84,26 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
     async function ask() {
       clearTimeout(next);
       if (gone || away()) return;
-      if (asking) {
+      const mine = round.current;
+      if (asking === mine) {
         more = true;
         return;
       }
-      asking = true;
+      asking = mine;
+      more = false;
+      // Put while a try was on its way, a question may answer with the payment as it was before that try ended.
+      const during = trying.current;
       const intent = await question();
-      asking = false;
-      if (gone) return;
-      const before = latest.current?.secret === clientSecret ? latest.current.intent : null;
-      latest.current = { secret: clientSecret!, intent: intent ?? before };
+      if (gone || mine !== round.current) return;
+      asking = null;
+      const before = latest.current?.secret === clientSecret ? latest.current : null;
+      const news = !(during || trying.current) || ["processing", "succeeded", "requires_capture"].includes(intent?.status ?? "") ? intent : null;
+      latest.current = { secret: clientSecret!, intent: news ?? before?.intent ?? null, faulted: before?.faulted ?? false };
       setKnown(latest.current);
       if (more) {
         more = false;
         void ask();
-      } else if (latest.current.intent?.status === "processing" && !away()) {
+      } else if ((latest.current.intent?.status === "processing" || (latest.current.faulted && !latest.current.intent)) && !away()) {
         next = setTimeout(() => void ask(), ASK_STRIPE_EVERY_MS);
       }
     }
@@ -106,7 +121,6 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
     return () => {
       gone = true;
       clearTimeout(next);
-      clearTimeout(limit);
       clearTimeout(scriptWait.current);
       document.removeEventListener("visibilitychange", seen);
       asker.current = () => undefined;
@@ -115,9 +129,30 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
 
   const ours = known !== null && known.secret === clientSecret;
   const ask = useCallback(() => asker.current(), []);
+  /** A new try, or one that faulted: nothing Stripe said before it stands. */
+  const forget = useCallback(
+    (faulted: boolean) => {
+      if (!clientSecret) return;
+      round.current += 1;
+      latest.current = { secret: clientSecret, intent: null, faulted };
+      setKnown(latest.current);
+    },
+    [clientSecret],
+  );
+  const paying = useCallback(
+    (on: boolean) => {
+      trying.current = on;
+      if (on) forget(false);
+    },
+    [forget],
+  );
+  const unsure = useCallback(() => {
+    forget(true);
+    asker.current();
+  }, [forget]);
   const retry = useCallback(() => {
     askForStripeScriptAgain();
     awaitScript();
   }, [awaitScript]);
-  return { answered: ours, slow: !ours && slow, intent: ours ? known.intent : null, ask, retry };
+  return { answered: ours, slow: !ours && slow, intent: ours ? known.intent : null, faulted: ours && known.faulted, ask, paying, unsure, retry };
 }

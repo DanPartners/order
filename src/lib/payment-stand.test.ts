@@ -46,4 +46,20 @@ describe("what stands on an order's page where the money is asked for (DAN-262)"
     expect(paymentStand({ status: "processing" }, false)).toBe("working");
     expect(paymentStand({ status: "succeeded" }, false)).toBe("checking");
   });
+
+  // A try made here met a fault that is not the card's: it may have taken the money.
+  it("is no form after a fault of the line, until Stripe has answered", () => {
+    expect(paymentStand(null, true, true)).toBe("unsure");
+    // Nor do words that say nothing was charged, or that it cannot be charged.
+    expect(paymentStand(null, false, true)).toBe("unsure");
+  });
+
+  it("then says what Stripe answers: the bank, made, a way to pay still needed, or the form alone", () => {
+    expect(paymentStand({ status: "processing" }, true, true)).toBe("working");
+    expect(paymentStand({ status: "succeeded" }, true, true)).toBe("checking");
+    expect(paymentStand({ status: "requires_capture" }, true, true)).toBe("checking");
+    expect(paymentStand({ status: "requires_payment_method" }, true, true)).toBe("refused");
+    expect(paymentStand({ status: "requires_payment_method", last_payment_error: refusal }, true, true)).toBe("refused");
+    for (const status of ["requires_action", "requires_confirmation", "canceled"]) expect(paymentStand({ status }, true, true), status).toBe("form");
+  });
 });
