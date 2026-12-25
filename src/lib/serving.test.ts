@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { lines } from "./basket";
 import { COPY, errorKey, type CopyKey } from "./i18n";
 import { goneFromOrder, mergeTakenOff, namedItems, nothingServedNow, readAgainIn, readServing, refusedNumbers, servingLine, startsAgain, stoppedServing, takenOffText, toTell, withServed, without } from "./serving";
-import type { Category, MenuItem } from "./types";
+import type { Category, Menu, MenuItem } from "./types";
 
 const en = (key: CopyKey) => COPY.en[key];
 const zh = (key: CopyKey) => COPY["zh-Hant"][key];
@@ -180,6 +180,8 @@ describe("menus by time of day on the ordering site (DAN-166)", () => {
 
 describe("a dish that sold out or left the menu (DAN-261)", () => {
   const menu = (items: MenuItem[], categories = ["mains"]) => ({ categories: categories.map((id) => category(id)), items });
+  /** A shop with menus by time of day: what is absent may only be out of its hours. */
+  const timed = (items: MenuItem[], categories = ["mains"]) => ({ ...menu(items, categories), serving: { open: true } as unknown as Menu["serving"] });
   const sold = (number: number) => ({ ...item(number, "mains"), soldOut: true });
   const soup = { number: 13, nameEn: "Won ton soup", nameZh: "雲吞湯" };
   const beef = { number: 42, nameEn: "Crispy chilli beef", nameZh: "乾炒脆牛" };
@@ -228,20 +230,26 @@ describe("a dish that sold out or left the menu (DAN-261)", () => {
   });
 
   it("finds on an order what the menu now says is sold out, or no longer has, by two reads of it", () => {
-    const before = menu([item(13, "mains"), item(42, "mains"), item(81, "mains")]);
-    const now = menu([sold(13), item(81, "mains")]);
+    const before = timed([item(13, "mains"), item(42, "mains"), item(81, "mains")]);
+    const now = timed([sold(13), item(81, "mains")]);
     expect(goneFromOrder([13, 42, 81], before, now)).toEqual([
       { number: 13, nameEn: "Dish 13", nameZh: "菜 13", reason: "sold_out" },
       { number: 42, nameEn: "Dish 42", nameZh: "菜 42", reason: "off_menu" },
     ]);
   });
 
-  it("finds a sold-out dish on the first read too, and calls nothing off the menu that it never saw there", () => {
-    expect(goneFromOrder([13, 42], null, menu([sold(13)])).map((gone) => gone.number)).toEqual([13]);
+  it("finds a sold-out dish on the first read too, and with timed menus calls nothing off the menu that it never saw there", () => {
+    expect(goneFromOrder([13, 42], null, timed([sold(13)])).map((gone) => gone.number)).toEqual([13]);
+  });
+
+  it("where no menu is by time of day, takes off on the first read what the menu does not have, without a name", () => {
+    expect(goneFromOrder([13, 42], null, menu([item(13, "mains")]))).toEqual([{ number: 42, nameEn: "", nameZh: "", reason: "off_menu" }]);
+    // The same with the whole category gone, which no hours can have ended.
+    expect(goneFromOrder([1], menu([item(1, "breakfast")], ["breakfast"]), menu([item(13, "mains")]))).toEqual([{ number: 1, nameEn: "Dish 1", nameZh: "菜 1", reason: "off_menu" }]);
   });
 
   it("leaves a dish whose hours ended to the words for that (DAN-166)", () => {
-    const before = menu([item(1, "breakfast"), item(13, "mains")], ["breakfast", "mains"]);
-    expect(goneFromOrder([1], before, menu([item(13, "mains")]))).toEqual([]);
+    const before = timed([item(1, "breakfast"), item(13, "mains")], ["breakfast", "mains"]);
+    expect(goneFromOrder([1], before, timed([item(13, "mains")]))).toEqual([]);
   });
 });

@@ -836,3 +836,21 @@ for (const language of LANGUAGES) {
     await other.context().close();
   });
 }
+
+test("a dish taken off the menu between two visits comes off the order on the next, and does not come back by itself", async ({ page, request }) => {
+  await phone(page);
+  await menu(page);
+  await add(page, 42);
+  await add(page, 81);
+  await offMenu(request, 42);
+  await page.reload();
+  // A name the menu has no longer: said without it.
+  await expect(note(page)).toHaveText("Something in your order is no longer available, so it was taken off.");
+  await expect.poll(() => kept(page)).toEqual([81]);
+  await patch(request, 42, { draft: false });
+  await page.reload();
+  await expect(page.getByTestId("dish-42")).toBeVisible();
+  await openBill(page);
+  await expect(lineRows(page)).toHaveCount(1);
+  await expect(line(page, "Egg fried rice")).toHaveCount(1);
+});

@@ -134,12 +134,14 @@ export function stoppedServing(numbers: number[], before: Pick<Menu, "categories
 
 /**
  * The items of an order that the menu as read now says are sold out, or no
- * longer has (DAN-261). Off the menu only where the read before had the item
- * and its category is still listed: a category that is not is one whose hours
- * ended (`stoppedServing`). On a first read, with nothing before, only what
- * the menu names as sold out: the rest cannot be told apart.
+ * longer has (DAN-261). Where no menu is by time of day, what the menu does not
+ * have is off it, on a first read too, and said without a name where this visit
+ * never saw one. With menus by time of day, only where the read before had the
+ * item and its category is still listed: a category that is not is one whose
+ * hours ended (`stoppedServing`), and on a first read the rest cannot be told
+ * apart.
  */
-export function goneFromOrder(numbers: number[], before: Pick<Menu, "items"> | null, now: Pick<Menu, "categories" | "items">): TakenOffItem[] {
+export function goneFromOrder(numbers: number[], before: Pick<Menu, "items"> | null, now: Pick<Menu, "categories" | "items" | "serving">): TakenOffItem[] {
   const listed = new Set(now.categories.map((category) => category.id));
   const gone: TakenOffItem[] = [];
   for (const number of [...new Set(numbers)]) {
@@ -147,7 +149,7 @@ export function goneFromOrder(numbers: number[], before: Pick<Menu, "items"> | n
     const was = before?.items.find((item) => item.number === number);
     if (is) {
       if (is.soldOut && !is.notServed) gone.push({ number, nameEn: is.nameEn, nameZh: is.nameZh, reason: "sold_out" });
-    } else if (was && !was.notServed && listed.has(was.categoryId)) gone.push({ number, nameEn: was.nameEn, nameZh: was.nameZh, reason: "off_menu" });
+    } else if (!now.serving || (was && !was.notServed && listed.has(was.categoryId))) gone.push({ number, nameEn: was?.nameEn ?? "", nameZh: was?.nameZh ?? "", reason: "off_menu" });
   }
   return gone.sort((a, b) => a.number - b.number);
 }
