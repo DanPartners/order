@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { toCheck, toPay } from "./checkout";
-import { cloud, cloudShopOn, cloudShopSkip, fakeSquare, itemId, loseAnswers, makeCloudShop, onSquare, owner, SQUARE_STUB, squareSkip, type CloudShop } from "./cloud-shop";
+import { pressDown, toCheck, toPay } from "./checkout";
+import { cloud, cloudShopOn, cloudShopSkip, fakeSquare, itemId, loseAnswers, makeCloudShop, onSquare, owner, serving, SQUARE_STUB, squareSkip, type CloudShop } from "./cloud-shop";
 
 /**
  * Paying by card at a shop that takes cards on its own Square account
@@ -14,9 +14,10 @@ test.skip(!cloudShopOn, cloudShopSkip);
 test.skip(!fakeSquare, squareSkip);
 
 type Told = { applicationId: string; locationId: string; details: { amount: string; intent: string; currencyCode: string } | null };
+type Answer = { status: string; token?: string };
 declare global {
   interface Window {
-    squareAnswers: { status: string; token?: string }[];
+    squareAnswers: (Answer | Promise<Answer>)[];
     squareTold: Told[];
     squareForms: number;
     squareTyped: () => void;
@@ -230,4 +231,63 @@ test("Google Pay, on a phone that has it: closing it is no failure, and it pays 
   await expect(page.getByTestId("pay-failed")).toHaveCount(0);
   await page.getByTestId("stub-google-pay").click();
   await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 20_000 });
+});
+
+test("at a table, a friend's dish added while Pay is pressed or the wallet's sheet is open is not charged for (DAN-211, text 44)", async ({ page, browser, request }) => {
+  test.setTimeout(120_000);
+  const save = "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }";
+  const before = Object.keys((await taken(request)).payments).length;
+  await owner(request, shop.token, save, { s: serving("table") });
+  const id = `tsquare${Date.now()}`;
+  await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables: [{ id, name: "1", areaId: null }] } });
+  const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
+  const card = `/${shop.address}/t/${tableCodes.find((entry) => entry.tableId === id)!.code}`;
+  const ben = await (await browser.newContext()).newPage();
+  try {
+    let orders = 0;
+    page.on("request", (asked) => void ((asked.postData() ?? "").includes("placeOrder") && (orders += 1)));
+    await page.route("https://*.squarecdn.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: SQUARE_STUB }));
+    for (const one of [page, ben]) {
+      await one.goto(card);
+      await expect(one.getByTestId("ordering-for")).toBeVisible();
+    }
+    const rice = ben.getByRole("button", { name: /^Add: 81 / }).first();
+    await page.getByRole("button", { name: /^Add: 81 / }).first().click();
+    await toPay(page);
+    const total = page.getByTestId("checkout-total");
+    await expect(total).toHaveText("£3.90");
+
+    // The card in Square's form: it is not even asked for.
+    await pressDown(page, "send-order");
+    await rice.click();
+    await expect(total).toHaveText("£7.80");
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    await expect(page.getByTestId("pay-failed")).toHaveText("The total is now £7.80. Nothing has been charged. If that is right, press Pay.");
+    expect(await page.evaluate(() => window.squareTold.length)).toBe(0);
+    expect(orders).toBe(0);
+
+    // The wallet's sheet, open at £7.80 while the friend adds another: the cloud refuses the cart as it was, and the customer is taken to the dishes.
+    await page.evaluate(() => window.squareAnswers.push(new Promise((done) => Object.assign(window, { squareAgree: () => done({ status: "OK", token: "cnon:ok" }) }))));
+    await page.getByTestId("stub-google-pay").click();
+    await expect(page.getByTestId("send-order")).toHaveAttribute("data-state", "busy");
+    expect(await page.evaluate(() => window.squareRequest.total.amount)).toBe("7.80");
+    await rice.click();
+    await expect(total).toHaveText("£11.70");
+    await page.evaluate(() => (window as unknown as { squareAgree: () => void }).squareAgree());
+    await expect(page.getByTestId("checkout-refused")).toHaveText("Someone at your table changed the order. Check it and send it again.");
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
+    expect(Object.keys((await taken(request)).payments)).toHaveLength(before);
+    expect(orders).toBe(1);
+
+    // Agreed to, it is paid, once, at what is shown.
+    await toPay(page);
+    await expect(page.getByTestId("send-order")).toContainText("Pay £11.70");
+    await page.getByTestId("send-order").click();
+    await expect.poll(async () => Object.keys((await taken(request)).payments).length, { timeout: 20_000 }).toBe(before + 1);
+    expect(Object.values((await taken(request)).payments).at(-1)!.amount_money).toMatchObject({ amount: 1170 });
+  } finally {
+    await ben.context().close();
+    await owner(request, shop.token, save, { s: serving("collection") });
+  }
 });
