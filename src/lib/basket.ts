@@ -126,16 +126,21 @@ export function extrasFor(item: Pick<MenuItem, "id" | "categoryId">, shopAddons:
   );
 }
 
+/** Cannot be ordered now: sold out, or a set meal short of a dish (DAN-261). `lines` keeps a short set on the order. */
+export const offSale = (item: Pick<MenuItem, "soldOut" | "short">) => item.soldOut || Boolean(item.short);
+
 /**
  * The basket against the menu as it is now. A line is left out when its dish
  * has gone, sold out or is not served at this time of day (DAN-166), or when
  * what was chosen no longer fits it (the owner changed its options since):
- * the shop would refuse it.
+ * the shop would refuse it. `held`: the table's cart is being sent or paid for
+ * and the shop keeps it as it is, so a dish sold out or out of its hours stays
+ * (DAN-261), with its price and its allergens.
  */
-export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = []): BasketLine[] {
+export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = [], held = false): BasketLine[] {
   return basket.flatMap((entry) => {
     const item = items.find((candidate) => candidate.number === entry.number);
-    if (!item || item.soldOut || item.notServed || entry.qty < 1) return [];
+    if (!item || (!held && (item.soldOut || item.notServed)) || entry.qty < 1) return [];
     // An extra this dish no longer has (the owner moved or removed it) leaves the line out, as the shop would refuse it.
     const forDish = extrasFor(item, shopAddons);
     const choices = choicesFor(item, entry.options);

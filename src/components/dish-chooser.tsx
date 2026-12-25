@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { allergensOf, firstChoices, MAX_QTY, unitWithExtras, withParts } from "@/lib/basket";
+import { allergensOf, firstChoices, MAX_QTY, unitWithExtras, withParts, offSale } from "@/lib/basket";
 import { carried, carriedBy, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, plusPence } from "@/lib/format";
 import { closed, opened as backCloses } from "@/lib/history-back";
@@ -129,7 +129,9 @@ export function DishChooser({
   };
   const choice = "choice flex min-h-[3.25rem] items-center gap-3 px-3.5 py-2";
 
-  const soldOut = item.soldOut ? <span className="inline-block rounded-small bg-ink px-3 py-1 type-tag text-paper">{t("soldOut")}</span> : null;
+  // Sold out, or a set meal short of a dish (DAN-261).
+  const off = offSale(item);
+  const soldOut = off ? <span className="inline-block rounded-small bg-ink px-3 py-1 type-tag text-paper">{t("soldOut")}</span> : null;
 
   return (
     <dialog
@@ -165,7 +167,7 @@ export function DishChooser({
           {photo ? (
             <div className="relative m-2 mb-0 aspect-[5/4] max-h-[44dvh] w-[calc(100%-1rem)] overflow-hidden rounded-tile bg-accent-tint sm:aspect-[16/10]">
               {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already */}
-              <img src={photo} alt={name} className={`arrive size-full object-cover ${item.soldOut ? "opacity-60 grayscale" : ""}`} onError={() => setPhotoFailed(true)} />
+              <img src={photo} alt={name} className={`arrive size-full object-cover ${off ? "opacity-60 grayscale" : ""}`} onError={() => setPhotoFailed(true)} />
               <p className="absolute top-3 left-3 flex items-center gap-1.5">
                 <span className="grid h-8 min-w-8 place-items-center rounded-small bg-card px-2.5 font-display text-base tabular-nums text-accent-ink">{item.number}</span>
                 {soldOut}
@@ -341,7 +343,7 @@ export function DishChooser({
             </div>
           ) : (
             <div className="flex items-center gap-3">
-              <Notice className="flex-1">{item.soldOut ? t("soldOut") : t("orderingClosed")}</Notice>
+              <Notice className="flex-1">{off ? t("soldOut") : t("orderingClosed")}</Notice>
               <Button type="button" variant="line" onClick={() => leave(dialog.current)}>
                 {t("close")}
               </Button>

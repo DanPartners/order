@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -82,6 +82,17 @@ describe("basket", () => {
     expect(found.map((line) => line.item.number)).toEqual([81]);
     expect(count(found)).toBe(2);
     expect(total(found)).toBe(780);
+  });
+
+  it("keeps every dish of a cart held while it is paid for, as the shop does (DAN-261)", () => {
+    const later = [...menu, dish(6, 200, { notServed: true }), dish(7, 250, { soldOut: true, allergens: ["milk"] })];
+    const cart = [entry(81, 1), entry(7, 1), entry(6, 1), entry(777, 1)];
+    expect(lines(cart, later).map((line) => line.item.number)).toEqual([81]);
+    const held = lines(cart, later, [], true);
+    // One the menu no longer has cannot be drawn at all.
+    expect(held.map((line) => line.item.number)).toEqual([81, 7, 6]);
+    expect(total(held)).toBe(390 + 250 + 200);
+    expect(allergensIn(held, later)).toEqual(expect.arrayContaining(["eggs", "soya", "milk"]));
   });
 
   it("adds what each choice costs to the dish, and says exactly how each line is taken", () => {
@@ -255,5 +266,15 @@ describe("the two prices on the menu (DAN-211, text 30)", () => {
     expect(unitWithExtras(390, [share], [])).toBe(390);
     expect(unitWithExtras(390, [share], ["share"])).toBeNull();
     expect(unitWithExtras(390, [{ ...share, required: true }], [])).toBeNull();
+  });
+});
+
+describe("a set meal short of a dish (DAN-261)", () => {
+  const set = { id: "item-100", number: 100, categoryId: "sets", nameEn: "Set", nameZh: "套餐", pricePence: 1250, allergens: [], includes: [], soldOut: false, kind: "set" } as unknown as MenuItem;
+  const short: MenuItem = { ...set, short: { number: 25, reason: "sold_out" } };
+
+  it("cannot be ordered, and stays on an order that has it: the guest takes it off", () => {
+    expect([offSale(set), offSale(short), offSale({ ...set, soldOut: true })]).toEqual([false, true, true]);
+    expect(lines([{ number: 100, qty: 1, options: [], addons: [] }], [short])).toHaveLength(1);
   });
 });

@@ -13,19 +13,21 @@ import { CloseIcon, IconButton, Notice } from "./ui";
  * own order.
  */
 export function useGone(): TakenOffItem[] {
-  const { table } = useOrderBasket();
-  return useTakenOff(table ? (table.cart?.takenOff ?? null) : null, table !== null);
+  const { table, basket } = useOrderBasket();
+  return useTakenOff(table ? (table.cart?.takenOff ?? null) : null, table !== null, table?.cart ? basket.length : null);
 }
 
 /**
  * The note that says which items came off the order, and why, until the
  * guest closes it. On the bill it is in the bill's own flow. `float`: over
  * the menu on a phone, under the site's bar, so it is seen wherever the guest
- * is on the menu while the bill is down.
+ * is on the menu while the bill is down. `withDishes`: in a bill that has
+ * dishes, which is not the order that was not sent (DAN-261).
  */
-export function TakenOffNote({ float = false, className = "" }: { float?: boolean; className?: string }) {
+export function TakenOffNote({ float = false, withDishes = false, className = "" }: { float?: boolean; withDishes?: boolean; className?: string }) {
   const { t, locale } = useI18n();
-  const gone = useGone();
+  const all = useGone();
+  const gone = withDishes ? all.filter((item) => !item.unsent) : all;
   if (gone.length === 0) return null;
   const note = (
     <div className={`flex items-start gap-2 ${float ? "rounded-tile bg-card p-1.5 shadow-float" : className}`} data-testid="taken-off-note" data-numbers={gone.map((item) => item.number).join(",")}>

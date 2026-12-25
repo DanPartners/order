@@ -197,10 +197,12 @@ test("an item that sells out while the customer is paying: they are taken back t
   await soldOut(true);
   try {
     await page.getByTestId("send-order").click();
+    // Told which, on the order (DAN-261): no line of its own about the refusal beside it.
     const refused = page.getByTestId("checkout-refused");
-    await expect(refused).toHaveText("An item in your order has just sold out. Check your order and try again.");
-    await expect(refused).toHaveAttribute("data-at", "items");
-    await expect(refused).toBeInViewport();
+    const note = page.getByTestId("taken-off");
+    await expect(note).toHaveText("Just sold out, so taken off your order: 81 Egg fried rice.");
+    await expect(note).toBeInViewport();
+    await expect(refused).toHaveCount(0);
     await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "order");
     // It is off the order, and what is left can go: the tick still stands, as nothing new is in it.
     await expect(page.getByTestId("checkout-line")).toHaveCount(1);

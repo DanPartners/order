@@ -53,7 +53,7 @@ describe("a table's shared cart (DAN-136)", () => {
       you: ben,
     });
     // Asked for with the cart, every time.
-    expect((await cartModule()).CART_FIELDS).toContain("takenOff { number nameEn nameZh }");
+    expect((await cartModule()).cartFields()).toContain("takenOff { number nameEn nameZh reason }");
     // A cart nothing came off has an empty list.
     expect(readCart("tok", answer(1))?.takenOff).toEqual([]);
     // A closed table, or a cloud from before the cart: none.
@@ -151,9 +151,9 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
   });
 
   it("knows that a bank is still working on a payment, held or not, and reads an answer without it as no (DAN-211, text 05)", async () => {
-    const { CART_FIELDS, readCart } = await cartModule();
+    const { cartFields, readCart } = await cartModule();
     const said = (cart: object) => readCart("tok", { you: ben, cart: { version: 3, lines: [], sending: null, ...cart } })?.paymentAtBank;
-    expect(CART_FIELDS).toContain(" paymentAtBank ");
+    expect(cartFields()).toContain(" paymentAtBank ");
     // It stays true after the cart is let go.
     expect(said({ paying: false, paymentAtBank: true })).toBe(true);
     expect(said({ paymentAtBank: false })).toBe(false);
@@ -348,5 +348,37 @@ describe("what somebody else did to it (DAN-211, text 44)", () => {
     call.mockResolvedValueOnce({ setTableCartLine: sent(8, ben) });
     await setTableCartLine("tok", "l1", 0);
     expect(othersDid("tok").emptied).toBe(false);
+  });
+});
+
+describe("why a dish came off the table's cart (DAN-261)", () => {
+  const off = (reason?: unknown) => ({ ...answer(3), cart: { ...answer(3).cart, takenOff: [{ number: 13, nameEn: "Won ton soup", nameZh: "雲吞湯", reason }] } });
+
+  it("reads each reason the cloud gives, and one it does not know as no longer available", async () => {
+    const { readCart } = await cartModule();
+    const read = (reason?: unknown) => readCart("tok", off(reason))!.takenOff[0].reason;
+    expect(["NOT_SERVED", "SOLD_OUT", "OFF_MENU", "CHANGED", "SOMETHING_NEW"].map(read)).toEqual(["not_served", "sold_out", "off_menu", "changed", "off_menu"]);
+    // A cloud from before the reason takes off only what is no longer served.
+    expect(read()).toBeUndefined();
+  });
+
+  it("asks a cloud that does not know the reason again without it, and does not ask for it after", async () => {
+    const { cartFields, reloadTableCart } = await cartModule();
+    call.mockRejectedValueOnce(new ApiError("error", 'Unknown field "reason" on type "TableCartTakenOff".'));
+    call.mockResolvedValue({ table: answer(2) });
+    await reloadTableCart("tok");
+    await reloadTableCart("tok");
+    expect(call.mock.calls.map(([query]) => (query as string).includes("reason"))).toEqual([true, false, false]);
+    expect(cartFields()).toContain("takenOff { number nameEn nameZh }");
+  });
+
+  it("asks a change again the same way: a cloud that refused the question made no change", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockRejectedValueOnce(new ApiError("error", 'Unknown field "reason" on type "TableCartTakenOff".'));
+    call.mockResolvedValue({ addToTableCart: answer(2) });
+    await addToTableCart("tok", { number: 81, options: [], addons: [] }, 1);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[1][0]).not.toContain("reason");
   });
 });
