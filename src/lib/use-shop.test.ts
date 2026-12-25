@@ -12,9 +12,14 @@ vi.mock("./apply-theme", () => ({ applyTheme: () => {} }));
 vi.mock("./frames", () => ({ onlyStripeFrames: () => {} }));
 vi.mock("./shop-phone", () => ({ noteShopPhone: () => {} }));
 vi.mock("./storage", () => ({ readLocal: () => ({ basket: [] }), writeLocal: () => {} }));
-const at = vi.hoisted(() => ({ seat: null as { token: string; status: string } | null, read: [] as string[] }));
+const at = vi.hoisted(() => ({ seat: null as { token: string; status: string } | null, read: [] as string[], held: null as Promise<void> | null }));
 vi.mock("./table", () => ({ heldSeat: () => at.seat }));
-vi.mock("./table-cart", () => ({ reloadTableCart: async (token: string) => void at.read.push(token) }));
+vi.mock("./table-cart", () => ({
+  reloadTableCart: async (token: string) => {
+    at.read.push(token);
+    await at.held;
+  },
+}));
 
 const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 const shopSaying = (tablePaysAtEnd: boolean) => answer({ data: { shop: { name: "Golden Dragon", theme: {}, ordering: { tablePaysAtEnd } }, catalog: { categories: [], items: [] }, addons: [] } });
@@ -203,6 +208,26 @@ describe("the table read with the menu (DAN-261)", () => {
   beforeEach(() => {
     at.seat = { token: "seat-1", status: "open" };
     at.read.length = 0;
+    at.held = null;
+  });
+
+  it("is done for an earlier reading that is passed over only once the later one has read the table (DAN-211, text 71)", async () => {
+    const { read, reloadShop } = await site();
+    await read(menuFor(true));
+    let letGo = () => {};
+    at.held = new Promise<void>((resolve) => void (letGo = resolve));
+    const done: string[] = [];
+    void reloadShop().then(() => done.push("earlier"));
+    void reloadShop().then(() => done.push("later"));
+    const [, earlier, later] = asked;
+    later(menuFor(true));
+    await answered();
+    earlier(menuFor(true));
+    await answered();
+    expect(done).toEqual([]);
+    letGo();
+    await answered();
+    expect(done.sort()).toEqual(["earlier", "later"]);
   });
 
   it("reads the table again each time the menu is read again, and not on the first load, which the table's own channel covers", async () => {

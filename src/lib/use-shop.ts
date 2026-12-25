@@ -47,6 +47,8 @@ let askedAt = -Infinity;
 let asking = 0;
 /** Which asking the last answer taken was to: an answer older than that comes late, and is passed over. */
 let taken = 0;
+/** The table's cart being read with the answer last taken. */
+let tableRead: Promise<unknown> = Promise.resolve();
 let latest: Promise<void> = Promise.resolve();
 /** How often a page that waits on one of the shop's settings reads it again. */
 const READ_AGAIN_MS = 60_000;
@@ -74,8 +76,12 @@ function refresh(): Promise<void> {
 async function read(mine: number): Promise<void> {
   try {
     const { shop, menu, groups } = await loadShop();
-    // Taken although a later asking is on its way or has failed (DAN-211, text 71).
-    if (mine < taken) return;
+    // Taken although a later asking is on its way or has failed (DAN-211, text 71). One passed over is done once the
+    // table's cart has been read with the answer that was taken.
+    if (mine < taken) {
+      await tableRead;
+      return;
+    }
     taken = mine;
     applyTheme(shop.theme);
     if (!shop.squareApplicationId) onlyStripeFrames();
@@ -95,7 +101,7 @@ async function read(mine: number): Promise<void> {
     // The table's cart too (DAN-261): the shop takes off it what is sold out or off the menu as a phone reads it. On a first
     // load the table's own channel brings it.
     const seat = heldSeat();
-    if (before && shop.ordering.table && seat?.status === "open") await reloadTableCart(seat.token).catch(() => undefined);
+    if (before && shop.ordering.table && seat?.status === "open") await (tableRead = reloadTableCart(seat.token).catch(() => undefined));
   } catch (error) {
     // An earlier reading that fails changes nothing: whoever awaited it is done when the latest one is.
     if (mine !== asking) return latest;
