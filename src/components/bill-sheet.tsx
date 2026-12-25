@@ -14,7 +14,9 @@ import { promoRate } from "@/lib/promo";
 import { liftSlip } from "@/lib/slip";
 import type { Way } from "@/lib/ordering";
 import type { Menu, PayWith, PublicOrder, Shop } from "@/lib/types";
-import { clearStep, goToStep, isStepName, putDown, replaceStep, useStepName } from "@/lib/use-checkout-step";
+import { backToStep, clearStep, goToStep, isStepName, putDown, replaceStep, useStepName } from "@/lib/use-checkout-step";
+import { onceArrived } from "@/lib/history-back";
+import { useGiveUp } from "@/lib/use-give-up";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
@@ -210,6 +212,28 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     }
     setStamp("paid");
   }, []);
+
+  // Given up to pay another way (DAN-211, text 05): back to the ways to pay, on the same checkout, so that nothing typed or
+  // ticked is lost. The address goes there first, while the bill still shows the order.
+  const backToWays = useCallback(
+    (done: () => void) => {
+      backToStep("check", false, !wide);
+      onceArrived(() => {
+        setPlaced(null);
+        setLapsed(false);
+        setTaken(false);
+        done();
+      });
+    },
+    [wide],
+  );
+  // Giving it up found it with the shop, with nothing to stop: its own page shows it as it is.
+  const showPlaced = useCallback((order: PublicOrder) => {
+    latest.current = order;
+    setNumber(order.number);
+    setStamp(order.payment.status === "paid" ? "paid" : "sent");
+  }, []);
+  const wayBack = useGiveUp({ placed, onBack: backToWays, onShow: showPlaced, onTaken });
 
   // A table order that has gone to the shop: its dishes can be ordered again during this sitting.
   useEffect(() => {
@@ -443,7 +467,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       key={visit}
       shop={shop}
       menu={menu}
-      bill={{ open: state === "open", over: !wide, seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll }}
+      bill={{ open: state === "open", over: !wide, seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll, wayBack }}
     />
   );
   const stamped = stamp ? (

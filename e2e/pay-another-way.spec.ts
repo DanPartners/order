@@ -1,0 +1,303 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { toCheck, toPay } from "./checkout";
+import { cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, fakeSquare, fakeStripe, makeCloudShop, itemId, onSquare, owner, serving, SQUARE_STUB, squareSkip, standInStripe, type CloudShop } from "./cloud-shop";
+
+/**
+ * After a payment that did not go through, a customer goes back and pays
+ * another way (DAN-211, text 05): "Pay another way", "Back" on the page and on
+ * the phone. The order is given up at a real Dan cloud, with Stripe and Square
+ * stood in for. Each test is a phone on an address of its own, as the cloud
+ * counts orders and tries by address.
+ */
+test.skip(!cloudShopOn, cloudShopSkip);
+test.describe.configure({ timeout: 180_000 });
+
+const SAVE = "mutation($s: OrderingSettingsInput!, $b: BankDetailsInput) { updateOrderingSettings(settings: $s, bank: $b) { __typename } }";
+const SAVE_CODE = "mutation($i: PromoCodeInput!) { savePromoCode(input: $i) { id } }";
+const LEFT = "mutation($id: ID!, $n: Int) { setItemRemaining(id: $id, remaining: $n) { id } }";
+const way = { inPerson: true, card: true, bankTransfer: true };
+const every = { ...serving("collection"), bankTransfer: true, payments: { table: way, collection: way, delivery: { inPerson: false, card: true, bankTransfer: true } } };
+// Made-up details: a test shop's, never a real account.
+const BANK = { accountName: "Mei Chan Kitchen", sortCode: "123456", accountNumber: "12345678", referencePrefix: "MC" };
+const PHONE = { width: 390, height: 844 };
+
+let shop: CloudShop;
+/** On Dan Pro, for promo codes and stock counts. */
+let pro: CloudShop;
+test.beforeAll(async ({ playwright }) => {
+  const request = await playwright.request.newContext();
+  shop = await makeCloudShop(request, "another");
+  await owner(request, shop.token, SAVE, { s: every, b: BANK });
+  pro = await makeCloudShop(request, "anotherpro");
+  cloudCommand(["shop", "plan", pro.address, "pro"]);
+  // A running cloud takes up to a minute to know the plan.
+  await expect(async () => {
+    const answer = await request.post(`${cloud}/graphql`, { headers: { authorization: `Bearer ${pro.token}` }, data: { query: SAVE_CODE, variables: { i: { code: "ONCE10", kind: "percent", value: 1000, maxUses: 1, ways: ["collection"] } } } });
+    expect(((await answer.json()) as { errors?: unknown }).errors).toBeUndefined();
+  }).toPass({ timeout: 90_000, intervals: [3_000] });
+  await request.dispose();
+});
+
+type Sent = { token: string; key: string | undefined };
+type Phone = { caller: string; placed: Sent[]; givenUp: number };
+
+/** A phone of its own, with Stripe.js stood in for. Gives what it has sent. */
+async function phone(page: Page, { size = PHONE, stripe = true } = {}): Promise<Phone> {
+  const told: Phone = { caller: `10.121.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`, placed: [], givenUp: 0 };
+  await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": told.caller } }));
+  page.on("request", (asked) => {
+    if ((asked.postData() ?? "").includes("giveUpPayment(")) told.givenUp += 1;
+  });
+  page.on("response", async (answer) => {
+    const asked = answer.request().postData() ?? "";
+    if (!asked.includes("placeOrder(")) return;
+    const body = (await answer.json().catch(() => null)) as { data?: { placeOrder?: { token: string } } } | null;
+    const token = body?.data?.placeOrder?.token;
+    if (token) told.placed.push({ token, key: (JSON.parse(asked) as { variables: { input: { sendKey?: string } } }).variables.input.sendKey });
+  });
+  if (stripe) await standInStripe(page);
+  await page.setViewportSize(size);
+  return told;
+}
+
+const step = (page: Page) => page.getByTestId("checkout-step");
+const another = (page: Page) => page.getByTestId("pay-another-way");
+const failed = (page: Page) => page.getByTestId("pay-failed");
+const add = (page: Page, number: number) => page.getByRole("button", { name: new RegExp(`^(Add: |加入.*)${number} `) }).first().click();
+const stripeSays = (page: Page, what: { decline?: string | null; hold?: boolean }) => page.evaluate((change) => void Object.assign((window as unknown as { stubStripe: object }).stubStripe, change), what);
+const anyPhone = () => `07700 900${100 + Math.floor(Math.random() * 800)}`;
+
+/** These dishes on the bill, and the bill up. */
+async function billOf(page: Page, at: CloudShop, numbers: number[]) {
+  await page.goto(`/${at.address}`);
+  for (const number of numbers) await add(page, number);
+  await page.getByTestId("basket-bar").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+}
+
+/** A note, then "Pay online", and Stripe refuses the card. */
+async function refused(page: Page, note = "") {
+  await toCheck(page);
+  if (note) {
+    await page.getByTestId("add-note").click();
+    await page.locator("#notes").fill(note);
+  }
+  await toPay(page);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  await stripeSays(page, { decline: "Your card was declined." });
+  await page.getByTestId("send-order").click();
+  await expect(failed(page)).toHaveText("Your card was declined.");
+}
+
+/** How the cloud says an order stands, asked by its private link. */
+async function standing(request: APIRequestContext, at: CloudShop, token: string): Promise<string> {
+  const answer = await request.post(`${cloud}/graphql?shop=${at.address}`, { headers: { origin: "http://localhost:3001" }, data: { query: "query($t: String!) { order(token: $t) { status } }", variables: { t: token } } });
+  return ((await answer.json()) as { data: { order: { status: string } } }).data.order.status;
+}
+
+type Order = { customerName: string; notes: string; totalPence: number; promo: { code: string } | null; payment: { method: string; status: string }; lines: { number: number; qty: number }[] };
+const orders = async (request: APIRequestContext, at: CloudShop) =>
+  (await owner<{ orders: Order[] }>(request, at.token, "{ orders { customerName notes totalPence promo { code } payment { method status } lines { number qty } } }")).orders;
+
+/** Sends the order that is on the bill, to pay at the counter, and waits for its page. */
+async function atTheCounter(page: Page, name: string) {
+  await toPay(page, { payWith: "at_shop" });
+  if ((await page.getByLabel("Name").inputValue()) === "") {
+    await page.getByLabel("Name").fill(name);
+    await page.getByLabel("Phone number").fill(anyPhone());
+  }
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "new", { timeout: 20_000 });
+}
+
+test("a refused card, 'Pay another way', then the counter: one order reaches the shop, with the same dishes, note and name", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81, 81, 2]);
+  // The name and phone are given for the counter, before the card is chosen after all.
+  await toPay(page, { payWith: "at_shop" });
+  await page.getByLabel("Name").fill("Dev Patel");
+  await page.getByLabel("Phone number").fill(anyPhone());
+  await page.getByTestId("checkout-back").click();
+  await refused(page, "Blue door");
+  const link = another(page);
+  await expect(link).toHaveText("Pay another way");
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await link.click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await expect(page.getByTestId("checkout-method").getByRole("button")).toHaveCount(3);
+  await expect(page.locator("#notes")).toHaveValue("Blue door");
+  await expect(page.getByTestId("allergen-confirm")).toBeChecked();
+  await expect(page.getByTestId("checkout-total")).toHaveText("£12.00");
+  await expect(failed(page)).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+  await page.getByTestId("checkout-back").click();
+  await expect(page.getByTestId("checkout-line")).toHaveCount(2);
+  await atTheCounter(page, "not typed again");
+  const sent = await orders(request, shop);
+  expect(sent.filter((order) => order.customerName === "Dev Patel")).toEqual([
+    expect.objectContaining({ notes: "Blue door", totalPence: 1200, payment: { method: "at_shop", status: "due" }, lines: [{ number: 81, qty: 2 }, { number: 2, qty: 1 }] }),
+  ]);
+  // Another way is a new order, with a key of its own (DAN-257).
+  expect(told.placed).toHaveLength(2);
+  expect(told.placed[1].key).not.toBe(told.placed[0].key);
+});
+
+test("dishes chosen while the payment waited stay on the bill beside the ones that come back, a dish in both counted together", async ({ page }) => {
+  // Beside the menu, where dishes can be added while the bill shows the refused order.
+  await phone(page, { size: { width: 1280, height: 900 } });
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await add(page, 81);
+  await add(page, 2);
+  await another(page).click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£12.00");
+  await page.getByTestId("checkout-back").click();
+  await expect(page.getByTestId("checkout-line")).toHaveCount(2);
+  await expect(page.getByTestId("line-qty")).toHaveText(["2", "1"]);
+});
+
+test("a code that works once is taken off the order given up, and works on the next", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, pro, [1]);
+  await page.getByTestId("promo-input").fill("ONCE10");
+  await page.getByTestId("promo-input").press("Enter");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£10.62");
+  await refused(page);
+  await another(page).click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£10.62");
+  expect(await standing(request, pro, told.placed[0].token)).toBe("expired");
+  await atTheCounter(page, "Code Customer");
+  expect((await orders(request, pro)).filter((order) => order.customerName === "Code Customer")).toEqual([expect.objectContaining({ totalPence: 1062, promo: { code: "ONCE10" } })]);
+});
+
+test("the last portion of a dish can be ordered again at once", async ({ page, request }) => {
+  await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
+  const told = await phone(page);
+  await billOf(page, pro, [2]);
+  await refused(page);
+  await another(page).click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£4.20");
+  expect(await standing(request, pro, told.placed[0].token)).toBe("expired");
+  await atTheCounter(page, "Last Portion");
+  expect((await orders(request, pro)).filter((order) => order.customerName === "Last Portion")).toHaveLength(1);
+});
+
+test("the payment went through in the same second: the paid order opens with its number, and the bill is empty", async ({ page, request }) => {
+  await phone(page);
+  // The live channel says nothing, so the page learns of the payment from the answer to giving up.
+  await page.routeWebSocket(/\/graphql/, () => {});
+  await billOf(page, shop, [81]);
+  await refused(page);
+  const answers: string[] = [];
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("giveUpPayment(")) return route.fallback();
+    await cardPaid(request, shop);
+    const answer = await route.fetch();
+    answers.push(await answer.text());
+    await route.fulfill({ response: answer });
+  });
+  await another(page).click();
+  const status = page.getByTestId("order-status");
+  await expect(status).toHaveAttribute("data-status", "new", { timeout: 20_000 });
+  await expect(status).toHaveAttribute("data-payment", "paid");
+  await expect(page.getByTestId("order-number")).toContainText("#");
+  expect(answers).toHaveLength(1);
+  expect(answers[0]).toContain("already_paid");
+  await page.goto(`/${shop.address}`);
+  await expect(page.getByTestId("basket-bar")).toHaveCount(0);
+});
+
+/** What the stand-in Stripe says of the shop's latest payment: with the bank, not answering, or (no word) waiting as before. */
+async function stripeHas(request: APIRequestContext, at: CloudShop, as: "processing" | "down" | "") {
+  const state = (await (await request.get(`${fakeStripe}/__state`)).json()) as { intents: { id: string; account: string | null }[] };
+  const intent = state.intents.filter((entry) => entry.account === at.account).at(-1)!;
+  await request.post(`${fakeStripe}/__intent?id=${intent.id}&as=${as}`);
+}
+
+test("the bank is still working, or the payment cannot be stopped: each is said, nothing comes back, and it can be tried again", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  const processing = "Your bank is still working on this payment. It may still go through: wait a moment before you pay again.";
+  const stopped = "We could not stop the payment just now. Try again in a moment.";
+  const tried = async (says: string) => {
+    const before = told.givenUp;
+    await another(page).click();
+    await expect.poll(() => told.givenUp).toBe(before + 1);
+    await expect(failed(page)).toHaveText(says);
+    await expect(another(page)).toBeEnabled();
+    await expect(step(page)).toHaveAttribute("data-step", "pay");
+  };
+  await stripeHas(request, shop, "processing");
+  await tried(processing);
+  await stripeHas(request, shop, "down");
+  await tried(stopped);
+  // The line to the shop drops, so there is no answer at all.
+  await stripeHas(request, shop, "");
+  let dropped = false;
+  await page.route(`${cloud}/graphql**`, (route) => {
+    if (dropped || !(route.request().postData() ?? "").includes("giveUpPayment(")) return route.fallback();
+    dropped = true;
+    return route.abort("connectionreset");
+  });
+  await tried(stopped);
+  // The order is still there to pay, as it was.
+  expect(await standing(request, shop, told.placed[0].token)).toBe("awaiting_payment");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£3.90");
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  // And the next try gives it up.
+  await another(page).click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+});
+
+test("a bank transfer that waits shows no link", async ({ page }) => {
+  await phone(page);
+  await billOf(page, shop, [81]);
+  await toPay(page, { payWith: "bank_transfer", name: "Bank Payer", phone: anyPhone() });
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 20_000 });
+  await expect(another(page)).toHaveCount(0);
+  await page.goto(`/${shop.address}`);
+  await expect(page.getByTestId("your-order")).toBeVisible();
+  await expect(another(page)).toHaveCount(0);
+});
+
+test("at a shop that takes cards through Square: a refused card, 'Pay another way', then the counter", async ({ page, request }) => {
+  test.skip(!fakeSquare, squareSkip);
+  const square = await makeCloudShop(request, "anothersq");
+  await onSquare(request, square);
+  const told = await phone(page, { stripe: false });
+  await page.route("https://*.squarecdn.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: SQUARE_STUB }));
+  await billOf(page, square, [81, 81]);
+  await toCheck(page);
+  await page.getByTestId("add-note").click();
+  await page.locator("#notes").fill("No onion");
+  await toPay(page);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  await page.evaluate(() => (window as unknown as { squareAnswers: unknown[] }).squareAnswers.push({ status: "OK", token: "cnon:declined" }));
+  await page.getByTestId("send-order").click();
+  await expect(failed(page)).toContainText("The payment did not go through.");
+  await expect(another(page)).toHaveText("Pay another way");
+  await another(page).click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await expect(page.locator("#notes")).toHaveValue("No onion");
+  expect(await standing(request, square, told.placed[0].token)).toBe("expired");
+  await atTheCounter(page, "Square Customer");
+  expect(await orders(request, square)).toEqual([expect.objectContaining({ notes: "No onion", payment: { method: "at_shop", status: "due" }, lines: [{ number: 81, qty: 2 }] })]);
+});
+
+test("closing the bill gives nothing up: the menu keeps the strip that leads to the order", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await page.getByTestId("bill-close").click();
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
+  await expect(page.getByTestId("your-order")).toBeVisible();
+  expect(await standing(request, shop, told.placed[0].token)).toBe("awaiting_payment");
+  expect(told.givenUp).toBe(0);
+});

@@ -295,6 +295,7 @@ const en = {
   fillInPayment: "Fill in your payment details.",
   orUseWallet: "Or use {wallet}.",
   cardAgain: "The card form has loaded again. Please type your card again.",
+  payAnotherWay: "Pay another way",
   payFormFailed: "The payment form did not load. Check your connection and try again.",
   payTotalChanged: "The total is now {amount}. Nothing has been charged. If that is right, press Pay.",
   // The same where the button takes no payment: {button} is its own words (DAN-211, text 44).
@@ -815,6 +816,7 @@ const zhHant: { [K in CopyKey]: string } = {
   fillInPayment: "請填寫付款資料。",
   orUseWallet: "或使用 {wallet}。",
   cardAgain: "付款表格已重新載入，請再次輸入卡資料。",
+  payAnotherWay: "改用其他付款方式",
   payFormFailed: "付款表格未能載入。請檢查網絡，然後再試一次。",
   payTotalChanged: "總額現在是 {amount}，尚未扣款。如無問題，請按「付款」。",
   sendTotalChanged: "總額現在是 {amount}。如無問題，請按「{button}」。",

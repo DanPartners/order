@@ -27,6 +27,8 @@ import { sitePath } from "@/lib/site";
 import { useLeaving } from "@/lib/use-leaving";
 import type { StripeForm } from "@/lib/stripe-form";
 import { useStripeForm } from "@/lib/use-stripe-form";
+import { cameBack, putOnBill } from "@/lib/give-up";
+import type { GiveUp } from "@/lib/use-give-up";
 import { prefersStill } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
 import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
@@ -111,6 +113,8 @@ export type BillHost = {
   onBack: () => void;
   /** Giving it up found that it had gone through. */
   onPaidAfterAll: (order: PublicOrder | null) => void;
+  /** Away from a table: the order that waits for its payment is given up, to pay another way (DAN-211, text 05). */
+  wayBack: GiveUp;
 };
 
 /**
@@ -143,7 +147,7 @@ function useWaitingOrder(waits: boolean, table: string | null): string | null {
  * step is in the address after "#", so the phone's back goes from paying to
  * the ways to pay, on to the order, and from the order closes the bill.
  */
-export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, taken, unheard, onTaken, onBack, onPaidAfterAll } }: { shop: Shop; menu: Menu; bill: BillHost }) {
+export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, taken, unheard, onTaken, onBack, onPaidAfterAll, wayBack } }: { shop: Shop; menu: Menu; bill: BillHost }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   // At a table, the table's shared cart (DAN-136): anyone there changes any line, and whoever sends it sends it all.
@@ -354,11 +358,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [formOpened, setFormOpened] = useState(false);
   const sayPayFailed = (why: string | null, order = orderNow) => {
     setAgreedMeanwhile(false);
+    wayBack.forget();
     setFailed(why === null ? null : { order, why });
   };
   /** The total is another than the one agreed to. Only that is kept: the words are written from the bill as it is now, which can change again. */
   const sayTotalChanged = (order = orderNow) => {
     setAgreedMeanwhile(false);
+    wayBack.forget();
     setFailed({ order, why: null });
   };
   // A card was typed in a form that is no longer there: the tablet was turned, and this one's is new (DAN-211, text 28).
@@ -419,7 +425,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   if (taking && !way) found.push("way");
   // A bill not worked out yet goes back to the bill, unless the code is only being checked again (DAN-67), or somebody at the
   // table has changed it under a guest who is past the first step (DAN-211, text 44): they stay, and the button waits for it.
-  const reworking = shared !== null && !kept && lastStep !== null && lastStep !== "order" && !priceFailed && Boolean(answer?.quote);
+  // So does one who has come back from an order they gave up (DAN-211, text 05).
+  const reworking = (shared !== null || cameBack(answer)) && !kept && lastStep !== null && lastStep !== "order" && !priceFailed && Boolean(answer?.quote);
   if (!known && !rechecking && !reworking) found.push("price");
   if (tooLarge) found.push("size");
   if (belowMinimum) found.push("minimum");
@@ -453,9 +460,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // The address says the page that is shown, so the browser's back and forward are never a page out.
   // Not once there is no order to step through: the one just sent has emptied the basket, and the page is leaving.
   const stepping = order.length > 0 && (taking || kept !== null);
+  // Nor while the order is given up: the address is then on its way to the ways to pay, ahead of the bill (DAN-211, text 05).
+  const movingBack = wayBack.busy;
   useEffect(() => {
-    if (stepping && inAddress && named !== shown) replaceStep(shown);
-  }, [stepping, inAddress, named, shown]);
+    if (stepping && inAddress && named !== shown && !movingBack) replaceStep(shown);
+  }, [stepping, inAddress, named, shown, movingBack]);
   // A new page of the bill starts at its top, and its heading is where a keyboard or a screen reader is.
   useEffect(() => {
     const was = shownBefore.current;
@@ -848,6 +857,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
    * `sheet`: a wallet's, where its button sends the order.
    */
   async function send({ paid = false, sheet }: { paid?: boolean; sheet?: StripeExpressCheckoutElementConfirmEvent } = {}) {
+    // Being given up to be paid another way: not paid as well.
+    if (wayBack.busy) return sheet?.paymentFailed({ reason: "fail" });
     if (bySquare && payWith === "card") return square.current?.pay();
     if (unpaid) return payAgain(unpaid, sheet);
     // Not to be sent as things are: a wallet's sheet, if one is up, says it was not paid.
@@ -933,18 +944,24 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // The whole bill is known: not while a delivery's price has still to be asked for.
   const whole = figured && (!quoted || currentQuote !== null);
   // What holds the button: a price not worked out yet, or another guest sending the table's order. What is missing is said when it is pressed.
-  const lapsedHere = unpaid !== null && lapsed && !stamp;
+  // Not while it is being given up: the shop's word that it has ended can come before the answer.
+  const lapsedHere = unpaid !== null && lapsed && !stamp && !wayBack.busy;
   // Why a payment did not go through is said with the way it was tried, and not beside the others.
   const otherTotal = agreedMeanwhile || (failedNow !== null && failedNow.why === null);
   // The last button's words where it does not say Pay. The sentence about the total names the button by the same ones.
   const sendWords = payWith !== "card" || free ? t("send") : null;
   const totalNow = (sendWords ? t("sendTotalChanged").replace("{button}", sendWords) : t("payTotalChanged")).replace("{amount}", formatPence(due));
   const notPaid = !otherTotal ? (failedNow?.why ?? null) : unpaid || figured ? totalNow : null;
-  const failedHere = paying && notPaid !== null && !lapsedHere;
+  // Why it could not be given up, where that was tried, in place of why the payment did not go through.
+  const notice = wayBack.said ? t(wayBack.said) : notPaid;
+  const failedHere = paying && notice !== null && !lapsedHere;
+  // Its card payment did not go through, and it is not a table's: it can be given up, to pay another way (DAN-211, text 05).
+  const canGiveUp = Boolean(unpaid?.here && !unpaid.table) && unpaid?.order.payment.method === "card" && !stamp;
+  const anotherWay = canGiveUp && (wayBack.said !== null || Boolean(failedNow?.why));
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
   const waitsForCard = (byStripe || bySquare) && payWith === "card" && !cardReady;
-  const held = unpaid ? !cardReady || lapsedHere : shown === "order" ? !known && !priceFailed : !figured || locked || (paying && (!payWith || waitsForCard));
+  const held = unpaid ? !cardReady || lapsedHere || wayBack.busy : shown === "order" ? !known && !priceFailed : !figured || locked || (paying && (!payWith || waitsForCard));
   /** What the shop said when it refused the order, beside what puts it right. */
   const refusedAt = (part: Part, spacing = "pt-3") => {
     const here = refused !== null && refused.at === part && !saidWhich;
@@ -1018,7 +1035,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         {billSeen ? <TakenOffNote className="mt-3" /> : null}
 
         {/* Keyed by the page, so each one arrives from the side it is on, as the one before hands over to it. While the order is being sent, what it was sent with is not to be changed. */}
-        <StepPage key={shown} how={arrival} still={busy || stamp !== null} data-testid="checkout-step" data-step={shown} data-pay={paying && !free && payWith ? payWith : undefined}>
+        <StepPage key={shown} how={arrival} still={busy || wayBack.busy || stamp !== null} data-testid="checkout-step" data-step={shown} data-pay={paying && !free && payWith ? payWith : undefined}>
           <h2 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className={`${paying ? "mt-4 type-section" : "sr-only"} outline-none`}>
             {title}
           </h2>
@@ -1448,7 +1465,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                       label={shop.name}
                       amountPence={due}
                       customer={{ customerName: name, phone }}
-                      allowed={() => (unpaid ? !lapsedHere : mayGo("card"))}
+                      allowed={() => (unpaid ? !lapsedHere && !wayBack.busy : mayGo("card"))}
                       place={orderForSquare}
                       onPaid={(token) => {
                         // The button keeps turning until the shop's word comes and the bill is stamped.
@@ -1471,7 +1488,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         {/* Stripe's own ways to pay, for as long as this checkout is up: taken off the page they lose what was typed in them, so
             they stand apart from the steps, which are drawn anew, and are only out of sight on the others (DAN-211, text 44). */}
         {takesStripe(shop) && (formOpened || onCardForm) ? (
-          <div className={onCardForm ? arrival : "hidden"} inert={!onCardForm || busy || stamp !== null || undefined}>
+          <div className={onCardForm ? arrival : "hidden"} inert={!onCardForm || busy || wayBack.busy || stamp !== null || undefined}>
             <StripeMethods
               form={stripe.form}
               failed={stripe.failed}
@@ -1482,7 +1499,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               onWallets={setWalletName}
               onWallet={(event) => {
                 // A wallet's button sends the order too, so what is missing is asked for before its sheet opens.
-                if (busy || (unpaid ? lapsedHere : locked || !figured || isStuck("card"))) return event.reject();
+                if (busy || wayBack.busy || (unpaid ? lapsedHere : locked || !figured || isStuck("card"))) return event.reject();
                 sheetTotal.current = due;
                 event.resolve();
               }}
@@ -1491,7 +1508,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           </div>
         ) : null}
         {paying ? (
-          <div className={arrival} inert={busy || stamp !== null || undefined}>
+          <div className={arrival} inert={busy || wayBack.busy || stamp !== null || undefined}>
             {/* At a table, the way back to the bill while the payment waits, or once its time ran out (DAN-145). */}
             {unpaid?.table && !busy && !stamp ? <TablePaymentBack token={unpaid.token} table={unpaid.table} timeUp={lapsedHere} taken={false} onBack={onBack} onPaidAfterAll={onPaidAfterAll} /> : null}
             {/* Anywhere else the time to pay is longer, and can still run out with the page left open: the order goes back on the bill, to be sent again. */}
@@ -1502,7 +1519,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 </Notice>
                 <LinkButton
                   onClick={() => {
-                    writeLocal({ basket });
+                    putOnBill(basket);
                     onBack();
                   }}
                 >
@@ -1556,8 +1573,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           </Collapse>
           <Collapse open={failedHere}>
             {failedHere ? (
-              <div className="pb-3.5" data-testid="pay-failed">
-                <Notice tone="alert">{notPaid}</Notice>
+              <div className="pb-3.5">
+                <div data-testid="pay-failed">
+                  <Notice tone="alert">{notice}</Notice>
+                </div>
+                {anotherWay ? (
+                  <LinkButton className="mt-1" disabled={busy || wayBack.busy} onClick={wayBack.go} data-testid="pay-another-way">
+                    {t("payAnotherWay")}
+                  </LinkButton>
+                ) : null}
               </div>
             ) : null}
           </Collapse>
