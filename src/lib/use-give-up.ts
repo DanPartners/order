@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { watchBackFromPay } from "./back-from-pay";
 import { putOnBill, tryGiveUp } from "./give-up";
 import type { CopyKey } from "./i18n";
 import { forgetLatest } from "./placed";
@@ -85,4 +86,13 @@ export function useGiveUp({
     go: () => void go(),
     forget: () => setSaid(null),
   };
+}
+
+/** The phone's Back while `on` (`watchBackFromPay`): the page stays on the last step, and `pressed` is told, as things are by then. */
+export function useBackFromPay(on: boolean, pressed: () => void) {
+  const told = useRef(pressed);
+  useEffect(() => {
+    told.current = pressed;
+  });
+  useEffect(() => (on ? watchBackFromPay(() => told.current()) : undefined), [on]);
 }

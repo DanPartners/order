@@ -301,3 +301,120 @@ test("closing the bill gives nothing up: the menu keeps the strip that leads to 
   expect(await standing(request, shop, told.placed[0].token)).toBe("awaiting_payment");
   expect(told.givenUp).toBe(0);
 });
+
+const cardButton = (page: Page) => page.getByTestId("send-order");
+const backButton = (page: Page) => page.getByTestId("checkout-back");
+
+/** The way to pay chosen at step 2 again, the dishes still on the bill. */
+async function atTheWays(page: Page, total: string) {
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await expect(page.getByTestId("checkout-method").getByRole("button")).toHaveCount(3);
+  await expect(page.getByTestId("checkout-total")).toHaveText(total);
+}
+
+test("the phone's Back after a refusal: one press shows the ways to pay with the dishes, the next the order", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81, 2]);
+  await refused(page, "Side door");
+  await page.goBack();
+  await atTheWays(page, "£8.10");
+  await expect(page.locator("#notes")).toHaveValue("Side door");
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+  expect(told.givenUp).toBe(1);
+  await page.goBack();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("checkout-line")).toHaveCount(2);
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "open");
+  // And the one after puts the bill down: nothing of the order given up is left in the history.
+  await page.goBack();
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "peek");
+});
+
+test("'Back' stays on the page once Pay is pressed, and does the same", async ({ page, request }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await expect(backButton(page)).toBeEnabled();
+  expect((await backButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await backButton(page).click();
+  await atTheWays(page, "£3.90");
+  expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+  // On, and Back from there is to the order, as on any visit.
+  await backButton(page).click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+});
+
+test("while the payment is going through neither Back does anything: as it is sent, with Stripe, and waiting for the bank", async ({ page }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await toPay(page);
+  await expect(cardButton(page)).toBeEnabled();
+  // The order is slow to be answered: there is nothing to give up yet.
+  let answerNow = () => {};
+  const waits = new Promise<void>((done) => (answerNow = done));
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if ((route.request().postData() ?? "").includes("placeOrder(")) await waits;
+    await route.fallback();
+  });
+  await stripeSays(page, { hold: true, decline: "Your card was declined." });
+  await cardButton(page).click();
+  const stays = async () => {
+    await page.goBack();
+    await page.waitForTimeout(500);
+    await expect(step(page)).toHaveAttribute("data-step", "pay");
+    await expect(backButton(page)).toBeDisabled();
+    await expect(page).toHaveURL(/#pay$/);
+    expect(told.givenUp).toBe(0);
+  };
+  await stays();
+  answerNow();
+  // With Stripe.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { stubStripe: { confirms: unknown[] } }).stubStripe.confirms.length)).toBe(1);
+  await stays();
+  await page.evaluate(() => (window as unknown as { stubStripe: { release: () => void } }).stubStripe.release());
+  await expect(failed(page)).toHaveText("Your card was declined.");
+  // Paid this time, and the shop's word still to come.
+  await stripeSays(page, { hold: false, decline: null });
+  await cardButton(page).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { stubStripe: { confirms: unknown[] } }).stubStripe.confirms.length)).toBe(2);
+  await stays();
+  await expect(another(page)).toHaveCount(0);
+});
+
+test("pressed twice before the shop has answered, the phone's Back gives the order up once", async ({ page }) => {
+  const told = await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  let answerNow = () => {};
+  const waits = new Promise<void>((done) => (answerNow = done));
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if ((route.request().postData() ?? "").includes("giveUpPayment(")) await waits;
+    await route.fallback();
+  });
+  await page.goBack();
+  await expect(backButton(page)).toBeDisabled();
+  await expect(another(page)).toBeDisabled();
+  await expect(cardButton(page)).toBeDisabled();
+  await page.goBack();
+  await expect(step(page)).toHaveAttribute("data-step", "pay");
+  answerNow();
+  await atTheWays(page, "£3.90");
+  expect(told.givenUp).toBe(1);
+  await page.goBack();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+});
+
+test("the bill still closes while the order is on its way to the shop", async ({ page }) => {
+  await phone(page);
+  await billOf(page, shop, [81]);
+  await toPay(page);
+  await expect(cardButton(page)).toBeEnabled();
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if ((route.request().postData() ?? "").includes("placeOrder(")) await new Promise((done) => setTimeout(done, 3_000));
+    await route.fallback();
+  });
+  await cardButton(page).click();
+  await page.getByTestId("bill-close").click();
+  await expect(page.getByTestId("bill")).not.toHaveAttribute("data-bill-state", "open");
+  await expect(page).not.toHaveURL(/#/);
+});

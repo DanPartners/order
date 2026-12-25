@@ -28,7 +28,7 @@ import { useLeaving } from "@/lib/use-leaving";
 import type { StripeForm } from "@/lib/stripe-form";
 import { useStripeForm } from "@/lib/use-stripe-form";
 import { cameBack, putOnBill } from "@/lib/give-up";
-import type { GiveUp } from "@/lib/use-give-up";
+import { useBackFromPay, type GiveUp } from "@/lib/use-give-up";
 import { prefersStill } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
 import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
@@ -443,7 +443,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // The page shown: the one the address names, unless the order still has something to do. An address that
   // names something else (the link that skips to the page's content) leaves the page where it is.
   const inAddress = stepNamed(named);
-  const shown = kept ? "pay" : reachable(named ? (inAddress ?? lastStep) : null, problems);
+  // A card order on its way to the shop from here keeps the last step up too: the phone's Back does nothing then (DAN-211, text 05).
+  const cardGoing = (sending || squarePaying) && !shared && payWith === "card";
+  const shown = kept || cardGoing ? "pay" : reachable(named ? (inAddress ?? lastStep) : null, problems);
   if (shown !== lastStep) setLastStep(shown);
   // Which way the customer went, so the page arrives from that side (DAN-100): the next from the right, the one before from the left.
   const [travel, setTravel] = useState<{ step: Step | null; how: "arrive" | "step-forward" | "step-back" }>({ step: null, how: "arrive" });
@@ -460,8 +462,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // The address says the page that is shown, so the browser's back and forward are never a page out.
   // Not once there is no order to step through: the one just sent has emptied the basket, and the page is leaving.
   const stepping = order.length > 0 && (taking || kept !== null);
-  // Nor while the order is given up: the address is then on its way to the ways to pay, ahead of the bill (DAN-211, text 05).
-  const movingBack = wayBack.busy;
+  // A card order that waits for its payment, and is not a table's: it can be given up, to pay another way (DAN-211, text 05).
+  const canGiveUp = Boolean(unpaid?.here && !unpaid.table) && unpaid?.order.payment.method === "card" && !stamp;
+  // Meanwhile, and while it is being sent, the phone's Back is not a step back (`watchBackFromPay`).
+  const backHeld = canGiveUp || cardGoing;
+  // Nor while it is given up: the address is then on its way to the ways to pay, ahead of the bill.
+  const movingBack = backHeld || wayBack.busy;
   useEffect(() => {
     if (stepping && inAddress && named !== shown && !movingBack) replaceStep(shown);
   }, [stepping, inAddress, named, shown, movingBack]);
@@ -495,6 +501,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // Or Square's form, on the last step as Stripe's is.
   const bySquare = takesSquare(shop) && payWays.includes("card") && !free;
   const busy = sending || squarePaying || taken;
+  useBackFromPay(backHeld, () => {
+    // Nothing while the payment is going through.
+    if (canGiveUp && !busy) wayBack.go();
+  });
   // Stripe draws no form for less than 30p, the least it takes: under that the shop refuses the card, and says why.
   const stripe = useStripeForm({ shop, wanted: byStripe && billOpen && order.length > 0 && figured && sum > 0, amountPence: unpaid || figured ? Math.max(due, 30) : 0 });
   const onCardForm = shown === "pay" && payWith === "card" && byStripe;
@@ -934,7 +944,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           };
   const place = placeOf(shown);
   const paying = shown === "pay";
-  const before = unpaid ? null : stepBefore(shown);
+  // Once it is placed, Back gives the order up, to the ways to pay; once its time ran out, its own way back stands below.
+  const before = !unpaid ? stepBefore(shown) : canGiveUp && !(lapsed && !wayBack.busy) ? "check" : null;
   // The order is placed and only its payment is left: what it was sent with is not to be changed.
   const settled = unpaid !== null;
   const asPlaced = settled ? "pointer-events-none opacity-55 transition-opacity duration-300" : "transition-opacity duration-300";
@@ -955,8 +966,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // Why it could not be given up, where that was tried, in place of why the payment did not go through.
   const notice = wayBack.said ? t(wayBack.said) : notPaid;
   const failedHere = paying && notice !== null && !lapsedHere;
-  // Its card payment did not go through, and it is not a table's: it can be given up, to pay another way (DAN-211, text 05).
-  const canGiveUp = Boolean(unpaid?.here && !unpaid.table) && unpaid?.order.payment.method === "card" && !stamp;
+  // Under why the payment did not go through, or why it could not be given up.
   const anotherWay = canGiveUp && (wayBack.said !== null || Boolean(failedNow?.why));
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
@@ -1016,10 +1026,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           <LinkButton
             className={`absolute bottom-0 left-0 transition-opacity duration-200 ${before ? "delay-75" : "pointer-events-none opacity-0"}`}
             // Not while it is hidden: a button that waits is drawn faint, and this one is not to be seen at all.
-            disabled={busy && before !== null}
+            disabled={(busy || wayBack.busy) && before !== null}
             tabIndex={before ? undefined : -1}
             aria-hidden={!before || undefined}
-            onClick={() => (before ? backToStep(before, before === STEPS[0], over) : undefined)}
+            onClick={() => (!before ? undefined : unpaid ? wayBack.go() : backToStep(before, before === STEPS[0], over))}
             data-testid={before ? "checkout-back" : undefined}
           >
             <ArrowIcon back />
