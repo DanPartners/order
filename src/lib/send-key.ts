@@ -1,3 +1,4 @@
+import { ordinary } from "./full-width";
 import { shopKey } from "./site";
 import type { PlaceOrderInput } from "./types";
 
@@ -99,7 +100,7 @@ function orderMark(order: PlaceOrderInput): string {
       order.phone.trim() ? digits(order.phone) : "",
       words(order.notes),
       words(order.address),
-      words(order.postcode).replace(/ /g, ""),
+      words(ordinary(order.postcode ?? "")).replace(/ /g, ""),
       words(order.promoCode),
       [...(order.addons ?? [])].sort(),
       lines.sort(),
