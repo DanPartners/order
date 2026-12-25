@@ -269,6 +269,31 @@ describe("giving a table's payment up (DAN-211, text 05)", () => {
     expect(await giveUp()).toEqual({ kind: "kept", why: "failed", ended: false });
   });
 
+  it("says a payment went through where the shop had heard of it first and only the cart, read again, shows it sent", async () => {
+    const { setTableCart } = await cartModule();
+    const sent = (at: string, by = ana) => ({ by, number: 7, at });
+    const behind = { you: ana, cart: { ...paying.cart, lastSent: sent("2026-12-25T18:00:00Z") } };
+    const now = (version: number, lastSent: ReturnType<typeof sent>) => ({ table: { you: ana, cart: { version, lines: [], sending: null, lastSent } } });
+    // This phone's cart is behind, and it no longer knows the order.
+    setTableCart("tok", behind);
+    refusing("not_paying");
+    call.mockResolvedValueOnce(now(4, sent("2026-12-25T19:00:00Z")));
+    expect(await giveUp(null)).toEqual({ kind: "paid", order: null });
+    // It knows the order, which cannot be read just then.
+    setTableCart("tok", { you: ana, cart: { ...behind.cart, version: 5, lastSent: sent("2026-12-25T19:00:00Z") } });
+    refusing("not_paying");
+    loadOrder.mockRejectedValueOnce(new ApiError("unreachable", "unreachable"));
+    call.mockResolvedValueOnce(now(6, sent("2026-12-25T20:00:00Z")));
+    expect(await giveUp()).toEqual({ kind: "paid", order: null });
+    // A payment that lapsed leaves the last send as it was, and another guest's send is not this guest's payment.
+    for (const [version, lastSent] of [[8, sent("2026-12-25T20:00:00Z")], [10, sent("2026-12-25T21:00:00Z", { number: 2, name: "" })]] as const) {
+      setTableCart("tok", { you: ana, cart: { ...behind.cart, version: version - 1, lastSent: sent("2026-12-25T20:00:00Z") } });
+      refusing("not_paying");
+      call.mockResolvedValueOnce(now(version, lastSent));
+      expect(await giveUp(null), lastSent.at).toEqual({ kind: "kept", why: "failed", ended: true });
+    }
+  });
+
   it("keeps the word that it went through until it is closed or someone adds to the cart again", async () => {
     const { sayWentThrough, setTableCart, wentThroughAt, clearTableCart } = await cartModule();
     setTableCart("tok", paying);

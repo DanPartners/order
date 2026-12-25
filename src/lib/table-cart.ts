@@ -410,16 +410,25 @@ export type TableGaveUp =
  * be down.
  */
 export async function giveUpTablePayment(table: string, order: string | null): Promise<TableGaveUp> {
+  // The cart as this phone knew it when the button was pressed.
+  const before = held?.token === table ? held : null;
   try {
     await cancelTablePayment(table);
     return { kind: "back" };
   } catch (error) {
-    void reloadTableCart(table).catch(() => undefined);
+    const reread = reloadTableCart(table).catch(() => undefined);
     const code = error instanceof ApiError ? error.code : "error";
     const ended = code === "already_paid" || code === "not_paying";
     const now = ended && order ? await loadOrder(order).catch(() => null) : null;
     if (now?.status === "expired") return { kind: "lapsed" };
     if (code === "already_paid" || (now && now.status !== "awaiting_payment")) return { kind: "paid", order: now };
+    // The shop may have heard of the payment before this press, and then says only that none waits. Where the order is not
+    // known or not read, the cart tells: a paid one is sent, by this guest, since this phone last saw it. A lapsed one is not.
+    if (code === "not_paying" && !now) {
+      await reread;
+      const sent = held?.token === table ? held.lastSent : null;
+      if (before && sent && sameGuest(sent.by, held?.you) && sent.at !== before.lastSent?.at) return { kind: "paid", order: null };
+    }
     // Let go with its bank still at work, the cart waits no more: the order does, and pressing again cannot stop it.
     const atBank = code === "not_paying" && held?.token === table && held.paymentAtBank;
     return { kind: "kept", why: atBank ? "bank" : whyNotStopped(error), ended };
