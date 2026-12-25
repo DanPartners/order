@@ -4,7 +4,6 @@ import type { Stripe } from "@stripe/stripe-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Intent } from "./payment-stand";
 import { stripeFor } from "./stripe-once";
-import { FORM_WAIT_MS, askForStripeScriptAgain } from "./stripe-wait";
 
 /** While the bank is still working on a payment, Stripe is asked again this often. */
 export const ASK_STRIPE_EVERY_MS = 10_000;
@@ -37,10 +36,10 @@ type Ways = { publishableKey: string | null; stripeAccount?: string | null; clie
  * fault that is not the card's or the form's: `faulted` stands until the next
  * try, and Stripe is asked at once and every 10 seconds until it answers.
  *
- * `slow`: Stripe's script did not load, or 15 seconds are gone and it is not
- * there. Neither is an answer, so no form is drawn: the page says it did not
- * load, and `retry` asks for the script anew. The question is asked when it
- * comes.
+ * `failed`: Stripe's script did not load. That is no answer, so no form is
+ * drawn: the page says it did not load, and `retry` asks again, which asks for
+ * the script anew. A script still on its way is waited for: the question is
+ * asked when it comes. How long that is waited for is the page's to say.
  *
  * Stripe's script is imported as it is first needed: a demo's page and a Square
  * shop's never load it (DAN-110).
@@ -52,13 +51,7 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
   const round = useRef(0);
   const trying = useRef(false);
   const asker = useRef<() => void>(() => undefined);
-  const [slow, setSlow] = useState(false);
-  const scriptWait = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const awaitScript = useCallback(() => {
-    clearTimeout(scriptWait.current);
-    setSlow(false);
-    scriptWait.current = setTimeout(() => setSlow(true), FORM_WAIT_MS);
-  }, []);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!publishableKey || !clientSecret) return;
@@ -84,10 +77,9 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
       } catch {
         // Its script did not load: asked for again by the next call.
       }
-      clearTimeout(scriptWait.current);
       if (gone) return null;
       if (!stripe) return undefined;
-      setSlow(false);
+      setFailed(false);
       let limit: ReturnType<typeof setTimeout> | undefined;
       try {
         const answer = stripe.retrievePaymentIntent(clientSecret!).then(
@@ -144,7 +136,7 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
       if (gone || mine !== round.current) return;
       asking = null;
       if (intent === undefined) {
-        setSlow(true);
+        setFailed(true);
         return;
       }
       take(intent, during);
@@ -161,13 +153,10 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
 
     asker.current = () => void ask();
     document.addEventListener("visibilitychange", seen);
-    // Waited for from here, where it is not there yet.
-    if (!(window as { Stripe?: unknown }).Stripe) scriptWait.current = setTimeout(() => setSlow(true), FORM_WAIT_MS);
     void ask();
     return () => {
       gone = true;
       clearTimeout(next);
-      clearTimeout(scriptWait.current);
       document.removeEventListener("visibilitychange", seen);
       asker.current = () => undefined;
     };
@@ -196,11 +185,10 @@ export function usePaymentIntent({ publishableKey, stripeAccount, clientSecret }
     forget(true);
     asker.current();
   }, [forget]);
+  // Asked before any form: the loader asks for a script that failed once more (DAN-262).
   const retry = useCallback(() => {
-    askForStripeScriptAgain();
-    awaitScript();
-    // Asked before any form: the loader asks for a script that failed once more (DAN-262).
+    setFailed(false);
     asker.current();
-  }, [awaitScript]);
-  return { answered: ours, slow: !ours && slow, intent: ours ? known.intent : null, faulted: ours && known.faulted, ask, paying, unsure, retry };
+  }, []);
+  return { answered: ours, failed: !ours && failed, intent: ours ? known.intent : null, faulted: ours && known.faulted, ask, paying, unsure, retry };
 }

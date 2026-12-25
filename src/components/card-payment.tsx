@@ -6,7 +6,7 @@ import { stripeAppearance } from "@/lib/apply-theme";
 import { closeParts, paymentMethods, stripeLocale, walletButtons } from "@/lib/stripe-form";
 import { useI18n } from "@/lib/i18n";
 import { stripeFor } from "@/lib/stripe-once";
-import { FORM_WAIT_MS, askForStripeScriptAgain } from "@/lib/stripe-wait";
+import { useFormWait } from "@/lib/stripe-wait";
 import type { ThemeChoice } from "@/lib/theme";
 import { States } from "@/stageshow/kit/motion/States";
 import { Spinner } from "@/stageshow/kit/parts/Spinner";
@@ -52,6 +52,7 @@ export function CardPayment({
   onUnsure,
   formId,
   onState,
+  formWait,
 }: {
   publishableKey: string;
   stripeAccount?: string | null;
@@ -68,6 +69,8 @@ export function CardPayment({
   onUnsure?: () => void;
   formId?: string;
   onState?: (state: CardState) => void;
+  /** The page's own clock for this form, running since it began to wait for one. Without it (the bill) the form has its own. */
+  formWait?: { late: boolean; again: () => void };
 }) {
   const { t, locale } = useI18n();
   const mountRef = useRef<HTMLDivElement>(null);
@@ -76,7 +79,8 @@ export function CardPayment({
   const [ready, setReady] = useState(false);
   // Stripe's script or its form did not load, or neither said so and 15 seconds are gone (DAN-262).
   const [broken, setBroken] = useState(false);
-  const [late, setLate] = useState(false);
+  const own = useFormWait(!ready && !formWait);
+  const wait = formWait ?? own;
   const [attempt, setAttempt] = useState(0);
   // Compared as text: the shop read again has the same colours in a new object.
   const look = JSON.stringify(stripeAppearance(theme));
@@ -120,9 +124,7 @@ export function CardPayment({
     let cancelled = false;
     let destroy = () => {};
     const back = returnUrl ?? window.location.href;
-    const wait = setTimeout(() => setLate(true), FORM_WAIT_MS);
     const broke = () => {
-      clearTimeout(wait);
       if (!cancelled) setBroken(true);
     };
     void stripeFor(publishableKey, stripeAccount).then((stripe) => {
@@ -142,8 +144,6 @@ export function CardPayment({
       express.mount(expressRef.current);
       const element = paymentMethods(elements);
       element.on("ready", () => {
-        clearTimeout(wait);
-        setLate(false);
         setBroken(false);
         setReady(true);
       });
@@ -157,13 +157,11 @@ export function CardPayment({
     }, broke);
     return () => {
       cancelled = true;
-      clearTimeout(wait);
       destroy();
       stripeRef.current = null;
       setReady(false);
       setWallets(false);
       setBroken(false);
-      setLate(false);
     };
     // `onPaid` is read when the payment confirms; a new one is no reason to mount the form again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -180,8 +178,9 @@ export function CardPayment({
     given.current = wanted.current;
   }, [locale, look]);
 
+  // A script that failed is asked for again; one still on its way is waited for anew, and never asked for twice.
   function retry() {
-    askForStripeScriptAgain();
+    wait.again();
     setAttempt((n) => n + 1);
   }
 
@@ -217,7 +216,7 @@ export function CardPayment({
       <div ref={expressRef} className={wallets ? "" : "pointer-events-none absolute h-0 overflow-hidden opacity-0"} data-testid="wallet-buttons" aria-hidden={!wallets || undefined} />
       {wallets ? <OrAnotherWay /> : null}
       <div ref={mountRef} className={broken ? "hidden" : undefined} />
-      {broken || (late && !ready) ? <FormFailed onRetry={retry} /> : !ready ? <Hint>{t("paymentLoading")}</Hint> : null}
+      {broken || (wait.late && !ready) ? <FormFailed onRetry={retry} /> : !ready ? <Hint>{t("paymentLoading")}</Hint> : null}
       {failed ? <Notice tone="alert">{failed.words ?? t("paymentFailed")}</Notice> : null}
       {formId ? null : (
         <Button type="submit" variant="accent" className="bill-button w-full text-lg" disabled={!ready} aria-busy={paying || undefined} data-state={paying ? "busy" : "idle"} data-testid="pay-button">

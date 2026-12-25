@@ -14,6 +14,7 @@ import type { LiveStatus } from "@/lib/live";
 import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
 import { paymentStand } from "@/lib/payment-stand";
 import { usePaymentIntent } from "@/lib/use-payment-intent";
+import { useFormWait } from "@/lib/stripe-wait";
 import { useShopReadAgain } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
@@ -170,6 +171,16 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
   const stand = card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted) : null;
+  // The one clock for Stripe's form: from when the page wants one until one is ready, whatever it waits for in between.
+  const [formReady, setFormReady] = useState(false);
+  const formWait = useFormWait((stand === "form" || stand === "refused") && !formReady);
+  function askAgain() {
+    // Its script failed: the loader asks once more, by itself. Still on its way after 15 seconds: the page is loaded again,
+    // as nothing has been typed on it yet, and Stripe's script is never asked for a second time beside the first.
+    if (!payment.failed) return window.location.reload();
+    formWait.again();
+    payment.retry();
+  }
   // Paid, and the shop has not heard: it is asked until it has, as after a payment made here (DAN-259).
   const checking = stand === "checking";
   useEffect(() => {
@@ -284,7 +295,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                   <ArrowIcon />
                 </Link>
               </section>
-            ) : card && !payment.answered && !payment.slow ? (
+            ) : card && !payment.answered && !payment.failed && !formWait.late ? (
               <section className="card p-5" data-testid="payment-asking">
                 <Hint>{t("paymentLoading")}</Hint>
               </section>
@@ -311,7 +322,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                 ) : null}
                 {card && !payment.answered ? (
                   // Stripe's script has not come: no form to draw, and no answer either (DAN-262).
-                  <FormFailed onRetry={payment.retry} />
+                  <FormFailed onRetry={askAgain} />
                 ) : (
                   // Paying later, from the order's own page: the same as on the bill (DAN-101).
                   <PayStep
@@ -324,6 +335,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                     }}
                     onPaying={payment.paying}
                     onUnsure={payment.unsure}
+                    onState={(state) => setFormReady(state.ready)}
+                    formWait={formWait}
                   />
                 )}
               </section>

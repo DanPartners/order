@@ -39,6 +39,7 @@ export function PayStep({
   onUnsure,
   formId,
   onState,
+  formWait,
 }: {
   shop: Shop;
   order: PublicOrder;
@@ -50,6 +51,8 @@ export function PayStep({
   onUnsure?: () => void;
   formId?: string;
   onState?: (state: CardState) => void;
+  /** The page's own clock for Stripe's form (DAN-262): see `CardPayment`. */
+  formWait?: { late: boolean; again: () => void };
 }) {
   const { t } = useI18n();
   if (!shop.demo && order.squarePayment && shop.squareApplicationId && shop.squareLocationId) {
@@ -86,6 +89,7 @@ export function PayStep({
           onUnsure={onUnsure}
           formId={formId}
           onState={onState}
+          formWait={formWait}
         />
       </Suspense>
     );
