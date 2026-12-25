@@ -1107,6 +1107,29 @@ test("at a Square shop, paid as it was given up and the order cannot be read: th
   await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 30_000 });
 });
 
+test("on the order's page, no giving up while a payment is going through, and no paying while the order is being given up", async ({ page }) => {
+  await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await toItsPage(page);
+  await stripeSays(page, { hold: true });
+  await page.getByTestId("pay-button").click();
+  await expect(another(page)).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { stubStripe: { release: () => void } }).stubStripe.release());
+  await expect(another(page)).toBeEnabled();
+  let answerNow = () => {};
+  const waits = new Promise<void>((done) => (answerNow = done));
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if ((route.request().postData() ?? "").includes("giveUpPayment(")) await waits;
+    await route.fallback();
+  });
+  await another(page).click();
+  await expect(another(page)).toBeDisabled();
+  await expect(page.locator("[inert] [data-testid=pay-button]")).toHaveCount(1);
+  answerNow();
+  await atTheWays(page, "£3.90");
+});
+
 test("the bill held for its reason, with other dishes left: put down and then emptied from the menu, no empty bar stays", async ({ page, request }) => {
   await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
   await phone(page);
