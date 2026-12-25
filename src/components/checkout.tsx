@@ -283,7 +283,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // What the customer has been told is missing, by pressing on with it missing. Each is said only while it is still so.
   const [flagged, setFlagged] = useState<Problem[]>([]);
   /** Why Uber's price could not be had: the shop's code. */
-  const [quoteFailed, setQuoteFailed] = useState<{ code: string; short: StockRefusal | null } | null>(null);
+  // `menu`: the one it was said with (DAN-261).
+  const [quoteFailed, setQuoteFailed] = useState<{ code: string; short: StockRefusal | null; menu: Menu } | null>(null);
   // A refusal from the shop when the order was sent, and the part of a page it is said at: where it is put right (DAN-76, DAN-218).
   // `short`: what it named (DAN-261). `said`: the note has named the dish it was about, so its own line says no more.
   const [refused, setRefused] = useState<{ code: string; at: Part | null; short?: StockRefusal | null; said?: boolean; menu?: Menu } | null>(null);
@@ -531,7 +532,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const told = (problem: Problem, key: CopyKey) => (flagged.includes(problem) && problems.includes(problem) ? t(key) : undefined);
 
   /** Why there is no delivery price yet: what Uber or the shop said, or that it has still to be asked for. */
-  const quoteProblem = quoteFailed ? refusalWords(quoteFailed.code, quoteFailed.short, errorKey(quoteFailed.code)) : told("quote", "needQuote");
+  const quoteSaid = stillSaid(quoteFailed, order, menu);
+  const quoteProblem = quoteSaid ? refusalWords(quoteSaid.code, quoteSaid.short, errorKey(quoteSaid.code)) : told("quote", "needQuote");
 
   /** Asks Uber, through the shop, what a courier to this address costs. */
   async function getQuote() {
@@ -551,7 +553,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       setQuote({ for: addressKey, quote: got });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
-      setQuoteFailed({ code, short: error instanceof ApiError ? readRefusal(code, error.details, menu.items) : null });
+      setQuoteFailed({ code, short: error instanceof ApiError ? readRefusal(code, error.details, menu.items) : null, menu });
       // A dish sold out or left the menu meanwhile: the menu as it is now (DAN-261).
       if (STOCK_CODES.includes(code)) void reloadShop();
     } finally {

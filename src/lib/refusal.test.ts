@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lines } from "./basket";
 import { COPY, type CopyKey } from "./i18n";
-import { goneItself, readRefusal, refusalStands, refusalText, usesShort } from "./refusal";
+import { goneItself, readRefusal, refusalStands, refusalText, stillSaid, usesShort } from "./refusal";
 import type { MenuItem } from "./types";
 
 const dish = (number: number, nameEn: string, nameZh: string, includes: { number: number; qty: number }[] = []): MenuItem => ({
@@ -80,6 +80,22 @@ describe("a refusal that names what is short (DAN-261)", () => {
     }
     expect(refusalStands(said("sold_out", 13, 13, 0), order([13, 1]), false)).toBe(true);
     expect(refusalStands(said("sold_out", 13, 13, 0), order([81, 1]), false)).toBe(false);
+  });
+
+  it("is kept, for a send or a delivery's price, only while it is still so", () => {
+    const [then, since] = [{}, {}];
+    const set = { code: "sold_out", short: said("sold_out", 100, 25, 0), menu: then };
+    expect(stillSaid(set, order([100, 1]), then)).toBe(set);
+    // Taken off the order.
+    expect(stillSaid(set, order([13, 1]), since)).toBeNull();
+    // A dish gone itself, once it is off.
+    const gone = { code: "sold_out", short: said("sold_out", 13, 13, 0), menu: then };
+    expect(stillSaid(gone, order([13, 1]), since)).toBe(gone);
+    expect(stillSaid(gone, order([81, 1]), since)).toBeNull();
+    // One that named nothing is not the order's to answer: an address too far, say.
+    const far = { code: "delivery_area", short: null, menu: then };
+    expect(stillSaid(far, order([13, 1]), since)).toBe(far);
+    expect(stillSaid(null, order([13, 1]), then)).toBeNull();
   });
 
   it("marks the lines to take from: each that holds the dish short by count, or the set itself", () => {
