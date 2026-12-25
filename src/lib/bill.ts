@@ -7,7 +7,8 @@ import type { OnlineWay, PublicOrder, Shop } from "./types";
  * A customer's bill (RK, 30 Nov 2026, DAN-66), as the order page shows it,
  * as the saved image draws it and as the shop emails it. Two parts. The bill
  * itself, always: the shop, the order, what was ordered and what it comes to.
- * Unpaid, it says it is not proof of payment. Payment details for an order paid
+ * Still to pay at the counter, it says it is not paid yet; any other unpaid,
+ * that it is not proof of payment (DAN-293). Payment details for an order paid
  * online through Dan, with the way it was paid (DAN-244), and since DAN-118 for one the shop marked Paid
  * at the shop, so paying at the counter reads as paying online does. A bank
  * transfer has no such part.
@@ -116,8 +117,8 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     rows: billRows(order, locale, t),
     totalLabel: t("total"),
     total: formatPence(order.totalPence),
-    // Only while unpaid: once paid, the slip does not say it is not proof of payment.
-    notProof: order.payment.status === "paid" ? null : t("billNotProof"),
+    // Only while unpaid: once paid, the slip does not say it is not proof of payment. The words of the bill Dan emails (DAN-293).
+    notProof: order.payment.status === "paid" ? null : t(toPayAtCounter(order) ? "billNotPaid" : "billNotProof"),
     payment: order.payment.free && !((order.paidPence ?? 0) > 0)
       ? // A code took it to £0 (DAN-67): nothing was paid, and the bill says it was free. Money held for one since is
         // money the shop took by hand (DAN-273), so it reads as paid at the shop.
