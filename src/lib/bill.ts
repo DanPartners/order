@@ -60,6 +60,30 @@ export function transferNotMade(order: Pick<PublicOrder, "payment" | "status">):
   return (order.status === "expired" || order.status === "rejected") && order.payment.method === "bank_transfer";
 }
 
+export type BillNext = "wait" | "lapse" | "stamp" | "page";
+
+const BILL_NEXT: Record<PublicOrder["status"], BillNext> = {
+  awaiting_payment: "wait",
+  new: "stamp",
+  preparing: "stamp",
+  ready: "stamp",
+  completed: "page",
+  cancelled: "page",
+  rejected: "page",
+  expired: "lapse",
+};
+
+/**
+ * What the bill that waits for a payment does once it hears how the order
+ * stands (DAN-276). The PAID stamp is only for an order paid and still on its
+ * way. One the shop turned down or cancelled (`cancelled`), finished, or has
+ * not received the transfer for (`rejected`) opens its own page, which says
+ * so, with no stamp. One whose time to pay ran out stays on the bill.
+ */
+export function billNext(order: Pick<PublicOrder, "status">): BillNext {
+  return BILL_NEXT[order.status];
+}
+
 /**
  * Still to pay at the counter (DAN-118): sent to pay in person and not yet
  * marked Paid, collected or eaten in. Not once it is over, but for a table's:

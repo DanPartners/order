@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billFileName, billModel, numberOnBill, paidAtShop, paidOnline, toPayAtCounter } from "./bill";
+import { billFileName, billModel, billNext, numberOnBill, paidAtShop, paidOnline, toPayAtCounter, type BillNext } from "./bill";
 import { wrap } from "./bill-image";
 import type { PublicOrder } from "./types";
 
@@ -206,4 +206,26 @@ describe("the number in the bill's head", () => {
     expect(numberOnBill(order({ number: null, payment: { method: "card", status: "paid" } } as Partial<PublicOrder>), false)).toBeNull();
     expect(numberOnBill(order({ number: null, payment: { method: "at_shop", status: "paid", free: true } } as Partial<PublicOrder>), false)).toBeNull();
   });
+});
+
+describe("a bill that waits for its payment, once it hears how the order stands (DAN-276)", () => {
+  // The PAID stamp is only for an order paid and still on its way. "The shop could not take it" is `cancelled` with
+  // `rejected`, and `rejected` is a transfer the shop has not received.
+  const expected: Record<PublicOrder["status"], BillNext> = {
+    awaiting_payment: "wait",
+    new: "stamp",
+    preparing: "stamp",
+    ready: "stamp",
+    completed: "page",
+    cancelled: "page",
+    rejected: "page",
+    expired: "lapse",
+  };
+  for (const [status, next] of Object.entries(expected) as [PublicOrder["status"], BillNext][]) {
+    for (const rejected of [true, false]) {
+      it(`${status}, rejected ${rejected}: ${next}`, () => {
+        expect(billNext(order({ status, rejected }))).toBe(next);
+      });
+    }
+  }
 });
