@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lines } from "./basket";
 import { COPY, errorKey, type CopyKey } from "./i18n";
-import { mergeTakenOff, namedItems, nothingServedNow, readAgainIn, readServing, refusedNumbers, servingLine, startsAgain, stoppedServing, takenOffText, toTell, withServed, without } from "./serving";
+import { goneFromOrder, mergeTakenOff, namedItems, nothingServedNow, readAgainIn, readServing, refusedNumbers, servingLine, startsAgain, stoppedServing, takenOffText, toTell, withServed, without } from "./serving";
 import type { Category, MenuItem } from "./types";
 
 const en = (key: CopyKey) => COPY.en[key];
@@ -175,5 +175,60 @@ describe("menus by time of day on the ordering site (DAN-166)", () => {
     expect(toTell([], [a], [12])).toEqual([]);
     // More has gone since: the whole list is said again.
     expect(toTell([], [a, b], [12])).toEqual([a, b]);
+  });
+});
+
+describe("a dish that sold out or left the menu (DAN-261)", () => {
+  const menu = (items: MenuItem[], categories = ["mains"]) => ({ categories: categories.map((id) => category(id)), items });
+  const sold = (number: number) => ({ ...item(number, "mains"), soldOut: true });
+  const soup = { number: 13, nameEn: "Won ton soup", nameZh: "雲吞湯" };
+  const beef = { number: 42, nameEn: "Crispy chilli beef", nameZh: "乾炒脆牛" };
+
+  it("says why each went, in both languages: sold out first, then no longer available, then no longer served", () => {
+    expect(takenOffText([{ ...soup, reason: "sold_out" }], en, "en")).toBe("Just sold out, so taken off your order: 13 Won ton soup.");
+    expect(takenOffText([{ ...soup, reason: "sold_out" }], zh, "zh-Hant")).toBe("剛剛沽清，已從你的訂單移除：13 雲吞湯。");
+    expect(takenOffText([{ ...beef, reason: "off_menu" }], en, "en")).toBe("No longer available, so taken off your order: 42 Crispy chilli beef.");
+    expect(takenOffText([{ ...beef, reason: "off_menu" }], zh, "zh-Hant")).toBe("已沽清或已下架，已從你的訂單移除：42 乾炒脆牛。");
+    const three = [{ number: 1, nameEn: "Porridge", nameZh: "粥" }, { ...beef, reason: "off_menu" as const }, { ...soup, reason: "sold_out" as const }];
+    expect(takenOffText(three, en, "en")).toBe(
+      "Just sold out, so taken off your order: 13 Won ton soup. No longer available, so taken off your order: 42 Crispy chilli beef. No longer served at this time, so taken off your order: 1 Porridge.",
+    );
+    expect(takenOffText(three, zh, "zh-Hant")).toBe("剛剛沽清，已從你的訂單移除：13 雲吞湯。已沽清或已下架，已從你的訂單移除：42 乾炒脆牛。現時不供應，已從你的訂單移除：1 粥。");
+    expect(takenOffText([{ ...soup, reason: "sold_out" }, { ...beef, reason: "sold_out" }], en, "en")).toBe("Just sold out, so taken off your order: 13 Won ton soup, 42 Crispy chilli beef.");
+  });
+
+  it("says that nothing was sent where the only dish of an order had just sold out", () => {
+    const only = [{ ...beef, reason: "sold_out" as const, unsent: true }];
+    expect(takenOffText(only, en, "en")).toBe("42 Crispy chilli beef has just sold out, so your order was not sent. Choose something else.");
+    expect(takenOffText(only, zh, "zh-Hant")).toBe("42 乾炒脆牛剛剛沽清，訂單未有送出。請選擇其他項目。");
+    // With more gone too, the list: the sentence is about one dish.
+    expect(takenOffText([...only, { ...soup, reason: "sold_out" }], en, "en")).toBe("Just sold out, so taken off your order: 42 Crispy chilli beef, 13 Won ton soup.");
+  });
+
+  it("says so without a name where there is none to read", () => {
+    const deleted = { number: 50, nameEn: "", nameZh: "", reason: "off_menu" as const };
+    expect(takenOffText([deleted], en, "en")).toBe("Something in your order is no longer available, so it was taken off.");
+    expect(takenOffText([deleted], zh, "zh-Hant")).toBe("你訂單裡有項目已沽清或已下架，已經移除。");
+    expect(takenOffText([{ ...beef, reason: "off_menu" }, deleted], en, "en")).toBe(
+      "No longer available, so taken off your order: 42 Crispy chilli beef. Something in your order is no longer available, so it was taken off.",
+    );
+  });
+
+  it("finds on an order what the menu now says is sold out, or no longer has, by two reads of it", () => {
+    const before = menu([item(13, "mains"), item(42, "mains"), item(81, "mains")]);
+    const now = menu([sold(13), item(81, "mains")]);
+    expect(goneFromOrder([13, 42, 81], before, now)).toEqual([
+      { number: 13, nameEn: "Dish 13", nameZh: "菜 13", reason: "sold_out" },
+      { number: 42, nameEn: "Dish 42", nameZh: "菜 42", reason: "off_menu" },
+    ]);
+  });
+
+  it("finds a sold-out dish on the first read too, and calls nothing off the menu that it never saw there", () => {
+    expect(goneFromOrder([13, 42], null, menu([sold(13)])).map((gone) => gone.number)).toEqual([13]);
+  });
+
+  it("leaves a dish whose hours ended to the words for that (DAN-166)", () => {
+    const before = menu([item(1, "breakfast"), item(13, "mains")], ["breakfast", "mains"]);
+    expect(goneFromOrder([1], before, menu([item(13, "mains")]))).toEqual([]);
   });
 });

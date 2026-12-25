@@ -9,7 +9,8 @@ import { allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/ba
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
-import { writeLocal } from "@/lib/storage";
+import { goneItself, readRefusal, refusalStands, refusalText, STOCK_CODES, usesShort, type StockRefusal } from "@/lib/refusal";
+import { readLocal, writeLocal } from "@/lib/storage";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
@@ -208,6 +209,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         }
       : null;
   const quoteKey = quoteInput ? JSON.stringify(quoteInput) : "";
+  const menuNow = useRef(menu);
+  useEffect(() => {
+    menuNow.current = menu;
+  }, [menu]);
   const [answer, setAnswer] = useAnswer("priced");
   const [attempt, setAttempt] = useState(0);
   // An order that is placed is the shop's to work out: its code is used by the order itself.
@@ -239,10 +244,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             return;
           }
           // The menu has changed under the order: show it as it is now.
-          if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
+          // Its words are taken with the names the menu has now (DAN-261).
+          const short = error instanceof ApiError ? readRefusal(code, error.details, menuNow.current.items) : null;
+          if ([...STOCK_CODES, "bad_options", "bad_addon"].includes(code)) void reloadShop();
           // What the shop asks to be confirmed changed after the page loaded: show it as it is now.
           if (["constraints_unconfirmed", "allergens_unconfirmed"].includes(code)) void reloadShop();
-          setAnswer({ key: quoteKey, quote: null, code, ...(wasOn ? { codeOn: asked.promoCode } : {}) });
+          setAnswer({ key: quoteKey, quote: null, code, refusal: short, ...(wasOn ? { codeOn: asked.promoCode } : {}) });
         },
       );
     }, 250);
@@ -276,12 +283,29 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // What the customer has been told is missing, by pressing on with it missing. Each is said only while it is still so.
   const [flagged, setFlagged] = useState<Problem[]>([]);
   /** Why Uber's price could not be had: the shop's code. */
-  const [quoteFailed, setQuoteFailed] = useState<string | null>(null);
+  const [quoteFailed, setQuoteFailed] = useState<{ code: string; short: StockRefusal | null } | null>(null);
   // A refusal from the shop when the order was sent, and the part of a page it is said at: where it is put right (DAN-76, DAN-218).
-  const [refused, setRefused] = useState<{ code: string; at: Part | null } | null>(null);
+  // `short`: what it named (DAN-261). `said`: the note has named the dish it was about, so its own line says no more.
+  const [refused, setRefused] = useState<{ code: string; at: Part | null; short?: StockRefusal | null; said?: boolean } | null>(null);
   // The note that names what came off the order says a "no longer served" refusal better than its own line would.
   const goneNow = useGone();
-  const saidWhich = billSeen && goneNow.length > 0 && refused?.code === "not_served";
+  const namedGone = Boolean(refused?.short && goneItself(refused.short) && goneNow.some((item) => item.number === refused.short?.item.number));
+  if (refused && !refused.said && billSeen && namedGone) setRefused({ ...refused, said: true });
+  const saidWhich = billSeen && ((goneNow.length > 0 && refused?.code === "not_served") || namedGone || Boolean(refused?.said));
+  // What it named is put right once the order no longer asks for it: said until then, and not after (DAN-261).
+  const stands = (short: StockRefusal | null | undefined) => !short || refusalStands(short, order);
+  /** What is kept of a refusal as the customer goes on or back: one that still stands, so that it is there on their return. */
+  const stillShort = (before: typeof refused) => (before?.short && !goneItself(before.short) && stands(before.short) ? before : null);
+  /** The words of a refusal: its own where it named what is short, or else the code's. */
+  const refusalWords = (code: string, short: StockRefusal | null | undefined, plain: CopyKey) => (short && refusalText(short, t, locale)) || t(plain);
+  // A bill that has emptied starts the next order clean: no old refusal, and nothing ticked (DAN-261).
+  const emptyNow = order.length === 0;
+  const [wasEmpty, setWasEmpty] = useState(emptyNow);
+  const hadLines = useRef(!emptyNow);
+  if (wasEmpty !== emptyNow) {
+    setWasEmpty(emptyNow);
+    if (!emptyNow) setRefused(null);
+  }
   const [sending, setBusy] = useState(false);
   // The card form, Stripe's or Square's, is on the page and can be used; and why its payment did not go through, or was not taken (DAN-242).
   const [cardReady, setCardReady] = useState(false);
@@ -394,7 +418,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   if (travel.step !== shown) setTravel({ step: shown, how: travel.step === null ? "arrive" : STEPS.indexOf(shown) < STEPS.indexOf(travel.step) ? "step-back" : "step-forward" });
   const arrival = travel.how;
   // A refusal is said where it is put right, worked out once, with the shop as it is after the refusal; the customer is taken to that page.
-  if (refused && refused.at === null) setRefused({ code: refused.code, at: partForError(refused.code, parts, quoted) });
+  if (refused && refused.at === null) setRefused({ ...refused, at: partForError(refused.code, parts, quoted) });
   const landOn = refused?.at ? stepOf(refused.at) : null;
   useEffect(() => {
     if (!landOn) return;
@@ -432,6 +456,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
   // What is to pay: the bill, or once the order is placed what the shop made it.
   const due = unpaid ? unpaid.order.totalPence : sum;
+  // The ticks go with the last of the bill (DAN-261).
+  useEffect(() => {
+    if (!emptyNow) hadLines.current = true;
+    else if (hadLines.current) {
+      hadLines.current = false;
+      setTicked({});
+    }
+  }, [emptyNow, setTicked]);
   // Stripe's own ways to pay (DAN-242), asked for as soon as the bill is up, so they are ready when the customer comes to pay.
   const byStripe = takesStripe(shop) && payWays.includes("card") && !free;
   // Or Square's form, on the last step as Stripe's is.
@@ -482,7 +514,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
-        {refused && !saidWhich ? <Notice tone="alert" className="mb-4 text-left">{t(placeRefusalKey(refused.code))}</Notice> : null}
+        {refused && !saidWhich && stands(refused.short) ? <Notice tone="alert" className="mb-4 text-left">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code))}</Notice> : null}
         <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-accent-tint text-accent-ink">
           <PlusIcon className="size-6" />
         </span>
@@ -496,7 +528,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const told = (problem: Problem, key: CopyKey) => (flagged.includes(problem) && problems.includes(problem) ? t(key) : undefined);
 
   /** Why there is no delivery price yet: what Uber or the shop said, or that it has still to be asked for. */
-  const quoteProblem = quoteFailed ? t(errorKey(quoteFailed)) : told("quote", "needQuote");
+  const quoteProblem = quoteFailed ? refusalWords(quoteFailed.code, quoteFailed.short, errorKey(quoteFailed.code)) : told("quote", "needQuote");
 
   /** Asks Uber, through the shop, what a courier to this address costs. */
   async function getQuote() {
@@ -515,7 +547,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       });
       setQuote({ for: addressKey, quote: got });
     } catch (error) {
-      setQuoteFailed(error instanceof ApiError ? error.code : "error");
+      const code = error instanceof ApiError ? error.code : "error";
+      setQuoteFailed({ code, short: error instanceof ApiError ? readRefusal(code, error.details, menu.items) : null });
+      // A dish sold out or left the menu meanwhile: the menu as it is now (DAN-261).
+      if (STOCK_CODES.includes(code)) void reloadShop();
     } finally {
       setQuoting(false);
     }
@@ -525,7 +560,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   function advance(from: Step, next: Step) {
     const here = problems.filter((problem) => stepOfProblem(problem) === from);
     setFlagged(here);
-    setRefused(null);
+    setRefused(stillShort);
     if (here.length) return showProblem(form.current);
     if (from === "order") {
       setPromoNote(null);
@@ -555,7 +590,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   function choosePay(pay: PayWith) {
     const here = foundFor(pay).filter((problem) => stepOfProblem(problem) === "check");
     setFlagged(here);
-    setRefused(null);
+    setRefused(stillShort);
     if (here.length) return showProblem(form.current);
     setPayWith(pay);
     sayPayFailed(null);
@@ -728,8 +763,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       const code = error instanceof ApiError ? error.code : "error";
       // Refused, there is no order of the table's cart to ask the shop about.
       if (tableCart && !noAnswer(error)) cartRefused();
-      // A dish sold out after the menu loaded: show the menu as it is now.
-      if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
+      // What the shop named (DAN-261): a dish gone itself comes off this phone's own order, and the note names it. A table's
+      // cart lost it at the shop. The names are the menu's as it was, before it is read again.
+      const short = error instanceof ApiError ? readRefusal(code, error.details, menu.items) : null;
+      if (short && goneItself(short) && !shared) {
+        const only = basket.every((entry) => entry.number === short.item.number);
+        const gone = { ...short.item, reason: code === "sold_out" ? ("sold_out" as const) : ("off_menu" as const), unsent: code === "sold_out" && only };
+        writeLocal({ basket: without(readLocal().basket, [gone]) });
+        sayTakenOff([gone]);
+      }
+      // A dish sold out or left the menu after it loaded: the menu as it is now, before anything is said about it.
+      if (STOCK_CODES.includes(code)) await reloadShop();
+      if (code === "bad_options" || code === "bad_addon") void reloadShop();
       if (code === "not_served") {
         // No longer served at this time of day (DAN-166): what the shop named comes off the order, and the note on the bill
         // says which and why. The table's cart lost them at the shop, which says so with the cart; this phone's own loses them here.
@@ -765,7 +810,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         setPromoNote(null);
       }
       // Said where it is put right, on the step the customer is taken to (DAN-76).
-      setRefused({ code, at: null });
+      setRefused({ code, at: null, short });
       setBusy(false);
       return null;
     }
@@ -898,12 +943,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const held = unpaid ? !cardReady || lapsedHere : shown === "order" ? !known && !priceFailed : !figured || locked || (paying && (!payWith || waitsForCard));
   /** What the shop said when it refused the order, beside what puts it right. */
   const refusedAt = (part: Part, spacing = "pt-3") => {
-    const here = refused !== null && refused.at === part && !saidWhich;
+    const here = refused !== null && refused.at === part && !saidWhich && stands(refused.short);
     return (
       <Collapse open={here}>
         {here ? (
           <div className={spacing} data-testid="checkout-refused" data-code={refused.code} data-at={part}>
-            <Notice tone="alert">{t(placeRefusalKey(refused.code))}</Notice>
+            <Notice tone="alert">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code))}</Notice>
           </div>
         ) : null}
       </Collapse>
@@ -1020,11 +1065,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   const shops = leaving ? undefined : priced?.lines[order.indexOf(line)];
                   const onDish = shops?.addons ?? [];
                   const thumb = photoUrl(item.photo, "thumb");
+                  // One to take from, for what the shop refused the order for (DAN-261).
+                  const short = !leaving && Boolean(refused?.short && stands(refused.short) && usesShort(refused.short, line));
                   return (
                     // A line printed on: it feeds out (DAN-101). Going, it fades as its space closes, and is not to be used.
                     <li key={key} className={leaving ? "line-leaving" : "print-in"} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
                       <Collapse open={!leaving}>
-                        <div className="flex gap-3 py-2.5">
+                        <div className={`flex gap-3 py-2.5 ${short ? "-mx-2 rounded-tile bg-warn-soft px-2" : ""}`} data-short={short || undefined}>
                           {thumb ? (
                             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
                             <img src={thumb} alt="" className="h-[3.25rem] w-11 shrink-0 rounded-small object-cover" />
@@ -1241,7 +1288,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               <Collapse open={Boolean(priceFailed)}>
                 {priceFailed ? (
                   <div className="space-y-2 pt-3" data-testid="price-failed">
-                    <Notice tone="alert">{["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(priceFailed) ? t(errorKey(priceFailed)) : t(priceFailed === "rate_limited" ? "priceLimited" : "priceFailed")}</Notice>
+                    <Notice tone="alert">
+                      {[...STOCK_CODES, "bad_options", "bad_addon"].includes(priceFailed)
+                        ? refusalWords(priceFailed, answer?.refusal, errorKey(priceFailed))
+                        : t(priceFailed === "rate_limited" ? "priceLimited" : "priceFailed")}
+                    </Notice>
                     <Button type="button" variant="line" onClick={() => setAttempt((n) => n + 1)}>
                       {t("retry")}
                     </Button>

@@ -106,8 +106,14 @@ export function readAgainIn(serving: Serving | null | undefined, now: number, re
   return serving.changesAt === readFor ? Math.max(wait, 60_000) : wait;
 }
 
-/** An item that came off the order because it is no longer served. */
-export type TakenOffItem = { number: number; nameEn: string; nameZh: string };
+/** Why an item came off an order: its hours ended (DAN-166), it sold out, or it left the menu (DAN-261). */
+export type OffReason = "not_served" | "sold_out" | "off_menu";
+
+/**
+ * An item that came off the order. Without a reason it is no longer served.
+ * `unsent`: it was all the order had, and the order was refused for it.
+ */
+export type TakenOffItem = { number: number; nameEn: string; nameZh: string; reason?: OffReason; unsent?: boolean };
 
 /**
  * The items of an order that stopped being served between two reads of the
@@ -122,6 +128,26 @@ export function stoppedServing(numbers: number[], before: Pick<Menu, "categories
     const was = before.items.find((item) => item.number === number);
     if (!was || was.notServed || listed.has(was.categoryId)) continue;
     gone.push({ number: was.number, nameEn: was.nameEn, nameZh: was.nameZh });
+  }
+  return gone.sort((a, b) => a.number - b.number);
+}
+
+/**
+ * The items of an order that the menu as read now says are sold out, or no
+ * longer has (DAN-261). Off the menu only where the read before had the item
+ * and its category is still listed: a category that is not is one whose hours
+ * ended (`stoppedServing`). On a first read, with nothing before, only what
+ * the menu names as sold out: the rest cannot be told apart.
+ */
+export function goneFromOrder(numbers: number[], before: Pick<Menu, "items"> | null, now: Pick<Menu, "categories" | "items">): TakenOffItem[] {
+  const listed = new Set(now.categories.map((category) => category.id));
+  const gone: TakenOffItem[] = [];
+  for (const number of [...new Set(numbers)]) {
+    const is = now.items.find((item) => item.number === number);
+    const was = before?.items.find((item) => item.number === number);
+    if (is) {
+      if (is.soldOut && !is.notServed) gone.push({ number, nameEn: is.nameEn, nameZh: is.nameZh, reason: "sold_out" });
+    } else if (was && !was.notServed && listed.has(was.categoryId)) gone.push({ number, nameEn: was.nameEn, nameZh: was.nameZh, reason: "off_menu" });
   }
   return gone.sort((a, b) => a.number - b.number);
 }
@@ -174,11 +200,30 @@ export function toTell(own: TakenOffItem[], table: TakenOffItem[], shut: number[
   return mergeTakenOff(own, news ? table : []);
 }
 
-/** "No longer served at this time, so taken off your order: 12 Full English, 14 Porridge." */
+/**
+ * What the note says: one sentence for each reason that has a dish (DAN-261),
+ * such as "No longer served at this time, so taken off your order: 12 Full
+ * English, 14 Porridge." A dish with no name to read has a sentence without one.
+ */
 export function takenOffText(items: TakenOffItem[], t: (key: CopyKey) => string, locale: string): string {
-  const named = items.filter((item) => item.nameEn || item.nameZh);
-  // Nothing the menu could name (it changed meanwhile): said without the list.
-  if (named.length === 0) return t("takenOffSome");
   const zh = locale === "zh-Hant";
-  return t("takenOff").replace("{which}", takenOffList(named, (item) => (zh ? item.nameZh || item.nameEn : item.nameEn || item.nameZh), zh ? "、" : ", "));
+  // The names are the shop's words: put in as they are, whatever they hold.
+  const listed = (key: CopyKey, named: TakenOffItem[]) =>
+    t(key).replace("{which}", () => takenOffList(named, (item) => (zh ? item.nameZh || item.nameEn : item.nameEn || item.nameZh), zh ? "、" : ", "));
+  const nameless = (item: TakenOffItem) => !item.nameEn && !item.nameZh;
+  const of = (reason: OffReason) => items.filter((item) => (item.reason ?? "not_served") === reason);
+  const sentences: string[] = [];
+
+  const sold = of("sold_out").filter((item) => !nameless(item));
+  if (sold.length > 0) sentences.push(listed(sold.length === 1 && items.length === 1 && sold[0].unsent ? "takenOffUnsent" : "takenOffSoldOut", sold));
+
+  const left = of("off_menu").filter((item) => !nameless(item));
+  if (left.length > 0) sentences.push(listed("takenOffGone", left));
+  if ([...of("sold_out"), ...of("off_menu")].some(nameless)) sentences.push(t("takenOffGoneSome"));
+
+  const hours = of("not_served");
+  const named = hours.filter((item) => !nameless(item));
+  // Nothing the menu could name (it changed meanwhile): said without the list.
+  if (hours.length > 0) sentences.push(named.length > 0 ? listed("takenOff", named) : t("takenOffSome"));
+  return sentences.join(zh ? "" : " ");
 }

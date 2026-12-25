@@ -5,7 +5,7 @@ import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
 import type { ConstraintGroup } from "./constraints";
 import { onlyStripeFrames } from "./frames";
-import { readAgainIn, stoppedServing, without } from "./serving";
+import { goneFromOrder, mergeTakenOff, readAgainIn, stoppedServing, without } from "./serving";
 import { noteShopPhone } from "./shop-phone";
 import { placeOf } from "./site";
 import { readLocal, writeLocal } from "./storage";
@@ -23,6 +23,10 @@ type State =
  * refuses the order with "sold_out" and the checkout reloads the menu. The one
  * page that does is an order's, while the shop's settings can change what its
  * guest has to do (`useShopReadAgain`, DAN-211, text 71).
+ *
+ * What is on this phone's own order and has sold out or left the menu comes
+ * off it as the menu is read, so that a dish back on sale is not put back by
+ * itself, and the guest is told which (DAN-261).
  *
  * A shop with menus by time of day (DAN-166) says when what it serves next
  * changes: the menu is read again then, once, and again if the page was in
@@ -68,18 +72,15 @@ async function read(mine: number): Promise<void> {
     if (mine !== asking) return latest;
     applyTheme(shop.theme);
     if (!shop.squareApplicationId) onlyStripeFrames();
-    // The menu moved on with the time of day: what this phone's own order had of what is no longer served comes off.
-    if (state.status === "ready") {
-      const basket = readLocal().basket;
-      const gone = stoppedServing(
-        basket.map((entry) => entry.number),
-        state.menu,
-        menu,
-      );
-      if (gone.length > 0) {
-        writeLocal({ basket: without(basket, gone) });
-        sayTakenOff(gone);
-      }
+    // The menu moved on: what this phone's own order had that is sold out or off the menu (DAN-261), or no longer served at
+    // this time of day (DAN-166), comes off, and the guest is told which.
+    const basket = readLocal().basket;
+    const numbers = basket.map((entry) => entry.number);
+    const before = state.status === "ready" ? state.menu : null;
+    const gone = mergeTakenOff(goneFromOrder(numbers, before, menu), before ? stoppedServing(numbers, before, menu) : []);
+    if (gone.length > 0) {
+      writeLocal({ basket: without(basket, gone) });
+      sayTakenOff(gone);
     }
     noteShopPhone(shop.phone);
     set({ status: "ready", shop, menu, groups });
