@@ -6,7 +6,8 @@ import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, 
  * A paid customer's way back to the order (DAN-276), on a shop of the spec's
  * own in a local Dan cloud (e2e/cloud-shop.ts): a bill that waits for its
  * payment opens the order's page when the shop has ended the order, with no
- * PAID stamp; a page opened on a step of an empty bill shows the menu. No real
+ * PAID stamp; a page opened on a step of an empty bill shows the menu; a page
+ * that fails to load says so, and that an order just sent is safe. No real
  * payment.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
@@ -14,12 +15,16 @@ test.setTimeout(150_000);
 
 const SITE = "http://localhost:3001";
 const PHONE = { width: 390, height: 844 };
+const SMALL = { width: 320, height: 568 };
 const WIDE = { width: 1280, height: 800 };
+/** The shop's colour, so that a page in Dan's own colours is told apart. */
+const COLOUR = "#2e6b4f";
 
 let shop: CloudShop;
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
   shop = await makeCloudShop(request, "wayback");
+  await owner(request, shop.token, "mutation($c: String) { setBrandColour(colour: $c) { __typename } }", { c: COLOUR });
   await request.dispose();
 });
 
@@ -51,8 +56,32 @@ async function customer(browser: Browser, { live = false, ...options }: BrowserC
   return { context, page, line: await phone(page, live) };
 }
 
+/** What the page asks of this site: how often for an order's page, and whether nothing has been on its way for a second. */
+function watchSite(page: Page) {
+  const open = new Set<unknown>();
+  let asked = 0;
+  let last = Date.now();
+  page.on("request", (sent) => {
+    if (!sent.url().startsWith(SITE)) return;
+    if (/\/order\/[0-9a-f]{32,64}/.test(new URL(sent.url()).pathname)) asked += 1;
+    open.add(sent);
+    last = Date.now();
+  });
+  const ended = (sent: unknown) => {
+    if (open.delete(sent)) last = Date.now();
+  };
+  page.on("requestfinished", ended);
+  page.on("requestfailed", ended);
+  return { ordersPage: () => asked, quiet: () => open.size === 0 && Date.now() - last > 1_000 };
+}
+
+/** Nothing on the page is still arriving: what never ends (a live dot, a shimmer) aside. */
+const settled = (page: Page) =>
+  page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getComputedTiming().iterations === Infinity));
+
 const stamps = (page: Page) => page.evaluate(() => (window as unknown as { stamps: string[] }).stamps);
 const chinese = (page: Page) => page.getByRole("button", { name: "中文", exact: true }).first().click();
+const english = (page: Page) => page.getByRole("button", { name: "EN", exact: true }).first().click();
 const addRice = (page: Page) => page.getByRole("button", { name: /^(Add: |加入.*)81 / }).first().click();
 const step = (page: Page) => page.getByTestId("checkout-step");
 const status = (page: Page) => page.getByTestId("order-status");
@@ -201,5 +230,119 @@ test("beside the menu at a table, a reload keeps the step while the table's bill
   await expect(one.page.getByTestId("checkout-total")).toHaveText("£3.90", { timeout: 15_000 });
   await expect(step(one.page)).toHaveAttribute("data-step", "check");
   await expect(one.page).toHaveURL(/#check$/);
+  await one.context.close();
+});
+
+const FAILED = {
+  en: { says: ["This page did not load.", "If you have just ordered, your order is safe."], again: "Try again" },
+  zh: { says: ["這一頁未能載入。", "如果你剛剛送出了訂單，訂單並沒有遺失。"], again: "再試一次" },
+};
+
+/** The error page as it stands, in each language on each small phone: its words, no more than the screen's width, and a button big enough. */
+async function lookAtFailed(page: Page, info: { outputPath: (name: string) => string }) {
+  for (const size of [SMALL, PHONE]) {
+    await page.setViewportSize(size);
+    for (const language of ["en", "zh"] as const) {
+      await (language === "en" ? english : chinese)(page);
+      const failed = page.getByTestId("page-failed");
+      for (const words of FAILED[language].says) await expect(failed).toContainText(words);
+      const again = failed.getByRole("button", { name: FAILED[language].again, exact: true });
+      expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+      await page.evaluate(() => document.fonts.ready);
+      await settled(page);
+      const name = `failed-${size.width}x${size.height}-${language}.png`;
+      await page.screenshot({ path: process.env.DAN_PICTURES ? `${process.env.DAN_PICTURES}/${name}` : info.outputPath(name) });
+    }
+  }
+}
+
+for (const then of ["Try again", "Back"] as const) {
+  test(`the order's page fails to load after the PAID stamp: the site says so, and ${then} leads to the order`, async ({ browser, request }, info) => {
+    const one = await customer(browser);
+    await toTheCard(one.page, "zh");
+    const accent = () => one.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--dan-accent").trim());
+    const colour = await accent();
+    const site = watchSite(one.page);
+    // From here on no file of the site arrives, so the order's page cannot be had.
+    const block = (route: import("@playwright/test").Route) => route.abort("connectionreset");
+    await one.context.route("**/_next/static/**", block);
+    await pressPay(one.page);
+    await arrives(request);
+    const failed = one.page.getByTestId("page-failed");
+    await expect(failed).toBeVisible({ timeout: 20_000 });
+    // The bill that lifted off is gone at once, so that the words are read.
+    await expect(one.page.locator(".slip-away")).toHaveCount(0, { timeout: 2_000 });
+    await expect(one.page).toHaveURL(/\/order\/[0-9a-f]{32,64}$/);
+    for (const words of FAILED.zh.says) await expect(failed).toContainText(words);
+    // The shop's own colours, nobody to call, and nothing of the fault itself.
+    expect(await accent()).toBe(colour);
+    await expect(failed.locator("a[href^='tel:']")).toHaveCount(0);
+    await expect(one.page.locator("body")).not.toContainText(/error|chunk|failed|couldn.t/i);
+    await expect.poll(site.quiet, { timeout: 15_000 }).toBe(true);
+    await one.context.unroute("**/_next/static/**", block);
+
+    if (then === "Try again") {
+      await lookAtFailed(one.page, info);
+      await chinese(one.page);
+      await failed.getByRole("button", { name: FAILED.zh.again, exact: true }).click();
+      await expect(status(one.page)).toBeVisible({ timeout: 20_000 });
+      await expect(one.page.getByTestId("order-number")).toContainText("#");
+      await expect(failed).toHaveCount(0);
+    } else {
+      await one.page.goBack();
+      await expect(one.page).not.toHaveURL(/\/order\//);
+      // The line that leads to the order is there at once, and leads to it: not to this page again.
+      await expect(strip(one.page)).toBeVisible({ timeout: 15_000 });
+      await expect(one.page).not.toHaveURL(/#/);
+      await strip(one.page).click();
+      await expect(status(one.page)).toBeVisible({ timeout: 20_000 });
+      await expect(failed).toHaveCount(0);
+    }
+    await one.context.close();
+  });
+}
+
+test("the line to the site breaks as the bill is stamped: the order's page was fetched on the last step, and opens", async ({ browser, request }) => {
+  const one = await customer(browser);
+  const site = watchSite(one.page);
+  await toTheCard(one.page);
+  await pressPay(one.page);
+  await expect.configure({ soft: true }).poll(site.ordersPage, { message: "the order's page is asked for while the bill still waits", timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(site.quiet, { timeout: 15_000 }).toBe(true);
+  // Nothing more comes from the site; the shop's cloud still answers, so the bill is stamped.
+  await one.context.route(`${SITE}/**`, (route) => route.abort("connectionreset"));
+  await arrives(request);
+  await expect(status(one.page)).toBeVisible({ timeout: 20_000 });
+  await expect(one.page.getByTestId("order-number")).toContainText("#");
+  await expect(one.page.getByTestId("page-failed")).toHaveCount(0);
+  expect(await stamps(one.page)).toContain("paid");
+  await one.context.close();
+});
+
+test("a fault in the page around every screen is said too, in the browser's language, with no shop needed", async ({ browser }) => {
+  const one = await customer(browser, { viewport: SMALL, locale: "zh-HK" });
+  // A browser that cannot say how wide it is: every screen with the shop's bar fails, the error page among them.
+  await one.page.addInitScript(() => {
+    (window as unknown as { asks: typeof window.matchMedia }).asks = window.matchMedia.bind(window);
+    window.matchMedia = () => {
+      throw new Error("e2e: no media queries");
+    };
+  });
+  await one.page.goto(`/${shop.address}`);
+  const failed = one.page.getByTestId("page-failed");
+  await expect(failed).toBeVisible({ timeout: 20_000 });
+  for (const words of FAILED.zh.says) await expect(failed).toContainText(words);
+  await expect(one.page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+  await expect(one.page.locator("body")).not.toContainText(/e2e|error/i);
+  expect((await failed.getByRole("button", { name: FAILED.zh.again, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await one.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await settled(one.page);
+  await one.page.screenshot({ path: process.env.DAN_PICTURES ? `${process.env.DAN_PICTURES}/failed-no-bar-320x568-zh.png` : test.info().outputPath("failed-no-bar.png") });
+  // The fault passes, and Try again brings the page.
+  await one.page.evaluate(() => void (window.matchMedia = (window as unknown as { asks: typeof window.matchMedia }).asks));
+  await failed.getByRole("button", { name: FAILED.zh.again, exact: true }).click();
+  await expect(one.page.getByRole("button", { name: /^(Add: |加入.*)81 / }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(failed).toHaveCount(0);
   await one.context.close();
 });

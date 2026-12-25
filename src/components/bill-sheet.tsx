@@ -252,6 +252,13 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     rememberSitting(placed.table, placed.order.lines);
   }, [stamp, placed]);
 
+  // The order's page is fetched while the bill still waits for its payment, its files with it (DAN-276): a line that
+  // breaks as the bill is stamped then leaves the customer nothing to fetch from this site.
+  const sent = placed?.token;
+  useEffect(() => {
+    if (sent) router.prefetch(sitePath(`/order/${sent}`), { kind: "full" } as Parameters<typeof router.prefetch>[1]);
+  }, [sent, router]);
+
   // Stamped: a moment to see it. Then the order's own page comes in under the bill, with the order as it is now, and the
   // bill lifts off it. Where motion is reduced the page simply follows. An order that was ended has no stamp to see.
   useEffect(() => {
