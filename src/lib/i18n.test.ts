@@ -55,6 +55,11 @@ describe("one name for one thing (DAN-301)", () => {
     }
   });
 
+  it("calls what a delivery costs the delivery fee while it is worked out too", () => {
+    expect(COPY.en.feeWorking).toBe("Working out the delivery fee…");
+    expect(COPY["zh-Hant"].feeWorking).toBe("正在計算運費…");
+  });
+
   it("does not say please for a routine step", () => {
     for (const [key, text] of Object.entries(COPY.en)) if (!SAID_PLEASE.includes(key as CopyKey)) expect(text, key).not.toMatch(/please/i);
   });

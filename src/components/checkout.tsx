@@ -1365,7 +1365,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                             <Hint>{t("wayUberHint")}</Hint>
                           )}
                           <Button type="button" variant="line" className="mt-2" disabled={quoting} onClick={() => void getQuote()} data-testid="get-quote">
-                            <Roll variant="fade">{quoting ? t("priceWorking") : t("getQuote")}</Roll>
+                            <Roll variant="fade">{quoting ? t("feeWorking") : t("getQuote")}</Roll>
                           </Button>
                           <Collapse open={Boolean(quoteProblem)}>
                             {quoteProblem ? (

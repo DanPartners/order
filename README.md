@@ -90,12 +90,12 @@ What the order's page says of money once an order is paid (DAN-273; [`src/lib/mo
 
 ### Name and phone after sending
 
-An order that went to the kitchen without a name and phone (RK, 17 Dec 2026, DAN-165; see [The checkout, in three steps](#the-checkout-in-three-steps)) shows a card on its page, above the bill ([`src/components/my-details.tsx`](src/components/my-details.tsx)): "Add your name and phone" (填寫姓名及電話), "Optional. The shop can then call you, or say your name when your order is ready.", the two fields and **Add**. Once given, the card shows them with **Change**, which opens the same fields with **Cancel** and **Save**, and "Details saved. The shop can see them now." after.
+An order that went to the kitchen without a name and phone (RK, 17 Dec 2026, DAN-165; see [The checkout, in three steps](#the-checkout-in-three-steps)) shows a card on its page, above the bill ([`src/components/my-details.tsx`](src/components/my-details.tsx)): "Add your name and phone" (填寫姓名及電話), "Optional. The shop can then call you, or say your name when your order is ready.", the two fields and **Add details**. Once given, the card shows them with **Change details**, which opens the same fields with **Cancel** and **Save details**, and "Details saved. The shop can see them now." after.
 
 - **Checked here first**, as the checkout checks them: a name, and a phone of 7 to 15 digits ("Check your name and phone number."). The cloud checks again (`setMyDetails`, by the order's private link).
 - **The shop sees them at once**: the open ticket, the order's record of changes ("Online customer") and Settings, Activity ("Gave their name and phone"). A printed ticket is not printed again; staff can press Reprint.
 - **Until the order is finished.** The card is there while the cloud says the order takes them (`detailsOpen`): once it has reached the shop (a card or bank transfer order once it is paid), until it is completed or cancelled. Then the card goes. An order whose details were needed to send it (pay on collection, delivery) never has the card.
-- **Refusals in the customer's words**: not yet at the shop ("Your details can be added once the order has reached the shop."), details needed for this order ("Call the shop to change them."), finished ("This order is finished, so its details can no longer be changed.") and too many changes, 10 an hour for one order ("Try again later, or tell the staff.").
+- **Refusals in the customer's words**: not yet at the shop ("Your details can be added once the order has reached the shop."), details needed for this order ("Call the shop to change them."), finished ("This order is finished, so its details can no longer be changed.") and too many changes, 10 an hour for one order ("Try again later, or ask a member of staff.").
 
 ### Told when the order is ready
 
