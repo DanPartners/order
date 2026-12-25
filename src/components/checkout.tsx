@@ -141,11 +141,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [goingBack, setGoingBack] = useState<"busy" | "failed" | null>(null);
   const seat = useSeat();
   const table = seat?.name ?? null;
-  // While the table's cart is being sent or paid for, and on the page that sent this order, the shop keeps it as it is: every dish of it is shown (DAN-261).
-  const asHeld = Boolean(kept) || Boolean(cart?.sending);
+  // At a table the shop's cart is what is sent: every dish of it is shown, whatever this phone's menu says of it. So is every
+  // dish of the order this page has sent, which the shop keeps as it was (DAN-261).
+  const asHeld = Boolean(kept) || shared !== null;
   const order = useMemo(() => lines(basket, menu.items, menu.addons, asHeld), [basket, menu.items, menu.addons, asHeld]);
   // A dish of a held cart that the menu no longer has cannot be drawn: no total is said then, rather than one without it.
   const partial = asHeld && order.length < basket.length;
+  // Such a dish on the table's cart, still to be sent: nothing is sent until this phone can show it (DAN-261).
+  const missing = shared !== null && !kept && partial;
+  const unshown = missing && !locked;
   // A line taken out stays a moment, closing, so the lines under it move up and do not jump.
   const rows = useLeaving(order, (line) => line.key);
   const allergens = allergensIn(order, menu.items);
@@ -409,6 +413,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // A set meal short of a dish (DAN-261): the guest takes it off before going on.
   const shortSets = kept || locked ? [] : order.filter((line, at) => line.item.short && order.findIndex((other) => other.item.number === line.item.number) === at).map((line) => line.item);
   if (shortSets.length > 0) found.push("short");
+  if (unshown) found.push("unshown");
   if (belowMinimum) found.push("minimum");
   if (way === "delivery") {
     if (!address.trim()) found.push("address");
@@ -521,7 +526,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     },
   });
 
-  if (order.length === 0) {
+  if (order.length === 0 && !missing) {
     return (
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
@@ -575,7 +580,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setFlagged(here);
     setRefused(stillShort);
     // The dish may be back meanwhile: the menu as it is now, and the price asked again where the shop works one out (DAN-261).
-    if (here.includes("short") || (priceFailed && STOCK_CODES.includes(priceFailed))) {
+    if (here.includes("short") || here.includes("unshown") || (priceFailed && STOCK_CODES.includes(priceFailed))) {
       void reloadShop();
       setAttempt((tried) => tried + 1);
     }
@@ -1123,6 +1128,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   </div>
                 ) : null}
               </Collapse>
+              <Collapse open={unshown}>
+                {unshown ? (
+                  <div className="pt-3" data-testid="unshown">
+                    <Notice tone="alert">{t("errChoice")}</Notice>
+                  </div>
+                ) : null}
+              </Collapse>
               {shared ? <TableGuestName token={shared.token} you={you} /> : null}
               <ul data-testid="checkout-lines">
                 {rows.map(({ key, item: line, leaving }) => {
@@ -1133,6 +1145,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   const thumb = photoUrl(item.photo, "thumb");
                   // One to take from, for what the shop refused the order for, or a set it says cannot be made (DAN-261).
                   const short = !leaving && !locked && Boolean(item.short || (refused?.short && stands(refused) && usesShort(refused.short, line)));
+                  // A dish of the table's cart that this phone's menu calls sold out: listed, and said as on the menu (DAN-261).
+                  const off = !leaving && !locked && shared !== null && !kept && item.soldOut;
                   return (
                     // A line printed on: it feeds out (DAN-101). Going, it fades as its space closes, and is not to be used.
                     <li key={key} className={leaving ? "line-leaving" : "print-in"} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
@@ -1157,6 +1171,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                             <div className="mt-0.5 flex flex-wrap items-end gap-x-3">
                               <span className="min-w-0 flex-1 basis-28">
                                 {secondaryName(item.nameEn, item.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</span> : null}
+                                {off ? (
+                                  <span className="mt-1 inline-block rounded-small bg-ink px-3 py-1 type-tag text-paper" data-testid="line-sold-out">
+                                    {t("soldOut")}
+                                  </span>
+                                ) : null}
                                 {line.choices.length > 0 ? (
                                   <span className="block type-hint text-ink-soft" data-testid="line-choices">
                                     {line.choices.map((choice) => primaryName(choice.nameEn, choice.nameZh, locale)).join(" · ")}
@@ -1181,8 +1200,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                                 <span className="w-7 text-center font-display">
                                   <Figure value={String(qty)} live testId="line-qty" />
                                 </span>
-                                {/* A set that cannot be made is to be taken off, not added to (DAN-261). */}
-                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked || Boolean(item.short)} onClick={() => change(entry, 1)}>
+                                {/* A dish sold out, or a set that cannot be made, is to be taken off, not added to (DAN-261). */}
+                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked || offSale(item)} onClick={() => change(entry, 1)}>
                                   <PlusIcon className="size-4" />
                                 </QtyButton>
                               </span>

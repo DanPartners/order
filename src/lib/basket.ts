@@ -133,9 +133,10 @@ export const offSale = (item: Pick<MenuItem, "soldOut" | "short">) => item.soldO
  * The basket against the menu as it is now. A line is left out when its dish
  * has gone, sold out or is not served at this time of day (DAN-166), or when
  * what was chosen no longer fits it (the owner changed its options since):
- * the shop would refuse it. `held`: the table's cart is being sent or paid for
- * and the shop keeps it as it is, so a dish sold out or out of its hours stays
- * (DAN-261), with its price and its allergens.
+ * the shop would refuse it. `held`: the lines are the shop's, on a table's cart
+ * or on an order already sent from here, and are what is sent or paid for, so a
+ * dish this menu calls sold out or out of its hours stays (DAN-261), with its
+ * price and its allergens.
  */
 export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = [], held = false): BasketLine[] {
   return basket.flatMap((entry) => {
