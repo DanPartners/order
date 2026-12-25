@@ -86,8 +86,14 @@ describe("a shop with no phone number (DAN-273)", () => {
     }
   });
 
+  it("says a largest party of one as one person, where there is a number to call (DAN-211, text 53)", () => {
+    expect(COPY.en.bookTooManyOne).toBe("Online we take 1 person. For more, please call.");
+    expect(COPY["zh-Hant"].bookTooManyOne).toBe("網上訂座最多 1 位，人數更多請致電。");
+  });
+
   it("says these on the booking pages, word for word (DAN-211, text 53)", () => {
     const words: [CopyKey, string, string][] = [
+      ["bookTooManyOne", "Online we take 1 person.", "網上訂座最多 1 位。"],
       ["errBookingsFull", "Online booking is full for today. Please ask at the shop.", "今日網上訂座已滿，請到店舖查詢。"],
       ["errBookingsOff", "We are not taking bookings online now. Please ask at the shop.", "現時不接受網上訂座，請到店舖查詢。"],
       ["errBookingLimited", "Too many bookings from here. Try again later.", "這裡的訂座次數太多，請稍後再試。"],

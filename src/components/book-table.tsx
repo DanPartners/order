@@ -313,7 +313,7 @@ function BookTable({ shop }: { shop: Shop }) {
           {tooMany ? (
             <div id="book-party-too-many" className="mt-1.5 space-y-2">
               <Notice key={missed} tone={marked ? "alert" : "warn"} data-testid="book-too-many">
-                {t("bookTooMany").replace("{n}", String(largest))}
+                {largest === 1 ? t("bookTooManyOne") : t("bookTooMany").replace("{n}", String(largest))}
               </Notice>
               {shop.phone ? (
                 <a className={buttonClass("line")} href={`tel:${shop.phone.replace(/\s/g, "")}`}>

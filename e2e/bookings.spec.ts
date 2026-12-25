@@ -885,6 +885,29 @@ test("switched off and then another day picked: Book leaves the words that say w
   expect(sent.asked).toBe(0);
 });
 
+test("a largest party of one is said as one person (DAN-211, text 53)", async ({ page, request }) => {
+  const shop = await bookingShop(request, "one", [{ id: "t1", name: "1", seats: 2 }]);
+  const largestIs = (largestParty: number) => owner(request, shop.token, SETTINGS, { i: { ...RULES, largestParty } });
+  /** Two are chosen, the shop comes down to one, and another day's times find it out. */
+  async function comeDown(words: string) {
+    await openBooking(page, shop);
+    await expect(page.getByTestId("book-time").first()).toBeVisible();
+    await largestIs(1);
+    await page.getByTestId("book-day").selectOption(daysOn(2));
+    await expect(page.getByTestId("book-too-many")).toHaveText(words);
+  }
+
+  await comeDown("Online we take 1 person.");
+  await look(page, "fix2-one-person-no-phone");
+
+  await largestIs(8);
+  await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
+  await comeDown("Online we take 1 person. For more, please call.");
+  await look(page, "fix2-one-person");
+  await page.getByTestId("book-party").selectOption("1");
+  await expect(page.getByTestId("book-too-many")).toHaveCount(0);
+});
+
 test.describe("a party the shop no longer takes online is told the new number (DAN-211, text 53)", () => {
   test.use({ viewport: { width: 320, height: 568 } });
   const TABLES = [{ id: "t1", name: "1", seats: 8 }];
