@@ -701,3 +701,42 @@ test("a cloud that does not say which sets are short: the menu loads as before",
   await menu(page);
   await expect(addable(page, 100)).toHaveCount(1);
 });
+
+test("a set meal refused as it is sent says so no longer once its dish is back", async ({ page, request }) => {
+  await phone(page);
+  await menu(page);
+  await add(page, 100);
+  await ready(page);
+  await soldOut(request, 25);
+  await page.getByTestId("send-order").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(refused(page)).toHaveText(WORDS.en.setSold);
+  await patch(request, 25, { soldOut: false });
+  // Going on asks for the menu again: it marks the set no longer.
+  await page.getByTestId("checkout-next").click();
+  await expect(lineRows(page).locator("[data-short]")).toHaveCount(0);
+  await expect(page.getByText(WORDS.en.setSold)).toHaveCount(0);
+  await page.getByTestId("checkout-next").click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+});
+
+test("where the shop works the bill out, going on asks for the price again, and a set whose dish is back is priced", async ({ page, request }) => {
+  await phone(page);
+  const CHARGES = "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }";
+  await staff(request, CHARGES, { a: [{ id: "bag", nameEn: "Carrier bag", nameZh: "膠袋", scope: "bill", level: "bill", targets: [], kind: "fixed", value: 20, auto: true, required: true }] });
+  try {
+    await menu(page);
+    await add(page, 100);
+    await soldOut(request, 25);
+    await openBill(page);
+    await expect(page.getByTestId("price-failed").getByRole("alert")).toHaveText(WORDS.en.setSold);
+    await patch(request, 25, { soldOut: false });
+    await page.getByTestId("checkout-next").click();
+    await expect(page.getByText(WORDS.en.setSold)).toHaveCount(0);
+    await expect(page.getByTestId("price-failed")).toHaveCount(0);
+    await page.getByTestId("checkout-next").click();
+    await expect(step(page)).toHaveAttribute("data-step", "check");
+  } finally {
+    await staff(request, CHARGES, { a: [] });
+  }
+});

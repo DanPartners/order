@@ -50,10 +50,23 @@ export function usesShort(refusal: StockRefusal, line: BasketLine): boolean {
   return refusal.left > 0 ? takes(line, refusal.short.number) > 0 : line.item.number === refusal.item.number;
 }
 
-/** Whether the order as it is now would still be refused for the same thing, as far as the page can tell. */
-export function refusalStands(refusal: StockRefusal, order: BasketLine[]): boolean {
+/**
+ * Whether the order as it is now would still be refused for the same thing, as far as the page can tell. `unread`: the
+ * menu has not been read since the refusal. A set meal short of a dish is so only while a menu read since marks it short:
+ * the dish may be back.
+ */
+export function refusalStands(refusal: StockRefusal, order: BasketLine[], unread: boolean): boolean {
   if (refusal.left > 0) return order.reduce((sum, line) => sum + takes(line, refusal.short.number) * line.qty, 0) > refusal.left;
-  return order.some((line) => line.item.number === refusal.item.number);
+  const set = !goneItself(refusal);
+  return order.some((line) => line.item.number === refusal.item.number && (!set || unread || Boolean(line.item.short)));
+}
+
+/**
+ * A refusal as it was said, with the menu it was said with, while it is still so; null once it is not. One that named
+ * nothing is not the order's to answer, and is kept.
+ */
+export function stillSaid<T extends { short?: StockRefusal | null; menu?: unknown }>(said: T | null, order: BasketLine[], menu: unknown): T | null {
+  return said && (!said.short || refusalStands(said.short, order, said.menu === menu)) ? said : null;
 }
 
 /** A dish as the note and the refusal write it: its number, and its name in the page's language. */

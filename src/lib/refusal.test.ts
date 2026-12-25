@@ -59,19 +59,27 @@ describe("a refusal that names what is short (DAN-261)", () => {
 
   it("stands while the order still has more of the dish than is left, counting what the sets hold", () => {
     const rice = said("sold_out", 81, 81, 2);
-    expect(refusalStands(rice, order([81, 1], [100, 3]))).toBe(true);
+    expect(refusalStands(rice, order([81, 1], [100, 3]), false)).toBe(true);
     // The rice on its own is off: three sets still want three.
-    expect(refusalStands(rice, order([100, 3]))).toBe(true);
-    expect(refusalStands(rice, order([100, 2]))).toBe(false);
-    expect(refusalStands(rice, order([81, 3]))).toBe(true);
-    expect(refusalStands(rice, order([81, 2]))).toBe(false);
+    expect(refusalStands(rice, order([100, 3]), false)).toBe(true);
+    expect(refusalStands(rice, order([100, 2]), false)).toBe(false);
+    expect(refusalStands(rice, order([81, 3]), false)).toBe(true);
+    expect(refusalStands(rice, order([81, 2]), false)).toBe(false);
   });
 
-  it("stands for a set while the set is on the order, and for a dish gone itself while it is", () => {
-    expect(refusalStands(said("sold_out", 100, 25, 0), order([100, 1]))).toBe(true);
-    expect(refusalStands(said("bad_item", 100, 25, 0), order([13, 1]))).toBe(false);
-    expect(refusalStands(said("sold_out", 13, 13, 0), order([13, 1]))).toBe(true);
-    expect(refusalStands(said("sold_out", 13, 13, 0), order([81, 1]))).toBe(false);
+  it("stands for a set while the menu marks it short, and for a dish gone itself while it is on the order", () => {
+    // The order's lines with the menu as read now, which marks the set as short.
+    const marked = lines([{ number: 100, qty: 1, options: [], addons: [] }], MENU.map((entry) => (entry.number === 100 ? { ...entry, short: { number: 25, reason: "sold_out" as const } } : entry)));
+    for (const refusal of [said("sold_out", 100, 25, 0), said("bad_item", 100, 25, 0)]) {
+      expect(refusalStands(refusal, marked, false)).toBe(true);
+      // The dish is back: the menu as read since marks the set no longer, so it is not told to take it off.
+      expect(refusalStands(refusal, order([100, 1]), false)).toBe(false);
+      // The menu has not been read since the refusal: it cannot say otherwise, and the refusal is not swallowed.
+      expect(refusalStands(refusal, order([100, 1]), true)).toBe(true);
+      expect(refusalStands(refusal, order([13, 1]), true)).toBe(false);
+    }
+    expect(refusalStands(said("sold_out", 13, 13, 0), order([13, 1]), false)).toBe(true);
+    expect(refusalStands(said("sold_out", 13, 13, 0), order([81, 1]), false)).toBe(false);
   });
 
   it("marks the lines to take from: each that holds the dish short by count, or the set itself", () => {
