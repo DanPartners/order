@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { payingWith, toCheck } from "./checkout";
-import { cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
 /*
@@ -10,8 +10,9 @@ import { spills } from "./spills";
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 
-/** A shop with 30 card orders that wait to be paid for. */
+/** A shop with 30 card orders that wait to be paid for, and the cards of two tables with nothing on them. */
 let unpaid: CloudShop;
+let unpaidTables: string[];
 /** A shop with 60 orders to pay at the counter and 25 orders from tables in New, and the card of a table with nothing on it. */
 let waiting: CloudShop;
 let freeTable: string;
@@ -97,6 +98,7 @@ test.beforeAll(async ({ playwright }) => {
     const { joinTable } = await customer<{ joinTable: { token: string } }>(request, waiting, "mutation($c: String) { joinTable(code: $c) { token } }", { c: code });
     for (let n = 0; n < 5; n++) await place(request, waiting, { payWith: "at_shop", customerName: "", phone: "", tableToken: joinTable.token });
   }
+  unpaidTables = await layTables(request, unpaid, LANGUAGES.length);
   await request.dispose();
 });
 
@@ -211,7 +213,7 @@ for (const language of LANGUAGES) {
     }
   });
 
-  test(`too many wait to pay at the counter: a customer who chooses it reads that another way is open, in ${language} (DAN-265)`, async ({ page }) => {
+  test(`too many wait to pay at the counter: a customer who chooses it reads that another way is open, in ${language} (DAN-265)`, async ({ page, request }) => {
     await onAPhone(page);
     await bill(page, `/${waiting.address}`, language);
     await ready(page, "at_shop");
@@ -220,6 +222,52 @@ for (const language of LANGUAGES) {
     await pictures(page, `busy-way-other-${language}`);
     await page.getByTestId("checkout-back").click();
     await expect(page.getByTestId("pay-card")).toBeInViewport();
+    // And by card it goes: the card is taken, and once Stripe says it is paid, the order stands.
+    await ready(page, "card");
+    await page.getByTestId("send-order").click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { stubStripe: { confirms: unknown[] } }).stubStripe.confirms.length)).toBe(1);
+    await cardPaid(request, waiting);
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 20_000 });
+  });
+
+  test(`too many cards wait and a guest at a table pays by card: it says another way is open, and the table's order goes to be paid at the counter, in ${language} (DAN-265)`, async ({ page, request }) => {
+    await settings(request, unpaid, both(true));
+    try {
+      await onAPhone(page);
+      await bill(page, `/${unpaid.address}/t/${unpaidTables[LANGUAGES.indexOf(language)]}`, language);
+      await ready(page, "card");
+      await page.getByTestId("send-order").click();
+      await reads(page, "card", words.payOther);
+      await pictures(page, `busy-table-pay-other-${language}`);
+      await page.getByTestId("checkout-back").click();
+      await expect(step(page)).toHaveAttribute("data-step", "check");
+      await ready(page, "at_shop");
+      await page.getByTestId("send-order").click();
+      await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 15_000 });
+    } finally {
+      await settings(request, unpaid, both());
+    }
+  });
+
+  test(`the counter is switched on after the page was read: the customer turned away from the card finds it on going back, in ${language} (DAN-265)`, async ({ page, request }) => {
+    await settings(request, unpaid, cardsOnly());
+    try {
+      await onAPhone(page);
+      await bill(page, `/${unpaid.address}`, language);
+      await ready(page, "card");
+      // The owner takes money at the counter again, to make room.
+      await settings(request, unpaid, both());
+      await page.getByTestId("send-order").click();
+      await reads(page, "card", words.payOther);
+      await page.getByTestId("checkout-back").click();
+      await expect(step(page)).toHaveAttribute("data-step", "check");
+      await expect(page.getByTestId("pay-at_shop")).toBeVisible();
+      await ready(page, "at_shop");
+      await page.getByTestId("send-order").click();
+      await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await settings(request, unpaid, both());
+    }
   });
 
   test(`too many orders wait from tables: a guest, who has no other way, reads today's words and the table's bill is as it was, in ${language} (DAN-265)`, async ({ page }) => {

@@ -797,6 +797,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       // A dish sold out or left the menu after it loaded: the menu as it is now, before anything is said about it.
       if (STOCK_CODES.includes(code)) await reloadShop();
       if (code === "bad_options" || code === "bad_addon") void reloadShop();
+      // Room for no more, but another way is open (DAN-265): it may be one the owner has just switched on, so the shop is read
+      // again before the customer goes back to choose.
+      if (code === "busy" && error instanceof ApiError && error.details.otherWay === true) await reloadShop();
       if (code === "not_served") {
         // No longer served at this time of day (DAN-166): what the shop named comes off the order, and the note on the bill
         // says which and why. The table's cart lost them at the shop, which says so as it is read with the menu; this phone's own
