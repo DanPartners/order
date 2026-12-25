@@ -705,6 +705,24 @@ test("the answer is lost after the shop gave the order up: the dishes come back 
   expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
 });
 
+test("the time to pay runs out with other dishes chosen meanwhile: 'Back to the bill' puts the order's dishes beside them", async ({ page, request }) => {
+  const told = await phone(page, { size: { width: 1280, height: 900 } });
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await add(page, 81);
+  await add(page, 2);
+  // Ended at the shop without a press here, as when its time is up.
+  const ended = await request.post(`${cloud}/graphql?shop=${shop.address}`, {
+    headers: { origin: "http://localhost:3001", "do-connecting-ip": told.caller },
+    data: { query: "mutation($t: String!) { giveUpPayment(token: $t) { status } }", variables: { t: told.placed[0].token } },
+  });
+  expect(await ended.text()).toContain("expired");
+  await page.getByTestId("pay-lapsed").getByRole("button").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("checkout-line")).toHaveCount(2);
+  await expect(page.getByTestId("line-qty")).toHaveText(["2", "1"]);
+});
+
 const UPRIGHT = { width: 834, height: 1194 };
 const ACROSS = { width: 1194, height: 834 };
 
