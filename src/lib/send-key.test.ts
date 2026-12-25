@@ -158,7 +158,6 @@ describe("the key an order is sent with", () => {
     const key = cartKey("tok", 4, NOW);
     expect((await page(local)).unansweredCart("tok", NOW + 1000)).toBe(4);
     expect(unansweredCart("other", NOW)).toBeNull();
-    expect(unansweredCart("tok", NOW + 4 * HOUR)).toBeNull();
     // Nor is the table's token on the phone for longer than its seat.
     expect([...local.values()].join()).not.toContain("tok");
     // Refused: nothing to ask about, and the same cart sent again is the same send.
@@ -171,6 +170,9 @@ describe("the key an order is sent with", () => {
     cartKey("tok", 6, NOW);
     orderKey(order, NOW);
     expect(unansweredCart("tok", NOW)).toBeNull();
+    // Last, as what is past its time is taken off the phone, not only passed over (text 76).
+    cartKey("tok", 7, NOW);
+    expect(unansweredCart("tok", NOW + 4 * HOUR)).toBeNull();
   });
 
   /** DAN-211, text 76: the phone's own order that was sent and never heard back about. */
@@ -254,4 +256,53 @@ describe("the key an order is sent with", () => {
     expect(billChanged(null, [basket[0]], NOW)).toBe(true);
   });
 
+  /** DAN-211, text 76: the seed and the mark kept together open the order, so they are not left on the phone. */
+  it("removes what opens an order 3 hours after it was first sent, however often it is pressed after", async () => {
+    const local = new Map<string, string>();
+    const { keepSent, orderKey, unansweredKey } = await page(local);
+    const key = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    expect(orderKey(order, NOW + 2 * HOUR)).toBe(key);
+    keepSent(order, basket, NOW + 2 * HOUR);
+    expect(unansweredKey(NOW + 2 * HOUR)).toBe(key);
+    expect(unansweredKey(NOW + 3 * HOUR)).toBeNull();
+    expect(local.size).toBe(0);
+    expect(orderKey(order, NOW + 3 * HOUR)).not.toBe(key);
+  });
+
+  it("removes a table's cart 3 hours after that version was first sent", async () => {
+    const local = new Map<string, string>();
+    const { cartKey, unansweredCart } = await page(local);
+    cartKey("tok", 4, NOW);
+    cartKey("tok", 4, NOW + 2 * HOUR);
+    expect(unansweredCart("tok", NOW + 2 * HOUR)).toBe(4);
+    expect(unansweredCart("tok", NOW + 3 * HOUR)).toBeNull();
+    expect(local.size).toBe(0);
+    // Kept from before this change, with no time of its own: the record's.
+    const old = new Map([["dan.send:goldendragon", JSON.stringify({ seed: "a".repeat(32), at: NOW, cart: { version: 4, mark: "x" } })]]);
+    (await page(old)).forgetOld(NOW + 4 * HOUR);
+    expect(old.size).toBe(0);
+  });
+
+  it("removes it as the page is loaded, with no order or bill asked about", async () => {
+    const local = new Map<string, string>();
+    const first = await page(local);
+    first.orderKey(order, NOW);
+    first.keepSent(order, basket, NOW);
+    const { forgetOld } = await page(local);
+    forgetOld(NOW + 2 * HOUR);
+    expect(local.size).toBe(1);
+    forgetOld(NOW + 4 * HOUR);
+    expect(local.size).toBe(0);
+  });
+
+  it("stores only what is read again: nothing of what was typed, not even its mark", async () => {
+    const local = new Map<string, string>();
+    const { keepSent, orderKey } = await page(local);
+    const key = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    const kept = JSON.parse(local.get("dan.send:goldendragon")!) as { sent: Record<string, unknown> };
+    expect(Object.keys(kept.sent).sort()).toEqual(["at", "dishes", "mark"]);
+    expect(kept.sent.mark).toBe(key.slice(33));
+  });
 });

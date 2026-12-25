@@ -426,6 +426,24 @@ test("a first order that is over does not hold back the changed one (DAN-211, te
   expect(sent).toHaveLength(2);
 });
 
+test("what opens an order is gone from the phone 3 hours after it was sent, as soon as a page of the shop is loaded (DAN-211, text 76)", async ({ page }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  await loseAnswers(page, line.caller);
+  line.questions = "lost";
+  await send(page, someone("Old"));
+  await page.evaluate((key) => {
+    const kept = JSON.parse(localStorage.getItem(key)!) as { at: number; sent: { at?: number } };
+    const ago = 4 * 60 * 60 * 1000;
+    kept.at -= ago;
+    if (kept.sent.at) kept.sent.at -= ago;
+    localStorage.setItem(key, JSON.stringify(kept));
+  }, `dan.send:${shop.address}`);
+  // A page with no bill on it.
+  await page.goto(`/${shop.address}/book`);
+  await expect.poll(() => kept(page)).toBeNull();
+});
+
 /** A table of its own at the shop, serving tables: its name and its card's code. */
 async function layTable(request: APIRequestContext, name: string) {
   await call(request, SAVE, { s: settings("table"), b: BANK });

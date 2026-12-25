@@ -12,7 +12,9 @@ import type { PlaceOrderInput } from "./types";
  *
  * What the phone keeps beside the basket is a random seed and when it was
  * last used, and while its own order has had no answer, short marks of that
- * order (DAN-211, text 76): nothing of it that can be read. The key is the seed and a short mark of
+ * order and when it was first sent (DAN-211, text 76): nothing of it that can
+ * be read, and for no longer than `GOOD_FOR` from that first send, or from
+ * the first send of a table's cart. The key is the seed and a short mark of
  * the order as it is sent, so the same order gives the same key, after a
  * reload too, and an order that has changed gives another. The seed goes once
  * the shop answers with the order: the same dishes later are a new order.
@@ -28,30 +30,35 @@ const SEED = /^[0-9a-f]{32}$/;
 
 /**
  * This phone's own order that was sent and has had no answer (DAN-211, text
- * 76). `mark`: its key's. To tell a change since: `dishes` marks the basket,
- * and `rest` all else the key is made of.
+ * 76). `mark`: its key's. `dishes` marks the basket, to tell a change since.
+ * `at`: when that order was first sent.
  */
-type Sent = { mark: string; dishes: string; rest: string };
+type Sent = { mark: string; dishes: string; at: number };
 
-/** `cart`: the version of the table's shared cart that was sent, and its mark, while there is no answer for it. */
-type Kept = { seed: string; at: number; cart?: { version: number; mark: string }; sent?: Sent };
+/** `cart`: the version of the table's shared cart that was sent, its mark and when it was first sent, while there is no answer for it. */
+type Kept = { seed: string; at: number; cart?: { version: number; mark: string; at: number }; sent?: Sent };
 
 /** For this visit, where the browser keeps nothing. */
 let memory: Kept | null = null;
-/** The mark of the order this page sent itself: after a reload there is none. */
-let sentHere: string | null = null;
+/**
+ * The order this page sent itself: its mark, and `rest`, a mark of all the key
+ * is made of but the dishes. Held by the page alone, as only the page that
+ * sent it compares it: after a reload there is none.
+ */
+let sentHere: { mark: string; rest: string } | null = null;
 
 function keptFrom(value: unknown): Kept | null {
   if (!value || typeof value !== "object") return null;
   const { seed, at, cart, sent } = value as Record<string, unknown>;
   if (typeof seed !== "string" || !SEED.test(seed) || typeof at !== "number" || !Number.isFinite(at)) return null;
-  const { version, mark } = (cart && typeof cart === "object" ? cart : {}) as Record<string, unknown>;
+  const { version, mark, at: cartAt } = (cart && typeof cart === "object" ? cart : {}) as Record<string, unknown>;
   const own = (sent && typeof sent === "object" ? sent : {}) as Record<string, unknown>;
   return {
     seed,
     at,
-    ...(Number.isInteger(version) && typeof mark === "string" ? { cart: { version: version as number, mark } } : {}),
-    ...(typeof own.mark === "string" && typeof own.dishes === "string" && typeof own.rest === "string" ? { sent: { mark: own.mark, dishes: own.dishes, rest: own.rest } } : {}),
+    // A cart kept from before it had a time of its own: the record's.
+    ...(Number.isInteger(version) && typeof mark === "string" ? { cart: { version: version as number, mark, at: typeof cartAt === "number" && Number.isFinite(cartAt) ? cartAt : at } } : {}),
+    ...(typeof own.mark === "string" && typeof own.dishes === "string" && typeof own.at === "number" && Number.isFinite(own.at) ? { sent: { mark: own.mark, dishes: own.dishes, at: own.at } } : {}),
   };
 }
 
@@ -63,7 +70,22 @@ function read(now: number): Kept | null {
   } catch {
     // Nothing kept by the browser: what this visit remembers.
   }
-  return kept && Math.abs(now - kept.at) < GOOD_FOR ? kept : null;
+  if (!kept) return null;
+  // Its time over, what opens an order is taken off the phone, not only passed over (DAN-211, text 76). An order's time, and
+  // a table's cart's, is from its first send: pressing again moves nothing.
+  const good = (at: number) => Math.abs(now - at) < GOOD_FOR;
+  const sent = kept.sent && good(kept.sent.at) ? kept.sent : undefined;
+  const cart = kept.cart && good(kept.cart.at) ? kept.cart : undefined;
+  if (sent === kept.sent && cart === kept.cart && good(kept.at)) return kept;
+  // With nothing left that had no answer, the seed goes too: the same dishes are a new order.
+  const rest = good(kept.at) && (sent || cart) ? { seed: kept.seed, at: kept.at, ...(cart ? { cart } : {}), ...(sent ? { sent } : {}) } : null;
+  write(rest);
+  return rest;
+}
+
+/** Takes off the phone what is past its time, as a page is loaded: no bill need be opened for it. */
+export function forgetOld(now = Date.now()) {
+  read(now);
 }
 
 function write(kept: Kept | null) {
@@ -135,7 +157,7 @@ function keyWith(mark: string, now: number, cart?: { version: number }): string 
   const kept = read(now);
   const seed = kept?.seed ?? newSeed();
   // Kept before the order goes: a page closed or reloaded meanwhile sends the same one.
-  write({ seed, at: now, ...(cart ? { cart: { version: cart.version, mark } } : {}), ...(kept?.sent ? { sent: kept.sent } : {}) });
+  write({ seed, at: now, ...(cart ? { cart: { version: cart.version, mark, at: kept?.cart?.mark === mark ? kept.cart.at : now } } : {}), ...(kept?.sent ? { sent: kept.sent } : {}) });
   return `${seed}-${mark}`;
 }
 
@@ -155,20 +177,16 @@ export function unansweredCart(tableToken: string, now = Date.now()): number | n
   return cart && cart.mark === cartMark(tableToken, cart.version) ? cart.version : null;
 }
 
-/** The marks of an order and of the basket it was made from. */
-const marksOf = (order: PlaceOrderInput, basket: Basket): Sent => ({
-  mark: orderMark(order),
-  dishes: markOf(JSON.stringify(basket.map(lineText).sort())),
-  rest: orderMark({ ...order, lines: [] }),
-});
+const dishesMark = (basket: Basket) => markOf(JSON.stringify(basket.map(lineText).sort()));
+const restMark = (order: PlaceOrderInput) => orderMark({ ...order, lines: [] });
 
 /** This phone's own order is going to the shop: remembered until the shop answers, so that it can be asked about. */
 export function keepSent(order: PlaceOrderInput, basket: Basket, now = Date.now()) {
   const kept = read(now);
   if (!kept) return;
-  const sent = marksOf(order, basket);
-  sentHere = sent.mark;
-  write({ ...kept, sent });
+  const mark = orderMark(order);
+  sentHere = { mark, rest: restMark(order) };
+  write({ ...kept, sent: { mark, dishes: dishesMark(basket), at: kept.sent?.mark === mark ? kept.sent.at : now } });
 }
 
 /** The key of this phone's own order that has had no answer. Null when there is none. */
@@ -180,7 +198,7 @@ export function unansweredKey(now = Date.now()): string | null {
 /** Whether that order was sent by this page, and not by one from before it was loaded again. */
 export function sentByThisPage(now = Date.now()): boolean {
   const sent = read(now)?.sent;
-  return Boolean(sent) && sent?.mark === sentHere;
+  return Boolean(sent) && sent?.mark === sentHere?.mark;
 }
 
 /**
@@ -192,8 +210,8 @@ export function sentByThisPage(now = Date.now()): boolean {
 export function billChanged(order: PlaceOrderInput | null, basket: Basket, now = Date.now()): boolean {
   const sent = read(now)?.sent;
   if (!sent) return false;
-  if (markOf(JSON.stringify(basket.map(lineText).sort())) !== sent.dishes) return true;
-  return sent.mark === sentHere && (order === null || orderMark({ ...order, lines: [] }) !== sent.rest);
+  if (dishesMark(basket) !== sent.dishes) return true;
+  return sent.mark === sentHere?.mark && (order === null || restMark(order) !== sentHere.rest);
 }
 
 /** The shop has no such order: there is nothing to ask about. The seed stays. */

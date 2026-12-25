@@ -15,6 +15,7 @@ import { retryShop, useShop } from "@/lib/use-shop";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
 import { offerFor } from "@/lib/ordering";
+import { forgetOld } from "@/lib/send-key";
 import { largeTextApplies, orderingAtTable } from "@/lib/table-menu";
 import { useMedia } from "@/lib/use-media";
 import { photoUrl } from "@/lib/api";
@@ -90,6 +91,9 @@ export function ShopFrame({
   const phone = useMedia("(max-width: 63.999rem)");
   const [barHidden, setBarHidden] = useState(false);
   const hideBar = phone && barHidden;
+
+  // An order's key left on the phone past its time goes as soon as a page of the shop is loaded (DAN-211, text 76).
+  useEffect(() => forgetOld(), []);
 
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
   useEffect(() => {
