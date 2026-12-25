@@ -89,7 +89,8 @@ export function useLostSend({
  * nothing. `onFound` hears of an order the shop has; where it has none,
  * nothing is said.
  *
- * `idle`: nothing is being sent, and no order is on the bill.
+ * `idle`: nothing is being sent, no order is on the bill, and no question
+ * about one is up.
  */
 export function useSentOrder({ idle, onFound }: { idle: boolean; onFound: (placed: { token: string; order: PublicOrder }) => void }) {
   const found = useEffectEvent(onFound);

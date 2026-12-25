@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { whatNow, type Found } from "./sent-order";
+import { alreadyKey, whatNow, type Found } from "./sent-order";
 import type { PublicOrder } from "./types";
 
 const found = (patch: Partial<PublicOrder> = {}): Found => ({
@@ -37,4 +37,9 @@ describe("an order that had no answer, asked about", () => {
     expect(whatNow(found({ fulfilment: "eat_in" }), false)).toBe("open");
   });
 
+  it("sends a guest at a table to the staff, and anyone else to the shop", () => {
+    expect(alreadyKey(found({ fulfilment: "eat_in" })!.order)).toBe("sentAlreadyTable");
+    expect(alreadyKey(found()!.order)).toBe("sentAlready");
+    expect(alreadyKey(found({ fulfilment: "delivery" })!.order)).toBe("sentAlready");
+  });
 });

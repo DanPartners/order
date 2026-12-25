@@ -5,13 +5,15 @@ import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, ite
 
 /**
  * An order whose answer is lost, against a real Dan cloud (DAN-211, text 76):
- * the page says it may have arrived, and asks the shop by itself. `loseAnswers`
- * takes the answer away once the shop has the order; `weakLine` can lose the
+ * the page says it may have arrived, asks the shop by itself, and never sends
+ * a second one for one that has changed without the customer saying so.
+ * `loseAnswers` takes the answer away once the shop has the order; `weakLine` can lose the
  * question too, or the whole line.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 
 const SENT = "We could not hear back from the shop. Your order may have arrived. Press the button again to check: the same order is never sent twice.";
+const HAS = "The shop already has your first order. To change it, call the shop.";
 const PHONE = "0161 496 0000";
 const SHOP = "mutation($p: ShopPatch!) { updateShop(patch: $p) { __typename } }";
 const SAVE = "mutation($s: OrderingSettingsInput!, $b: BankDetailsInput) { updateOrderingSettings(settings: $s, bank: $b) { __typename } }";
@@ -36,6 +38,7 @@ const orders = async (request: APIRequestContext) => (await call<{ orders: Order
 const named = async (request: APIRequestContext, name: string) => (await orders(request)).filter((order) => order.customerName === name);
 const someone = (who: string) => ({ name: `${who} ${Date.now()}`, phone: `07700 9${String(Date.now()).slice(-5)}` });
 const kept = (page: Page) => page.evaluate((key) => localStorage.getItem(key), `dan.send:${shop.address}`);
+const speak = (page: Page, language: "en" | "zh") => page.getByRole("button", { name: language === "en" ? "EN" : "中文", exact: true }).first().click();
 
 /**
  * A phone of its own (the cloud counts orders by address) on a line that can
@@ -137,6 +140,75 @@ test("a bank transfer whose answer was lost counts as with the shop: its page op
   expect(sent).toHaveLength(1);
 });
 
+test("changed and pressed again, the customer is asked, and sees the first order (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  const sent = await loseAnswers(page, line.caller);
+  const who = someone("Sees");
+  line.questions = "lost";
+  await send(page, who);
+  await addNote(page, "No onions");
+  line.questions = "for a press";
+  await page.getByTestId("send-order").click();
+  const asks = page.getByTestId("first-order");
+  await expect(asks).toContainText(HAS);
+  await expect(page.getByTestId("send-order")).toHaveCount(0);
+  await expect(page.getByTestId("checkout-refused")).toHaveCount(0);
+  expect(await named(request, who.name)).toHaveLength(1);
+  expect(sent).toHaveLength(1);
+  await page.getByTestId("see-first-order").click();
+  const placed = await named(request, who.name);
+  await opened(page, placed[0].number);
+  expect(await named(request, who.name)).toEqual([expect.objectContaining({ notes: "" })]);
+  expect(sent).toHaveLength(1);
+});
+
+test("changed before the line is back, the question comes by itself, and the changed order goes too only when asked (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  await loseAnswers(page, line.caller);
+  const who = someone("Too");
+  line.questions = "lost";
+  await send(page, who);
+  await addNote(page, "No onions");
+  line.questions = "arrive";
+  // No press: asked about by itself, and the page stays.
+  await expect(page.getByTestId("first-order")).toContainText(HAS, { timeout: 15_000 });
+  await expect(page.getByTestId("send-order")).toHaveCount(0);
+  await expect(page.getByTestId("checkout-refused")).toHaveCount(0);
+  expect(await named(request, who.name)).toHaveLength(1);
+  await page.getByTestId("send-too").click();
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  const placed = await named(request, who.name);
+  expect(placed.map((order) => order.notes).sort()).toEqual(["", "No onions"]);
+  await opened(page, placed.find((order) => order.notes === "No onions")!.number);
+  expect(await named(request, who.name)).toHaveLength(2);
+});
+
+test("a send that never arrived is followed by the changed order, with no question (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  const sent: string[] = [];
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    const data = route.request().postData() ?? "";
+    if (!data.includes("placeOrder")) return route.fallback();
+    sent.push((JSON.parse(data) as { variables: { input: { sendKey: string } } }).variables.input.sendKey);
+    // The first is stopped before the cloud.
+    return sent.length === 1 ? route.abort("connectionreset") : route.fallback();
+  });
+  const who = someone("Never");
+  line.questions = "lost";
+  await send(page, who);
+  expect(await named(request, who.name)).toHaveLength(0);
+  await addNote(page, "No onions");
+  line.questions = "arrive";
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  expect(await named(request, who.name)).toEqual([expect.objectContaining({ notes: "No onions" })]);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).not.toBe(sent[0]);
+});
+
 /** The card payments made on the shop's own Stripe account. */
 const payments = async (request: APIRequestContext) =>
   ((await (await request.get(`${fakeStripe}/__state`)).json()) as { intents: { account: string }[] }).intents.filter((intent) => intent.account === shop.account).length;
@@ -179,6 +251,40 @@ test("a card order whose answer was lost, then changed, is followed by the chang
   expect(sent[1].sendKey).not.toBe(sent[0].sendKey);
 });
 
+test("a bank transfer whose answer was lost counts as with the shop: changed, it is asked about (DAN-211, text 76)", async ({ page }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  const sent = await loseAnswers(page, line.caller);
+  line.questions = "lost";
+  await send(page, { payWith: "bank_transfer" });
+  await addNote(page, "No onions", "bank_transfer");
+  line.questions = "for a press";
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("first-order")).toContainText(HAS);
+  expect(sent).toHaveLength(1);
+  await page.getByTestId("see-first-order").click();
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "awaiting_payment", { timeout: 15_000 });
+  expect(sent).toHaveLength(1);
+});
+
+test("while the question gets no answer nothing is sent, and the sentence stays (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  const sent = await loseAnswers(page, line.caller);
+  const who = someone("Unheard");
+  line.questions = "lost";
+  await send(page, who);
+  await addNote(page, "No onions");
+  const asked = line.asked.length;
+  await page.getByTestId("send-order").click();
+  await expect.poll(() => line.asked.length).toBeGreaterThan(asked);
+  await expect(page.getByTestId("checkout-refused")).toHaveText(SENT);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  await expect(page.getByTestId("first-order")).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+  expect(await named(request, who.name)).toHaveLength(1);
+});
+
 test("loaded again, the page asks about the order by itself and opens it (DAN-211, text 76)", async ({ page, request }) => {
   const line = await weakLine(page);
   await menu(page);
@@ -191,6 +297,23 @@ test("loaded again, the page asks about the order by itself and opens it (DAN-21
   const placed = await named(request, who.name);
   expect(placed).toHaveLength(1);
   await opened(page, placed[0].number);
+});
+
+test("loaded again and given another dish, the page asks the customer about the order it finds (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  await loseAnswers(page, line.caller);
+  const who = someone("Another");
+  line.questions = "lost";
+  await send(page, who);
+  await page.reload();
+  // The address still names the bill's step, so it is up again: down, to take another dish from the menu.
+  await page.getByTestId("bill-close").click();
+  await page.getByRole("button", { name: /^Add: 1 / }).click();
+  await page.getByTestId("basket-bar").click();
+  line.questions = "arrive";
+  await expect(page.getByTestId("first-order")).toContainText(HAS, { timeout: 15_000 });
+  expect(await named(request, who.name)).toHaveLength(1);
 });
 
 test("an order one of whose dishes has sold out since opens after a reload, and nothing is said to be taken off (DAN-211, text 76)", async ({ page, request }) => {
@@ -214,3 +337,67 @@ test("an order one of whose dishes has sold out since opens after a reload, and 
     await call(request, soldOut, { id, c: { soldOut: false } });
   }
 });
+
+test("a shop with no phone number is not to be called about the first order (DAN-211, text 76)", async ({ page, request }) => {
+  await call(request, SHOP, { p: { phone: "" } });
+  try {
+    const line = await weakLine(page);
+    await menu(page);
+    await loseAnswers(page, line.caller);
+    line.questions = "lost";
+    await send(page, someone("Ask"));
+    await addNote(page, "No onions");
+    line.questions = "arrive";
+    const asks = page.getByTestId("first-order");
+    await expect(asks).toContainText("The shop already has your first order. To change it, ask at the shop.", { timeout: 15_000 });
+    await page.getByTestId("bill-close").click();
+    await speak(page, "zh");
+    await page.getByTestId("basket-bar").click();
+    await expect(asks).toContainText("店舖已收到你剛才的訂單。如要更改，請到店舖查詢。");
+  } finally {
+    await call(request, SHOP, { p: { phone: PHONE } });
+  }
+});
+
+/** A changed screen at both phones, where DAN_PICTURES names a folder: nothing spills, and its buttons are whole and large enough. */
+async function look(page: Page, name: string, buttons: string[] = []) {
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    // The sheet settles at the new size.
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} at ${width}`).toBeLessThanOrEqual(width);
+    for (const testId of buttons) {
+      const button = page.getByTestId(testId);
+      const box = (await button.boundingBox())!;
+      expect(box.height, `${testId} at ${width}`).toBeGreaterThanOrEqual(44);
+      expect(box.width, `${testId} at ${width}`).toBeGreaterThanOrEqual(44);
+      await expect(button, `${testId} at ${width}`).toBeInViewport({ ratio: 1 });
+    }
+    if (process.env.DAN_PICTURES) await page.screenshot({ path: `${process.env.DAN_PICTURES}/${name}-${width}.png` });
+  }
+}
+
+for (const language of ["en", "zh"] as const) {
+  test(`the sentence and the question fit both phones (${language}) (DAN-211, text 76)`, async ({ page }) => {
+    const line = await weakLine(page);
+    await menu(page);
+    await speak(page, language);
+    await loseAnswers(page, line.caller);
+    line.questions = "lost";
+    await page.getByTestId("add-81").click();
+    await page.getByTestId("basket-bar").click();
+    await toPay(page, { payWith: "at_shop" });
+    await page.locator("#name").fill(`Picture ${Date.now()}`);
+    await page.locator("#phone").fill(`07700 9${String(Date.now()).slice(-5)}`);
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("checkout-refused")).toBeInViewport();
+    await look(page, `unanswered-${language}`, ["send-order"]);
+    await addNote(page, "No onions");
+    line.questions = "arrive";
+    await expect(page.getByTestId("first-order")).toBeVisible({ timeout: 15_000 });
+    await look(page, `question-${language}`, ["send-too", "see-first-order"]);
+  });
+}

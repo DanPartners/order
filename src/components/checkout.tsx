@@ -4,7 +4,7 @@ import type { StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js
 import { CreditCard, Landmark, ShoppingBag, Truck } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ApiError, deliveryQuote, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
+import { ApiError, deliveryQuote, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote, sentOrder } from "@/lib/api";
 import { allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -41,6 +41,7 @@ import { BillButton, BillFoot } from "./bill-foot";
 import type { Placed } from "./bill-sheet";
 import { NoAnswer } from "./no-answer";
 import { WalletSheet } from "./pay";
+import { FirstOrder } from "./first-order";
 import { Figure } from "./rolling";
 import type { SquarePay } from "./square-payment";
 import { StripeMethods } from "./stripe-methods";
@@ -284,6 +285,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [quoteFailed, setQuoteFailed] = useState<string | null>(null);
   // A refusal from the shop when the order was sent, and the part of a page it is said at: where it is put right (DAN-76, DAN-218).
   const [refused, setRefused] = useState<{ code: string; at: Part | null } | null>(null);
+  // The order the shop has of a send that had no answer, while the customer says what to do about it (DAN-211, text 76).
+  const [first, setFirst] = useState<NonNullable<Found> | null>(null);
   // The note that names what came off the order says a "no longer served" refusal better than its own line would.
   const goneNow = useGone();
   const saidWhich = billSeen && goneNow.length > 0 && refused?.code === "not_served";
@@ -486,13 +489,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   });
 
   // This phone's own order, sent and never heard back about, is asked about the same way, after a reload too (DAN-211,
-  // text 76). With something else on the bill since, it waits for a press.
+  // text 76). With something else on the bill since, the customer says whether that goes too.
   useSentOrder({
-    idle: !busy && !squarePaying && !wallet && !unpaid,
+    idle: !busy && !squarePaying && !wallet && !unpaid && !first,
     onFound: (there) => {
       // Nothing on the bill to be sent, or a table's bill in its place: there is nothing changed that could go too.
       const changed = taking && !shared && order.length > 0 && billChanged(way && payWith ? wantsFor(payWith) : null, basket);
-      if (whatNow(there, changed) === "open") openFound(there);
+      const then = whatNow(there, changed);
+      if (then === "open") openFound(there);
+      else if (then === "ask") {
+        setFirst(there);
+        setRefused(null);
+      }
     },
   });
 
@@ -727,12 +735,22 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** The order the shop already has, gone on with as one just placed: the bill empties and its page opens (DAN-211, text 76). */
   function openFound(there: NonNullable<Found>) {
     sendAnswered();
+    setFirst(null);
     setRefused(null);
     notePlaced(there.token);
     onPlaced(there);
     writeLocal({ basket: [] });
     clearTakenOff();
     goToStep("pay");
+  }
+
+  /** "Send this one too": the changed bill as a new order, with a key of its own, and the first one forgotten. */
+  function sendAsWell() {
+    // From an earlier step, on to the last one, stopping where something is still to do.
+    if (shown !== "pay") return goToStep("pay");
+    sendAnswered();
+    setFirst(null);
+    void send();
   }
 
   /**
@@ -747,12 +765,34 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     const tableCart = shared && cart ? { version: cart.version, sendKey: cartKey(shared.token, cart.version) } : null;
     const sendKey = !tableCart && knowsSendKeys() ? orderKey(wants) : null;
     const once = tableCart ? { tableCart } : sendKey ? { sendKey } : {};
-    // Whether an order of this phone's own already waits for an answer.
+    // An order sent from here had no answer, and this is another: the shop is asked about that one first, and nothing is
+    // sent until it has said (DAN-211, text 76). The same order again goes with the same key, as before (DAN-257).
     const before = unansweredKey();
+    if (before && before !== sendKey) {
+      let there: Found;
+      try {
+        there = await sentOrder(before);
+      } catch (error) {
+        sayNotSent(error instanceof ApiError ? error.code : "error");
+        return null;
+      }
+      const then = whatNow(there, true);
+      if (there && then !== "nothing") {
+        if (then === "open") openFound(there);
+        else {
+          setFirst(there);
+          setRefused(null);
+          setBusy(false);
+        }
+        return null;
+      }
+      forgetSent();
+    }
     if (sendKey) keepSent(wants, basket);
     try {
       const placed = await placeOrder({ ...wants, ...once });
       sendAnswered();
+      setFirst(null);
       // To be paid here: this page stays up, as it is, before the basket under it is emptied.
       const here = inPage(placed.order);
       const next: Placed = { ...placed, ...(tableCart && shared ? { table: shared.token } : {}), ...(here ? { here: { basket, table: shared, way, payWays } } : {}) };
@@ -1587,9 +1627,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         </div>
       ) : null}
 
+      {first ? <FirstOrder order={first.order} busy={busy} onSee={() => openFound(first)} onAlso={sendAsWell} /> : null}
+
       {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): on to the next step, and on the last the button that sends the order. A demo's card, and one in Stripe's form (DAN-242) or Square's, is paid from this button, so it says so. Where the ways to pay are the buttons, there is no other. */}
       <BillFoot total={<Figure value={unpaid || figured ? formatPence(due) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" inert={!billOpen || undefined}>
-        {shown === "check" && !free ? null : (
+        {(shown === "check" && !free) || (first && shown === "pay") ? null : (
           <BillButton
             type="submit"
             state={stamp ? "done" : busy ? "busy" : "idle"}

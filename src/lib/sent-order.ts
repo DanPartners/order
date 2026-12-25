@@ -1,3 +1,4 @@
+import type { CopyKey } from "./i18n";
 import type { PublicOrder } from "./types";
 
 /**
@@ -20,3 +21,6 @@ export function whatNow(found: Found, changed: boolean): "nothing" | "open" | "a
   if (!found || !withShop(found.order)) return "nothing";
   return changed && found.order.fulfilment !== "eat_in" ? "ask" : "open";
 }
+
+/** What says the shop has the first order: a guest at a table is not sent to the telephone. */
+export const alreadyKey = (order: PublicOrder): CopyKey => (order.fulfilment === "eat_in" ? "sentAlreadyTable" : "sentAlready");

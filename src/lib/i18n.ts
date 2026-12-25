@@ -349,6 +349,10 @@ const en = {
   errCardMinimum: "Card payments start at 30p. Add something, or take the promo code off.",
   // An order that was sent and never heard back about (DAN-211, text 76).
   sendUnanswered: "We could not hear back from the shop. Your order may have arrived. Press the button again to check: the same order is never sent twice.",
+  sentAlready: "The shop already has your first order. To change it, call the shop.",
+  sentAlreadyTable: "The shop already has your first order. To change it, ask a member of staff.",
+  seeMyOrder: "See my order",
+  sendThisToo: "Send this one too",
   errGeneric: "That did not work. Try again, or call the shop.",
   allergenCelery: "Celery",
   allergenGluten: "Gluten",
@@ -864,6 +868,10 @@ const zhHant: { [K in CopyKey]: string } = {
   errCardTryAgain: "現在未能用卡付款，沒有扣款。請幾分鐘後再試，或致電店舖。",
   errCardMinimum: "用卡付款最少 30p。請加點其他項目，或移除優惠碼。",
   sendUnanswered: "未能收到店舖回覆，訂單可能已送達。請再按一次按鈕查看，同一張單不會重複送出。",
+  sentAlready: "店舖已收到你剛才的訂單。如要更改，請致電店舖。",
+  sentAlreadyTable: "店舖已收到你剛才的訂單。如要更改，請問店員。",
+  seeMyOrder: "查看訂單",
+  sendThisToo: "另外送出這張訂單",
   errGeneric: "未能完成。請再試，或致電店舖。",
   allergenCelery: "芹菜",
   allergenGluten: "麩質",
@@ -1136,6 +1144,7 @@ export const COPY: Record<Locale, { [K in CopyKey]: string }> = { en, "zh-Hant":
 export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
   en: {
     unreachable: "The shop could not be reached. Check your connection, or ask at the shop.",
+    sentAlready: "The shop already has your first order. To change it, ask at the shop.",
     allergenCheckNone: "None of these items list an allergen. If you have an allergy, ask at the shop before ordering.",
     allergenConfirm: "I have checked the allergens. If I have an allergy, I will ask at the shop before ordering.",
     myDetailsErrFixed: "The details on this order are needed for it. Ask at the shop to change them.",
@@ -1153,6 +1162,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
   },
   "zh-Hant": {
     unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
+    sentAlready: "店舖已收到你剛才的訂單。如要更改，請到店舖查詢。",
     allergenCheckNone: "這些項目沒有列出致敏原。如有過敏，請在點餐前到店舖查詢。",
     allergenConfirm: "我已查看致敏原。如有過敏，我會在點餐前到店舖查詢。",
     myDetailsErrFixed: "這張訂單需要這些資料。如要更改，請到店舖查詢。",
