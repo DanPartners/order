@@ -18,7 +18,7 @@ import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, sendAnswered, sentByThisPage, unansweredCart, unansweredKey } from "@/lib/send-key";
 import { keepMissedNote, missedNote } from "@/lib/missed-note";
-import { typedSince, whatNow, type Found, type OnBill } from "@/lib/sent-order";
+import { onlyTakenOff, typedSince, whatNow, type Found, type OnBill } from "@/lib/sent-order";
 import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
 import { noAnswer, useLostSend, useSentOrder } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
@@ -747,6 +747,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (missed) keepMissedNote(there.token, missed);
   }
 
+  /** The dishes the page itself took off the bill, and said so, leave it as the customer had it (DAN-211, text 76). */
+  const cutOnly = (there: NonNullable<Found>) => onlyTakenOff(basket, there.order.lines, goneNow.map((item) => item.number));
+
   /** What is typed and chosen on the bill, to set beside an order the shop has. */
   const onBill = (): OnBill => ({
     notes,
@@ -763,13 +766,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
   /**
    * Whether the bill has changed since that order was sent (DAN-211, text 76). The page that sent it compares what it would
-   * send now, as the key would. After a load, what is typed and chosen is set beside the order found: a note must not be
-   * dropped unsaid.
+   * send now, as the key would. After a load, or where the page itself took a dish off, what is typed and chosen is set
+   * beside the order found: a note must not be dropped unsaid.
    */
   function changedFrom(there: NonNullable<Found>): boolean {
+    const cut = cutOnly(there);
     const sendsNow = way && payWith ? wantsFor(payWith) : null;
-    if (sentByThisPage()) return billChanged(sendsNow, basket);
-    return billChanged(sendsNow, basket) || typedSince(onBill(), there.order);
+    if (!cut && sentByThisPage()) return billChanged(sendsNow, basket);
+    return (!cut && billChanged(sendsNow, basket)) || typedSince(onBill(), there.order);
   }
 
   /** The order the shop already has, gone on with as one just placed: the bill empties and its page opens (DAN-211, text 76). */
@@ -822,7 +826,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         sayNotSent(error instanceof ApiError ? error.code : "error");
         return null;
       }
-      const then = whatNow(there, true);
+      // Another key is a changed order, unless the page itself took a dish off and nothing else differs.
+      const then = whatNow(there, !there || !cutOnly(there) || typedSince(onBill(), there.order));
       if (there && then !== "nothing") {
         if (then === "open") openFound(there);
         else {

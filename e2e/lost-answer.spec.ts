@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
 import { toCheck, toPay } from "./checkout";
-import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, loseAnswers, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, fakeStripe, itemId, loseAnswers, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * An order whose answer is lost, against a real Dan cloud (DAN-211, text 76):
@@ -508,6 +508,47 @@ test("what opens an order is gone from the phone 3 hours after it was sent, as s
   // A page with no bill on it.
   await page.goto(`/${shop.address}/book`);
   await expect.poll(() => kept(page)).toBeNull();
+});
+
+test.describe("a dish the page itself took off", () => {
+  test("does not make the page ask whether to send the rest again (DAN-211, text 76)", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const lunch = await makeCloudShop(request, "lostlunch");
+    const ask = <T>(query: string, variables: Record<string, unknown> = {}) => owner<T>(request, lunch.token, query, variables);
+    await ask(SAVE, { s: settings("collection"), b: BANK });
+    cloudCommand(["shop", "plan", lunch.address, "pro"]);
+    const { catalog } = await ask<{ catalog: { items: { number: number; categoryId: string }[] } }>("{ catalog { items { number categoryId } } }");
+    const starters = catalog.items.find((item) => item.number === 1)!.categoryId;
+    // Served today until a quarter hour that is 20 to 35 minutes off, by the UK's clock.
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+    const weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(parts.weekday) + 1;
+    const end = Math.min(24 * 60, Math.ceil((Number(parts.hour) * 60 + Number(parts.minute) + 20) / 15) * 15);
+    const to = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+    const SAVE_MENU = "mutation($i: TimedMenuInput!) { saveTimedMenu(input: $i) { menus { id } } }";
+    const starterMenu = { nameEn: "Starters", nameZh: "小食", categories: [starters] };
+    let id = "";
+    // A running cloud takes up to a minute to know the plan.
+    await expect(async () => {
+      id = (await ask<{ saveTimedMenu: { menus: { id: string }[] } }>(SAVE_MENU, { i: { ...starterMenu, hours: [{ weekday, from: "00:00", to }] } })).saveTimedMenu.menus[0].id;
+    }).toPass({ timeout: 90_000, intervals: [3_000] });
+
+    const line = await weakLine(page);
+    await page.clock.install();
+    await menu(page, `/${lunch.address}`);
+    const sent = await loseAnswers(page, line.caller);
+    await page.getByRole("button", { name: /^Add: 1 / }).click();
+    line.questions = "lost";
+    await send(page, someone("Lunch"));
+    // The starters are not served today any more, and the page reads the menu again when it was due to.
+    await ask(SAVE_MENU, { i: { id, ...starterMenu, hours: [{ weekday: (weekday % 7) + 1, from: "00:00", to: "00:15" }] } });
+    await page.clock.fastForward((end - (Number(parts.hour) * 60 + Number(parts.minute)) + 2) * 60_000);
+    await expect(page.getByTestId("taken-off")).toBeVisible({ timeout: 15_000 });
+    line.questions = "arrive";
+    await page.clock.runFor(5_000);
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("first-order")).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+  });
 });
 
 /** A table of its own at the shop, serving tables: its name and its card's code. */

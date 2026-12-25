@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alreadyKey, typedSince, whatNow, type Found, type OnBill } from "./sent-order";
+import { alreadyKey, onlyTakenOff, typedSince, whatNow, type Found, type OnBill } from "./sent-order";
 import type { PublicOrder } from "./types";
 
 const found = (patch: Partial<PublicOrder> = {}): Found => ({
@@ -90,5 +90,26 @@ describe("what has been typed or chosen since, against the order the shop has", 
     // A free order has no way to pay to compare, and a table's order no way of having it.
     expect(typedSince({ ...nothing, payWith: "card" }, found({ notes: "", payment: { method: "at_shop", status: "paid", free: true } })!.order)).toBe(false);
     expect(typedSince({ ...nothing, way: "collection" }, found({ notes: "", fulfilment: "eat_in" })!.order)).toBe(false);
+  });
+});
+
+/** A dish the page itself took off the bill is not a change the customer made (DAN-211, text 76). */
+describe("a bill that differs only by what the page took off it", () => {
+  const line = (number: number, qty: number) => ({ number, qty, nameEn: "", nameZh: "", unitPricePence: 100 });
+  const dish = (number: number, qty: number) => ({ number, qty, options: [], addons: [] });
+  const lines = [line(1, 1), line(81, 2)];
+
+  it("is one with the order's other dishes, however many lines they are in", () => {
+    expect(onlyTakenOff([dish(81, 2)], lines, [1])).toBe(true);
+    expect(onlyTakenOff([dish(81, 1), dish(81, 1)], lines, [1])).toBe(true);
+    // Sold out, and still kept in the basket.
+    expect(onlyTakenOff([dish(1, 1), dish(81, 2)], lines, [1])).toBe(true);
+  });
+
+  it("is not one where nothing was taken off, or the customer has changed a dish too", () => {
+    expect(onlyTakenOff([dish(81, 2)], lines, [])).toBe(false);
+    expect(onlyTakenOff([dish(81, 3)], lines, [1])).toBe(false);
+    expect(onlyTakenOff([dish(81, 2), dish(90, 1)], lines, [1])).toBe(false);
+    expect(onlyTakenOff([], lines, [1])).toBe(false);
   });
 });

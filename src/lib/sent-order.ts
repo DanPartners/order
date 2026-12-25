@@ -1,3 +1,4 @@
+import type { Basket } from "./basket";
 import { ordinary } from "./full-width";
 import type { CopyKey } from "./i18n";
 import { missedNote } from "./missed-note";
@@ -68,4 +69,18 @@ export function typedSince(bill: OnBill, order: PublicOrder): boolean {
     (bill.promo !== null && words(bill.promo) !== words(order.promo?.code)) ||
     (addons !== null && bill.offered.some((id) => addons.includes(id) !== Boolean(order.addons?.some((applied) => applied.id === id))))
   );
+}
+
+/**
+ * Whether the bill differs from the order only by the dishes the page itself
+ * took off it (`off`: their numbers), and said so: the customer changed none.
+ */
+export function onlyTakenOff(basket: Basket, ordered: PublicOrder["lines"], off: number[]): boolean {
+  if (off.length === 0) return false;
+  const left = (lines: { number: number; qty: number }[]) => {
+    const counts = new Map<number, number>();
+    for (const line of lines) if (!off.includes(line.number)) counts.set(line.number, (counts.get(line.number) ?? 0) + line.qty);
+    return JSON.stringify([...counts].sort(([a], [b]) => a - b));
+  };
+  return basket.length > 0 && left(basket) === left(ordered);
 }
