@@ -562,6 +562,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         {t("waitingMayUseIt")}
       </p>
     ) : null;
+  // A dish gone itself is said by the note that names it, in place of the refusal's own line (DAN-261): the line about the
+  // waiting order stands under that note instead, and goes with it.
+  const heldByNote = billSeen && namedGone ? heldBy(refused?.code) : null;
   // Stripe draws no form for less than 30p, the least it takes: under that the shop refuses the card, and says why.
   const stripe = useStripeForm({ shop, wanted: byStripe && billOpen && order.length > 0 && figured && sum > 0, amountPence: unpaid || figured ? Math.max(due, 30) : 0 });
   const onCardForm = shown === "pay" && payWith === "card" && byStripe;
@@ -615,6 +618,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         {atBank ? bankLine("mb-4 text-left") : null}
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
+        {heldByNote ? <div className="-mt-2.5 mb-4 text-left">{heldByNote}</div> : null}
         {refused && !saidWhich && stands(refused) ? (
           <div className="mb-4 text-left">
             <Notice tone="alert">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code))}</Notice>
@@ -1153,6 +1157,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
         {/* What came off the order because it is no longer served at this time of day (DAN-166), on whichever page the customer is. */}
         {billSeen ? <TakenOffNote withDishes className="mt-3" /> : null}
+        {heldByNote}
 
         {/* Keyed by the page, so each one arrives from the side it is on, as the one before hands over to it. While the order is being sent, what it was sent with is not to be changed. */}
         <StepPage key={shown} how={arrival} still={busy || wayBack.busy || stamp !== null} data-testid="checkout-step" data-step={shown} data-pay={paying && !free && payWith ? payWith : undefined}>

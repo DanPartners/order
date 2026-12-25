@@ -597,7 +597,32 @@ test("the last portion that the waiting order holds: the refusal as the order is
   await againAfterClosing(page, [2, 81]);
   await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
   await page.getByTestId("send-order").click();
-  await expect(page.getByTestId("bill")).toContainText("An item in your order has just sold out.");
+  // The dish is gone itself, so the note that names what came off says the refusal (DAN-261), and the line stands under it.
+  await expect(page.getByTestId("bill").getByTestId("taken-off")).toHaveText("Just sold out, so taken off your order: 2 Mini vegetable spring rolls.");
   await expect(holds(page)).toHaveText(HOLDS);
   await expect(holds(page)).toBeInViewport();
+  // It is about that note, and goes with it.
+  await page.getByTestId("bill").getByTestId("taken-off-close").click();
+  await expect(holds(page)).toHaveCount(0);
+});
+
+test("the last portion that the waiting order holds, all a bill beside the menu had: the emptied bill says so too", async ({ page, context, request }) => {
+  await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
+  const size = { width: 1280, height: 900 };
+  // A second tab whose menu is read while the last one is still there.
+  const other = await context.newPage();
+  await phone(other, { size });
+  await other.goto(`/${pro.address}`);
+  await expect(other.getByRole("button", { name: /^Add: 2 / }).first()).toBeVisible();
+  await phone(page, { size });
+  await billOf(page, pro, [2]);
+  await refused(page);
+  await other.bringToFront();
+  await add(other, 2);
+  await toPay(other, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
+  await other.getByTestId("send-order").click();
+  const empty = other.getByTestId("bill-empty");
+  await expect(empty.getByTestId("taken-off")).toHaveText("2 Mini vegetable spring rolls has just sold out, so your order was not sent. Choose something else.");
+  await expect(holds(other)).toHaveText(HOLDS);
+  await expect(holds(other)).toBeInViewport();
 });
