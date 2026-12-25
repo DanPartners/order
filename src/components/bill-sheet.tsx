@@ -104,7 +104,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const handle = useRef<HTMLDivElement>(null);
   const slip = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const has = rows.length > 0 || placed !== null || saying;
+  // On a phone, what there is to say is up only while the bill is: put down and then emptied, no bar stays for it.
+  const has = rows.length > 0 || placed !== null || (saying && (wide || isStepName(named)));
   const onlySaying = saying && rows.length === 0 && placed === null;
   const state = !has ? "away" : wide || leaving || isStepName(named) ? "open" : "peek";
   const opened = useRef(false);

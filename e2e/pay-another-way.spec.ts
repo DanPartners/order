@@ -1107,6 +1107,25 @@ test("at a Square shop, paid as it was given up and the order cannot be read: th
   await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 30_000 });
 });
 
+test("the bill held for its reason, with other dishes left: put down and then emptied from the menu, no empty bar stays", async ({ page, request }) => {
+  await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
+  await phone(page);
+  await billOf(page, pro, [2]);
+  await refused(page);
+  await againAfterClosing(page, [81, 2]);
+  await toPay(page, { payWith: "at_shop", name: "Left Lee", phone: anyPhone() });
+  await page.getByTestId("send-order").click();
+  await expect(holds(page)).toHaveText(HOLDS);
+  // Back, step by step, until the bill is down.
+  await expect(async () => {
+    if ((await page.getByTestId("bill").getAttribute("data-bill-state")) === "open") await page.goBack();
+    await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "peek", { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await page.getByRole("button", { name: /^Remove one: 81/ }).first().click();
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
+  await expect(page.getByTestId("basket-bar")).toHaveCount(0);
+});
+
 for (const [width, height] of [[390, 844], [320, 568]] as const) {
   for (const language of ["en", "zh"] as const) {
     test(`the order's page with the link, at ${width}px in ${language}: under a form, and in place of 'Start a new order'`, async ({ page }) => {
