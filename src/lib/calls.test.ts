@@ -73,6 +73,25 @@ describe("calls from a table (DAN-132)", () => {
     expect(unanswered(calls, noon + UNANSWERED_MS)).toBe(true);
   });
 
+  it("goes by a new call's own five minutes beside an old one staff have seen", () => {
+    const later = new Date(noon + 20 * 60_000).toISOString();
+    const due = Date.parse(later) + UNANSWERED_MS;
+    const calls: TableCall[] = [
+      { kind: "water", at, seenAt: at },
+      { kind: "napkins", at: later, seenAt: null },
+    ];
+    expect(unansweredAt(calls)).toBe(due);
+    expect(unanswered(calls, due - 1)).toBe(false);
+    expect(unanswered(calls, due)).toBe(true);
+  });
+
+  it("says nothing for a call whose time cannot be read, and still counts the others", () => {
+    const unread: TableCall = { kind: "water", at: "a while ago", seenAt: null };
+    expect(unansweredAt([unread])).toBeNull();
+    expect(unanswered([unread], noon + 60 * 60_000)).toBe(false);
+    expect(unansweredAt([unread, { kind: "bill", at, seenAt: null }])).toBe(noon + UNANSWERED_MS);
+  });
+
   it("waits for a phone whose clock is behind the shop's", () => {
     const calls: TableCall[] = [{ kind: "water", at, seenAt: null }];
     expect(unanswered(calls, noon - 60_000)).toBe(false);

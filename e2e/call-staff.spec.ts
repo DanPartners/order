@@ -125,7 +125,8 @@ test("a guest whose call nobody has answered after five minutes is told to ask a
   await expect(line(page)).toHaveText(LINE_ZH);
   await speak(page, "en");
 
-  // A second call that has not waited: still one line. The first is still the one call of its kind.
+  // A second call: still one line, not one for each call, and the first is still the one call of its kind. (The page's clock
+  // is five minutes ahead, so this one is late at once too: calls.test.ts has a new call beside an old one.)
   await ask(page, "napkins");
   await expect(line(page)).toHaveCount(1);
   await page.getByTestId("call-staff-open").click();
