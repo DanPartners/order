@@ -21,6 +21,14 @@ export type Ending =
   /** The money is taken, and the shop's word that it has the order is still to come. */
   | { kind: "paid" };
 
+/**
+ * Whether the bill has the way back from its order: a card order that waits, placed from this checkout, and not a
+ * table's, which has its own. A bank transfer and pay at the counter are with the shop already.
+ */
+export function canGiveUp(placed: { here?: unknown; table?: string; order: { payment: { method: string } } } | null, stamped: boolean): boolean {
+  return Boolean(placed?.here && !placed.table) && placed?.order.payment.method === "card" && !stamped;
+}
+
 const BACK: Ending = { kind: "back" };
 const NOT_STOPPED: Ending = { kind: "said", why: "payNotStopped" };
 

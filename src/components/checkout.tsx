@@ -28,7 +28,7 @@ import { sitePath } from "@/lib/site";
 import { useLeaving } from "@/lib/use-leaving";
 import type { StripeForm } from "@/lib/stripe-form";
 import { useStripeForm } from "@/lib/use-stripe-form";
-import { cameBack, putOnBill } from "@/lib/give-up";
+import { cameBack, canGiveUp, putOnBill } from "@/lib/give-up";
 import { useBackFromPay, type GiveUp } from "@/lib/use-give-up";
 import { mayBeHeld, useWaitingHolds } from "@/lib/waiting-holds";
 import { prefersStill } from "@/lib/use-media";
@@ -470,9 +470,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // Not once there is no order to step through: the one just sent has emptied the basket, and the page is leaving.
   const stepping = order.length > 0 && (taking || kept !== null);
   // A card order that waits for its payment, and is not a table's: it can be given up, to pay another way (DAN-211, text 05).
-  const canGiveUp = Boolean(unpaid?.here && !unpaid.table) && unpaid?.order.payment.method === "card" && !stamp;
+  const backable = canGiveUp(unpaid, stamp !== null);
   // Meanwhile, and while it is being sent, the phone's Back is not a step back (`watchBackFromPay`).
-  const backHeld = canGiveUp || (cardGoing && !stamp);
+  const backHeld = backable || (cardGoing && !stamp);
   // Nor while it is given up: the address is then on its way to the ways to pay, ahead of the bill.
   const movingBack = backHeld || wayBack.busy;
   useEffect(() => {
@@ -510,7 +510,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const busy = sending || squarePaying || taken;
   useBackFromPay(backHeld, () => {
     // Nothing while the payment is going through.
-    if (canGiveUp && !busy) wayBack.go();
+    if (backable && !busy) wayBack.go();
   });
   // The order refused for what their own waiting one may hold (DAN-211, text 05).
   const waitingHolds = useWaitingHolds(!unpaid && [refused?.code, promoNote?.code, priceFailed].some(mayBeHeld));
@@ -979,7 +979,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const underForm = paying && Boolean(unpaid?.table) && !busy && !stamp;
   const atBankHere = !stamp && !underForm && (unpaid ? Boolean(unpaid.table) && atBank : atBank || (youPaying && goingBack === "bank"));
   // Once it is placed, Back gives the order up, to the ways to pay; once its time ran out, its own way back stands below.
-  const before = !unpaid ? stepBefore(shown) : canGiveUp && !(lapsed && !wayBack.busy) ? "check" : null;
+  const before = !unpaid ? stepBefore(shown) : backable && !(lapsed && !wayBack.busy) ? "check" : null;
   // The order is placed and only its payment is left: what it was sent with is not to be changed.
   const settled = unpaid !== null;
   const asPlaced = settled ? "pointer-events-none opacity-55 transition-opacity duration-300" : "transition-opacity duration-300";
@@ -1001,7 +1001,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const notice = wayBack.said ? t(wayBack.said) : notPaid;
   const failedHere = paying && notice !== null && !lapsedHere;
   // Under why the payment did not go through, under a total that changed, and under why it could not be given up.
-  const anotherWay = canGiveUp && (wayBack.said !== null || failedNow !== null);
+  const anotherWay = backable && (wayBack.said !== null || failedNow !== null);
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
   const waitsForCard = (byStripe || bySquare) && payWith === "card" && !cardReady;

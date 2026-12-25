@@ -255,7 +255,7 @@ test("the bank is still working, or the payment cannot be stopped: each is said,
   expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
 });
 
-test("a bank transfer that waits shows no link", async ({ page }) => {
+test("a bank transfer is stamped at once and its page shows no link (a guard: the rule is `canGiveUp`'s own test)", async ({ page }) => {
   await phone(page);
   await billOf(page, shop, [81]);
   await toPay(page, { payWith: "bank_transfer", name: "Bank Payer", phone: anyPhone() });

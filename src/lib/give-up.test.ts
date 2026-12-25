@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { basketBack, tryGiveUp } from "./give-up";
+import { basketBack, canGiveUp, tryGiveUp } from "./give-up";
 
 /** The browser's storage, as much of it as the basket and the answers use. */
 function storage() {
@@ -68,6 +68,25 @@ describe("what comes of giving an order up (DAN-211, text 05)", () => {
       expect(await ask(code, "expired")).toEqual({ kind: "back" });
       expect(await ask(code)).toEqual({ kind: "said", why: "payNotStopped" });
     }
+  });
+});
+
+describe("whether the bill has the way back from the order on it (DAN-211, text 05)", () => {
+  const card = { here: {}, order: { payment: { method: "card" } } };
+
+  it("has it for a card order that waits and was placed from this checkout", () => {
+    expect(canGiveUp(card, false)).toBe(true);
+  });
+
+  it("has none for a bank transfer or pay at the counter: the shop has the order", () => {
+    for (const method of ["bank_transfer", "at_shop"]) expect(canGiveUp({ ...card, order: { payment: { method } } }, false)).toBe(false);
+  });
+
+  it("has none with nothing placed from here, at a table (which has its own), or once it is stamped", () => {
+    expect(canGiveUp(null, false)).toBe(false);
+    expect(canGiveUp({ order: card.order }, false)).toBe(false);
+    expect(canGiveUp({ ...card, table: "t" }, false)).toBe(false);
+    expect(canGiveUp(card, true)).toBe(false);
   });
 });
 
