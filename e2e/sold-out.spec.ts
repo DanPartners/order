@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Browser, type Page, type Route } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
 import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
@@ -741,6 +741,137 @@ test("at a table where a friend is paying, a dish gone from the menu holds the f
   await expect(page.getByTestId("checkout-total")).toHaveText("…");
   await expect(onward).toBeDisabled();
   await pictures(page, "table-held-first-en", onward);
+  await other.context().close();
+});
+
+/** From now on this phone cannot read the menu again, as where its connection drops: the menu it has stays as it was. Gives what mends it. */
+async function menuStays(page: Page) {
+  const drop = (route: Route) => ((route.request().postData() ?? "").includes("query Shop") ? route.abort() : route.fallback());
+  await page.route(`${cloud}/graphql**`, drop);
+  return () => page.unroute(`${cloud}/graphql**`, drop);
+}
+
+const placed = async (request: APIRequestContext) => (await staff<{ orders: { id: string; totalPence: number; lines: { number: number; qty: number }[] }[] }>(request, "{ orders { id totalPence lines { number qty } } }")).orders;
+/** The order placed since `before` was read: what it holds, and what it comes to. */
+async function sentSince(request: APIRequestContext, before: { id: string }[]) {
+  const [order, ...more] = (await placed(request)).filter((entry) => !before.some((old) => old.id === entry.id));
+  expect(more).toEqual([]);
+  return { dishes: order.lines.map((entry) => `${entry.qty} x ${entry.number}`).sort(), totalPence: order.totalPence };
+}
+
+const HIDDEN = {
+  en: { beef: "Crispy chilli beef", soya: "Soya", eggs: "Eggs", changed: "The menu has changed. Check your order and try again." },
+  zh: { beef: "乾炒脆牛", soya: "大豆", eggs: "蛋", changed: "餐牌已更改。請檢查訂單後再試。" },
+};
+
+// The cart is what is sent: a guest reads every dish of it, with its allergens, before they send it (DAN-261).
+for (const language of LANGUAGES) {
+  test(`at a table, a dish this phone's menu still calls sold out is on the bill, in its total and its allergens (${language})`, async ({ page, request, browser }) => {
+    const words = HIDDEN[language];
+    await phone(page);
+    const seat = table();
+    await soldOut(request, 42);
+    await sit(page, seat, language);
+    await expect(card(page, 42).getByText(SOLD_TAG[language], { exact: true })).toBeVisible();
+    await menuStays(page);
+    // Back on sale, and a friend who sits down now puts it on the table's order.
+    await patch(request, 42, { soldOut: false });
+    const other = await friend(browser, seat, language);
+    await addAtTable(other, 42);
+    await addAtTable(page, 81);
+    await openBill(page);
+    await expect.soft(lineRows(page)).toHaveCount(2);
+    await expect.soft(page.getByTestId("checkout-total")).toHaveText("£12.40");
+    // It keeps this phone's menu's word for it, and no more of it is added from here.
+    const beef = line(page, words.beef);
+    await expect.soft(beef.getByTestId("line-sold-out")).toHaveText(SOLD_TAG[language]);
+    await expect.soft(beef.getByRole("button", { name: /: 42$/ }).last()).toBeDisabled();
+    await pictures(page, `table-stale-${language}`, lineRows(page).first());
+    await page.getByTestId("checkout-next").click();
+    for (const each of [words.soya, words.eggs]) await expect.soft(page.getByTestId("allergen-check")).toContainText(each);
+    const before = await placed(request);
+    await toPay(page, { payWith: "at_shop" });
+    await details(page);
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    expect(await sentSince(request, before)).toEqual({ dishes: ["1 x 42", "1 x 81"], totalPence: 1240 });
+    await other.context().close();
+  });
+}
+
+test("at a table, the menu is read again where the cart has a dish it calls sold out, and the dish is as any other", async ({ page, request, browser }) => {
+  await phone(page);
+  const seat = table();
+  await soldOut(request, 42);
+  await sit(page, seat);
+  await expect(card(page, 42).getByText("Sold out", { exact: true })).toBeVisible();
+  await patch(request, 42, { soldOut: false });
+  const other = await friend(browser, seat);
+  await addAtTable(other, 42);
+  await openBill(page);
+  await expect(lineRows(page)).toHaveCount(1);
+  await expect(page.getByTestId("line-sold-out")).toHaveCount(0);
+  await expect(lineRows(page).getByRole("button", { name: "Add: 42" })).toBeEnabled();
+  await other.context().close();
+});
+
+test("at a table, while a dish of the cart is not on this phone's menu nothing can be sent, and Continue reads the menu again", async ({ page, request, browser }) => {
+  await phone(page);
+  const seat = table();
+  await offMenu(request, 13);
+  await sit(page, seat);
+  await expect(page.getByTestId("dish-81")).toBeVisible();
+  await expect(page.getByTestId("dish-13")).toHaveCount(0);
+  await addAtTable(page, 81);
+  await ready(page);
+  const mend = await menuStays(page);
+  // Put on the menu since, and a friend adds it while this phone is about to send.
+  await patch(request, 13, { draft: false });
+  const other = await friend(browser, seat);
+  await addAtTable(other, 13);
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("unshown")).toHaveText(HIDDEN.en.changed);
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await expect(page.getByTestId("send-order")).toHaveCount(0);
+  await pictures(page, "table-unshown-en", page.getByTestId("unshown"));
+  const before = await placed(request);
+  await page.getByTestId("checkout-next").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  // Read again, the dish is there, and the order goes with it.
+  await mend();
+  await page.getByTestId("checkout-next").click();
+  await expect(page.getByTestId("unshown")).toHaveCount(0);
+  await expect(lineRows(page)).toHaveCount(2);
+  await expect(page.getByTestId("checkout-total")).toHaveText("£7.40");
+  await toPay(page, { payWith: "at_shop" });
+  await details(page);
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+  expect(await sentSince(request, before)).toEqual({ dishes: ["1 x 13", "1 x 81"], totalPence: 740 });
+  await other.context().close();
+});
+
+test("at a table whose only dish is not on this phone's menu, the bill is not said to be empty", async ({ page, request, browser }) => {
+  await phone(page);
+  const seat = table();
+  await offMenu(request, 13);
+  await sit(page, seat, "zh");
+  await expect(page.getByTestId("dish-13")).toHaveCount(0);
+  const mend = await menuStays(page);
+  await patch(request, 13, { draft: false });
+  const other = await friend(browser, seat, "zh");
+  await addAtTable(other, 13);
+  await expect(page.getByTestId("basket-bar")).toBeVisible();
+  await expect(page.getByTestId("basket-total")).toHaveCount(0);
+  await openBill(page);
+  await expect(page.getByTestId("unshown")).toHaveText(HIDDEN.zh.changed);
+  await expect(page.getByTestId("bill-empty")).toHaveCount(0);
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await pictures(page, "table-unshown-zh", page.getByTestId("unshown"));
+  await mend();
+  await page.getByTestId("checkout-next").click();
+  await expect(lineRows(page)).toHaveCount(1);
+  await expect(page.getByTestId("unshown")).toHaveCount(0);
   await other.context().close();
 });
 

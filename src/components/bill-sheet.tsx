@@ -21,6 +21,7 @@ import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
+import { reloadShop } from "@/lib/use-shop";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { States } from "@/stageshow/kit/motion/States";
@@ -72,13 +73,21 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const you = table?.cart?.you ?? null;
   // Another guest is paying for the table's cart (DAN-145): the bill says who, even peeking under the menu.
   const payingBy = table?.cart?.paying && table.cart.sending && !sameGuest(table.cart.sending, you) ? table.cart.sending : null;
-  // Being sent or paid for, the table's cart is as the shop holds it: every dish of it is shown (DAN-261).
-  const held = Boolean(table?.cart?.sending);
+  // At a table the shop's cart is what is sent: the bill has every dish of it, whatever this phone's menu says (DAN-261).
+  const held = table !== null;
   const rows = lines(basket, menu.items, menu.addons, held);
-  const items = count(rows);
+  // One that the menu cannot draw is counted all the same: the bill is up, and says so.
+  const items = held ? basket.reduce((sum, entry) => sum + entry.qty, 0) : count(rows);
   // Where the shop has add-ons the bill is the shop's to work out, at the checkout: no figure here that could be wrong.
-  // Nor where a dish of a held cart cannot be drawn, being off the menu.
+  // Nor where a dish of the table's cart cannot be drawn.
   const sum = menu.addons.length === 0 && !(held && rows.length < basket.length) ? total(rows) : null;
+  // The cart has a dish that this page's menu cannot draw, or calls sold out or not served: the menu is older than the
+  // cart, and is read again, once for each cart the shop gives (DAN-261).
+  const behind = held && (rows.length < basket.length || rows.some((line) => line.item.soldOut || line.item.notServed));
+  const version = table?.cart?.version;
+  useEffect(() => {
+    if (behind) void reloadShop();
+  }, [behind, version]);
   const named = useStepName();
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [stamp, setStamp] = useState<"paid" | "sent" | null>(null);
@@ -101,7 +110,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const handle = useRef<HTMLDivElement>(null);
   const slip = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const has = rows.length > 0 || placed !== null;
+  const has = items > 0 || placed !== null;
   const state = !has ? "away" : wide || leaving || isStepName(named) ? "open" : "peek";
   const opened = useRef(false);
 
@@ -319,7 +328,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 
   // Beside the menu, what the bill holds changes its height: empty, an order, each step of the checkout, a placed one.
   // It eases to the new height, so its foot travels to its place and the menu's column is never jolted.
-  const holds = placed ? "placed" : rows.length > 0 ? "order" : "empty";
+  const holds = placed ? "placed" : items > 0 ? "order" : "empty";
   const height = useRef(0);
   useLayoutEffect(() => {
     const element = panel.current;
