@@ -7,8 +7,8 @@ import { spills } from "./spills";
  * An order's own page asks how the payment stands before it asks for money
  * (DAN-262), on a shop of the spec's own in a local Dan cloud
  * (e2e/cloud-shop.ts). Stripe.js is stood in for: what it answers is
- * `window.stubIntent`. The page's clock is moved, never waited for. No real
- * payment. `DAN_PICTURES=<folder>` also saves pictures.
+ * `window.stubIntent`. The page's clock is moved, never waited for, and held
+ * still where a test says what has not happened yet. No real payment. `DAN_PICTURES=<folder>` also saves pictures.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 test.setTimeout(90_000);
@@ -171,6 +171,41 @@ test("paid, and the shop's word is late: no form and the words, and the order ap
   await expect(words).toHaveCount(0);
 });
 
+/** When the page asked the shop for the order, on its own clock. */
+const askedShop = (page: Page) => page.evaluate(() => (window as unknown as { askedShop: number[] }).askedShop);
+
+test("paid, with the live channel open and Stripe's notice late: the shop is asked every 6 seconds until it has the order", async ({ page, request }) => {
+  await page.addInitScript(() => {
+    const times: number[] = [];
+    const real = window.fetch;
+    Object.assign(window, {
+      askedShop: times,
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+        if (typeof init?.body === "string" && init.body.includes("query Order(")) times.push(performance.now());
+        return real(input, init);
+      },
+    });
+  });
+  await open(page, await place(request), { status: "succeeded" });
+  await expect(page.getByTestId("payment-checking")).toHaveText(CHECKING.en);
+  const first = (await askedShop(page)).length;
+  const moved = async () => {
+    await page.clock.runFor(1_000);
+    return (await askedShop(page)).length;
+  };
+  await expect.poll(moved, { intervals: [300], timeout: 30_000 }).toBeGreaterThanOrEqual(first + 3);
+  const times = (await askedShop(page)).slice(first);
+  // Every 6 seconds: not the 10 of a live channel that is not open.
+  for (let i = 1; i < times.length; i++) {
+    expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(5_900);
+    expect(times[i] - times[i - 1]).toBeLessThan(9_000);
+  }
+  await noWayToPay(page);
+  await cardPaid(request, shop);
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "new", { timeout: 15_000 });
+  await expect(page.getByTestId("payment-checking")).toHaveCount(0);
+});
+
 test("refused or given up at the bank: the words above the form, and there after a reload, on a second phone too", async ({ page, request, browser }) => {
   const token = await place(request);
   await open(page, token, refusal);
@@ -222,15 +257,23 @@ test("nobody has tried yet, or there is more to do: the form, and no words", asy
 });
 
 test("Stripe does not answer the question: the form is drawn as before, after 8 seconds or at its error", async ({ page, request }) => {
-  await open(page, await place(request), "never");
+  const stripe = await silentStripe(page);
+  await page.addInitScript(() => void ((window as unknown as { stubIntent: unknown }).stubIntent = "never"));
+  await openBare(page, await place(request), { still: true });
+  await expect.poll(() => stripe.held.length).toBe(1);
+  await stripe.come();
   await expect.poll(() => asked(page)).toBe(1);
   await noWayToPay(page);
-  await page.clock.runFor(6_000);
-  await expect(page.getByTestId("pay-button")).toHaveCount(0);
-  await page.clock.runFor(3_000);
+  await page.clock.runFor(7_000);
+  await expect(page.getByTestId("card-payment")).toHaveCount(0);
+  await page.clock.runFor(1_500);
+  // Let go: the form is drawn through waits of the page's own.
+  await page.clock.resume();
   await expect(page.getByTestId("pay-button")).toBeEnabled();
   await expect(page.getByTestId("payment-refused")).toHaveCount(0);
 
+  await page.unroute("https://js.stripe.com/**");
+  await standInStripe(page);
   await page.addInitScript(() => void ((window as unknown as { stubIntent: unknown }).stubIntent = "error"));
   await page.reload();
   await expect(page.getByTestId("pay-button")).toBeEnabled({ timeout: 6_000 });
@@ -487,9 +530,13 @@ async function silentStripe(page: Page) {
   };
 }
 
-/** The order's page where Stripe is the test's own to answer for: not waited for to have loaded, as a script may never. */
-async function openBare(page: Page, token: string) {
+/**
+ * The order's page where Stripe is the test's own to answer for: not waited for to have loaded, as a script may never.
+ * `still`: the page's clock is held from the start, and moves only as the test moves it.
+ */
+async function openBare(page: Page, token: string, { still = false } = {}) {
   await page.clock.install();
+  if (still) await page.clock.pauseAt(Date.now() + 1_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/${shop.address}/order/${token}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
@@ -503,15 +550,16 @@ const scripts = (page: Page) => page.evaluate(() => [...document.querySelectorAl
 
 test("the form that never comes: the words after 15 seconds, and Try again loads the page again, which asks before any form", async ({ page, request }) => {
   const stripe = await silentStripe(page);
-  await openBare(page, await place(request));
+  await openBare(page, await place(request), { still: true });
   await expect.poll(() => stripe.held.length).toBe(1);
-  await page.clock.runFor(13_000);
+  await page.clock.runFor(14_000);
   const words = page.getByTestId("stripe-failed");
   await expect(words).toHaveCount(0);
-  await page.clock.runFor(3_000);
+  await page.clock.runFor(1_500);
   await expect(words).toContainText(FAILED.en);
   await expect(page.getByTestId("card-payment")).toHaveCount(0);
-  await looked(page, "form-failed");
+  await page.clock.resume();
+  await looked(page, "fix1-form-failed");
   await speak(page, "zh");
   await expect(words).toContainText(FAILED.zh);
   await speak(page, "en");
@@ -554,7 +602,7 @@ test("the 15 seconds count once on the order's page: a script that comes late do
 test("a page opened out of sight counts its 15 seconds from when it is first looked at", async ({ page, request }) => {
   const stripe = await silentStripe(page);
   await page.addInitScript(() => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }));
-  await openBare(page, await place(request));
+  await openBare(page, await place(request), { still: true });
   await page.clock.runFor(30_000);
   const words = page.getByTestId("stripe-failed");
   await expect(words).toHaveCount(0);
@@ -562,9 +610,9 @@ test("a page opened out of sight counts its 15 seconds from when it is first loo
   expect(stripe.held).toHaveLength(0);
   await view(page, "visible");
   await expect.poll(() => stripe.held.length).toBe(1);
-  await page.clock.runFor(13_000);
+  await page.clock.runFor(14_000);
   await expect(words).toHaveCount(0);
-  await page.clock.runFor(3_000);
+  await page.clock.runFor(1_500);
   await expect(words).toContainText(FAILED.en);
 });
 
