@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "./apply-theme";
 import { useI18n } from "./i18n";
 import type { StripeForm } from "./stripe-form";
+import { useFormWait } from "./stripe-wait";
 import type { Shop } from "./types";
 
 /**
@@ -16,7 +17,10 @@ import type { Shop } from "./types";
  * `amountPence`: nothing while the bill is being worked out again, and the
  * form keeps the amount it has.
  *
- * `failed`: it could not be loaded; `retry` tries again.
+ * `failed`: it could not be loaded, or has not come after 15 seconds (DAN-262);
+ * `retry` tries again: a script that failed is asked for again, and one still
+ * on its way is waited for anew, never asked for twice. One that comes after
+ * all is given, and `failed` ends.
  */
 export function useStripeForm({ shop, wanted, amountPence }: { shop: Shop; wanted: boolean; amountPence: number }): { form: StripeForm | null; failed: boolean; retry: () => void } {
   const { locale } = useI18n();
@@ -24,6 +28,7 @@ export function useStripeForm({ shop, wanted, amountPence }: { shop: Shop; wante
   if (wanted && !asked) setAsked(true);
   const [attempt, setAttempt] = useState(0);
   const [got, setGot] = useState<{ form: StripeForm | null } | null>(null);
+  const wait = useFormWait(asked && Boolean(shop.stripePublishableKey) && got === null);
   const { stripePublishableKey: publishableKey, stripeAccount, theme } = shop;
   const look = JSON.stringify(stripeAppearance(theme));
   // What the form was last given, so that Stripe is only told what is new to it.
@@ -70,5 +75,10 @@ export function useStripeForm({ shop, wanted, amountPence }: { shop: Shop; wante
     form.wallets.update(change);
   }, [form, amountPence, locale, look]);
 
-  return { form, failed: got !== null && got.form === null, retry: () => setAttempt((n) => n + 1) };
+  function retry() {
+    if (got === null) return wait.again();
+    setAttempt((n) => n + 1);
+  }
+
+  return { form, failed: got ? got.form === null : wait.late, retry };
 }

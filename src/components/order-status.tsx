@@ -12,6 +12,9 @@ import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
 import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
+import { paymentStand } from "@/lib/payment-stand";
+import { usePaymentIntent } from "@/lib/use-payment-intent";
+import { useFormWait } from "@/lib/stripe-wait";
 import { useShopReadAgain } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
@@ -30,6 +33,7 @@ import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
 import { ShopFrame, useOwnTitle } from "./shop-frame";
+import { FormFailed } from "./stripe-methods";
 import { ArrowIcon, Hint, IconButton, Notice } from "./ui";
 import { Words } from "./words";
 
@@ -162,6 +166,27 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // An owner who changes when tables pay during service is heard here, with no reload (DAN-211, text 71).
   useShopReadAgain(readsShopAgain(order));
 
+  // A card order that waits: Stripe is asked how its payment stands before any money is asked for (DAN-262). A shop that
+  // Stripe has paused gives no key to ask or to pay with, and the page says so.
+  const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
+  const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
+  const stand = card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted) : null;
+  // The one clock for Stripe's form: from when the page wants one until one is ready, whatever it waits for in between.
+  const [formReady, setFormReady] = useState(false);
+  const formWait = useFormWait((stand === "form" || stand === "refused") && !formReady);
+  function askAgain() {
+    // Its script failed: the loader asks once more, by itself. Still on its way after 15 seconds: the page is loaded again,
+    // as nothing has been typed on it yet, and Stripe's script is never asked for a second time beside the first.
+    if (!payment.failed) return window.location.reload();
+    formWait.again();
+    payment.retry();
+  }
+  // Paid, and the shop has not heard: it is asked until it has, as after a payment made here (DAN-259).
+  const checking = stand === "checking";
+  useEffect(() => {
+    if (checking) askUntilPaid(token);
+  }, [checking, token]);
+
   // While the order is ready the tab says so, with its number (a delivery: that it is on its way); the page's own title comes back after.
   const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
   useOwnTitle(readyTitle);
@@ -211,7 +236,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const paying =
     order.status === "awaiting_payment" &&
     !shop.demo &&
-    ((Boolean(order.clientSecret) && Boolean(shop.stripePublishableKey)) || (Boolean(order.squarePayment) && Boolean(shop.squareApplicationId) && Boolean(shop.squareLocationId)));
+    (stand !== null || (Boolean(order.squarePayment) && Boolean(shop.squareApplicationId) && Boolean(shop.squareLocationId)));
   const ready = order.status === "ready";
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
   const waiting = order.status === "new" || order.status === "preparing";
@@ -246,24 +271,69 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={paying} className="grid-cols-1">
         {paying ? (
           <div className="pb-4">
-            <section className="space-y-4 card p-5" aria-labelledby="pay-title">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 id="pay-title" className="type-section">
-                    {t("payNow")}
-                  </h2>
-                  <Hint className="mt-0.5">{t("payToSend")}</Hint>
-                  {order.payBy ? (
-                    <Hint>
-                      {t("payBy")} {formatTime(order.payBy, locale)}
-                    </Hint>
-                  ) : null}
+            {stand === "working" || stand === "checking" || stand === "unsure" ? (
+              // No amount, no form and no button: nothing here asks for the money again (DAN-262).
+              <section className="card p-5">
+                <p className="notice-strong rounded-tile px-3.5 py-3" role="status" data-testid={`payment-${stand}`}>
+                  {t(stand === "working" ? "bankWorking" : stand === "checking" ? "paymentChecking" : "paymentUnsure")}
+                </p>
+              </section>
+            ) : stand === "no_card" ? (
+              <section className="space-y-4 card p-5">
+                <Notice tone="strong" data-testid="payment-no_card">
+                  {t("orderNoCard")}
+                </Notice>
+                <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")} data-testid="new-order">
+                  {t("orderAgain")}
+                  <ArrowIcon />
+                </Link>
+              </section>
+            ) : card && !payment.answered && !payment.failed && !formWait.late ? (
+              <section className="card p-5" data-testid="payment-asking">
+                <Hint>{t("paymentLoading")}</Hint>
+              </section>
+            ) : (
+              <section className="space-y-4 card p-5" aria-labelledby="pay-title">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h2 id="pay-title" className="type-section">
+                      {t("payNow")}
+                    </h2>
+                    <Hint className="mt-0.5">{t("payToSend")}</Hint>
+                    {order.payBy ? (
+                      <Hint>
+                        {t("payBy")} {formatTime(order.payBy, locale)}
+                      </Hint>
+                    ) : null}
+                  </div>
+                  <p className="shrink-0 type-figure">{formatPence(order.totalPence)}</p>
                 </div>
-                <p className="shrink-0 type-figure">{formatPence(order.totalPence)}</p>
-              </div>
-              {/* Paying later, from the order's own page: the same as on the bill (DAN-101). */}
-              <PayStep shop={shop} order={order} token={token} onPaid={() => askUntilPaid(token)} />
-            </section>
+                {stand === "refused" ? (
+                  <Notice tone="alert" data-testid="payment-refused">
+                    {t("payRefused")}
+                  </Notice>
+                ) : null}
+                {card && !payment.answered ? (
+                  // Stripe's script has not come: no form to draw, and no answer either (DAN-262).
+                  <FormFailed onRetry={askAgain} />
+                ) : (
+                  // Paying later, from the order's own page: the same as on the bill (DAN-101).
+                  <PayStep
+                    shop={shop}
+                    order={order}
+                    token={token}
+                    onPaid={() => {
+                      askUntilPaid(token);
+                      payment.ask();
+                    }}
+                    onPaying={payment.paying}
+                    onUnsure={payment.unsure}
+                    onState={(state) => setFormReady(state.ready)}
+                    formWait={formWait}
+                  />
+                )}
+              </section>
+            )}
           </div>
         ) : null}
       </Collapse>
