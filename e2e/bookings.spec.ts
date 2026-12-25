@@ -85,6 +85,15 @@ function nothingOpen(): typeof RULES {
 /** One start a day can be filled with one booking: it holds its table past the last start. */
 const SHORT = { ...RULES, hours: RULES.hours.map((period) => ({ ...period, from: "18:00", to: "19:00" })) };
 
+/** Open the whole day, with no notice: a booking can be made for a few minutes from now at any hour. */
+const ALL_DAY = { ...RULES, noticeMinutes: 0, hours: RULES.hours.map((period) => ({ ...period, from: "00:00", to: "23:45" })) };
+
+/**
+ * The first start at least ten minutes from now, so that its guest can still cancel. Staff can seat it at once: it is on
+ * today, or, late in the evening, less than two hours ahead.
+ */
+const soonStart = () => new Date(Math.ceil((Date.now() + 600_000) / 900_000) * 900_000).toISOString();
+
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -109,19 +118,21 @@ async function staffBooks(request: APIRequestContext, shop: CloudShop, time: str
   return makeBooking.id;
 }
 
-/** A guest's booking for two tomorrow at 19:00, made without the page: the link's code, and the id staff know it by. */
-async function guestBooked(request: APIRequestContext, shop: CloudShop, name: string, phone: string): Promise<{ token: string; id: string }> {
+/** A guest's booking for two, tomorrow at 19:00 where no start is given, made without the page: the link's code, and the id staff know it by. */
+async function guestBooked(request: APIRequestContext, shop: CloudShop, name: string, phone: string, start = londonInstant(tomorrow(), "19:00")): Promise<{ token: string; id: string }> {
   const answer = await request.post(`${cloud}/graphql?shop=${shop.address}`, {
     headers: { origin: "http://localhost:3001", "do-connecting-ip": caller() },
     data: {
       query: "mutation($i: BookTableInput!) { bookTable(input: $i) { token } }",
-      variables: { i: { party: 2, start: londonInstant(tomorrow(), "19:00"), name, phone, email: "guest@e2e.example", note: null, locale: "en" } },
+      variables: { i: { party: 2, start, name, phone, email: "guest@e2e.example", note: null, locale: "en" } },
     },
   });
   const body = (await answer.json()) as { data?: { bookTable: { token: string } }; errors?: unknown };
   expect(body.errors, JSON.stringify(body.errors)).toBeUndefined();
   const { token } = body.data!.bookTable;
-  const { bookings } = await owner<{ bookings: { id: string; name: string }[] }>(request, shop.token, "query($d: String!) { bookings(day: $d) { id name } }", { d: tomorrow() });
+  const { bookings } = await owner<{ bookings: { id: string; name: string }[] }>(request, shop.token, "query($d: String!) { bookings(day: $d) { id name } }", {
+    d: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(start)),
+  });
   return { token, id: bookings.find((booking) => booking.name === name)!.id };
 }
 
@@ -476,11 +487,13 @@ test("a booking page left open shows what staff did when the guest comes back to
 });
 
 test("a cancel refused because staff marked the booking seated says so, and shows how it stands", async ({ page, request }) => {
-  const shop = await bookingShop(request, "seated", [
+  const tables = [
     { id: "t1", name: "1", seats: 2 },
     { id: "t2", name: "2", seats: 2 },
-  ]);
-  const made = await guestBooked(request, shop, "Ann Lee", "07700 900123");
+  ];
+  // Bookings soon after now: staff can seat one only on its own day, or from two hours before its start.
+  const shop = await bookingShop(request, "seated", tables, ALL_DAY);
+  const made = await guestBooked(request, shop, "Ann Lee", "07700 900123", soonStart());
   await page.goto(`/${shop.address}/booking/${made.token}`);
   const status = page.getByTestId("booking-status");
   await page.getByTestId("booking-cancel").click();
@@ -498,7 +511,7 @@ test("a cancel refused because staff marked the booking seated says so, and show
 
   await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
   // Another guest, at the shop once it has a number.
-  const second = await guestBooked(request, shop, "Bo Chan", "07700 900456");
+  const second = await guestBooked(request, shop, "Bo Chan", "07700 900456", soonStart());
   await page.goto(`/${shop.address}/booking/${second.token}`);
   await page.getByTestId("booking-cancel").click();
   await owner(request, shop.token, "mutation($id: ID!) { seatBooking(id: $id) { id } }", { id: second.id });
