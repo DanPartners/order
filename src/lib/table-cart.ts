@@ -199,7 +199,7 @@ export function setTableCart(token: string, table: { you?: unknown; cart?: unkno
   if (was && next.version < was.version) return;
   held = next;
   // Said until it is closed, or somebody adds to the cart again.
-  if (wentThrough === token && was && was.lines.length === 0 && next.lines.length > 0) wentThrough = null;
+  if (wentThrough === token && was && next.version > was.version && next.lines.length > 0) wentThrough = null;
   if (was && !mine) {
     if (asking > 0) unjudged.push({ was, next });
     else judge({ was, next });

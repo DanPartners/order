@@ -312,6 +312,18 @@ describe("giving a table's payment up (DAN-211, text 05)", () => {
     clearTableCart();
     expect(wentThroughAt("tok")).toBe(false);
   });
+
+  it("drops the word where somebody else has added before this phone saw the cart empty", async () => {
+    const { sayWentThrough, setTableCart, wentThroughAt } = await cartModule();
+    setTableCart("tok", paying);
+    sayWentThrough("tok");
+    // The same cart read again, as it stands: still said.
+    setTableCart("tok", paying);
+    expect(wentThroughAt("tok")).toBe(true);
+    // Sent and paid, and added to again, both since this phone last read it: the empty cart is never seen.
+    setTableCart("tok", answer(5, [line("l2", 81, 1, ben)]));
+    expect(wentThroughAt("tok")).toBe(false);
+  });
 });
 
 describe("what somebody else did to it (DAN-211, text 44)", () => {
