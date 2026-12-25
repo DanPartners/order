@@ -63,6 +63,20 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 /**
+ * A dashboard looks in before each test. The cloud closes a shop that no dashboard has had open for five minutes (DAN-88),
+ * and this file takes longer than that, so its last tests found the shop closed on a slower run.
+ */
+test.beforeEach(async () => {
+  const line = new WebSocket(`${cloud.replace(/^http/, "ws")}/graphql/ws`, "graphql-transport-ws");
+  await new Promise<void>((done, failed) => {
+    line.onopen = () => line.send(JSON.stringify({ type: "connection_init", payload: { token: shop.token } }));
+    line.onmessage = (message) => (String(message.data).includes("connection_ack") ? done() : undefined);
+    line.onclose = (event) => failed(new Error(`The shop's live channel closed: ${event.code} ${event.reason}`));
+  });
+  line.close();
+});
+
+/**
  * Stock counts and promo codes are part of Dan Pro: asked for by the tests that need them. A running cloud takes up to a
  * minute to know the plan.
  */
@@ -108,6 +122,22 @@ async function phone(page: Page, { wallet }: { wallet?: "applePay" | "googlePay"
   await standInStripe(page);
   if (wallet) await page.addInitScript((which) => void ((window as unknown as { stubWallet: string }).stubWallet = which), wallet);
   return sent;
+}
+
+/**
+ * Does `change` while this phone's next order is on its way to the shop. At a table, a reading of it takes a dish off the
+ * cart as soon as it has sold out, and one that came before the press would leave nothing to refuse. This only times the
+ * change: the order goes on unchanged, and the shop answers as it would.
+ */
+async function asSent(page: Page, change: () => Promise<unknown>) {
+  let due = true;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (due && (route.request().postData() ?? "").includes("placeOrder(")) {
+      due = false;
+      await change();
+    }
+    await route.fallback();
+  });
 }
 
 /** The menu with nothing kept from before, in English or in Chinese. */
@@ -469,8 +499,8 @@ for (const language of LANGUAGES) {
     await ready(page);
     await openBill(other);
     await expect(lineRows(other)).toHaveCount(2);
-    await soldOut(request, 42);
     const before = await orders(request);
+    await asSent(page, () => soldOut(request, 42));
     await page.getByTestId("send-order").click();
     for (const each of [page, other]) {
       await expect(note(each)).toHaveText(NOTE_SOLD[language]);
@@ -495,7 +525,7 @@ for (const language of LANGUAGES) {
     const other = await friend(browser, card, language);
     await addAtTable(page, 42);
     await ready(page);
-    await soldOut(request, 42);
+    await asSent(page, () => soldOut(request, 42));
     await page.getByTestId("send-order").click();
     await expect(note(page)).toHaveText(WORDS[language].only);
     await expect(note(other)).toHaveText(NOTE_SOLD[language]);
@@ -520,7 +550,7 @@ test("at a table, a dish taken off the menu is named as no longer available", as
   await addAtTable(page, 42);
   await addAtTable(page, 81);
   await ready(page);
-  await offMenu(request, 42);
+  await asSent(page, () => offMenu(request, 42));
   await page.getByTestId("send-order").click();
   await expect(note(page)).toHaveText(WORDS.zh.gone);
   await expect(lineRows(page)).toHaveCount(1);
@@ -821,7 +851,7 @@ for (const language of LANGUAGES) {
     const close = () => page.getByTestId("taken-off-close").click();
     const sendAlone = async (number: number) => {
       await ready(page);
-      await soldOut(request, number);
+      await asSent(page, () => soldOut(request, number));
       await page.getByTestId("send-order").click();
     };
     // Rice goes first, and the order has only the beef when it is sent.
@@ -855,7 +885,7 @@ for (const language of LANGUAGES) {
     const other = await friend(browser, card, language);
     await addAtTable(page, 42);
     await ready(page);
-    await soldOut(request, 42);
+    await asSent(page, () => soldOut(request, 42));
     await page.getByTestId("send-order").click();
     await expect(note(page)).toHaveText(WORDS[language].only);
     // A friend takes something else and sends it; this phone sends nothing.
