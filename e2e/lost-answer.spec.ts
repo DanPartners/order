@@ -373,6 +373,16 @@ test("a shop with no phone number is not to be called about the first order (DAN
   }
 });
 
+/** An address the cloud takes no more requests from for a minute: its own limit, met for real (DAN-260). */
+async function spent(request: APIRequestContext) {
+  const address = `10.116.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+  for (let round = 0; round < 40; round += 1) {
+    const answers = await Promise.all(Array.from({ length: 50 }, () => request.post(`${cloud}/graphql?shop=${shop.address}`, { headers: { origin: "http://localhost:3001", "do-connecting-ip": address }, data: { query: "{ __typename }" } })));
+    if (answers.some((answer) => answer.status() === 429)) return address;
+  }
+  throw new Error("The cloud's limit was not met.");
+}
+
 /** The bill after a reload or a change, taken to where the note is written, with what is to be confirmed ticked again. */
 async function toNote(page: Page) {
   await expect(page.getByTestId("checkout-step")).toBeVisible();
@@ -490,6 +500,17 @@ test("the bill emptied while the question is up, the first order opens (DAN-211,
   await page.getByRole("button", { name: "Remove one: 81", exact: true }).click();
   await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("order-number")).toHaveText(orderLabel((await named(request, who.name))[0].number));
+});
+
+test("the page asks about the order again where the cloud says there are too many requests (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  await loseAnswers(page, line.caller);
+  line.questions = "lost";
+  await send(page, someone("Limit"));
+  line.from = await spent(request);
+  line.questions = "arrive";
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 25_000 });
 });
 
 test("what opens an order is gone from the phone 3 hours after it was sent, as soon as a page of the shop is loaded (DAN-211, text 76)", async ({ page }) => {
@@ -651,6 +672,37 @@ test.describe("at a table", () => {
     expect(await at(request, table.name)).toEqual([expect.objectContaining({ notes: NOTE })]);
     await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
   });
+  test("a table's cart is asked about again where the cloud says there are too many requests (DAN-211, text 76)", async ({ page, request }) => {
+    const table = await layTable(request, "Alcove 4");
+    const line = await weakLine(page);
+    await sit(page, table.code, table.name);
+    await loseAnswers(page, line.caller);
+    await sendAndLoseLine(page, line);
+    line.from = await spent(request);
+    await line.back();
+    // The page's own asking meets the limit once, and asks again.
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 25_000 });
+    expect(await at(request, table.name)).toHaveLength(1);
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
+  });
+
+  test("a press refused for too many requests does not forget the table's cart that had no answer (DAN-211, text 76)", async ({ page, request }) => {
+    const table = await layTable(request, "Alcove 5");
+    const line = await weakLine(page);
+    await sit(page, table.code, table.name);
+    await loseAnswers(page, line.caller);
+    await sendAndLoseLine(page, line);
+    await addNote(page, NOTE);
+    line.from = await spent(request);
+    line.down = false;
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("checkout-refused")).not.toHaveText(SENT);
+    await line.back();
+    await expect(page.getByTestId("missed-note")).toContainText(MISSED, { timeout: 25_000 });
+    expect(await at(request, table.name)).toHaveLength(1);
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
+  });
+
   test("an order not yet paid is not said to have gone without the note, and one that is over is not said at all (DAN-211, text 76)", async ({ page, request }) => {
     const table = await layTable(request, "Alcove 7");
     const line = await weakLine(page);

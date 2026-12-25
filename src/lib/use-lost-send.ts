@@ -14,6 +14,13 @@ const AGAIN = 4000;
 export const noAnswer = (error: unknown) => !(error instanceof ApiError) || error.code === "unreachable" || error.code === "error";
 
 /**
+ * Nothing learnt of a table's cart sent before: no answer, or too many
+ * requests from this address just now (DAN-260), where the shop has not looked
+ * at the cart at all.
+ */
+export const notHeard = (error: unknown) => noAnswer(error) || (error instanceof ApiError && error.code === "rate_limited");
+
+/**
  * The table's cart this phone sent and never heard back about (DAN-257).
  *
  * When the line comes back, the table's own channel is often first: the cart
@@ -69,7 +76,7 @@ export function useLostSend({
       },
       (error: unknown) => {
         if (left) return;
-        if (noAnswer(error)) timer = window.setTimeout(() => setTries((n) => n + 1), AGAIN);
+        if (notHeard(error)) timer = window.setTimeout(() => setTries((n) => n + 1), AGAIN);
         // It never arrived, and someone has changed the cart since: it is on the bill as it is now, to send.
         else cartRefused();
       },
@@ -115,7 +122,7 @@ export function useSentOrder({ idle, onFound }: { idle: boolean; onFound: (place
         // Not an answer about an order that is no longer the one asked about: it was answered or sent again meanwhile.
         if (!left && there && unansweredKey() === key) found(there);
       } catch (error) {
-        if (!left && noAnswer(error)) later();
+        if (!left && notHeard(error)) later();
       } finally {
         asking = false;
       }

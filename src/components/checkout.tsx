@@ -20,7 +20,7 @@ import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, send
 import { keepMissedNote, missedNote } from "@/lib/missed-note";
 import { onlyTakenOff, typedSince, whatNow, type Found, type OnBill } from "@/lib/sent-order";
 import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
-import { noAnswer, useLostSend, useSentOrder } from "@/lib/use-lost-send";
+import { noAnswer, notHeard, useLostSend, useSentOrder } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
@@ -860,8 +860,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       // Refused, there is no order of the table's cart to ask the shop about. Nor of this phone's own, unless it was sent
-      // before with the same key and not heard of; one kept before it, for "Send this one too", is kept again.
-      if (tableCart && !noAnswer(error)) cartRefused();
+      // before with the same key and not heard of; one kept before it, for "Send this one too", is kept again. A cart sent
+      // before is still asked about where the shop did not look at it.
+      if (tableCart && !(cartSentBefore ? notHeard(error) : noAnswer(error))) cartRefused();
       if (sendKey !== before && !noAnswer(error)) notSent?.();
       // No answer for the changed bill: it may be there too, and is now the one asked about.
       if (noAnswer(error)) setFirst(null);
