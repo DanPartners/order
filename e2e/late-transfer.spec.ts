@@ -248,7 +248,26 @@ test("the time runs out (the cloud's answer changed on its way to the page): the
   expect(errors).toEqual([]);
 });
 
-test("marked not received: the reference stays, and a late Paid makes the open page the order, on a network with no live connection too", async ({ page, request }) => {
+test("marked not received: the reference stays, and a late Paid makes the open page the order, brought by the live connection alone and, where that is refused, by asking", async ({ page, context, request }) => {
+  // The live connection open: once the page has it, every question for the order is failed, so only the channel can
+  // bring what the shop does next.
+  const live = await context.newPage();
+  let cut = false;
+  await live.route(`${cloud}/graphql**`, (route) => (cut && (route.request().postData() ?? "").includes("query Order(") ? route.abort("failed") : route.fallback()));
+  const first = await place(request);
+  await openOrder(live, first.token);
+  await expect(status(live).getByText("Live", { exact: true })).toBeVisible({ timeout: 15_000 });
+  cut = true;
+  const brought = await listed(request, first.name);
+  await notReceived(request, brought.id);
+  await expect(status(live)).toHaveAttribute("data-status", "rejected", { timeout: 25_000 });
+  await mark(live);
+  await markPaid(request, brought.id);
+  await made(live, brought.reference);
+  expect(await stayed(live), "without a reload").toBe(true);
+  await live.close();
+
+  // The live connection refused: the page asks.
   let asked = 0;
   await page.route(`${cloud}/graphql**`, async (route) => {
     if ((route.request().postData() ?? "").includes("query Order(")) asked += 1;

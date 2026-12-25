@@ -14,6 +14,9 @@ import { States } from "@/stageshow/kit/motion/States";
  * rather than pops. The sentence is given to a screen reader plainly, beside
  * the stack, and read out when it changes. `gone` are sentences that cannot
  * come back: they leave the stack, and the box no longer holds room for them.
+ * The one on show stays until the next has taken over from it (DAN-272), so
+ * that here too there is no frame with no words; meanwhile it takes no room
+ * of its own.
  */
 export function Words<K extends string>({ value, ahead, gone, say, testId }: { value: K; ahead: readonly K[]; gone?: readonly K[]; say: (key: K) => string; testId?: string }) {
   const [keys, setKeys] = useState<K[]>(() => Array.from(new Set([...ahead, value])));
@@ -24,9 +27,22 @@ export function Words<K extends string>({ value, ahead, gone, say, testId }: { v
     const frame = window.requestAnimationFrame(() => setOn(value));
     return () => window.cancelAnimationFrame(frame);
   }, [value, on]);
+  // The sentence last seen whole: it follows `on` once the kit's crossfade is over (0.07s and then 0.25s).
+  const [was, setWas] = useState(on);
+  useEffect(() => {
+    if (was === on) return;
+    const timer = window.setTimeout(() => setWas(on), 350);
+    return () => window.clearTimeout(timer);
+  }, [was, on]);
 
   const states = {} as Record<K, React.ReactNode>;
-  for (const key of keys.filter((key) => key === value || !gone?.includes(key))) states[key] = <span data-testid={key === on ? testId : undefined}>{say(key)}</span>;
+  for (const key of keys.filter((key) => key === value || key === on || key === was || !gone?.includes(key))) {
+    states[key] = (
+      <span data-testid={key === on ? testId : undefined} data-leaving={(key !== value && gone?.includes(key)) || undefined}>
+        {say(key)}
+      </span>
+    );
+  }
   return (
     <>
       <span className="sr-only" role="status" aria-live="polite">

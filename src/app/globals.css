@@ -626,6 +626,19 @@ textarea {
   display: block;
 }
 
+/* One on its way out for good (DAN-272) fades inside the room of the sentences that stay: it may have wrapped onto
+   more lines since it was read, and the card is not to grow for it. */
+.words > .ss-states__item:has(> [data-leaving]) {
+  position: relative;
+  align-self: stretch;
+}
+
+.words [data-leaving] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
 /* The kit's States across the whole of its row, each state a block as wide as the row: the bill's head, its line of
    what was added, the wallet's foot. */
 .fill.ss-states {

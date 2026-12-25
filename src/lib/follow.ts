@@ -18,6 +18,7 @@ export const NO_ANSWER_MS = 10_000;
 export const SLOWEST_MS = 30_000;
 /** The live channel ended with the order still on its way: opened again after this long. */
 const REOPEN_MS = 15_000;
+
 type Follow = {
   onData: (data: { order: PublicOrder }) => void;
   onStatus?: (status: LiveStatus) => void;
