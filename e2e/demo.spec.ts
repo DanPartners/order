@@ -46,6 +46,9 @@ test.describe("the demo shops", () => {
     await page.reload();
     await expect(page.getByTestId("shop-hero")).toContainText(name);
     await expect(page.getByTestId("demo-ribbon")).toBeVisible();
+    // The strip opens its own space once the shop has loaded and the page moves down with it: a tap waits until it stands
+    // still, or the tool scrolls the page to reach a button that is still moving, and the strip with it out of sight.
+    await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
   }
 
   /**
@@ -501,8 +504,13 @@ test.describe("the demo shops", () => {
             const widths = lines.map((line) => line.width);
             expect(Math.min(...widths) / Math.max(...widths), `line widths ${widths.map(Math.round)}`).toBeGreaterThan(0.6);
           }
-          // Chinese is left to break where it falls: made even, 訂單 was cut in two at 390.
-          if (language === "Chinese" && width === 390) expect(lines.map((line) => line.words)).toEqual(["示範店舖：不會扣款，訂單會在 2 小時", "後刪除。"]);
+          // Chinese is left to break where it falls: made even, 訂單 was cut in two at 390. Two lines, and the word stands
+          // whole on one of them: where else they break is the font's to say.
+          if (language === "Chinese" && width === 390) {
+            const read = lines.map((line) => line.words);
+            expect(read, "the lines of the Chinese strip").toHaveLength(2);
+            expect(read.some((line) => line.includes("訂單")), `訂單 whole on one line: ${read.join(" / ")}`).toBe(true);
+          }
           // Nothing scrolls sideways. (The row of category tabs below scrolls within itself.)
           expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
           // 44px of it take a tap: looked for from the middle of what can be hit, not from the words.
@@ -519,6 +527,30 @@ test.describe("the demo shops", () => {
       }
     });
   }
+
+  // The tests above start in their language, so this one taps the switch (DAN-230).
+  test.describe("on a phone set to English that taps the switch", () => {
+    test.use({ locale: "en-GB", viewport: { width: 390, height: 844 } });
+
+    test("the strip's sentence and button follow 中文 and EN, whole (DAN-230)", async ({ page }) => {
+      await fresh(page, "pearl-party", "Pearl Party");
+      const ribbon = page.getByTestId("demo-ribbon");
+      const strip = async (sentence: string, again: string) => {
+        for (const words of [ribbon.getByText(sentence, { exact: true }), ribbon.getByRole("button", { name: again, exact: true })]) {
+          await expect(words).toBeVisible();
+          // Nothing of it is cut off. (Polled: a word that has just changed is still easing to its place.)
+          await expect.poll(() => words.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+          await expect(words).toBeInViewport({ ratio: 1 });
+        }
+      };
+      const english = ["Demo shop: no card is charged, and orders are deleted after 2 hours.", "Start again"] as const;
+      await strip(...english);
+      await page.getByRole("button", { name: "中文", exact: true }).click();
+      await strip("示範店舖：不會扣款，訂單會在 2 小時後刪除。", "重新開始");
+      await page.getByRole("button", { name: "EN", exact: true }).click();
+      await strip(...english);
+    });
+  });
 
   test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {
     await page.goto("/?table=5");
