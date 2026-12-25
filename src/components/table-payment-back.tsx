@@ -60,7 +60,7 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
           {t("errAlreadyPaid")}
         </Notice>
       ) : (
-        <LinkButton disabled={back === "busy" || taken} onClick={() => void goBack()} data-testid="pay-back-to-bill">
+        <LinkButton busy={back === "busy"} working={t("backToBillWorking")} disabled={taken} onClick={() => void goBack()} data-testid="pay-back-to-bill">
           <ArrowIcon back />
           {t("backToBill")}
         </LinkButton>

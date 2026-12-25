@@ -510,7 +510,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                   <span className="block" inert={up || undefined}>
                     <button
                       type="button"
-                      className="relative block w-full cursor-pointer text-left after:absolute after:-inset-x-5 after:-top-3 after:-bottom-2"
+                      className="relative block w-full cursor-pointer text-left after:transition-colors after:duration-150 active:after:bg-tint-2 active:after:duration-75 after:absolute after:-inset-x-5 after:-top-3 after:-bottom-2"
                       aria-expanded={false}
                       aria-label={[label, payingBy ? t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN"))) : peekHint, billSum === null ? "" : formatPence(billSum)].filter(Boolean).join(", ")}
                       onClick={() => {

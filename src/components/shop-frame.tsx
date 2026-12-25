@@ -89,6 +89,8 @@ export function ShopFrame({
   const bar = useRef<HTMLElement>(null);
   const phone = useMedia("(max-width: 63.999rem)");
   const [barHidden, setBarHidden] = useState(false);
+  // The table is being asked for again, by hand.
+  const [askingTable, setAskingTable] = useState(false);
   const hideBar = phone && barHidden;
 
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
@@ -336,7 +338,17 @@ export function ShopFrame({
               {t(tableNoticeCopy(tableNotice, demo, demoTableOffered))}
             </Notice>
             {toTry ? (
-              <Button variant="line" onClick={() => (toTry === "link" ? void adoptTableFromAddress(window.location.search) : router.replace(sitePath(toTry.card)))} data-testid="table-retry">
+              <Button
+                variant="line"
+                busy={askingTable}
+                working={t("checking")}
+                onClick={() => {
+                  if (toTry !== "link") return router.replace(sitePath(toTry.card));
+                  setAskingTable(true);
+                  void adoptTableFromAddress(window.location.search).finally(() => setAskingTable(false));
+                }}
+                data-testid="table-retry"
+              >
                 {t("retry")}
               </Button>
             ) : null}

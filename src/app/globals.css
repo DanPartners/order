@@ -296,8 +296,15 @@
       box-shadow 0.2s ease,
       color 0.2s ease;
   }
-  .choice:hover {
-    color: var(--dan-ink);
+  /* Asked for a pointer: on a phone a tap left the last choice pressed in the darker ink (DAN-303). */
+  @media (hover: hover) {
+    .choice:hover {
+      color: var(--dan-ink);
+    }
+  }
+  .choice:active:not(:has(:disabled), :has(:checked)) {
+    background-color: var(--color-tint-3);
+    transition-duration: 0.1s;
   }
   .choice:has(:checked) {
     background-color: var(--color-card);
@@ -373,15 +380,13 @@
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease;
+  /* The page's own ring is the one line round the field in use (DAN-303): a coloured edge and a halo with it made three.
+     A list opened with a finger has no ring, and its edge says it. */
   &:focus {
-    border-color: var(--color-accent);
-    box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-accent) 18%, transparent);
+    border-color: var(--color-accent-ink);
   }
   &[aria-invalid="true"] {
     border-color: var(--color-bad);
-  }
-  &[aria-invalid="true"]:focus {
-    box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-bad) 18%, transparent);
   }
 }
 
@@ -461,6 +466,15 @@ body {
 :focus-visible {
   outline: 2.5px solid var(--dan-accent-ink);
   outline-offset: 2px;
+}
+
+/* Round a field it lies on the field's own edge, so the two are one line, in the fault's colour where the field is wrong. */
+.field:focus-visible {
+  outline-offset: -1px;
+}
+
+.field[aria-invalid="true"]:focus-visible {
+  outline-color: var(--color-bad);
 }
 
 /*
@@ -684,10 +698,12 @@ textarea {
   }
 }
 
-/* Anything pressed answers under the finger, and its colours fade, not flip. */
+/* Anything pressed answers under the finger, and its colours fade, not flip. Down is quicker than up (DAN-303), and a
+   shade darker, so that a short tap is seen on a wide button, which gives less than a small one. */
 .press {
   transition:
-    transform 0.16s var(--ease-arrive),
+    transform 0.2s var(--ease-arrive),
+    filter 0.2s var(--ease-arrive),
     background-color 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease,
@@ -695,8 +711,10 @@ textarea {
     opacity 0.15s ease;
 }
 
-.press:active:not(:disabled) {
-  transform: scale(0.96);
+.press:active:not(:disabled, [aria-busy="true"]) {
+  transform: scale(var(--press, 0.96));
+  filter: brightness(0.94);
+  transition-duration: 0.09s;
 }
 
 /* A card answers the pointer, where there is one: its shadow deepens. It does not move or grow (DAN-114). */
@@ -1217,7 +1235,8 @@ dialog:not(.sheet)[open]::backdrop {
    Turning or done it takes no press and keeps its colour. */
 .bill-button {
   transition:
-    transform 0.16s var(--ease-arrive),
+    transform 0.2s var(--ease-arrive),
+    filter 0.2s var(--ease-arrive),
     background-color 0.3s ease,
     opacity 0.2s ease;
 }

@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ApiError, emailBill } from "@/lib/api";
 import { billFileName, billModel } from "@/lib/bill";
 import { saveBillImage } from "@/lib/bill-image";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
+import { showProblem } from "@/lib/show-problem";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
-import { Roll } from "@/stageshow/kit/motion/Roll";
 import { Button, Field, Notice } from "./ui";
 
 /** What the shop says when a bill cannot be emailed, in the page's words. */
@@ -99,6 +99,9 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
   );
 }
 
+/** What the shop takes as an address, near enough: a name, an @ and a place with a dot in it. */
+const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
+
 function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; token: string }) {
   const { t, locale } = useI18n();
   const [saving, setSaving] = useState(false);
@@ -108,6 +111,7 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [problem, setProblem] = useState<CopyKey | null>(null);
+  const actions = useRef<HTMLDivElement>(null);
 
   const save = async () => {
     setSaving(true);
@@ -126,9 +130,10 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     const address = email.trim();
-    if (!/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(address)) {
+    if (sending) return;
+    if (!EMAIL.test(address)) {
       setProblem("billErrEmail");
-      return;
+      return showProblem(actions.current);
     }
     setSending(true);
     setProblem(null);
@@ -141,16 +146,17 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       setProblem(SEND_ERRORS[code] ?? errorKey(code));
+      showProblem(actions.current);
     } finally {
       setSending(false);
     }
   };
 
   return (
-    <div data-testid="bill-actions">
+    <div ref={actions} data-testid="bill-actions">
       <div className={`grid gap-2 ${shop.emailBills ? "grid-cols-2" : "grid-cols-1"}`}>
-        <Button type="button" variant="line" disabled={saving} onClick={() => void save()} data-testid="bill-save">
-          <Roll variant="fade">{saving ? t("billSaving") : t("billSave")}</Roll>
+        <Button type="button" variant="line" busy={saving} working={t("billSaving")} onClick={() => void save()} data-testid="bill-save">
+          {t("billSave")}
         </Button>
         {shop.emailBills ? (
           <Button type="button" variant="line" aria-expanded={open} aria-controls="bill-email" onClick={() => setOpen((now) => !now)} data-testid="bill-email-open">
@@ -182,12 +188,14 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
                 onChange={(event) => {
                   setEmail(event.target.value);
                   setSent(false);
+                  // Put right, or being tried with another address: what was said of the one before goes.
+                  if (problem !== "billErrEmail" || EMAIL.test(event.target.value.trim())) setProblem(null);
                 }}
                 hint={t("billEmailHint")}
                 error={problem ? t(problem) : null}
               />
-              <Button type="submit" variant="ink" className="w-full" disabled={sending} data-testid="bill-send">
-                <Roll variant="fade">{sending ? t("billSending") : t("billSend")}</Roll>
+              <Button type="submit" variant="ink" className="w-full" busy={sending} working={t("billSending")} data-testid="bill-send">
+                {t("billSend")}
               </Button>
               <Collapse open={sent}>
                 {sent ? (

@@ -738,7 +738,7 @@ function Dish({
     return (
       <li className="rise border-t border-rule-faint first:border-t-0 sm:[&:nth-child(2)]:border-t-0" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
         <article className="relative flex h-full gap-3 py-4">
-          <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
+          <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1 active:bg-tint-3 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
           <span className={`pointer-events-none relative w-7 shrink-0 font-display text-[1.0625rem] leading-snug tabular-nums ${item.soldOut ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
             <p className={`font-display text-[1.0625rem] leading-snug ${item.soldOut ? "text-ink-soft" : ""}`} lang={shown.lang}>
@@ -764,7 +764,7 @@ function Dish({
   return (
     <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
       <article className="lift relative flex h-full flex-col card p-2">
-        <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-panel" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
+        <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-panel transition-colors duration-150 active:bg-tint-3 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
         <div className="pointer-events-none relative aspect-square overflow-hidden rounded-tile bg-accent-tint sm:aspect-[5/4]">
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already

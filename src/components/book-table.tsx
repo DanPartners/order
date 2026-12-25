@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import {
   bookTable,
@@ -20,6 +20,7 @@ import {
 } from "@/lib/bookings";
 import { primaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
+import { showProblem } from "@/lib/show-problem";
 import type { Shop } from "@/lib/types";
 import { useSitePath } from "@/lib/use-site-path";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -27,6 +28,7 @@ import { buttonClass } from "./button-style";
 import { DetailsUse } from "./details-use";
 import { BACK } from "./page-transition";
 import { ShopFrame } from "./shop-frame";
+import { CallNumber } from "./text-link";
 import { ArrowIcon, Button, Field, Hint, Kicker, Label, Notice, TickIcon } from "./ui";
 
 export function BookTableScreen() {
@@ -75,6 +77,7 @@ function BookTable({ shop }: { shop: Shop }) {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
+  const form = useRef<HTMLFormElement>(null);
   const today = londonDay(new Date());
   const offered = offer?.offered === true;
 
@@ -147,13 +150,15 @@ function BookTable({ shop }: { shop: Shop }) {
 
   const problems = bookingProblems({ start, name, phone, email, note });
   const show = (field: "name" | "phone" | "email" | "note") => (tried && problems.includes(field) ? t(PROBLEM_COPY[field]) : null);
+  const noTime = tried && !start && Boolean(times?.length);
   const shopName = primaryName(shop.name, shop.nameZh, locale);
   const more = shop.phone ? t("bookMore").replace("{n}", String(largest)).replace("{phone}", shop.phone.replaceAll(" ", "\u00a0")) : t("bookMoreCall").replace("{n}", String(largest));
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setTried(true);
-    if (busy || problems.length > 0 || !start) return;
+    if (busy) return;
+    if (problems.length > 0 || !start) return showProblem(form.current);
     setBusy(true);
     setRefusal(null);
     try {
@@ -171,6 +176,7 @@ function BookTable({ shop }: { shop: Shop }) {
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       setRefusal(code);
+      showProblem(form.current);
       // The time went meanwhile: the day's times again, and the days, as one may now be full.
       if (code === "slot_taken") {
         setPicked(null);
@@ -182,7 +188,7 @@ function BookTable({ shop }: { shop: Shop }) {
   }
 
   return (
-    <form className="arrive mx-auto max-w-form space-y-4 pb-6" onSubmit={submit} noValidate data-testid="book-form">
+    <form className="arrive mx-auto max-w-form space-y-4 pb-6" ref={form} onSubmit={submit} noValidate data-testid="book-form">
       <header className="px-1 pb-2">
         <Kicker>{shopName}</Kicker>
         <h1 className="mt-1 type-page">{t("bookTitle")}</h1>
@@ -194,7 +200,7 @@ function BookTable({ shop }: { shop: Shop }) {
           <Label htmlFor="book-party">{t("bookParty")}</Label>
           <select
             id="book-party"
-            className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
+            className="mt-1.5 field min-h-12 cursor-pointer text-lg"
             value={party}
             onChange={(event) => setParty(Number(event.target.value))}
             data-testid="book-party"
@@ -219,7 +225,7 @@ function BookTable({ shop }: { shop: Shop }) {
           ) : (
             <select
               id="book-day"
-              className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
+              className="mt-1.5 field min-h-12 cursor-pointer text-lg"
               value={day ?? ""}
               onChange={(event) => {
                 setPickedDay(event.target.value);
@@ -237,7 +243,7 @@ function BookTable({ shop }: { shop: Shop }) {
         </div>
 
         {day ? (
-          <fieldset>
+          <fieldset aria-describedby={noTime ? "book-time-problem" : undefined}>
             <legend className="type-label text-ink-soft">{t("bookTime")}</legend>
             {times === null ? (
               <p className="mt-2 type-hint text-ink-soft" role="status">
@@ -264,8 +270,12 @@ function BookTable({ shop }: { shop: Shop }) {
                 })}
               </div>
             )}
-            <Collapse open={tried && !start && Boolean(times?.length)}>
-              {tried && !start && times?.length ? <p className="pt-1.5 type-hint font-medium text-bad-ink">{t("bookPickTime")}</p> : null}
+            <Collapse open={noTime}>
+              {noTime ? (
+                <p id="book-time-problem" className="pt-1.5 type-hint font-medium text-bad-ink" role="alert">
+                  {t("bookPickTime")}
+                </p>
+              ) : null}
             </Collapse>
           </fieldset>
         ) : null}
@@ -303,8 +313,8 @@ function BookTable({ shop }: { shop: Shop }) {
           ) : null}
         </Collapse>
         <DetailsUse booking className="px-1" />
-        <Button type="submit" variant="accent" className="w-full" disabled={busy} data-testid="book-submit">
-          {busy ? t("bookBusy") : t("bookButton")}
+        <Button type="submit" variant="accent" className="w-full" busy={busy} working={t("bookBusy")} data-testid="book-submit">
+          {t("bookButton")}
         </Button>
       </div>
     </form>
@@ -338,9 +348,7 @@ function BookedView({ shop, booked, today, onAnother, path }: { shop: Shop; book
           {where ? <p>{where}</p> : null}
           {shop.phone ? (
             <p>
-              <a className="underline-offset-4 hover:underline" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
-                {shop.phone}
-              </a>
+              <CallNumber phone={shop.phone} />
             </p>
           ) : null}
         </div>

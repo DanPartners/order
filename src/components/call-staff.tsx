@@ -8,6 +8,9 @@ import { callStaff, shownCalls, unanswered, unansweredAt, useTableCalls, waiting
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { seatClosed } from "@/lib/table";
 import { prefersStill } from "@/lib/use-media";
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { States } from "@/stageshow/kit/motion/States";
+import { Spinner } from "@/stageshow/kit/parts/Spinner";
 import { Button, CloseIcon, IconButton, Notice } from "./ui";
 
 /** What a guest taps, and how a call reads under the button. */
@@ -116,10 +119,12 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
   }, [leaving]);
 
   const ask = async (kind: CallKind) => {
+    if (busy !== null) return;
     setBusy(kind);
     setFailed(null);
     try {
       await callStaff(token, kind);
+      // It goes on turning as the sheet goes away: its words do not come back for a moment first.
       setLeaving(true);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
@@ -129,7 +134,6 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
         return;
       }
       setFailed(t(code === "calls_off" ? "errCallsOff" : code === "rate_limited" ? "errCallsLimited" : errorKey(code)));
-    } finally {
       setBusy(null);
     }
   };
@@ -158,14 +162,32 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
                   key={kind}
                   ref={at === 0 ? first : undefined}
                   type="button"
-                  className="press flex min-h-[4.5rem] cursor-pointer flex-col items-center justify-center gap-0.5 tile px-3 text-center font-display text-[1.0625rem] leading-tight transition-colors duration-150 hover:bg-tint-3 disabled:cursor-not-allowed disabled:bg-tint-1 disabled:text-ink-soft"
-                  disabled={busy !== null || sent}
+                  className="press [--press:0.98] flex min-h-[4.5rem] cursor-pointer flex-col items-center justify-center gap-0.5 tile px-3 text-center font-display text-[1.0625rem] leading-tight transition-colors duration-150 hover:bg-tint-3 disabled:cursor-not-allowed disabled:bg-tint-1 disabled:text-ink-soft"
+                  // The one that was pressed turns while it is sent; the others wait for it.
+                  disabled={(busy !== null && busy !== kind) || sent}
+                  aria-busy={busy === kind || undefined}
+                  aria-disabled={busy === kind || undefined}
                   onClick={() => void ask(kind)}
                   data-testid="call-choice"
                   data-kind={kind}
                 >
-                  {t(CHOICE[kind])}
-                  {sent ? <span className="font-sans text-sm text-ink-soft">{t("callSent")}</span> : null}
+                  <States
+                    value={busy === kind && !sent ? "busy" : "idle"}
+                    states={{
+                      idle: (
+                        <span className="flex flex-col items-center gap-0.5">
+                          {t(CHOICE[kind])}
+                          {sent ? <span className="font-sans text-sm text-ink-soft">{t("callSent")}</span> : null}
+                        </span>
+                      ),
+                      busy: (
+                        <>
+                          <Spinner size={20} />
+                          <span className="sr-only">{t("sending")}</span>
+                        </>
+                      ),
+                    }}
+                  />
                 </button>
               );
             })}
@@ -177,7 +199,9 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
               variant="accent"
               className="w-full"
               ref={small.length === 0 ? first : undefined}
-              disabled={busy !== null || waiting(calls, "bill")}
+              busy={busy === "bill" && !waiting(calls, "bill")}
+              working={t("sending")}
+              disabled={(busy !== null && busy !== "bill") || waiting(calls, "bill")}
               onClick={() => void ask("bill")}
               data-testid="call-choice"
               data-kind="bill"
@@ -188,11 +212,13 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
             <p className="mt-2 type-hint text-ink-soft">{t("callBillHint")}</p>
           </div>
         ) : null}
-        {failed ? (
-          <Notice tone="alert" className="mt-3" data-testid="call-failed">
-            {failed}
-          </Notice>
-        ) : null}
+        <Collapse open={failed !== null}>
+          {failed ? (
+            <Notice tone="alert" className="mt-3" data-testid="call-failed">
+              {failed}
+            </Notice>
+          ) : null}
+        </Collapse>
       </div>
     </div>,
     document.body,

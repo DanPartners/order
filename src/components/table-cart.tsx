@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ApiError } from "@/lib/api-error";
 import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
@@ -24,13 +25,21 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const tile = useRef<HTMLDivElement>(null);
   if (!you) return null;
   const label = guestLabel(you, t("guestN"));
 
   const open = () => {
     setName(you.name);
     setFailed(null);
-    setEditing(true);
+    // Drawn before the tap is over, so that a phone brings its keyboard up.
+    flushSync(() => setEditing(true));
+    tile.current?.querySelector<HTMLElement>("#table-guest-name")?.focus();
+  };
+  /** The field has gone, and the button it opened from has the keyboard again. */
+  const shut = () => {
+    flushSync(() => setEditing(false));
+    tile.current?.querySelector<HTMLElement>("[data-testid=table-guest-edit]")?.focus({ preventScroll: true });
   };
   const save = async () => {
     if (busy) return;
@@ -38,7 +47,7 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
     setFailed(null);
     try {
       await nameTableGuest(token, name);
-      setEditing(false);
+      shut();
     } catch (error) {
       setFailed(error instanceof ApiError ? error.code : "error");
     } finally {
@@ -47,7 +56,7 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
   };
 
   return (
-    <div className="mt-2 mb-2 tile py-2 pr-2 pl-3.5" data-testid="table-guest">
+    <div ref={tile} className="mt-2 mb-2 tile py-2 pr-2 pl-3.5" data-testid="table-guest">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 basis-28 truncate">
           {t("youAre")} <strong className="font-display" data-testid="table-guest-name">{label}</strong>
@@ -68,24 +77,32 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
               value={name}
               maxLength={MAX_NAME}
               autoComplete="given-name"
-              onChange={(event) => setName(event.target.value)}
+              enterKeyHint="done"
+              onChange={(event) => {
+                setName(event.target.value);
+                setFailed(null);
+              }}
               onKeyDown={(event) => {
                 // Inside the checkout's form: Enter saves the name, and sends nothing.
                 if (event.key === "Enter") {
                   event.preventDefault();
                   void save();
                 }
-                if (event.key === "Escape") setEditing(false);
+                // The name alone is put away: the bill hears nothing of it.
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  shut();
+                }
               }}
               error={failed ? t(errorKey(failed)) : null}
               data-testid="table-guest-input"
             />
             <DetailsUse className="pb-1" />
             <div className="flex items-center gap-2">
-              <Button type="button" variant="line" className="min-h-control px-4 text-sm" disabled={busy} onClick={() => void save()} data-testid="table-guest-save">
+              <Button type="button" variant="line" className="min-h-control px-4 text-sm" busy={busy} working={t("billSaving")} onClick={() => void save()} data-testid="table-guest-save">
                 {t("saveName")}
               </Button>
-              <LinkButton onClick={() => setEditing(false)}>
+              <LinkButton onClick={shut}>
                 {t("cancel")}
               </LinkButton>
             </div>

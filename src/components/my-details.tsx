@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ApiError, setMyDetails } from "@/lib/api";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { detailProblems } from "@/lib/ordering";
+import { showProblem } from "@/lib/show-problem";
 import type { PublicOrder } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
-import { Roll } from "@/stageshow/kit/motion/Roll";
 import { DetailsUse } from "./details-use";
 import { Button, Field, LinkButton, Notice } from "./ui";
 
@@ -36,8 +37,16 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
   const [problem, setProblem] = useState<CopyKey | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const card = useRef<HTMLElement>(null);
   if (!order.detailsOpen) return null;
   const open = !given || editing;
+  // Said until it is put right, not until the next press.
+  const wrongNow = detailProblems(name, phone).filter((field) => flagged.includes(field));
+  /** The fields and what is shown of them take each other's place: the keyboard goes with them. */
+  const swap = (change: () => void, to: string) => {
+    flushSync(change);
+    card.current?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true });
+  };
 
   function change() {
     setName(order.customerName);
@@ -45,7 +54,7 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
     setFlagged([]);
     setProblem(null);
     setSaved(false);
-    setEditing(true);
+    swap(() => setEditing(true), "#my-name");
   }
 
   async function save(event: React.FormEvent) {
@@ -54,13 +63,15 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
     const wrong = detailProblems(name, phone);
     setFlagged(wrong);
     setProblem(null);
-    if (wrong.length) return;
+    if (wrong.length) return showProblem(card.current);
     setSaving(true);
     try {
       const next = await setMyDetails(token, name.trim(), phone.trim());
-      onSaved(next);
-      setEditing(false);
-      setSaved(true);
+      swap(() => {
+        onSaved(next);
+        setEditing(false);
+        setSaved(true);
+      }, "[data-testid=my-details-change]");
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       setProblem(REFUSALS[code] ?? errorKey(code));
@@ -70,7 +81,7 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
   }
 
   return (
-    <section className="card p-5" data-testid="my-details" data-given={given ? "yes" : "no"}>
+    <section ref={card} className="card p-5" data-testid="my-details" data-given={given ? "yes" : "no"}>
       {open ? (
         <form className="space-y-stack" onSubmit={(event) => void save(event)} noValidate data-testid="my-details-form">
           <div>
@@ -84,17 +95,18 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
             onChange={(event) => setName(event.target.value)}
             autoComplete="name"
             maxLength={60}
-            error={flagged.includes("name") ? t("needName") : null}
+            error={wrongNow.includes("name") ? t("needName") : null}
           />
           <Field
             id="my-phone"
             label={t("phone")}
             value={phone}
             onChange={(event) => setPhone(event.target.value)}
+            type="tel"
             autoComplete="tel"
             inputMode="tel"
             maxLength={25}
-            error={flagged.includes("phone") ? t("needPhone") : null}
+            error={wrongNow.includes("phone") ? t("needPhone") : null}
           />
           <DetailsUse />
           <Collapse open={problem !== null}>
@@ -106,12 +118,12 @@ export function MyDetails({ order, token, onSaved }: { order: PublicOrder; token
           </Collapse>
           <div className={`grid gap-2 ${given ? "grid-cols-2" : "grid-cols-1"}`}>
             {given ? (
-              <Button type="button" variant="line" disabled={saving} onClick={() => setEditing(false)} data-testid="my-details-cancel">
+              <Button type="button" variant="line" disabled={saving} onClick={() => swap(() => setEditing(false), "[data-testid=my-details-change]")} data-testid="my-details-cancel">
                 {t("myDetailsCancel")}
               </Button>
             ) : null}
-            <Button type="submit" variant="ink" disabled={saving} data-testid="my-details-save">
-              <Roll variant="fade">{saving ? t("myDetailsSaving") : t(given ? "myDetailsSave" : "myDetailsAdd")}</Roll>
+            <Button type="submit" variant="ink" busy={saving} working={t("myDetailsSaving")} data-testid="my-details-save">
+              {t(given ? "myDetailsSave" : "myDetailsAdd")}
             </Button>
           </div>
         </form>
