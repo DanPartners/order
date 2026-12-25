@@ -21,6 +21,24 @@ export const noAnswer = (error: unknown) => !(error instanceof ApiError) || erro
 export const notHeard = (error: unknown) => noAnswer(error) || (error instanceof ApiError && error.code === "rate_limited");
 
 /**
+ * Sends the table's cart again at the version this phone sent before, with its
+ * key: the shop answers with the order it made of it, and refuses it where it
+ * never arrived and the cart has moved on. It places nothing.
+ */
+export const askForCart = (token: string, version: number) =>
+  placeOrder({
+    customerName: "",
+    phone: "",
+    notes: "",
+    lines: [],
+    payWith: "at_shop",
+    allergensConfirmed: true,
+    table: null,
+    tableToken: token,
+    tableCart: { version, sendKey: cartKey(token, version) },
+  });
+
+/**
  * The table's cart this phone sent and never heard back about (DAN-257).
  *
  * When the line comes back, the table's own channel is often first: the cart
@@ -58,17 +76,7 @@ export function useLostSend({
     if (sent === null || (version <= sent && !toPay)) return;
     let left = false;
     let timer: number | undefined;
-    placeOrder({
-      customerName: "",
-      phone: "",
-      notes: "",
-      lines: [],
-      payWith: "at_shop",
-      allergensConfirmed: true,
-      table: null,
-      tableToken: token,
-      tableCart: { version: sent, sendKey: cartKey(token, sent) },
-    }).then(
+    askForCart(token, sent).then(
       (placed) => {
         if (left) return;
         sendAnswered();

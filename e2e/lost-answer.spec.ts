@@ -703,6 +703,32 @@ test.describe("at a table", () => {
     await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
   });
 
+  test("a note is not sent with a second order while the first cart has had no answer and the bill has moved on (DAN-211, text 76)", async ({ page, request, browser }) => {
+    const table = await layTable(request, "Alcove 6");
+    const line = await weakLine(page);
+    await sit(page, table.code, table.name);
+    await loseAnswers(page, line.caller);
+    await sendAndLoseLine(page, line);
+    // Another guest adds a dish to the table's next order.
+    const other = await (await browser.newContext()).newPage();
+    await weakLine(other);
+    await sit(other, table.code, table.name);
+    await other.getByRole("button", { name: /^Add: 1 / }).click();
+    await expect(other.getByTestId("basket-bar")).toContainText("£");
+    // This phone's line is back, and its own asking has not got through yet as the guest presses.
+    line.unpressed = "lost";
+    await line.back();
+    await expect(page.getByTestId("checkout-total")).toContainText("£11.80");
+    await toNote(page);
+    await page.locator("#notes").fill(NOTE);
+    await toPay(page, { payWith: "at_shop" });
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("missed-note")).toContainText(MISSED, { timeout: 15_000 });
+    expect(await at(request, table.name)).toEqual([expect.objectContaining({ notes: "" })]);
+    await other.context().close();
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: table.id });
+  });
+
   test("an order not yet paid is not said to have gone without the note, and one that is over is not said at all (DAN-211, text 76)", async ({ page, request }) => {
     const table = await layTable(request, "Alcove 7");
     const line = await weakLine(page);

@@ -20,7 +20,7 @@ import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, send
 import { keepMissedNote, missedNote } from "@/lib/missed-note";
 import { onlyTakenOff, typedSince, whatNow, type Found, type OnBill } from "@/lib/sent-order";
 import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
-import { noAnswer, notHeard, useLostSend, useSentOrder } from "@/lib/use-lost-send";
+import { askForCart, noAnswer, notHeard, useLostSend, useSentOrder } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
@@ -485,12 +485,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     table: now.table,
     idle: !busy && !unpaid,
     billOpen,
-    onFound: (found) => {
-      sayMissed(found);
-      notePlaced(found.token);
-      onPlaced({ ...found, ...(now.table ? { table: now.table.token } : {}) });
-      goToStep("pay");
-    },
+    onFound: (found) => openTables(found, now.table?.token),
   });
 
   // This phone's own order, sent and never heard back about, is asked about the same way, after a reload too (DAN-211,
@@ -747,6 +742,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (missed) keepMissedNote(there.token, missed);
   }
 
+  /** The table's order, found after its answer was lost: the bill goes on with it as if the answer had come (DAN-257). */
+  function openTables(found: NonNullable<Found>, table: string | undefined) {
+    sayMissed(found);
+    notePlaced(found.token);
+    onPlaced({ ...found, ...(table ? { table } : {}) });
+    goToStep("pay");
+  }
+
   /** The dishes the page itself took off the bill, and said so, leave it as the customer had it (DAN-211, text 76). */
   const cutOnly = (there: NonNullable<Found>) => onlyTakenOff(basket, there.order.lines, goneNow.map((item) => item.number));
 
@@ -811,7 +814,26 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     // With the key of this order, or of the table's cart as it is now: pressed again after its answer was lost, it opens
     // the order the shop already has, and makes no other (DAN-257).
     // Whether the table's cart went from here before with no answer: the shop may then answer with that order.
-    const cartSentBefore = shared !== null && unansweredCart(shared.token) !== null;
+    const sentVersion = shared ? unansweredCart(shared.token) : null;
+    const cartSentBefore = sentVersion !== null;
+    // The bill has moved on since, and this phone has a note on it: the note would go with the new cart alone. So the first
+    // one is asked about first, and nothing is sent until the shop has said (DAN-211, text 76).
+    if (shared && cart && sentVersion !== null && sentVersion !== cart.version && notes.trim()) {
+      try {
+        const there = await askForCart(shared.token, sentVersion);
+        sendAnswered();
+        setBusy(false);
+        openTables(there, shared.token);
+        return null;
+      } catch (error) {
+        if (notHeard(error)) {
+          sayNotSent(error instanceof ApiError ? error.code : "error");
+          return null;
+        }
+        // It never arrived: the cart goes as it is now.
+        cartRefused();
+      }
+    }
     const tableCart = shared && cart ? { version: cart.version, sendKey: cartKey(shared.token, cart.version) } : null;
     const sendKey = !tableCart && knowsSendKeys() ? orderKey(wants) : null;
     const once = tableCart ? { tableCart } : sendKey ? { sendKey } : {};
