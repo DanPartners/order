@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
@@ -579,4 +579,166 @@ test("a guest whose Book got no answer is told to look in their email before boo
   await page.getByTestId("book-submit").click();
   await expect(error).toContainText("If it is yours, look in your email.");
   await expect(maybe).toHaveCount(0);
+});
+
+test.describe("Book with no time to send shows what is missing (DAN-211, text 53)", () => {
+  let shop: CloudShop;
+  test.use({ viewport: { width: 320, height: 568 } });
+
+  test.beforeAll(async ({ request }) => {
+    shop = await bookingShop(request, "dead", [
+      { id: "t1", name: "1", seats: 2 },
+      { id: "t2", name: "2", seats: 4 },
+    ], SHORT);
+    // The only table for four is taken tomorrow: that day is open for two and full for four.
+    await staffBooks(request, shop, "18:00", 4);
+  });
+
+  /** The form with the guest's details in and tomorrow picked; `sent` counts what Book has sent. */
+  async function filled(page: Page) {
+    const sent = await badLine(page, "BookTable");
+    await openBooking(page, shop);
+    await page.getByTestId("book-name").fill("Ann Lee");
+    await page.getByTestId("book-phone").fill("07700 900123");
+    await page.getByTestId("book-email").fill("ann@e2e.example");
+    return sent;
+  }
+
+  /** Book, pressed from the foot of the form: `missing` comes into view. */
+  async function press(page: Page, missing: Locator) {
+    await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
+    await expect(missing).not.toBeInViewport();
+    await page.getByTestId("book-submit").click();
+    await expect(missing).toBeInViewport({ ratio: 1 });
+  }
+
+  /** Each press puts the words on the page anew, so that a screen reader says them again. */
+  async function saidAgain(page: Page, alert: Locator) {
+    await alert.evaluate((node) => node.setAttribute("data-heard", ""));
+    await page.getByTestId("book-submit").click();
+    await expect(page.locator("[data-heard]")).toHaveCount(0);
+    await expect(alert).toBeInViewport({ ratio: 1 });
+  }
+
+  /** In both languages, what a press shows: a picture where DAN_PICTURES names a folder. */
+  async function pressed(page: Page, state: string, missing: Locator) {
+    for (const [language, short] of [["zh-Hant", "zh"], ["en", "en"]]) {
+      await page.locator(`[data-language="${language}"]`).click();
+      await page.getByTestId("book-submit").click();
+      await expect(missing).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
+      await expect.poll(() => spills(page), { message: `${state}, in ${language}` }).toEqual([]);
+      if (pictures) await page.screenshot({ path: `${pictures}/fix1-${state}-320-${short}.png`, animations: "disabled" });
+    }
+  }
+
+  test("dead Book: the Day box is empty", async ({ page, request }) => {
+    const sent = await filled(page);
+    const day = page.getByTestId("book-day");
+    await day.selectOption(tomorrow());
+    await owner(request, shop.token, SETTINGS, { i: { ...SHORT, closed: [tomorrow()] } });
+    await page.getByTestId("book-party").selectOption("1");
+    await expect(day).toHaveValue("");
+    await expect(day).not.toHaveAttribute("aria-invalid", "true");
+    await press(page, day);
+    await expect(day).toHaveAttribute("aria-invalid", "true");
+    await expect(day).toBeFocused();
+    // Pressed again, the box is focused again.
+    await page.getByTestId("book-submit").focus();
+    await page.getByTestId("book-submit").click();
+    await expect(day).toBeFocused();
+    await pressed(page, "day-empty", day);
+    await expect(page.getByTestId("booked")).toHaveCount(0);
+    expect(sent.asked).toBe(0);
+    await owner(request, shop.token, SETTINGS, { i: SHORT });
+  });
+
+  test("dead Book: the picked day is full for another number of people", async ({ page }) => {
+    const sent = await filled(page);
+    await page.getByTestId("book-day").selectOption(tomorrow());
+    await page.getByTestId("book-party").selectOption("4");
+    const full = page.getByTestId("book-day-full");
+    await expect(full).toHaveText("Tomorrow is now full. Pick another day.");
+    await expect(full).toHaveAttribute("role", "status");
+    await press(page, full);
+    await expect(full).toHaveAttribute("role", "alert");
+    await saidAgain(page, full);
+    await pressed(page, "day-full-pressed", full);
+    expect(sent.asked).toBe(0);
+  });
+
+  test("dead Book: the days are not loaded", async ({ page }) => {
+    const days = await badLine(page, "BookingDays");
+    days.on = true;
+    const sent = await filled(page);
+    const failed = page.getByTestId("book-days-failed");
+    await expect(failed.getByRole("status")).toHaveText("The days could not be loaded.");
+    await press(page, failed);
+    await expect(failed.getByRole("alert")).toHaveText("The days could not be loaded.");
+    await saidAgain(page, failed.getByRole("alert"));
+    await pressed(page, "days-failed-pressed", failed);
+    expect(sent.asked).toBe(0);
+  });
+
+  test("dead Book: the times are not loaded", async ({ page }) => {
+    const times = await badLine(page, "BookingTimes");
+    times.on = true;
+    const sent = await filled(page);
+    await page.getByTestId("book-day").selectOption(tomorrow());
+    const failed = page.getByTestId("book-times-failed");
+    await expect(failed.getByRole("status")).toHaveText("The times could not be loaded.");
+    await press(page, failed);
+    await expect(failed.getByRole("alert")).toHaveText("The times could not be loaded.");
+    await saidAgain(page, failed.getByRole("alert"));
+    await pressed(page, "times-failed-pressed", failed);
+    expect(sent.asked).toBe(0);
+  });
+
+  test("dead Book: the day has no times left", async ({ page }) => {
+    // The day still reads open and its times come back empty, as when the last one goes between the two askings.
+    await page.route(`${cloud}/graphql**`, (route) =>
+      (route.request().postData() ?? "").includes("BookingTimes(")
+        ? route.fulfill({ json: { data: { bookingTimes: [] } }, headers: { "access-control-allow-origin": "*" } })
+        : route.fallback(),
+    );
+    const sent = await filled(page);
+    await page.getByTestId("book-day").selectOption(tomorrow());
+    const none = page.getByTestId("book-no-times");
+    await expect(none).toHaveText("No times left that day. Try another day.");
+    await press(page, none);
+    await expect(none).toHaveAttribute("role", "alert");
+    await saidAgain(page, none);
+    await pressed(page, "no-times-pressed", none);
+    expect(sent.asked).toBe(0);
+  });
+
+  test("dead Book: there is no day at all", async ({ page }) => {
+    await page.route(`${cloud}/graphql**`, (route) =>
+      (route.request().postData() ?? "").includes("BookingDays(")
+        ? route.fulfill({ json: { data: { bookingDays: [] } }, headers: { "access-control-allow-origin": "*" } })
+        : route.fallback(),
+    );
+    const sent = await filled(page);
+    const none = page.getByTestId("book-no-days");
+    await press(page, none);
+    await expect(none).toHaveAttribute("role", "alert");
+    await saidAgain(page, none);
+    expect(sent.asked).toBe(0);
+  });
+
+  test("dead Book: no time is picked from those shown", async ({ page }) => {
+    const sent = await filled(page);
+    await page.getByTestId("book-day").selectOption(tomorrow());
+    await expect(page.getByTestId("book-time").first()).toBeVisible();
+    const pick = page.getByTestId("book-pick");
+    await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
+    await page.getByTestId("book-submit").click();
+    await expect(pick).toHaveText("Pick a time.");
+    await expect(pick).toHaveAttribute("role", "alert");
+    await expect(pick).toBeInViewport({ ratio: 1 });
+    await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
+    await saidAgain(page, pick);
+    await pressed(page, "pick-a-time", pick);
+    expect(sent.asked).toBe(0);
+  });
 });

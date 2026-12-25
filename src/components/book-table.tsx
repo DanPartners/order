@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import {
   bookTable,
@@ -89,9 +89,13 @@ function BookTable({ shop }: { shop: Shop }) {
   const [booked, setBooked] = useState<Booked | null>(null);
   // A press of Book that got no answer may have booked (DAN-211, text 57). Kept until a booking is made here; nothing on the phone.
   const [unanswered, setUnanswered] = useState(false);
-  // Presses of Book while no day had a table: each one brings that line into view and has it said again.
+  // Presses of Book with no time to send (DAN-211, text 53): each one brings what is missing into view and has it said again.
   const [missed, setMissed] = useState(0);
-  const noneLine = useRef<HTMLDivElement>(null);
+  const missing = useRef<HTMLElement | null>(null);
+  const setMissing = useCallback((node: HTMLElement | null) => {
+    missing.current = node;
+  }, []);
+  const dayBlock = useRef<HTMLDivElement>(null);
   const [today, setToday] = useState(() => londonDay(new Date()));
   const offered = offer?.offered === true;
 
@@ -155,7 +159,15 @@ function BookTable({ shop }: { shop: Shop }) {
   }, [day, party, timesKey, today, timesTry]);
 
   useEffect(() => {
-    if (missed) noneLine.current?.scrollIntoView({ block: "center" });
+    if (!missed) return;
+    const target = missing.current;
+    // Still being asked for: the block where it will be.
+    (target ?? dayBlock.current)?.scrollIntoView({ block: "center" });
+    // An empty box says nothing of itself: it is given the focus, left first so that it is said again.
+    if (target instanceof HTMLSelectElement) {
+      target.blur();
+      target.focus({ preventScroll: true });
+    }
   }, [missed]);
 
   // What is still to be had is asked for again by itself: back online, or back on the page.
@@ -195,11 +207,13 @@ function BookTable({ shop }: { shop: Shop }) {
       setPicked(null);
       setNote("");
       setTried(false);
+      setMissed(0);
       setRound((was) => was + 1);
     };
     return <BookedView shop={shop} booked={booked} today={today} onAnother={another} path={path} />;
   }
 
+  const marked = missed > 0;
   const problems = bookingProblems({ start, name, phone, email, note });
   const show = (field: "name" | "phone" | "email" | "note") => (tried && problems.includes(field) ? t(PROBLEM_COPY[field]) : null);
   const shopName = primaryName(shop.name, shop.nameZh, locale);
@@ -209,7 +223,7 @@ function BookTable({ shop }: { shop: Shop }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setTried(true);
-    if (noneFree) setMissed((was) => was + 1);
+    if (!start) setMissed((was) => was + 1);
     if (busy || problems.length > 0 || !start) return;
     setBusy(true);
     setRefusal(null);
@@ -255,7 +269,10 @@ function BookTable({ shop }: { shop: Shop }) {
             id="book-party"
             className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
             value={party}
-            onChange={(event) => setParty(Number(event.target.value))}
+            onChange={(event) => {
+              setParty(Number(event.target.value));
+              setMissed(0);
+            }}
             data-testid="book-party"
           >
             {partyChoices(largest).map((size) => (
@@ -268,15 +285,17 @@ function BookTable({ shop }: { shop: Shop }) {
         </div>
 
         {daysNow?.failed === "bookings_off" ? null : (
-          <div>
+          <div ref={dayBlock}>
             <Label htmlFor="book-day">{t("bookDay")}</Label>
             {daysNow?.failed ? (
-              <NotLoaded words={t("bookDaysFailed")} onRetry={() => setDaysTry((was) => was + 1)} testId="book-days-failed" />
+              <NotLoaded ref={setMissing} missed={missed} words={t("bookDaysFailed")} onRetry={() => setDaysTry((was) => was + 1)} testId="book-days-failed" />
             ) : days === null ? (
               <div aria-hidden className="mt-1.5 shimmer h-12 rounded-field" />
             ) : days.length === 0 ? (
-              <div className="mt-1.5 space-y-2">
-                <Notice tone="warn">{t("bookNoDays")}</Notice>
+              <div ref={setMissing} className="mt-1.5 space-y-2">
+                <Notice key={missed} tone={marked ? "alert" : "warn"} data-testid="book-no-days">
+                  {t("bookNoDays")}
+                </Notice>
                 {shop.phone ? (
                   <a className={buttonClass("line")} href={`tel:${shop.phone.replace(/\s/g, "")}`}>
                     {shop.phone}
@@ -286,12 +305,15 @@ function BookTable({ shop }: { shop: Shop }) {
             ) : (
               <>
                 <select
+                  ref={day || noneFree ? undefined : setMissing}
+                  aria-invalid={marked && !day && !noneFree ? true : undefined}
                   id="book-day"
                   className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
                   value={day ?? ""}
                   onChange={(event) => {
                     setPickedDay(event.target.value);
                     setPicked(null);
+                    setMissed(0);
                   }}
                   data-testid="book-day"
                 >
@@ -305,7 +327,7 @@ function BookTable({ shop }: { shop: Shop }) {
                 </select>
                 {noneFree ? (
                   // Made anew at each press, so that a screen reader says it again.
-                  <div ref={noneLine} key={missed} className="mt-1.5 space-y-2" data-testid="book-none-free">
+                  <div ref={setMissing} key={missed} className="mt-1.5 space-y-2" data-testid="book-none-free">
                     <Notice tone={tried ? "alert" : "warn"}>{t("bookNoneFree")}</Notice>
                     {shop.phone ? (
                       <a className={buttonClass("line")} href={`tel:${shop.phone.replace(/\s/g, "")}`}>
@@ -314,9 +336,11 @@ function BookTable({ shop }: { shop: Shop }) {
                     ) : null}
                   </div>
                 ) : entry?.full ? (
-                  <Notice tone="warn" className="mt-1.5" data-testid="book-day-full">
-                    {fullDaySentence(entry.day, locale, today)}
-                  </Notice>
+                  <div ref={setMissing} className="mt-1.5">
+                    <Notice key={missed} tone={marked ? "alert" : "warn"} data-testid="book-day-full">
+                      {fullDaySentence(entry.day, locale, today)}
+                    </Notice>
+                  </div>
                 ) : null}
               </>
             )}
@@ -327,13 +351,23 @@ function BookTable({ shop }: { shop: Shop }) {
           <fieldset>
             <legend className="type-label text-ink-soft">{t("bookTime")}</legend>
             {timesNow?.failed ? (
-              <NotLoaded words={t("bookTimesFailed")} onRetry={() => setTimesTry((was) => was + 1)} testId="book-times-failed" />
+              <NotLoaded ref={setMissing} missed={missed} words={t("bookTimesFailed")} onRetry={() => setTimesTry((was) => was + 1)} testId="book-times-failed" />
             ) : times === null ? (
               <p className="mt-2 type-hint text-ink-soft" role="status">
                 {t("bookTimesLoading")}
               </p>
             ) : times.length === 0 ? (
-              <p className="mt-2 type-hint text-ink-soft">{t("bookNoTimes")}</p>
+              <div ref={setMissing} className="mt-2">
+                {marked ? (
+                  <Notice key={missed} tone="alert" data-testid="book-no-times">
+                    {t("bookNoTimes")}
+                  </Notice>
+                ) : (
+                  <p className="type-hint text-ink-soft" data-testid="book-no-times">
+                    {t("bookNoTimes")}
+                  </p>
+                )}
+              </div>
             ) : (
               <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-6" data-testid="book-times">
                 {times.map((time) => {
@@ -353,9 +387,15 @@ function BookTable({ shop }: { shop: Shop }) {
                 })}
               </div>
             )}
-            <Collapse open={tried && !start && Boolean(times?.length)}>
-              {tried && !start && times?.length ? <p className="pt-1.5 type-hint font-medium text-bad-ink">{t("bookPickTime")}</p> : null}
-            </Collapse>
+            <div ref={times?.length ? setMissing : undefined}>
+              <Collapse open={tried && !start && Boolean(times?.length)}>
+                {tried && !start && times?.length ? (
+                  <p key={missed} role={marked ? "alert" : undefined} className="pt-1.5 type-hint font-medium text-bad-ink" data-testid="book-pick">
+                    {t("bookPickTime")}
+                  </p>
+                ) : null}
+              </Collapse>
+            </div>
           </fieldset>
         ) : null}
       </section>
@@ -411,11 +451,14 @@ function BookTable({ shop }: { shop: Shop }) {
 }
 
 /** Where the days or the times should be, when the asking failed: what happened, and Try again (DAN-211, text 53). */
-function NotLoaded({ words, onRetry, testId }: { words: string; onRetry: () => void; testId: string }) {
+function NotLoaded({ ref, missed, words, onRetry, testId }: { ref: React.Ref<HTMLDivElement>; missed: number; words: string; onRetry: () => void; testId: string }) {
   const { t } = useI18n();
   return (
-    <div className="mt-1.5 space-y-2" data-testid={testId}>
-      <Notice tone="warn">{words}</Notice>
+    <div ref={ref} className="mt-1.5 space-y-2" data-testid={testId}>
+      {/* In the alert tone, and made anew, at each press of Book that found no time to send. */}
+      <Notice key={missed} tone={missed ? "alert" : "warn"}>
+        {words}
+      </Notice>
       <Button type="button" variant="line" onClick={onRetry}>
         {t("retry")}
       </Button>
