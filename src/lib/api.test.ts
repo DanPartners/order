@@ -713,6 +713,18 @@ describe("a request that gets no answer", () => {
       expect(seen).toEqual({ code: "unreachable" });
       expect(vi.getTimerCount()).toBe(0);
     }
+
+    // Nothing is left listening on the caller's signal, answered or given up: a caller may ask many times with one.
+    for (const after of [1000, undefined]) {
+      const caller = new AbortController();
+      const added = vi.spyOn(caller.signal, "addEventListener");
+      const removed = vi.spyOn(caller.signal, "removeEventListener");
+      const seen = watch(call(READ, {}, { ...line({ after }), signal: caller.signal }));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(seen).toEqual(after ? { answer: { done: true } } : { code: "unreachable" });
+      expect(added).toHaveBeenCalledOnce();
+      expect(removed).toHaveBeenCalledWith("abort", added.mock.calls[0][1]);
+    }
     // Given up before it was asked.
     const gone = new AbortController();
     gone.abort();

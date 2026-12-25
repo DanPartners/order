@@ -46,11 +46,12 @@ test("a menu that gets no answer says so at 15 seconds, and opens with Try again
   await stopClock(page);
   const failed = page.getByTestId("shop-error");
 
-  await page.clock.runFor(12_500);
+  // Well short of the limit: the page's clock also runs by itself until it is stopped, longer on a slow machine.
+  await page.clock.runFor(8_000);
   await expect(page.getByRole("status").filter({ hasText: "Opening the menu" })).toHaveCount(1);
   await expect(failed).toHaveCount(0);
 
-  await page.clock.runFor(2_600);
+  await page.clock.runFor(7_100);
   await expect(failed).toContainText(WORDS);
 
   line.bad = false;
@@ -92,14 +93,17 @@ async function ordersOf(page: Page, name: string) {
 const caller = () => `10.70.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
 const from = (route: Route, page: Page, address: string) => ({ ...route.request().headers(), origin: new URL(page.url()).origin, "do-connecting-ip": address });
 
-/** "Send order" has had no answer: it turns until 30 seconds, then says so and can be pressed again. */
+/**
+ * "Send order" has had no answer: it turns until 30 seconds, then says so and can be pressed again. Looked at well short
+ * of that, as the page's clock also ran by itself before it was stopped; the unit tests prove the second.
+ */
 async function givesUpAt30(page: Page) {
   const send = page.getByTestId("send-order");
   await stopClock(page);
-  await page.clock.runFor(27_500);
+  await page.clock.runFor(20_000);
   await expect(send).toHaveAttribute("data-state", "busy");
   await expect(page.getByText(NO_PHONE_WORDS)).toHaveCount(0);
-  await page.clock.runFor(2_600);
+  await page.clock.runFor(10_100);
   await expect(page.getByText(NO_PHONE_WORDS)).toBeVisible();
   await expect(send).toHaveAttribute("data-state", "idle");
   await expect(send).toBeEnabled();
