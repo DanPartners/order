@@ -66,7 +66,7 @@ export function DemoRibbon() {
       <div className={`mx-auto flex max-w-shop items-center justify-between gap-3 px-clear-4 py-1.5 text-[0.8125rem] max-sm:min-h-11 ${under ? "max-[22.5rem]:flex-wrap max-[22.5rem]:gap-y-0.5" : ""}`}>
         <p className={`flex min-w-0 items-center gap-2 ${under ? "max-[22.5rem]:contents" : ""}`}>
           <span className="shrink-0 rounded-small bg-card px-2.5 font-display text-[0.8125rem] leading-6 text-ink">{t("demoTitle")}</span>
-          <span className={`opacity-90 ${under ? "max-[22.5rem]:order-last max-[22.5rem]:basis-full" : ""}`}>{t("demoRibbon")}</span>
+          <span className={`text-balance opacity-90 ${under ? "max-[22.5rem]:order-last max-[22.5rem]:basis-full" : ""}`}>{t("demoRibbon")}</span>
         </p>
         <button
           type="button"
