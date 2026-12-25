@@ -33,6 +33,7 @@ import { backToFirst, backToStep, goToStep, replaceStep, useStepName } from "@/l
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
+import { BoxesBelow } from "./boxes-below";
 import type { Placed } from "./bill-sheet";
 import { NoAnswer } from "./no-answer";
 import { WalletSheet } from "./pay";
@@ -1532,7 +1533,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
       {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): on to the next step, and on the last the button that sends the order. A demo's card, and one in Stripe's form (DAN-242) or Square's, is paid from this button, so it says so. Where the ways to pay are the buttons, there is no other. */}
       <BillFoot total={<Figure value={unpaid || figured ? formatPence(due) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" inert={!billOpen || undefined}>
-        {shown === "check" && !free ? null : (
+        {shown === "check" && !free ? <BoxesBelow scroller={scroller} /> : (
           <BillButton
             type="submit"
             state={stamp ? "done" : busy ? "busy" : "idle"}
@@ -1675,6 +1676,7 @@ function GroupCheck({ group, names, checked, again, missing, onChange }: { group
           checked={checked}
           onChange={(event) => onChange(event.target.checked)}
           data-testid={isAllergens ? "allergen-confirm" : `constraint-confirm-${group.id}`}
+          data-must-tick
         />
       </label>
       {/* Something to know, until the customer goes on without it. */}
