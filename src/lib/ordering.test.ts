@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { deliveryFeeFor, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe } from "./ordering";
-import type { Ordering } from "./types";
+import { deliveryFeeFor, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import type { Ordering, PublicOrder } from "./types";
 
 const basic: Ordering = {
   acceptingOrders: true,
@@ -171,5 +171,30 @@ describe("whose cards go through Stripe, and see Stripe's own ways to pay (DAN-2
     expect(takesSquare(shop)).toBe(false);
     expect(takesSquare({ ...square, squareLocationId: null })).toBe(false);
     expect(takesSquare({ ...square, demo: true })).toBe(false);
+  });
+});
+
+describe("when an order's page reads the shop again (DAN-211, text 71)", () => {
+  const order = (status: PublicOrder["status"], method: PublicOrder["payment"]["method"] = "at_shop", paid: PublicOrder["payment"]["status"] = "due", fulfilment: PublicOrder["fulfilment"] = "eat_in") => ({
+    status,
+    fulfilment,
+    payment: { method, status: paid },
+  });
+
+  it("does while an order to pay at the counter waits in New", () => {
+    expect(readsShopAgain(order("new"))).toBe(true);
+    expect(readsShopAgain(order("new", "at_shop", "due", "collection"))).toBe(true);
+  });
+
+  it("stops once the order is accepted, paid, turned down or cancelled", () => {
+    for (const status of ["preparing", "ready", "completed", "rejected", "cancelled", "expired"] as const) expect(readsShopAgain(order(status))).toBe(false);
+    expect(readsShopAgain(order("new", "at_shop", "paid"))).toBe(false);
+  });
+
+  it("does not for an order paid another way, one on delivery, or one not heard of yet", () => {
+    expect(readsShopAgain(order("new", "card"))).toBe(false);
+    expect(readsShopAgain(order("new", "bank_transfer"))).toBe(false);
+    expect(readsShopAgain(order("new", "at_shop", "due", "delivery"))).toBe(false);
+    expect(readsShopAgain(null)).toBe(false);
   });
 });

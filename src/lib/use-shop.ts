@@ -20,7 +20,9 @@ type State =
 /*
  * The shop and its menu, loaded once per visit and shared by every screen.
  * Nothing polls: if a dish sells out after the page loaded, the server
- * refuses the order with "sold_out" and the checkout reloads the menu.
+ * refuses the order with "sold_out" and the checkout reloads the menu. The one
+ * page that does is an order's, while the shop's settings can change what its
+ * guest has to do (`useShopReadAgain`, DAN-211, text 71).
  *
  * A shop with menus by time of day (DAN-166) says when what it serves next
  * changes: the menu is read again then, once, and again if the page was in
@@ -32,6 +34,10 @@ let started = false;
 let again: number | null = null;
 /** The moment the menu was last read again for. */
 let readFor: string | null = null;
+/** When the shop was last asked for, on the page's own clock. */
+let askedAt = -Infinity;
+/** How often a page that waits on one of the shop's settings reads it again. */
+const READ_AGAIN_MS = 60_000;
 const listeners = new Set<() => void>();
 
 function set(next: State) {
@@ -47,6 +53,7 @@ function noShopNamed(): "which_shop" | "no_shop" | null {
 }
 
 async function refresh() {
+  askedAt = performance.now();
   try {
     const { shop, menu, groups } = await loadShop();
     applyTheme(shop.theme);
@@ -105,6 +112,27 @@ function readIfItChanged() {
 /** Loads the shop and menu again, for example after a dish sold out. */
 export function reloadShop() {
   return refresh();
+}
+
+/**
+ * While `on`, reads the shop again once a minute, and on coming back to the
+ * page; never while it is out of sight. A reading that fails changes nothing.
+ */
+export function useShopReadAgain(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const read = () => {
+      // One return to the page is one reading: the menu's hours may have asked a moment ago.
+      if (document.visibilityState !== "visible" || performance.now() - askedAt < 1000) return;
+      void refresh();
+    };
+    const timer = window.setInterval(read, READ_AGAIN_MS);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, [on]);
 }
 
 export function retryShop() {

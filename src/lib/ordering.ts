@@ -1,4 +1,5 @@
-import type { Ordering, Shop } from "./types";
+import { toPayAtCounter } from "./bill";
+import type { Ordering, PublicOrder, Shop } from "./types";
 
 export type Way = "eat_in" | "collection" | "delivery";
 
@@ -54,6 +55,15 @@ export const PAID_WHEN_PLACED: readonly PayWay[] = ["card", "bank_transfer"];
  */
 export function paidBeforeStart(ordering: Ordering, way: Way): boolean {
   return !(way === "eat_in" && ordering.tablePaysAtEnd === true);
+}
+
+/**
+ * Whether an order's page reads the shop again while it is open (DAN-211, text
+ * 71): only while the order is still to pay at the counter and waits in New,
+ * where the owner changing when tables pay changes what the guest has to do.
+ */
+export function readsShopAgain(order: Pick<PublicOrder, "status" | "fulfilment" | "payment"> | null): boolean {
+  return order !== null && order.status === "new" && toPayAtCounter(order);
 }
 
 /**

@@ -11,7 +11,8 @@ import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
-import { paidBeforeStart } from "@/lib/ordering";
+import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
+import { useShopReadAgain } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
 import { dropHanded, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
@@ -157,6 +158,9 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       onRefused: (code) => setProblem(code),
     });
   }, [token]);
+
+  // An owner who changes when tables pay during service is heard here, with no reload (DAN-211, text 71).
+  useShopReadAgain(readsShopAgain(order));
 
   // While the order is ready the tab says so, with its number; the page's own title comes back after.
   const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;

@@ -566,6 +566,81 @@ test("at a table the order goes to the kitchen without the details, even paying 
   }
 });
 
+test("an order's page notices that the shop now wants the money first, with no reload (DAN-211, text 71)", async ({ page, request }) => {
+  const { tableId, code } = await layTable(request, "Nook 3");
+  try {
+    await ownCaller(page);
+    // How often the page has read the shop, and whether the next reading is to fail.
+    let reads = 0;
+    let lose = false;
+    await page.route(`${cloud}/graphql**`, async (route) => {
+      if (!(route.request().postData() ?? "").includes("query Shop ")) return route.fallback();
+      reads += 1;
+      if (!lose) return route.fallback();
+      lose = false;
+      await route.abort("connectionreset");
+    });
+    await page.clock.install();
+    await freshMenu(page);
+    await page.goto(`${site()}/t/${code}`);
+    await expect(page.getByTestId("ordering-for")).toHaveText(/Eat in · Table Nook 3/);
+    await page.getByRole("button", { name: /^Add: 81 / }).click();
+    await page.getByTestId("basket-bar").click();
+    await toPay(page, { payWith: "at_shop" });
+    await page.getByTestId("send-order").click();
+    const message = page.getByTestId("order-message");
+    const toPayLine = page.getByTestId("pay-at-counter");
+    const AT_END = /^Pay at the counter before you leave\s*£3\.90$/;
+    const FIRST = /^Pay at the counter\s*£3\.90$/;
+    await expect(message).toHaveText("Sent. Waiting for the shop to accept it.", { timeout: 10_000 });
+    await expect(toPayLine).toHaveText(AT_END);
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    const number = Number((await page.getByTestId("order-number").textContent())?.replace("#", ""));
+
+    // The owner switches it off during service. A reading that fails changes nothing, and the next one is a minute later.
+    await tablePaysAtEnd(request, false);
+    lose = true;
+    const before = reads;
+    await page.clock.fastForward("01:00");
+    await expect.poll(() => reads).toBe(before + 1);
+    await expect(message).toHaveText("Sent. Waiting for the shop to accept it.");
+    await expect(toPayLine).toHaveText(AT_END);
+    await page.clock.fastForward("01:00");
+    await expect(message).toHaveText("Sent. The shop starts it once you have paid.");
+    await expect(toPayLine).toHaveText(FIRST);
+
+    // Out of sight nothing is read; on coming back it is read at once, and once.
+    const visibility = (state: "hidden" | "visible") =>
+      page.evaluate((to) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    await visibility("hidden");
+    await tablePaysAtEnd(request, true);
+    const away = reads;
+    await page.clock.fastForward("02:00");
+    await page.waitForTimeout(500);
+    expect(reads).toBe(away);
+    await visibility("visible");
+    await expect(message).toHaveText("Sent. Waiting for the shop to accept it.");
+    await expect(toPayLine).toHaveText(AT_END);
+    expect(reads).toBe(away + 1);
+
+    // Accepted, the order's page stops reading the shop for this.
+    await move(request, (await orderNumbered(request, number)).id, "preparing");
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "preparing", { timeout: 10_000 });
+    const accepted = reads;
+    await page.clock.fastForward("02:00");
+    await visibility("visible");
+    await page.waitForTimeout(500);
+    expect(reads).toBe(accepted);
+    await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: tableId });
+  } finally {
+    await tablePaysAtEnd(request, true);
+    await backToCollection(request);
+  }
+});
+
 test("an order whose answer is lost is sent again, after a reload too, and the shop has it once (DAN-257)", async ({ page, request }) => {
   const caller = await ownCaller(page);
   await freshMenu(page);
