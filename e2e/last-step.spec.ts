@@ -277,6 +277,37 @@ test("the new total that is said stays true: the friend changes the bill again, 
   await ben.context().close();
 });
 
+test("a wallet's sheet agreed to while the total is still being worked out: no order is placed, and the new total is said once it is known", async ({ page, browser, request }) => {
+  // With a charge of its own, the shop works out each bill.
+  await owner(request, shop.token, CHARGES, { a: [SERVICE] });
+  try {
+    const sent = await phone(page, { wallet: "applePay" });
+    await sit(page, 13);
+    const ben = await friend(browser, 13);
+    await add(page, 81);
+    await page.getByTestId("basket-bar").click();
+    await toPay(page);
+    await expect(page.getByTestId("checkout-total")).toHaveText("£4.29");
+    await set(page, { sheet: "held" });
+    await page.getByTestId("wallet-buttons").getByRole("button").click();
+    await expect.poll(async () => (await seen(page)).wallet).toEqual(["opened"]);
+    const quotes = await holdQuotes(page);
+    await add(ben, 81);
+    await expect.poll(quotes.asked).toBeGreaterThan(0);
+    await agree(page);
+    await expect.poll(async () => (await seen(page)).wallet).toEqual(["opened", "failed"]);
+    await expect(page.getByTestId("pay-failed")).toHaveCount(0);
+    quotes.answer();
+    await expect(page.getByTestId("checkout-total")).toHaveText("£8.58");
+    await expect(page.getByTestId("pay-failed")).toHaveText(TOTAL_NOW.en("£8.58"));
+    expect(sent.orders).toBe(0);
+    expect((await seen(page)).confirms).toHaveLength(0);
+    await ben.context().close();
+  } finally {
+    await owner(request, shop.token, CHARGES, { a: [] });
+  }
+});
+
 for (const [language, wallet, size] of [["en", undefined, PHONE], ["en", "applePay", SMALL], ["zh", "googlePay", SMALL], ["zh", undefined, PHONE]] as const) {
   const name = wallet === "applePay" ? "Apple Pay" : "Google Pay";
   const words = (language === "en" ? "Fill in your payment details." : "請填寫付款資料。") + (!wallet ? "" : language === "en" ? ` Or use ${name}.` : `或使用 ${name}。`);
