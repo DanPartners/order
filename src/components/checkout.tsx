@@ -15,7 +15,7 @@ import { writeLocal } from "@/lib/storage";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
-import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, useOthersDid, useWentThrough } from "@/lib/table-cart";
+import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
@@ -170,6 +170,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // As the shop says it now, not as the cart was sent.
   const atBank = Boolean(now.table?.cart?.paymentAtBank);
   const [goingBack, setGoingBack] = useStopping<"busy" | "bank" | "failed">(atBank);
+  useAskWhileAtBank(now.table?.token ?? null, atBank && billOpen);
   // Their payment was found to have gone through, and the cart is not yet read as paid (DAN-211, text 05).
   const paidThrough = useWentThrough(shared?.token ?? null);
   const router = useRouter();
@@ -559,9 +560,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     },
   });
 
+  /** The bank's line, wherever this bill shows it (DAN-211, text 05). */
+  const bankLine = (spacing: string) => (
+    <div className={spacing} data-testid="cart-at-bank">
+      <Notice tone="warn">{t("payAtBank")}</Notice>
+    </div>
+  );
+
   if (order.length === 0) {
     return (
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
+        {atBank ? bankLine("mb-4 text-left") : null}
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
         {refused && !saidWhich ? (
@@ -947,6 +956,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     return (
       <div className="px-clear-5 py-6" data-testid="checkout-held" data-reason={offer.reason ?? ""}>
         <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : "orderingClosed")}</Notice>
+        {atBank ? bankLine("pt-3") : null}
       </div>
     );
   }
@@ -965,6 +975,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           };
   const place = placeOf(shown);
   const paying = shown === "pay";
+  // Under the card form the way back says it. That is not drawn while the payment is being taken, and the bill says it then.
+  const underForm = paying && Boolean(unpaid?.table) && !busy && !stamp;
+  const atBankHere = !stamp && !underForm && (unpaid ? Boolean(unpaid.table) && atBank : atBank || (youPaying && goingBack === "bank"));
   // Once it is placed, Back gives the order up, to the ways to pay; once its time ran out, its own way back stands below.
   const before = !unpaid ? stepBefore(shown) : canGiveUp && !(lapsed && !wayBack.busy) ? "check" : null;
   // The order is placed and only its payment is left: what it was sent with is not to be changed.
@@ -1099,14 +1112,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               </div>
             ) : null}
           </Collapse>
-          {/* The bank is still working on a payment for this table (DAN-211, text 05). Under the card form it is said there. */}
-          <Collapse open={!unpaid && (atBank || (youPaying && goingBack === "bank"))}>
-            {!unpaid && (atBank || (youPaying && goingBack === "bank")) ? (
-              <div className="pt-3" data-testid="cart-at-bank">
-                <Notice tone="warn">{t("payAtBank")}</Notice>
-              </div>
-            ) : null}
-          </Collapse>
+          {/* The bank is still working on a payment for this table (DAN-211, text 05). */}
+          <Collapse open={atBankHere}>{atBankHere ? bankLine("pt-3") : null}</Collapse>
 
           {shown === "order" ? null : wayLine}
           {shown === "order" ? (

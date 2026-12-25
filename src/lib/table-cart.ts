@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { call, loadOrder } from "./api";
 import { ApiError } from "./api-error";
 import type { Basket } from "./basket";
@@ -395,6 +395,24 @@ export async function giveUpTablePayment(table: string, order: string | null): P
     const atBank = code === "not_paying" && held?.token === table && held.paymentAtBank;
     return { kind: "kept", why: atBank ? "bank" : whyNotStopped(error), ended };
   }
+}
+
+/** While the shop says a bank is still working, the cart is read again this often. */
+export const BANK_AGAIN_MS = 30_000;
+
+/**
+ * The line on the bill that a bank is still working goes with the shop's word.
+ * That comes on the live channel, and with the channel down nothing else would
+ * bring it, so the cart is asked for while the line is up (DAN-211, text 05).
+ */
+export function useAskWhileAtBank(token: string | null, atBank: boolean) {
+  useEffect(() => {
+    if (!token || !atBank) return;
+    const again = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void reloadTableCart(token).catch(() => undefined);
+    }, BANK_AGAIN_MS);
+    return () => window.clearInterval(again);
+  }, [token, atBank]);
 }
 
 /** Reads the cart again: after a send that was refused, say. */
