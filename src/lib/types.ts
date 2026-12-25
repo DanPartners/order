@@ -290,8 +290,23 @@ export type PublicOrder = {
    * them. Missing or null for an order from before it was kept, which was by card.
    */
   payment: { method: PayWith; status: "due" | "paid"; free?: boolean; onlineWay?: OnlineWay | null };
-  /** What was taken, for an order paid online (DAN-66). Missing from an older cloud. */
+  /**
+   * What was paid, for an order marked paid whatever the way (DAN-66, DAN-273), with what the shop has settled since
+   * counted in. Null for one not paid. Missing from an older cloud.
+   */
   paidPence?: number | null;
+  /**
+   * For a cancelled order that was paid (DAN-273): what goes back the way it was paid, and what goes back by hand at
+   * the shop. Null when nothing does, and for a demo's pretend card. Missing from an older cloud.
+   */
+  giveBack?: { paymentPence: number; counterPence: number } | null;
+  /** What the shop changed since the order was paid, oldest first (DAN-273). Missing from an older cloud. */
+  changes?: {
+    at: string;
+    /** `field`: customerName, phone, address, notes, table or addons. */
+    changes: { field: string; before: string; after: string }[];
+    lines: { number: number; nameEn: string; nameZh: string; detail: string; beforeQty: number; afterQty: number }[];
+  }[];
   clientSecret: string | null;
   /** True while a Square card payment is waiting (DAN-98). Missing from an older cloud. */
   squarePayment?: boolean;

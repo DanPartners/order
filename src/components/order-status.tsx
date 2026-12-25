@@ -24,6 +24,7 @@ import { buttonClass } from "./button-style";
 import { DemoNote } from "./demo";
 import { MyDetails } from "./my-details";
 import { CallShop, NoAnswer } from "./no-answer";
+import { GiveBack, OrderChanges } from "./order-money";
 import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
@@ -218,7 +219,6 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
   const waiting = order.status === "new" || order.status === "preparing";
   const bank = order.status === "awaiting_payment" ? order.bankTransfer : null;
-  const refund = order.status === "cancelled" && order.payment.method === "card" && order.payment.status === "paid";
   // A transfer that ran out or was marked not received (DAN-272): the customer may have paid. The page keeps the reference
   // to read out on the phone, and goes on listening for a late Paid.
   const unmade = transferNotMade(order);
@@ -389,17 +389,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         ) : null}
       </Collapse>
 
-      <Collapse open={refund} className="grid-cols-1">
-        {refund ? (
-          <div className="pt-4">
-            <Notice>
-              <span data-testid="order-refund" data-refund={order.refund ?? "asked"}>
-                {t(order.refund === "refunded" ? "refundRefunded" : order.refund === "failed" ? "refundFailed" : order.refund === "pending" ? "refundHeld" : "refundPending")}
-              </span>
-            </Notice>
-          </div>
-        ) : null}
-      </Collapse>
+      <GiveBack order={order} />
 
       {delivering && order.status !== "cancelled" ? (
         <div className="mt-4 empty:hidden">
@@ -431,6 +421,9 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           ) : null}
         </div>
       ) : null}
+
+      {/* What the shop changed since it was paid (DAN-273). */}
+      <OrderChanges order={order} phone={shop.phone} />
 
       {/* On its way, a word on keeping the page; over, the way to order again takes its place. */}
       <Collapse open={!over} className="grid-cols-1">

@@ -138,14 +138,17 @@ const PROMO = "promo { code kind value amountPence } payment { free }";
 /** Which way it was paid online (DAN-244). The same `payment` again: GraphQL merges them. */
 const PAID_WAY = "payment { onlineWay }";
 
+/** What goes back for a cancelled order, and what the shop changed since it was paid (DAN-273). */
+const MONEY = "giveBack { paymentPence counterPence } changes { at changes { field before after } lines { number nameEn nameZh detail beforeQty afterQty } }";
+
 /**
  * The order fields to ask for, for queries and the live channel alike; with
  * the newer ones unless said otherwise: the estimated wait (DAN-58), whether
  * the shop turned the order down (DAN-131), its promo code and whether it was
- * free (DAN-67), which way it was paid online (DAN-244), and a transfer's
- * reference (DAN-272). A cloud that refuses any is asked again without them.
+ * free (DAN-67), which way it was paid online (DAN-244), a transfer's
+ * reference (DAN-272), and what is said of money once paid (DAN-273). A cloud that refuses any is asked again without them.
  */
-export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY}` : ""}`;
+export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY}` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
