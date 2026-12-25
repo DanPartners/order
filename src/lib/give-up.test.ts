@@ -109,4 +109,14 @@ describe("putting the order back", () => {
     expect(cameBack(answers.readAnswers().priced)).toBe(true);
     expect(cameBack({ key: "another" })).toBe(false);
   });
+
+  it("drops the courier's price, which can be used once only, and keeps the address it was for (DAN-211, text 05)", async () => {
+    const { putOnBill } = await import("./give-up");
+    const answers = await import("./checkout-answers");
+    answers.setAnswer("address", "1 High Street");
+    answers.setAnswer("postcode", "M1 1AE");
+    answers.setAnswer("deliveryQuote", { for: "1 High Street|M11AE", quote: { token: "q1", feePence: 300, expiresAt: "2027-01-01T00:00:00Z" } });
+    putOnBill([rice]);
+    expect(answers.readAnswers()).toMatchObject({ address: "1 High Street", postcode: "M1 1AE", deliveryQuote: null });
+  });
 });

@@ -58,10 +58,12 @@ export const cameBack = (answer: { key: string } | null) => answer?.key === OLD_
 /**
  * The order's dishes go back on the bill: only once the shop has said that it
  * is given up, or gone, or that its time ran out. `sent`: the basket it was
- * sent from.
+ * sent from. A courier's price can be used once only, so it is asked for
+ * again, for the address that stays.
  */
 export function putOnBill(sent: Basket) {
   writeLocal({ basket: basketBack(sent, readLocal().basket) });
   const { priced } = readAnswers();
   if (priced) setAnswer("priced", { ...priced, key: OLD_BILL });
+  setAnswer("deliveryQuote", null);
 }

@@ -446,3 +446,65 @@ for (const by of ["Pay another way", "Back"] as const) {
     }
   });
 }
+
+test("a delivery priced by Uber keeps its address and has to be priced again (the shop's word that Uber prices it, and Uber's price, are stood in for: no cloud that asks Uber is in this test)", async ({ page, request }) => {
+  const delivers = await makeCloudShop(request, "anotheruber");
+  await owner(request, delivers.token, SAVE, { s: { ...every, delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0 }, b: BANK });
+  const told = await phone(page);
+  let priced = 0;
+  const sentQuotes: (string | undefined)[] = [];
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    const asked = route.request().postData() ?? "";
+    const headers = { ...route.request().headers(), "do-connecting-ip": told.caller };
+    if (asked.includes("deliveryQuote(")) {
+      priced += 1;
+      const quote = { token: `uber-${priced}`, feePence: 250, expiresAt: new Date(Date.now() + 900_000).toISOString() };
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: { deliveryQuote: quote } } });
+    }
+    if (asked.includes("placeOrder(")) {
+      // This cloud prices the delivery at the shop's own fee, and knows nothing of the stand-in's price.
+      const body = JSON.parse(asked) as { variables: { input: { deliveryQuote?: string } } };
+      sentQuotes.push(body.variables.input.deliveryQuote);
+      delete body.variables.input.deliveryQuote;
+      return route.continue({ headers, postData: JSON.stringify(body) });
+    }
+    if (asked.includes("deliveryQuoted")) {
+      const answer = await route.fetch({ headers });
+      const json = (await answer.json()) as { data?: { shop?: { ordering: { deliveryQuoted?: boolean } } } };
+      if (json.data?.shop) json.data.shop.ordering.deliveryQuoted = true;
+      return route.fulfill({ response: answer, json });
+    }
+    return route.fallback();
+  });
+  await billOf(page, delivers, [81]);
+  await page.getByTestId("way-delivery").check();
+  await toPay(page);
+  await page.getByLabel("Delivery address").fill("1 High Street");
+  await page.getByLabel("Postcode").fill("M1 1AE");
+  await page.getByLabel("Phone number").fill("07700 900456");
+  await page.getByLabel("Name").fill("Ann Lee");
+  await page.getByTestId("get-quote").click();
+  await expect(page.getByTestId("quote-fee")).toHaveText("£2.50");
+  await expect(cardButton(page)).toBeEnabled();
+  await stripeSays(page, { decline: "Your card was declined." });
+  await cardButton(page).click();
+  await expect(failed(page)).toHaveText("Your card was declined.");
+  await another(page).click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  expect(await standing(request, delivers, told.placed[0].token)).toBe("expired");
+  // To pay another way: the address is there, and the price is to be asked for.
+  await page.getByTestId("pay-card").click();
+  await expect(page.getByLabel("Delivery address")).toHaveValue("1 High Street");
+  await expect(page.getByLabel("Postcode")).toHaveValue("M1 1AE");
+  await expect(page.getByTestId("quote-fee")).toHaveCount(0);
+  await stripeSays(page, { decline: null });
+  await cardButton(page).click();
+  await expect(page.getByTestId("delivery-quote")).toContainText("Get the delivery price first.");
+  expect(told.placed).toHaveLength(1);
+  expect(priced).toBe(1);
+  await page.getByTestId("get-quote").click();
+  await expect(page.getByTestId("quote-fee")).toHaveText("£2.50");
+  await cardButton(page).click();
+  await expect.poll(() => told.placed.length).toBe(2);
+  expect(sentQuotes).toEqual(["uber-1", "uber-2"]);
+});
