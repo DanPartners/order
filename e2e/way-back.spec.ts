@@ -1,18 +1,20 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContextOptions, type Page, type WebSocketRoute } from "@playwright/test";
-import { toPay } from "./checkout";
-import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, type CloudShop } from "./cloud-shop";
+import { toCheck, toPay } from "./checkout";
+import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * A paid customer's way back to the order (DAN-276), on a shop of the spec's
  * own in a local Dan cloud (e2e/cloud-shop.ts): a bill that waits for its
  * payment opens the order's page when the shop has ended the order, with no
- * PAID stamp. No real payment.
+ * PAID stamp; a page opened on a step of an empty bill shows the menu. No real
+ * payment.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 test.setTimeout(150_000);
 
 const SITE = "http://localhost:3001";
 const PHONE = { width: 390, height: 844 };
+const WIDE = { width: 1280, height: 800 };
 
 let shop: CloudShop;
 test.beforeAll(async ({ playwright }) => {
@@ -52,7 +54,9 @@ async function customer(browser: Browser, { live = false, ...options }: BrowserC
 const stamps = (page: Page) => page.evaluate(() => (window as unknown as { stamps: string[] }).stamps);
 const chinese = (page: Page) => page.getByRole("button", { name: "中文", exact: true }).first().click();
 const addRice = (page: Page) => page.getByRole("button", { name: /^(Add: |加入.*)81 / }).first().click();
+const step = (page: Page) => page.getByTestId("checkout-step");
 const status = (page: Page) => page.getByTestId("order-status");
+const strip = (page: Page) => page.getByTestId("your-order");
 
 /** Egg fried rice on the bill, and through its steps to the card. */
 async function toTheCard(page: Page, language: "en" | "zh" = "en") {
@@ -130,5 +134,72 @@ test("an order whose time to pay ran out stays on the bill, which says so", asyn
   await one.page.waitForTimeout(2_000);
   await expect(one.page).not.toHaveURL(/\/order\//);
   expect(await stamps(one.page)).toEqual([]);
+  await one.context.close();
+});
+
+/** The menu, with no step left in the address. */
+async function menu(page: Page, says: string) {
+  await expect(page.getByRole("button", { name: /^(Add: |加入.*)81 / }).first(), says).toBeVisible({ timeout: 15_000 });
+  await expect(page, says).not.toHaveURL(/#/);
+  await expect(step(page), says).toBeHidden();
+}
+
+for (const [name, size] of [["beside the menu", WIDE], ["on a phone", PHONE]] as const) {
+  test(`a reload on the last step leaves the menu and the way to the order, ${name}`, async ({ browser }, info) => {
+    // After a refused card.
+    const refused = await customer(browser, { viewport: size });
+    await toTheCard(refused.page);
+    await refused.page.evaluate(() => void ((window as unknown as { stubStripe: { decline: string } }).stubStripe.decline = "Your card was declined."));
+    await refused.page.getByTestId("send-order").click();
+    await expect(refused.page.getByTestId("pay-failed")).toBeVisible();
+    await expect(refused.page).toHaveURL(/#pay$/);
+    await refused.page.reload();
+    await menu(refused.page, "after a refused card");
+    await expect(strip(refused.page)).toBeVisible();
+    await settled(refused.page);
+    if (process.env.DAN_PICTURES) await refused.page.screenshot({ path: `${process.env.DAN_PICTURES}/menu-after-reload-${size.width}.png` });
+    else await refused.page.screenshot({ path: info.outputPath(`menu-after-reload-${size.width}.png`) });
+    await refused.context.close();
+
+    // After paying, before the shop has said it has the money.
+    const paid = await customer(browser, { viewport: size });
+    await toTheCard(paid.page);
+    await pressPay(paid.page);
+    await expect(paid.page).toHaveURL(/#pay$/);
+    await paid.page.reload();
+    await menu(paid.page, "after paying");
+    await expect(strip(paid.page)).toBeVisible();
+    await paid.context.close();
+  });
+}
+
+test("a step of the bill opened with nothing on the bill shows the menu, beside the menu too", async ({ browser }) => {
+  for (const size of [WIDE, PHONE]) {
+    for (const address of [`/${shop.address}/checkout`, `/${shop.address}#pay`, `/${shop.address}#check`]) {
+      const one = await customer(browser, { viewport: size });
+      await one.page.goto(address);
+      await menu(one.page, `${address} at ${size.width}`);
+      await one.context.close();
+    }
+  }
+});
+
+test("beside the menu at a table, a reload keeps the step while the table's bill has dishes on it", async ({ browser, request }) => {
+  const at = await makeCloudShop(request, "waytable");
+  await owner(request, at.token, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
+  const table = `tway${Date.now()}`;
+  await owner(request, at.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables: [{ id: table, name: "1", areaId: null }] } });
+  const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, at.token, "{ tableCodes { tableId code } }");
+  // The table's shared bill comes by the live channel.
+  const one = await customer(browser, { viewport: WIDE, live: true });
+  await one.page.goto(`/${at.address}/t/${tableCodes.find((entry) => entry.tableId === table)!.code}`);
+  await expect(one.page.getByTestId("ordering-for")).toBeVisible();
+  await addRice(one.page);
+  await toCheck(one.page);
+  await expect(one.page).toHaveURL(/#check$/);
+  await one.page.reload();
+  await expect(one.page.getByTestId("checkout-total")).toHaveText("£3.90", { timeout: 15_000 });
+  await expect(step(one.page)).toHaveAttribute("data-step", "check");
+  await expect(one.page).toHaveURL(/#check$/);
   await one.context.close();
 });

@@ -111,10 +111,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     if (!isStepName(named)) replaceStep("order");
   }, [startOpen, named]);
 
-  // Nothing left on a phone's bill and nothing placed: it goes down.
+  // Nothing left on the bill and nothing placed: it goes down, and its step leaves the address, beside the menu too
+  // (DAN-276). There, at a table, not before the shared cart has been read: until then nobody knows it is empty.
+  const unread = wide && table !== null && table.cart === null;
   useEffect(() => {
-    if (!wide && !has && isStepName(named)) putDown();
-  }, [wide, has, named]);
+    if (!has && !unread && isStepName(named)) putDown();
+  }, [has, unread, named]);
 
   const openBill = () => goToStep("order");
   const closeBill = useCallback(() => {
