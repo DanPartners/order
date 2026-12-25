@@ -1,10 +1,11 @@
 "use client";
 
-import { loadStripe, type Appearance, type Stripe, type StripeElements, type StripeError } from "@stripe/stripe-js";
+import type { Appearance, Stripe, StripeElements, StripeError } from "@stripe/stripe-js";
 import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "@/lib/apply-theme";
 import { closeParts, paymentMethods, stripeLocale, walletButtons } from "@/lib/stripe-form";
 import { useI18n } from "@/lib/i18n";
+import { stripeFor } from "@/lib/stripe-once";
 import { FORM_WAIT_MS, askForStripeScriptAgain } from "@/lib/stripe-wait";
 import type { ThemeChoice } from "@/lib/theme";
 import { States } from "@/stageshow/kit/motion/States";
@@ -124,7 +125,7 @@ export function CardPayment({
       clearTimeout(wait);
       if (!cancelled) setBroken(true);
     };
-    void loadStripe(publishableKey, stripeAccount ? { stripeAccount } : undefined).then((stripe) => {
+    void stripeFor(publishableKey, stripeAccount).then((stripe) => {
       if (cancelled || !mountRef.current || !expressRef.current) return;
       if (!stripe) return broke();
       given.current = wanted.current;
