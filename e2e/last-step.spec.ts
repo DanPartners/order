@@ -44,7 +44,7 @@ test.beforeAll(async ({ playwright }) => {
       return ((await answer.json()) as { errors?: unknown }).errors;
     }, { timeout: 90_000, intervals: [2000] })
     .toBeUndefined();
-  const tables = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((n) => ({ id: `tlast${Date.now()}${n}`, name: String(n), areaId: null }));
+  const tables = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => ({ id: `tlast${Date.now()}${n}`, name: String(n), areaId: null }));
   await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables } });
   const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
   cards = tables.map((table) => tableCodes.find((entry) => entry.tableId === table.id)!.code);
@@ -114,6 +114,11 @@ const TOTAL_NOW = {
   en: (sum: string) => `The total is now ${sum}. Nothing has been charged. If that is right, press Pay.`,
   zh: (sum: string) => `總額現在是 ${sum}，尚未扣款。如無問題，請按「付款」。`,
 };
+/** Where the button sends the order and takes no payment, it is named by its own words. */
+const TOTAL_NOW_SEND = {
+  en: (sum: string) => `The total is now ${sum}. If that is right, press Send order.`,
+  zh: (sum: string) => `總額現在是 ${sum}。如無問題，請按「送出訂單」。`,
+};
 const CHANGED = {
   en: (sum: string) => `Someone at your table changed the order. It is now ${sum}.`,
   zh: (sum: string) => `同枱有人更改了訂單，現在是 ${sum}。`,
@@ -160,15 +165,17 @@ for (const [language, table] of [["en", 1], ["zh", 2]] as const) {
 }
 
 // The button at the foot, held down while the total changes: on a phone it stays where it is, beside the menu it moves away.
-for (const [name, table, size, payWith] of [
-  ["a typed card, on a phone", 8, PHONE, "card"],
-  ["a typed card, beside the menu", 9, WIDE, "card"],
-  ["the counter, on a phone", 10, PHONE, "at_shop"],
-  ["a bank transfer, beside the menu", 11, WIDE, "bank_transfer"],
+for (const [name, table, size, payWith, language, says] of [
+  ["a typed card, on a phone", 8, PHONE, "card", "en", TOTAL_NOW],
+  ["a typed card, beside the menu", 9, WIDE, "card", "en", TOTAL_NOW],
+  ["the counter, on a phone", 10, PHONE, "at_shop", "en", TOTAL_NOW_SEND],
+  ["a bank transfer, beside the menu", 11, WIDE, "bank_transfer", "en", TOTAL_NOW_SEND],
+  ["the counter, on a phone, in Chinese", 15, PHONE, "at_shop", "zh", TOTAL_NOW_SEND],
+  ["a bank transfer, beside the menu, in Chinese", 16, WIDE, "bank_transfer", "zh", TOTAL_NOW_SEND],
 ] as const) {
   test(`a friend adds a dish between the press and the release: no order is placed, and the page says the new total (${name})`, async ({ page, browser }) => {
     const sent = await phone(page, { size });
-    await sit(page, table);
+    await sit(page, table, language);
     const ben = await friend(browser, table);
     await add(page, 81);
     if (size !== WIDE) await page.getByTestId("basket-bar").click();
@@ -182,7 +189,7 @@ for (const [name, table, size, payWith] of [
     // The bill has its new height, so beside the menu the button is no longer under the pointer.
     await page.waitForTimeout(600);
     await page.mouse.up();
-    await expect(page.getByTestId("pay-failed")).toHaveText(TOTAL_NOW.en("£7.80"));
+    await expect(page.getByTestId("pay-failed")).toHaveText(says[language]("£7.80"));
     await page.waitForTimeout(500);
     expect(sent.orders).toBe(0);
     expect((await seen(page)).confirms).toHaveLength(0);

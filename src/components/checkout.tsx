@@ -887,7 +887,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const lapsedHere = unpaid !== null && lapsed && !stamp;
   // Why a payment did not go through is said with the way it was tried, and not beside the others.
   const otherTotal = agreedMeanwhile || (failedNow !== null && failedNow.why === null);
-  const notPaid = !otherTotal ? (failedNow?.why ?? null) : unpaid || figured ? t("payTotalChanged").replace("{amount}", formatPence(due)) : null;
+  // The last button's words where it does not say Pay. The sentence about the total names the button by the same ones.
+  const sendWords = payWith !== "card" || free ? t("send") : null;
+  const totalNow = (sendWords ? t("sendTotalChanged").replace("{button}", sendWords) : t("payTotalChanged")).replace("{amount}", formatPence(due));
+  const notPaid = !otherTotal ? (failedNow?.why ?? null) : unpaid || figured ? totalNow : null;
   const failedHere = paying && notPaid !== null && !lapsedHere;
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
@@ -1544,7 +1547,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             }}
             data-testid={paying ? "send-order" : "checkout-next"}
           >
-            <Roll variant="fade">{!paying ? t("next") : payWith !== "card" || free ? t("send") : `${t("payNow")} ${whole ? formatPence(due) : ""}`.trim()}</Roll>
+            <Roll variant="fade">{!paying ? t("next") : sendWords ?? `${t("payNow")} ${whole ? formatPence(due) : ""}`.trim()}</Roll>
             <ArrowIcon className="size-5" />
           </BillButton>
         )}

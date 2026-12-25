@@ -265,6 +265,8 @@ const en = {
   cardAgain: "The card form has loaded again. Please type your card again.",
   payFormFailed: "The payment form did not load. Check your connection and try again.",
   payTotalChanged: "The total is now {amount}. Nothing has been charged. If that is right, press Pay.",
+  // The same where the button takes no payment: {button} is its own words (DAN-211, text 44).
+  sendTotalChanged: "The total is now {amount}. If that is right, press {button}.",
   paymentUnsure: "We are checking whether this payment went through. Do not pay again: this page updates by itself.",
   errCardForm: "The card form did not load. Check your connection, then open this page again.",
   errPayLimited: "Too many tries. Wait a few minutes, then try again.",
@@ -754,6 +756,7 @@ const zhHant: { [K in CopyKey]: string } = {
   cardAgain: "付款表格已重新載入，請再次輸入卡資料。",
   payFormFailed: "付款表格未能載入。請檢查網絡，然後再試一次。",
   payTotalChanged: "總額現在是 {amount}，尚未扣款。如無問題，請按「付款」。",
+  sendTotalChanged: "總額現在是 {amount}。如無問題，請按「{button}」。",
   paymentUnsure: "正在確認這次付款是否成功。請勿再次付款，本頁會自動更新。",
   errCardForm: "付款表格未能載入。請檢查網絡連線，然後重新打開本頁。",
   errPayLimited: "嘗試次數太多，請等幾分鐘再試。",
