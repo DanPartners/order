@@ -417,3 +417,49 @@ test("step 3, Stripe's script there and its form silent: the words after 15 seco
   await expect(page.getByTestId("stripe-failed")).toHaveCount(0);
   await expect(page.getByTestId("send-order")).toBeEnabled();
 });
+
+test("a card being typed stays when the language changes and when the shop is read again", async ({ page, request }) => {
+  // The shop's menu is about to give way to the next, so the page reads the shop again in half a minute of its clock. The
+  // second time it is read, its colour is as before; the third time it is another.
+  let reads = 0;
+  let colour: string | null = null;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("serving {")) return route.fallback();
+    const answer = await route.fetch({ headers: { ...route.request().headers(), origin: "http://localhost:3001" } });
+    const body = (await answer.json()) as { data: { shop: { brand: { colour: string | null; logo: string | null } | null }; serving: object } };
+    const now = await page.evaluate(() => Date.now());
+    reads += 1;
+    if (colour) body.data.shop.brand = { colour, logo: null };
+    body.data.serving = { menus: [], nothing: false, next: null, changesAt: new Date(now + 30_000).toISOString() };
+    await route.fulfill({ response: answer, json: body });
+  });
+  await open(page, await place(request));
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  const number = page.getByLabel("Stand-in card number");
+  await number.fill("4242 4242");
+  const made = (await seen(page)).made.length;
+
+  await speak(page, "zh");
+  await expect(page.getByTestId("pay-button")).toHaveText("付款");
+  await expect.poll(async () => (await seen(page)).updates).toContainEqual({ locale: "zh-HK" });
+  await expect(number).toHaveValue("4242 4242");
+
+  const before = reads;
+  await page.clock.runFor(32_000);
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(number).toHaveValue("4242 4242");
+  // The same colours in a new object: nothing is changed.
+  expect((await seen(page)).updates).toHaveLength(1);
+
+  colour = "#1f6f4a";
+  const then = reads;
+  await page.clock.runFor(32_000);
+  await expect.poll(() => reads).toBeGreaterThan(then);
+  await expect.poll(async () => JSON.stringify((await seen(page)).updates.at(-1))).toContain("#1f6f4a");
+  await expect(number).toHaveValue("4242 4242");
+  expect((await seen(page)).made).toHaveLength(made);
+  // And it is still the form that pays.
+  await speak(page, "en");
+  await page.getByTestId("pay-button").click();
+  await expect.poll(async () => (await seen(page)).confirms.length).toBe(1);
+});

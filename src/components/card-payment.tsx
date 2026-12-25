@@ -1,6 +1,6 @@
 "use client";
 
-import { loadStripe, type Stripe, type StripeElements, type StripeError } from "@stripe/stripe-js";
+import { loadStripe, type Appearance, type Stripe, type StripeElements, type StripeError } from "@stripe/stripe-js";
 import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "@/lib/apply-theme";
 import { closeParts, paymentMethods, stripeLocale, walletButtons } from "@/lib/stripe-form";
@@ -36,6 +36,9 @@ export type CardState = { ready: boolean; paying: boolean };
  * bill's one button, at its foot (DAN-114): the bill gives `formId` and
  * presses its button for this form, and `onState` tells it when the form is
  * ready and when a payment is going through.
+ *
+ * The form is made once and kept, so a card being typed stays (DAN-262): a new
+ * language or new colours are given to the one that stands.
  */
 export function CardPayment({
   publishableKey,
@@ -68,6 +71,11 @@ export function CardPayment({
   const [broken, setBroken] = useState(false);
   const [late, setLate] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Compared as text: the shop read again has the same colours in a new object.
+  const look = JSON.stringify(stripeAppearance(theme));
+  // What the page wants of the form now, and what the form was last given.
+  const wanted = useRef({ locale, look });
+  const given = useRef({ locale, look });
   const [wallets, setWallets] = useState(false);
   const [paying, setPaying] = useState(false);
   // Why a payment did not go through: Stripe's own words where they are the card's or the form's, else null and the page's.
@@ -96,7 +104,8 @@ export function CardPayment({
     void loadStripe(publishableKey, stripeAccount ? { stripeAccount } : undefined).then((stripe) => {
       if (cancelled || !mountRef.current || !expressRef.current) return;
       if (!stripe) return broke();
-      const elements = stripe.elements({ clientSecret, appearance: stripeAppearance(theme), locale: stripeLocale(locale) });
+      given.current = wanted.current;
+      const elements = stripe.elements({ clientSecret, appearance: JSON.parse(given.current.look) as Appearance, locale: stripeLocale(given.current.locale) });
       const express = walletButtons(elements);
       express.on("ready", (event) => setWallets(Boolean(event.availablePaymentMethods)));
       express.on("confirm", (event) => {
@@ -124,21 +133,32 @@ export function CardPayment({
       });
       element.mount(mountRef.current);
       stripeRef.current = { stripe, elements };
-      // A new theme or language mounts a fresh form: the old one goes first.
       destroy = () => closeParts(express, element);
     }, broke);
     return () => {
       cancelled = true;
       clearTimeout(wait);
       destroy();
+      stripeRef.current = null;
       setReady(false);
       setWallets(false);
       setBroken(false);
       setLate(false);
     };
-    // `t` and `onPaid` are read when the payment confirms; a new one is no reason to mount the form again.
+    // `onPaid` is read when the payment confirms; a new one is no reason to mount the form again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [publishableKey, stripeAccount, clientSecret, theme, locale, returnUrl, attempt]);
+  }, [publishableKey, stripeAccount, clientSecret, returnUrl, attempt]);
+
+  useEffect(() => {
+    wanted.current = { locale, look };
+    const was = given.current;
+    if (!stripeRef.current || (was.locale === locale && was.look === look)) return;
+    stripeRef.current.elements.update({
+      ...(was.locale !== locale ? { locale: stripeLocale(locale) } : {}),
+      ...(was.look !== look ? { appearance: JSON.parse(look) as Appearance } : {}),
+    });
+    given.current = wanted.current;
+  }, [locale, look]);
 
   function retry() {
     askForStripeScriptAgain();
