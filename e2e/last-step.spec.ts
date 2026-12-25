@@ -127,7 +127,7 @@ const CHANGED = {
   zh: (sum: string) => `同枱有人更改了訂單，現在是 ${sum}。`,
 };
 const SEE = { en: "See the order", zh: "查看訂單" };
-const EMPTIED = { en: "Someone at your table took the last item off the bill.", zh: "同枱有人移除了帳單上最後一項。" };
+const EMPTIED = { en: "Someone at your table took the last item off the bill.", zh: "同枱有人移除了賬單上最後一項。" };
 
 for (const [language, table] of [["en", 1], ["zh", 2]] as const) {
   test(`a friend adds a dish while the wallet's sheet is open: no order is placed, and the page says the new total (${language})`, async ({ page, browser }) => {
@@ -534,5 +534,5 @@ test("a card form made anew while it was hidden says that the card has to be typ
   await toCheck(page);
   await toPay(page);
   await expect(page.getByLabel("Stand-in card number")).toHaveValue("");
-  await expect(page.getByTestId("card-again")).toHaveText("The card form has loaded again. Please type your card again.");
+  await expect(page.getByTestId("card-again")).toHaveText("The payment form has loaded again. Enter your card details again.");
 });

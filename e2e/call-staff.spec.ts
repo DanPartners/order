@@ -15,8 +15,8 @@ import { spills } from "./spills";
 test.skip(!cloudShopOn, cloudShopSkip);
 test.setTimeout(240_000);
 
-const LINE = "Nobody has come yet? Please ask a member of staff.";
-const LINE_ZH = "還沒有人來？請直接叫店員。";
+const LINE = "Nobody has come yet? Ask a member of staff.";
+const LINE_ZH = "還沒有人來？請直接找員工。";
 const TABLE = "tcalls0000000001";
 
 let shop: CloudShop;

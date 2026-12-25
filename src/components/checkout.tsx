@@ -9,6 +9,7 @@ import { allergensIn, asPriced, lines, MAX_ORDER_PENCE, orderLines, total } from
 import { billRows } from "@/lib/bill";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
+import { fill } from "@/lib/money";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { writeLocal } from "@/lib/storage";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
@@ -500,7 +501,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** What is missing, said under its own field: only what the customer pressed on without, and only while it is missing. */
   const told = (problem: Problem, key: CopyKey) => (flagged.includes(problem) && problems.includes(problem) ? t(key) : undefined);
 
-  /** Why there is no delivery price yet: what Uber or the shop said, or that it has still to be asked for. */
+  /** Why there is no delivery fee yet: what Uber or the shop said, or that it has still to be asked for. */
   const quoteProblem = quoteFailed ? t(errorKey(quoteFailed)) : told("quote", "needQuote");
 
   /** Asks Uber, through the shop, what a courier to this address costs. */
@@ -1213,8 +1214,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                           option !== "delivery"
                             ? t("wayCollectionHint")
                             : ordering.deliveryQuoted
-                              ? `${t("wayUberHint")} ${t("minimumOrder")} ${formatPence(ordering.deliveryMinimumPence ?? 0)}${ordering.deliveryFreeOverPence != null ? ` · ${t("freeDeliveryOver")} ${formatPence(ordering.deliveryFreeOverPence)}` : ""}`
-                              : `${t("wayDeliveryHint")} ${t("deliveryFee")} ${formatPence(ordering.deliveryFeePence ?? 0)} · ${t("minimumOrder")} ${formatPence(ordering.deliveryMinimumPence ?? 0)}`
+                              ? `${t("wayUberHint")} ${fill(t("minimumOrder"), { amount: formatPence(ordering.deliveryMinimumPence ?? 0) })}${ordering.deliveryFreeOverPence != null ? ` · ${fill(t("freeDeliveryOver"), { amount: formatPence(ordering.deliveryFreeOverPence) })}` : ""}`
+                              : `${t("wayDeliveryHint")} ${t("deliveryFee")} ${formatPence(ordering.deliveryFeePence ?? 0)} · ${fill(t("minimumOrder"), { amount: formatPence(ordering.deliveryMinimumPence ?? 0) })}`
                         }
                       />
                     ))}
@@ -1243,7 +1244,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 {belowMinimum ? (
                   <div className="pt-3" data-testid="below-minimum">
                     <Notice tone="alert">
-                      {t("minimumOrder")} {formatPence(minimum)}
+                      {fill(t("minimumOrder"), { amount: formatPence(minimum) })}
                     </Notice>
                   </div>
                 ) : null}
@@ -1364,7 +1365,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                             <Hint>{t("wayUberHint")}</Hint>
                           )}
                           <Button type="button" variant="line" className="mt-2" disabled={quoting} onClick={() => void getQuote()} data-testid="get-quote">
-                            <Roll variant="fade">{quoting ? t("sending") : t("getQuote")}</Roll>
+                            <Roll variant="fade">{quoting ? t("priceWorking") : t("getQuote")}</Roll>
                           </Button>
                           <Collapse open={Boolean(quoteProblem)}>
                             {quoteProblem ? (

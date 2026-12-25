@@ -174,7 +174,7 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
     expect(COPY.en.cartPayingBy.replace("{name}", "Ana")).toBe("Ana is paying for the table's order.");
     expect(COPY["zh-Hant"].cartPayingBy.replace("{name}", "Ana")).toBe("Ana 正在為這張枱付款。");
     expect(COPY.en.backToBill).toBe("Back to the bill");
-    expect(COPY["zh-Hant"].backToBill).toBe("返回帳單");
+    expect(COPY["zh-Hant"].backToBill).toBe("返回賬單");
   });
 });
 

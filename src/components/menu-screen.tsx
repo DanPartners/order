@@ -10,6 +10,7 @@ import { carriedBy, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { closed, opened, watchBack } from "@/lib/history-back";
 import { useI18n, type CopyKey } from "@/lib/i18n";
+import { fill } from "@/lib/money";
 import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
 import { offerFor, type Way } from "@/lib/ordering";
 import { nothingServedNow, servingLine, startsAgain } from "@/lib/serving";
@@ -150,8 +151,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
             }}
           />
           {query.trim() && slices.length === 0 ? (
-            <p className="mb-6 type-lede text-ink-soft" data-testid="search-none">
-              {t("searchNone")}
+            <p className="mb-6 wrap-anywhere type-lede text-ink-soft" data-testid="search-none">
+              {fill(t("searchNone"), { query: query.trim() })}
             </p>
           ) : null}
           {atTable ? <OrderAgain menu={menu} canOrder={canOrder} onChoose={choose} /> : null}

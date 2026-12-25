@@ -186,7 +186,7 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
     expect(words(change({ changes: fields }), "zh-Hant")).toEqual([
       "姓名：由「Sam」改為「Sam Lee」",
       "新增電話號碼：07700 900123",
-      "送貨地址：由「1 High Street」改為「2 High Street」",
+      "外送地址：由「1 High Street」改為「2 High Street」",
       "已移除給店舖的備註",
       "枱號：由「3」改為「5」",
       "新增賬單的收費及折扣：Service charge",
@@ -205,7 +205,7 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
 
   it("has the lead-in, the sums and the last word in both languages, and with no number", () => {
     expect(COPY.en.changedAt).toBe("The shop changed this order at {time}:");
-    expect(COPY["zh-Hant"].changedAt).toBe("店舖於{time}更改了此訂單：");
+    expect(COPY["zh-Hant"].changedAt).toBe("店舖於 {time} 更改了這張訂單：");
     expect(COPY.en.changePaidTotal).toBe("You paid {paid}. The total is now {total}.");
     expect(COPY["zh-Hant"].changePaidTotal).toBe("你已支付 {paid}，現時總額為 {total}。");
     expect(COPY.en.changeDisagree).toBe("If you did not agree to this, call the shop: {phone}.");
@@ -216,7 +216,7 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
     expect(COPY["zh-Hant"].changeDueBack).toBe("店舖已更改你的訂單，應退回 {sum} 給你，請向店舖查詢。");
     expect(COPY.en.changeToPay).toBe("The shop changed your order. {sum} is still to pay at the shop.");
     expect(COPY["zh-Hant"].changeToPay).toBe("店舖已更改你的訂單，尚欠 {sum}，請在店舖付款。");
-    expect(COPY.en.changeSettled).toBe("If this is settled already, you need do nothing.");
+    expect(COPY.en.changeSettled).toBe("If this is settled already, there is nothing more to do.");
     expect(COPY["zh-Hant"].changeSettled).toBe("如已處理，毋須再作安排。");
   });
 });

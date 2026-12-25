@@ -150,8 +150,8 @@ async function looked(page: Page, request: APIRequestContext, state: string) {
 
 const due = (page: Page) => page.getByTestId("order-changes-due");
 const amountPaid = (page: Page) => page.getByTestId("bill-payment");
-const DUE_BACK = (sum: string) => `The shop changed your order. ${sum} is due back to you: ask the shop. If this is settled already, you need do nothing.`;
-const TO_PAY = (sum: string) => `The shop changed your order. ${sum} is still to pay at the shop. If this is settled already, you need do nothing.`;
+const DUE_BACK = (sum: string) => `The shop changed your order. ${sum} is due back to you: ask the shop. If this is settled already, there is nothing more to do.`;
+const TO_PAY = (sum: string) => `The shop changed your order. ${sum} is still to pay at the shop. If this is settled already, there is nothing more to do.`;
 
 test("a paid card order changed down, then up: each sentence comes by itself and is read out once, and Settled takes the sum's line away", async ({ page, request }) => {
   const order = await paidByCard(page, request, [{ number: RICE, qty: 2 }]);

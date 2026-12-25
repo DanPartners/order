@@ -329,9 +329,9 @@ test("a customer whose bill a limit stops is not told it was sent a few times al
   const form = page.getByTestId("bill-email-form");
   await form.getByRole("textbox").fill("mei@e2e.example");
   await page.getByTestId("bill-send").click();
-  await expect(form).toContainText("No more bills can be emailed just now. Save the receipt, or try again later.");
+  await expect(form).toContainText("No more bills can be emailed just now. Save the bill, or try again later.");
   await speak(page, "zh");
-  await expect(form).toContainText("暫時未能再以電郵發送賬單。請儲存收據，或稍後再試。");
+  await expect(form).toContainText("暫時未能再以電郵發送賬單。請儲存賬單，或稍後再試。");
   await page.setViewportSize({ width: 320, height: 568 });
   for (const language of ["zh", "en"]) {
     await speak(page, language);

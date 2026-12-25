@@ -57,7 +57,7 @@ describe("Book a table (DAN-157)", () => {
   });
 
   it("says each refusal in the guest's words, and the rest as the site does", () => {
-    expect(COPY.en[bookingErrorKey("slot_taken")]).toBe("That time has just gone. Pick another.");
+    expect(COPY.en[bookingErrorKey("slot_taken")]).toBe("That time has just gone. Choose another.");
     expect(bookingErrorKey("already_booked")).toBe("errAlreadyBooked");
     expect(bookingErrorKey("bookings_full")).toBe("errBookingsFull");
     expect(bookingErrorKey("bookings_off")).toBe("errBookingsOff");

@@ -128,7 +128,7 @@ test("a guest books a table and cancels it from the booking page", async ({ page
   await expect(page.getByTestId("booking-cancel-sure")).toBeVisible();
   await page.getByTestId("booking-cancel-yes").click();
   await expect(status).toHaveAttribute("data-state", "cancelled");
-  await expect(status).toContainText("Cancelled. You cancelled this booking.");
+  await expect(status).toContainText("You cancelled this booking.");
   await expect(page.getByTestId("booking-cancel")).toHaveCount(0);
   await picture(page, "booking-cancelled");
 
@@ -151,7 +151,7 @@ test("a time that has just gone says so and shows the times again", async ({ bro
   await expect(first.getByTestId("booked")).toBeVisible();
 
   await second.getByTestId("book-submit").click();
-  await expect(second.getByTestId("book-error")).toHaveText("That time has just gone. Pick another.");
+  await expect(second.getByTestId("book-error")).toHaveText("That time has just gone. Choose another.");
   // The day's times again, without 19:00 (the table is held 19:00 to 20:30), and nothing picked.
   await expect(second.getByTestId("book-time").filter({ hasText: /^12:00$/ })).toBeVisible();
   await expect(second.getByTestId("book-time").filter({ hasText: /^19:00$/ })).toHaveCount(0);

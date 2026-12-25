@@ -15,7 +15,7 @@ describe("the copy", () => {
     expect(COPY.en.item).toBe("item");
     expect(COPY.en.items).toBe("items");
     expect(COPY.en.stepPreparing).toBe("Being prepared");
-    expect(COPY.en.statusPreparing).toBe("Your order: being prepared.");
+    expect(COPY.en.statusPreparing).toBe("Your order is being prepared.");
     expect(COPY.en.errSoldOut).toMatch(/^An item /);
     expect(COPY["zh-Hant"].menu).toBe("餐牌");
     expect(COPY["zh-Hant"].item).toBe("項目");
@@ -31,6 +31,33 @@ describe("the copy", () => {
   it("asks for a note for the shop, not the kitchen", () => {
     expect(COPY.en.notes).toBe("Note for the shop");
     expect(COPY["zh-Hant"].notes).toBe("給店舖的備註");
+  });
+});
+
+/** The names this site no longer uses, each with the one it has (DAN-301). */
+const OLD_NAMES: Record<"en" | "zh-Hant", RegExp> = {
+  en: /receipt|restaurant|card form|\btap\b|\bpick\b|delivery price/i,
+  "zh-Hant": /帳單|收據|櫃枱|店員|餐廳|示範店舖|商店|店鋪|送貨地址|郵遞區號|總數|做好|枱上點餐|打開|本頁/,
+};
+/** Words the shop owner agreed, or that a brief gave, as they are. */
+const SAID_PLEASE: CopyKey[] = ["errTooLarge", "errPromoTries", "demoDetails"];
+
+describe("one name for one thing (DAN-301)", () => {
+  it("has no name that was given up", () => {
+    for (const locale of ["en", "zh-Hant"] as const) {
+      for (const noPhone of [false, true]) {
+        for (const [key, text] of Object.entries(copyFor(locale, noPhone))) expect(text, key).not.toMatch(OLD_NAMES[locale]);
+      }
+    }
+  });
+
+  it("does not say please for a routine step", () => {
+    for (const [key, text] of Object.entries(COPY.en)) if (!SAID_PLEASE.includes(key as CopyKey)) expect(text, key).not.toMatch(/please/i);
+  });
+
+  it("names the same figures and places in both languages", () => {
+    const marks = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+    for (const key of Object.keys(COPY.en) as CopyKey[]) expect(marks(COPY["zh-Hant"][key]), key).toEqual(marks(COPY.en[key]));
   });
 });
 

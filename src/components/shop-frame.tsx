@@ -193,7 +193,7 @@ export function ShopFrame({
     offered.length > 0 ? (
       <LanguagePicker locale={locale} reading={reading} offered={offered} />
     ) : (
-      <Segmented label="Language" className="shrink-0">
+      <Segmented label={t("language")} className="shrink-0">
         <Segment pressed={locale === "en"} onClick={() => setLocale("en")} data-language="en">
           EN
         </Segment>
@@ -438,9 +438,10 @@ export function ShopLogo({ shop, size = "size-11" }: { shop: Shop; size?: string
  * English, or Traditional Chinese for Simplified.
  */
 function LanguagePicker({ locale, reading, offered }: { locale: Locale; reading: MenuLanguage | null; offered: MenuLanguage[] }) {
+  const { t } = useI18n();
   return (
     <label className="relative inline-flex shrink-0 items-center rounded-control bg-tint-2">
-      <span className="sr-only">Language</span>
+      <span className="sr-only">{t("language")}</span>
       <select
         value={reading ?? locale}
         onChange={(event) => chooseLanguage(event.target.value as Locale | MenuLanguage)}
