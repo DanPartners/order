@@ -4,7 +4,7 @@ import { BellRing, Check } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError } from "@/lib/api-error";
-import { callStaff, shownCalls, useTableCalls, waiting, type CallKind, type TableCall } from "@/lib/calls";
+import { callStaff, shownCalls, unanswered, unansweredAt, useTableCalls, waiting, type CallKind, type TableCall } from "@/lib/calls";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { seatClosed } from "@/lib/table";
 import { prefersStill } from "@/lib/use-media";
@@ -18,7 +18,9 @@ const SAID: Record<CallKind, CopyKey> = { ...CHOICE, bill: "callBillShort" };
  * Call staff (RK, 8 Dec 2026, DAN-132): for a phone at a table whose shop
  * takes calls (Dan Pro). The button opens a sheet with what the shop offers;
  * each call then reads "Sent" until staff tap Seen on the floor plan, and
- * "Staff have seen it" for ten minutes after. Nothing to type.
+ * "Staff have seen it" for ten minutes after. Nothing to type. A call nobody
+ * has seen after five minutes puts one line under them: ask a member of staff
+ * (DAN-211, text 54).
  */
 export function CallStaff({ token, dock = false }: { token: string; dock?: boolean }) {
   const { t } = useI18n();
@@ -30,6 +32,13 @@ export function CallStaff({ token, dock = false }: { token: string; dock?: boole
     const timer = window.setInterval(() => setClock(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+  // The line comes at the five-minute mark itself, not at the next half minute.
+  const due = calls ? unansweredAt(calls.calls) : null;
+  useEffect(() => {
+    if (due === null) return;
+    const timer = window.setTimeout(() => setClock(Math.max(Date.now(), due)), Math.max(0, due - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [due]);
   if (!calls) return null;
   const shown = shownCalls(calls.calls, clock);
   if (calls.callable.length === 0 && shown.length === 0) return null;
@@ -40,24 +49,35 @@ export function CallStaff({ token, dock = false }: { token: string; dock?: boole
         {t("callStaff")}
       </Button>
     ) : null;
+  const late = unanswered(calls.calls, clock);
   const status = (
-    <div role="status" aria-live="polite" className="min-w-0">
-      {shown.length > 0 ? (
-        <ul className={`flex flex-wrap gap-x-4 gap-y-1 type-hint ${dock ? "rounded-tile bg-card px-4 py-2.5 shadow-float" : ""}`} data-testid="call-staff-calls">
-          {shown.map((entry) => (
-            <li key={entry.kind} className={`flex items-center gap-1.5 ${entry.seenAt ? "text-ok" : "text-ink"}`} data-testid="call-staff-call" data-kind={entry.kind} data-seen={entry.seenAt ? "true" : "false"}>
-              {entry.seenAt ? <Check aria-hidden className="size-4" /> : <span aria-hidden className="live-dot text-warn" />}
-              <span>
-                {t(SAID[entry.kind])} · {t(entry.seenAt ? "callSeen" : "callSent")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+    <div className={`min-w-0 ${dock && shown.length > 0 ? "rounded-tile bg-card px-4 py-2.5 shadow-float" : ""}`}>
+      <div role="status" aria-live="polite">
+        {shown.length > 0 ? (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 type-hint" data-testid="call-staff-calls">
+            {shown.map((entry) => (
+              <li key={entry.kind} className={`flex items-center gap-1.5 ${entry.seenAt ? "text-ok" : "text-ink"}`} data-testid="call-staff-call" data-kind={entry.kind} data-seen={entry.seenAt ? "true" : "false"}>
+                {entry.seenAt ? <Check aria-hidden className="size-4" /> : <span aria-hidden className="live-dot text-warn" />}
+                <span>
+                  {t(SAID[entry.kind])} · {t(entry.seenAt ? "callSeen" : "callSent")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      {/* A region of its own, there before the line: it is read out once, and not again with every change to the calls. */}
+      <div role="status" data-testid="call-unanswered-region">
+        {late ? (
+          <p className="mt-1.5 type-hint text-ink" data-testid="call-unanswered">
+            {t("callUnanswered")}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
   return (
-    <div className={dock ? "call-dock" : "mb-4 flex flex-wrap items-center gap-x-4 gap-y-2"} data-testid="call-staff" data-dock={dock ? "bottom" : "inline"}>
+    <div className={dock ? "call-dock" : "mb-4 flex flex-wrap items-center gap-x-4 gap-y-2"} data-testid="call-staff" data-dock={dock ? "bottom" : "inline"} data-late={late ? "" : undefined}>
       {dock ? status : null}
       {button}
       {dock ? null : status}

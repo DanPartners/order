@@ -814,6 +814,15 @@ html[data-large-text] {
   padding-bottom: calc(10rem + env(safe-area-inset-bottom));
 }
 
+/* A call nobody has answered adds its line to the dock (DAN-211, text 54): the foot keeps room for it, and for calls on three rows. */
+:root:has(.call-dock[data-late]) .site-footer {
+  padding-bottom: calc(13rem + env(safe-area-inset-bottom));
+}
+
+:root:has(.bill-sheet[data-state="peek"]):has(.call-dock[data-late]) .site-footer {
+  padding-bottom: calc(17.5rem + env(safe-area-inset-bottom));
+}
+
 /* The menu's tabs: a white highlight slides to the one for the section in view. */
 .tab-pill {
   transition:

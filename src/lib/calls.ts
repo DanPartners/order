@@ -24,6 +24,9 @@ export type TableCalls = { token: string; callable: CallKind[]; calls: TableCall
 /** How long a call staff have seen still says so on the phone. */
 export const SEEN_SHOWN_MS = 10 * 60_000;
 
+/** How long a call waits unseen before the phone says to ask a person (DAN-211, text 54). */
+export const UNANSWERED_MS = 5 * 60_000;
+
 const listeners = new Set<() => void>();
 let held: TableCalls | null = null;
 
@@ -84,4 +87,16 @@ export function waiting(calls: TableCall[], kind: CallKind): boolean {
 /** The calls to show under the button: waiting ones, and ones seen in the last ten minutes, in Dan's order. */
 export function shownCalls(calls: TableCall[], now: number): TableCall[] {
   return CALL_KINDS.flatMap((kind) => calls.filter((entry) => entry.kind === kind)).filter((entry) => entry.seenAt === null || now - Date.parse(entry.seenAt) < SEEN_SHOWN_MS);
+}
+
+/** When the call that has waited longest has, or will have, gone unanswered; null while none is waiting. */
+export function unansweredAt(calls: TableCall[]): number | null {
+  const sent = calls.flatMap((entry) => (entry.seenAt === null ? [Date.parse(entry.at)] : [])).filter((at) => !Number.isNaN(at));
+  return sent.length > 0 ? Math.min(...sent) + UNANSWERED_MS : null;
+}
+
+/** Whether a call has waited five minutes with nobody marking it as seen (DAN-211, text 54). */
+export function unanswered(calls: TableCall[], now: number): boolean {
+  const at = unansweredAt(calls);
+  return at !== null && now >= at;
 }

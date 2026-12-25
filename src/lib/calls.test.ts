@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALL_KINDS, readCalls, SEEN_SHOWN_MS, shownCalls, waiting, type TableCall } from "./calls";
+import { CALL_KINDS, readCalls, SEEN_SHOWN_MS, shownCalls, UNANSWERED_MS, unanswered, unansweredAt, waiting, type TableCall } from "./calls";
 import { COPY } from "./i18n";
 
 const at = "2026-12-08T12:00:00.000Z";
@@ -45,6 +45,42 @@ describe("calls from a table (DAN-132)", () => {
       ["bill", false],
     ]);
     expect(shownCalls(calls, noon + SEEN_SHOWN_MS).map((entry) => entry.kind)).toEqual(["bill"]);
+  });
+
+  it("says a call has gone unanswered at five minutes, not before (DAN-211, text 54)", () => {
+    const calls: TableCall[] = [{ kind: "water", at, seenAt: null }];
+    expect(UNANSWERED_MS).toBe(5 * 60_000);
+    expect(unansweredAt(calls)).toBe(noon + UNANSWERED_MS);
+    expect(unanswered(calls, noon + UNANSWERED_MS - 1)).toBe(false);
+    expect(unanswered(calls, noon + UNANSWERED_MS)).toBe(true);
+    expect(unanswered(calls, noon + 60 * 60_000)).toBe(true);
+  });
+
+  it("does not count a call staff have seen, however old", () => {
+    const calls: TableCall[] = [{ kind: "water", at, seenAt: at }];
+    expect(unansweredAt(calls)).toBeNull();
+    expect(unanswered(calls, noon + 60 * 60_000)).toBe(false);
+    expect(unanswered([], noon)).toBe(false);
+  });
+
+  it("goes by the call that has waited longest", () => {
+    const later = new Date(noon + 4 * 60_000).toISOString();
+    const calls: TableCall[] = [
+      { kind: "bill", at: later, seenAt: null },
+      { kind: "water", at, seenAt: null },
+    ];
+    expect(unansweredAt(calls)).toBe(noon + UNANSWERED_MS);
+    expect(unanswered(calls, noon + UNANSWERED_MS)).toBe(true);
+  });
+
+  it("waits for a phone whose clock is behind the shop's", () => {
+    const calls: TableCall[] = [{ kind: "water", at, seenAt: null }];
+    expect(unanswered(calls, noon - 60_000)).toBe(false);
+  });
+
+  it("has the words for a call nobody has answered, in English and Chinese", () => {
+    expect(COPY.en.callUnanswered).toBe("Nobody has come yet? Please ask a member of staff.");
+    expect(COPY["zh-Hant"].callUnanswered).toBe("還沒有人來？請直接叫店員。");
   });
 
   it("has words for every call, in English and Chinese", () => {
