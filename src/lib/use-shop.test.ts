@@ -22,6 +22,9 @@ const fault = () => answer({ data: null, errors: [{ message: "Internal server er
 
 let asked: ((response: Response) => void)[] = [];
 
+/** All that an answer just given sets going has been done: it is read in promises alone, which all run before this. */
+const answered = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 beforeEach(() => {
   vi.resetModules();
   asked = [];
@@ -82,7 +85,7 @@ describe("the shop read again", () => {
     expect(shown()).toEqual({ status: "error", code: "error" });
   });
 
-  it("takes only the answer to the latest asking, when an earlier one comes late", async () => {
+  it("passes over an answer that comes after the answer to a later asking", async () => {
     const { read, reloadShop, paysAtEnd } = await site();
     await read(shopSaying(true));
 
@@ -100,7 +103,7 @@ describe("the shop read again", () => {
     expect(done).toBe(true);
   });
 
-  it("is done for whoever asked first only once the latest asking is answered", async () => {
+  it("takes a good answer although the reading asked after it fails (DAN-211, text 71)", async () => {
     const { read, reloadShop, paysAtEnd } = await site();
     await read(shopSaying(true));
 
@@ -109,12 +112,57 @@ describe("the shop read again", () => {
       done = true;
     });
     const later = reloadShop();
-    asked[1](shopSaying(true));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(done).toBe(false);
-    asked[2](shopSaying(false));
+    asked[1](shopSaying(false));
+    await answered();
+    expect(done).toBe(true);
+    expect(paysAtEnd()).toBe(false);
+    asked[2](fault());
     await Promise.all([earlier, later]);
     expect(paysAtEnd()).toBe(false);
+  });
+
+  it("takes an earlier good answer that comes after a later reading has failed, on a first load too", async () => {
+    const { reloadShop, shown } = await site();
+    const earlier = reloadShop();
+    const later = reloadShop();
+    asked[1](fault());
+    await later;
+    expect(shown().status).toBe("error");
+    asked[0](shopSaying(true));
+    await earlier;
+    expect(shown().status).toBe("ready");
+  });
+
+  it("shows no error for an earlier reading that fails, and is done for whoever awaited it once the latest is answered", async () => {
+    const { reloadShop, shown, paysAtEnd } = await site();
+    let done = false;
+    const earlier = reloadShop().then(() => {
+      done = true;
+    });
+    const later = reloadShop();
+    asked[0](fault());
+    await answered();
+    expect(shown().status).toBe("loading");
+    expect(done).toBe(false);
+    asked[1](shopSaying(false));
+    await Promise.all([earlier, later]);
+    expect(paysAtEnd()).toBe(false);
+  });
+
+  it("takes each of three answers that come in order, each asked before the one before was answered", async () => {
+    const { read, reloadShop, paysAtEnd } = await site();
+    await read(shopSaying(true));
+
+    const done: number[] = [];
+    const readings = [1, 2, 3].map((number) => reloadShop().then(() => void done.push(number)));
+    for (const [at, saying] of [false, true, false].entries()) {
+      asked[at + 1](shopSaying(saying));
+      await answered();
+      expect(paysAtEnd()).toBe(saying);
+      expect(done).toHaveLength(at + 1);
+    }
+    await Promise.all(readings);
+    expect(done).toEqual([1, 2, 3]);
   });
 
   it("asks once on coming back to the page, when the menu's hours have just asked", async () => {

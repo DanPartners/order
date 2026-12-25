@@ -43,8 +43,10 @@ let again: number | null = null;
 let readFor: string | null = null;
 /** When the shop was last asked for, on the page's own clock. */
 let askedAt = -Infinity;
-/** Which asking is the latest, and the reading that answers it: an earlier one that comes late is not taken. */
+/** Which asking is the latest, and the reading that answers it. */
 let asking = 0;
+/** Which asking the last answer taken was to: an answer older than that comes late, and is passed over. */
+let taken = 0;
 let latest: Promise<void> = Promise.resolve();
 /** How often a page that waits on one of the shop's settings reads it again. */
 const READ_AGAIN_MS = 60_000;
@@ -62,7 +64,7 @@ function noShopNamed(): "which_shop" | "no_shop" | null {
   return window.location.pathname === "/" ? "which_shop" : "no_shop";
 }
 
-/** Asks for the shop. Done once the screens have the latest answer, however many askings there were meanwhile. */
+/** Asks for the shop. Done once the screens have an answer at least as new as this asking, or the latest has failed. */
 function refresh(): Promise<void> {
   askedAt = performance.now();
   latest = read(++asking);
@@ -72,7 +74,9 @@ function refresh(): Promise<void> {
 async function read(mine: number): Promise<void> {
   try {
     const { shop, menu, groups } = await loadShop();
-    if (mine !== asking) return latest;
+    // Taken although a later asking is on its way or has failed (DAN-211, text 71).
+    if (mine < taken) return;
+    taken = mine;
     applyTheme(shop.theme);
     if (!shop.squareApplicationId) onlyStripeFrames();
     // The menu moved on: what this phone's own order had that is sold out or off the menu (DAN-261), or no longer served at
@@ -93,6 +97,7 @@ async function read(mine: number): Promise<void> {
     const seat = heldSeat();
     if (before && shop.ordering.table && seat?.status === "open") await reloadTableCart(seat.token).catch(() => undefined);
   } catch (error) {
+    // An earlier reading that fails changes nothing: whoever awaited it is done when the latest one is.
     if (mine !== asking) return latest;
     // Keep showing the last good menu if a refresh fails.
     // No shop at this address (DAN-45) is not a missing order: its own message.
