@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { apiBase, call, shopName } from "./api";
 import { ApiError } from "./api-error";
-import { errorKey, type CopyKey } from "./i18n";
+import { loadErrorKey, type CopyKey } from "./i18n";
 import { live } from "./live";
 import { shopKey } from "./site";
 import { clearSitting } from "./sitting";
@@ -43,9 +43,11 @@ export type TableNotice = "closed" | "old_link" | "table_code_old" | "table_not_
 
 const KEY = "dan.customer.seat";
 const NOTICE_KEY = "dan.customer.table-notice";
+const CODE_KEY = "dan.customer.table-code";
 const listeners = new Set<() => void>();
 let cache: Seat | null | undefined;
 let notice: TableNotice | null | undefined;
+let untried: string | null | undefined;
 
 const tell = () => {
   for (const listener of listeners) listener();
@@ -87,9 +89,15 @@ function readNotice(): TableNotice | null {
   return notice;
 }
 
-function keepNotice(value: TableNotice | null) {
+/** Refusals that may pass: the same table is worth another try. */
+const MAY_PASS = ["table_not_open", "rate_limited", "unreachable", "error"];
+
+function keepNotice(value: TableNotice | null, code: string | null) {
   notice = value;
+  untried = value && MAY_PASS.includes(value) ? code : null;
   try {
+    if (untried) window.sessionStorage.setItem(shopKey(CODE_KEY), untried);
+    else window.sessionStorage.removeItem(shopKey(CODE_KEY));
     if (value) window.sessionStorage.setItem(shopKey(NOTICE_KEY), value);
     else window.sessionStorage.removeItem(shopKey(NOTICE_KEY));
   } catch {
@@ -106,14 +114,36 @@ export function setSeat(seat: Seat | null) {
   } catch {
     // Kept in memory for this visit.
   }
-  if (cache) keepNotice(null);
+  if (cache) keepNotice(null, null);
   tell();
 }
 
-/** Says why the phone is not at a table, or (null) stops saying it. Kept for this tab, like the seat. */
-export function setTableNotice(value: TableNotice | null) {
-  keepNotice(value);
+/**
+ * Says why the phone is not at a table, or (null) stops saying it. Kept for
+ * this tab, like the seat. `code`: the card that was scanned, kept with a
+ * refusal that may pass, so that "Try again" has the table to try (DAN-260).
+ */
+export function setTableNotice(value: TableNotice | null, code: string | null = null) {
+  keepNotice(value, code);
   tell();
+}
+
+/**
+ * Where "Try again" beside the notice can try the table again: the address of
+ * the card that was scanned, the link that is in the address already, or null
+ * where another try would not help or has nothing to try.
+ */
+export function tableToTry(value: TableNotice, search: string): { card: string } | "link" | null {
+  if (!MAY_PASS.includes(value)) return null;
+  if (untried === undefined) {
+    try {
+      untried = tableCode(window.sessionStorage.getItem(shopKey(CODE_KEY)));
+    } catch {
+      untried = null;
+    }
+  }
+  if (untried) return { card: `/t/${untried}` };
+  return tableInAddress(search)?.kind === "link" ? "link" : null;
 }
 
 function subscribe(listener: () => void) {
@@ -143,10 +173,17 @@ export function useTableNotice(): TableNotice | null {
  * its own line.
  */
 export function tableNoticeCopy(value: TableNotice, demo: boolean, offered: boolean): CopyKey {
-  const key = errorKey(value);
+  const key = loadErrorKey(value);
   if (!demo || key !== "tableClosed") return key;
   return offered ? "demoTableClosedSit" : "demoTableClosed";
 }
+
+/**
+ * How long a phone waits before it asks again whether staff have opened its
+ * table, `waitedMs` after it began to: 30 seconds for the first ten minutes,
+ * then a minute, and never longer, so that it gets in soon after (DAN-260).
+ */
+export const nextTableTry = (waitedMs: number): number => (waitedMs < 10 * 60_000 ? 30_000 : 60_000);
 
 /** A table's code as printed on its card: 8 letters and digits. */
 export function tableCode(value: string | null | undefined): string | null {

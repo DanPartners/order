@@ -46,13 +46,14 @@ test.beforeAll(async ({ playwright }) => {
   await request.dispose();
 });
 
-/** The customer's network, from an address of its own: the cloud takes 5 orders from one in 10 minutes. `lapsed`: the shop says the time to pay for the order ran out. `changesAt`: when what it serves changes next. */
+/** The customer's network, from an address of its own: the cloud takes 5 orders from one in 10 minutes. `lapsed`: the shop says the time to pay for the order ran out. `changesAt`: when what it serves changes next. `unread`: the shop cannot be read. */
 async function network(page: Page) {
-  const here: { lapsed: boolean; changesAt: string | null } = { lapsed: false, changesAt: null };
+  const here: { lapsed: boolean; changesAt: string | null; unread: boolean } = { lapsed: false, changesAt: null, unread: false };
   const caller = `10.114.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
   await standInStripe(page);
   await page.route(`${cloud}/graphql**`, async (route) => {
     const headers = { ...route.request().headers(), "do-connecting-ip": caller };
+    if (here.unread && (route.request().postData() ?? "").includes("changesAt")) return route.abort("connectionreset");
     if (here.changesAt && (route.request().postData() ?? "").includes("changesAt")) {
       const answer = await route.fetch({ headers });
       return route.fulfill({ response: answer, body: (await answer.text()).replace('"changesAt":null', `"changesAt":"${here.changesAt}"`) });
@@ -472,6 +473,105 @@ test("a shop that has only ever offered collection asks nothing, read again and 
   } finally {
     await owner(request, shop.token, SAVE, { s: both });
   }
+});
+
+for (const [language, left] of [["en", "collection"], ["zh", "delivery"]] as const) {
+  test(`not chosen yet, and the shop stops one of its two ways: each step says that it is now ${left}, turned too (${language})`, async ({ page, request }) => {
+    const words = (left === "delivery" ? DELIVERY : COLLECTION)[language];
+    try {
+      const here = await network(page);
+      here.changesAt = inAnHour();
+      await billWith(page, [81], ACROSS);
+      if (language === "zh") await page.getByRole("button", { name: "中文" }).first().click();
+      await turn(page, UPRIGHT);
+      await page.getByTestId("basket-bar").click();
+      await expect(radio(page, left)).not.toBeChecked();
+      await owner(request, shop.token, SAVE, { s: left === "delivery" ? deliveryAlone : collectionAlone });
+      await readAgain(page, here);
+      const said = async () => {
+        await expect(page.getByTestId("chosen-way")).toContainText(words);
+        // The one way there is: nothing to change it to.
+        await expect(page.getByTestId("change-way")).toHaveCount(0);
+      };
+      await expect(radio(page, left)).toHaveCount(0);
+      await said();
+      await page.setViewportSize(SMALL);
+      await page.getByTestId("chosen-way").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.screenshot({ path: test.info().outputPath("now.png") });
+      await turn(page, ACROSS);
+      await said();
+      await toCheck(page);
+      await said();
+      await toPay(page);
+      await said();
+    } finally {
+      await owner(request, shop.token, SAVE, { s: both });
+    }
+  });
+}
+
+test("the shop stops delivering as the order is sent, and cannot be read again: the page asks with nothing ticked, until the customer chooses", async ({ page, request }) => {
+  try {
+    const here = await network(page);
+    await billWith(page, [81]);
+    await radio(page, "delivery").check();
+    await toPay(page);
+    await typeDelivery(page, anyPhone());
+    await owner(request, shop.token, SAVE, { s: collectionAlone });
+    here.unread = true;
+    await page.getByTestId("send-order").click();
+    await expect(step(page)).toHaveAttribute("data-step", "order", { timeout: 15_000 });
+    await expect(page.getByTestId("way-stopped")).toHaveText(STOPPED.en);
+    // As far as the page knows the shop still offers both, and neither is taken as chosen.
+    await expect(radio(page, "delivery")).not.toBeChecked();
+    await expect(radio(page, "collection")).not.toBeChecked();
+    await page.getByTestId("checkout-next").click();
+    await expect(page.getByTestId("choose-way")).toHaveText(ASKED.en);
+    await radio(page, "collection").check();
+    await expect(page.getByTestId("way-stopped")).toHaveCount(0);
+    await expect(page.getByTestId("choose-way")).toHaveCount(0);
+    await toPay(page);
+    await expect(page.getByTestId("chosen-way")).toContainText(COLLECTION.en);
+  } finally {
+    await owner(request, shop.token, SAVE, { s: both });
+  }
+});
+
+test("a card refused while the tablet is being turned: the page still says why, and not over another order", async ({ page }) => {
+  await network(page);
+  await billWith(page, [81], UPRIGHT);
+  await radio(page, "collection").check();
+  await toPay(page);
+  const stub = (does: "hold" | "release") =>
+    page.evaluate((what) => {
+      const { stubStripe } = window as unknown as { stubStripe: { hold: boolean; release: () => void } };
+      if (what === "hold") stubStripe.hold = true;
+      else stubStripe.release();
+    }, does);
+  await stub("hold");
+  await decline(page, "Your card has insufficient funds.");
+  await page.getByTestId("send-order").click();
+  await cardAsked(page);
+  await turn(page, ACROSS);
+  await stub("release");
+  await expect(page.getByTestId("pay-failed")).toHaveText("Your card has insufficient funds.");
+  // Turned once more, it is said still.
+  await turn(page, UPRIGHT);
+  await expect(page.getByTestId("pay-failed")).toHaveText("Your card has insufficient funds.");
+
+  // Refused only once the bill was closed: the next order has nothing to do with it.
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+  await page.getByTestId("send-order").click();
+  await cardAsked(page, 2);
+  await page.getByTestId("bill-close").click();
+  await page.getByRole("button", { name: /^Add: 81 / }).click();
+  await page.getByTestId("basket-bar").click();
+  await toPay(page);
+  await stub("release");
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("pay-failed")).toHaveCount(0);
 });
 
 test("a card refused at a table: back on its bill, the note, the code and the service charge taken off are as they were, and a code that has ended says so", async ({ page, request }) => {

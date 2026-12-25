@@ -178,6 +178,8 @@ const en = {
   tableWaitAuto: "This page carries on by itself once it is open.",
   tableClosed: "This table is closed. Scan the code on your table to order again.",
   tableOldLink: "This link no longer takes orders from tables. Scan the new code on your table.",
+  // The card's table is no longer on the shop's floor plan: scanning it again cannot help (DAN-211, text 32).
+  tableGone: "This card no longer works. Ask a member of staff.",
   tableCodeOld: "This code no longer works. Scan the code on your table again.",
   tablePaying: "Your bill is on its way, so this table is not taking new orders. Ask a member of staff if you would like more.",
   tableFull: "Too many phones have joined this table. Ask a member of staff.",
@@ -203,6 +205,10 @@ const en = {
   payLapsed: "The time to pay ran out, so nothing was charged. The order is back on the table's bill.",
   cartSentBy: "{name} sent the table's order.",
   cartSentByNumber: "{name} sent the table's order as {n}.",
+  // Somebody else changed the bill while this guest was paying for it, or took the last of it off (DAN-211, text 44).
+  tableChanged: "Someone at your table changed the order. It is now {amount}.",
+  seeTheOrder: "See the order",
+  tableEmptied: "Someone at your table took the last item off the bill.",
   cartChangedRetry: "Someone at your table changed the order. Check it and try again.",
   errCartChanged: "Someone at your table changed the order. Check it and send it again.",
   errCartSending: "Someone at your table is sending the order now.",
@@ -279,9 +285,14 @@ const en = {
   payBy: "Pay by",
   paymentFailed: "The payment did not go through. Check the details, or choose another card.",
   paymentLoading: "Loading the payment form…",
+  // Pay was pressed with nothing, or not all, typed in the card form; then the phone's own wallet, where it has one (DAN-211, text 44).
+  fillInPayment: "Fill in your payment details.",
+  orUseWallet: "Or use {wallet}.",
   cardAgain: "The card form has loaded again. Please type your card again.",
   payFormFailed: "The payment form did not load. Check your connection and try again.",
   payTotalChanged: "The total is now {amount}. Nothing has been charged. If that is right, press Pay.",
+  // The same where the button takes no payment: {button} is its own words (DAN-211, text 44).
+  sendTotalChanged: "The total is now {amount}. If that is right, press {button}.",
   paymentUnsure: "We are checking whether this payment went through. Do not pay again: this page updates by itself.",
   errCardForm: "The card form did not load. Check your connection, then open this page again.",
   errPayLimited: "Too many tries. Wait a few minutes, then try again.",
@@ -327,6 +338,9 @@ const en = {
   errBusy: "The shop has a lot of orders waiting. Try again in a few minutes, or call the shop.",
   errSoldOut: "An item in your order has just sold out. Check your order and try again.",
   errUnknownItem: "An item in your order is no longer on the menu. Check your order and try again.",
+  // A restaurant's own Wi-Fi gives all its phones one address, and the cloud counts by address (DAN-260). What was refused says which words fit.
+  wifiFull: "Too many phones on this Wi-Fi just now. Try again in a few minutes, or use mobile data.",
+  priceLimited: "We cannot work out the total just now. Try again in a few minutes, switch to mobile data, or order with our staff.",
   errLimited: "Too many orders from here. Wait a few minutes and try again.",
   errTooLarge: "For an order this size, please call the shop.",
   errCardUnavailable: "Card payment is not available right now. Choose to pay at the shop.",
@@ -681,6 +695,7 @@ const zhHant: { [K in CopyKey]: string } = {
   tableWaitAuto: "開枱後，此頁會自動繼續。",
   tableClosed: "這張枱已關。請再掃描枱上的二維碼點餐。",
   tableOldLink: "這個連結已不能在枱上點餐。請掃描枱上的新二維碼。",
+  tableGone: "這張卡已失效，請問店員。",
   tableCodeOld: "這個二維碼已失效。請再掃描枱上的二維碼。",
   tablePaying: "你的帳單正送來，這張枱暫不接受新訂單。如需加單，請問店員。",
   tableFull: "加入這張枱的手機太多。請問店員。",
@@ -706,6 +721,9 @@ const zhHant: { [K in CopyKey]: string } = {
   payLapsed: "付款時間已過，沒有扣款。訂單已回到這張枱的帳單。",
   cartSentBy: "{name} 已送出這張枱的訂單。",
   cartSentByNumber: "{name} 已送出這張枱的訂單，編號 {n}。",
+  tableChanged: "同枱有人更改了訂單，現在是 {amount}。",
+  seeTheOrder: "查看訂單",
+  tableEmptied: "同枱有人移除了帳單上最後一項。",
   cartChangedRetry: "同枱有人改了訂單。請查看後再試。",
   errCartChanged: "同枱有人改了訂單。請查看後再送出。",
   errCartSending: "同枱有人正在送出訂單。",
@@ -782,9 +800,12 @@ const zhHant: { [K in CopyKey]: string } = {
   payBy: "付款期限",
   paymentFailed: "付款未成功。請檢查資料，或改用另一張卡。",
   paymentLoading: "正在載入付款表格…",
+  fillInPayment: "請填寫付款資料。",
+  orUseWallet: "或使用 {wallet}。",
   cardAgain: "付款表格已重新載入，請再次輸入卡資料。",
   payFormFailed: "付款表格未能載入。請檢查網絡，然後再試一次。",
   payTotalChanged: "總額現在是 {amount}，尚未扣款。如無問題，請按「付款」。",
+  sendTotalChanged: "總額現在是 {amount}。如無問題，請按「{button}」。",
   paymentUnsure: "正在確認這次付款是否成功。請勿再次付款，本頁會自動更新。",
   errCardForm: "付款表格未能載入。請檢查網絡連線，然後重新打開本頁。",
   errPayLimited: "嘗試次數太多，請等幾分鐘再試。",
@@ -830,6 +851,8 @@ const zhHant: { [K in CopyKey]: string } = {
   errBusy: "店舖現在很多訂單。請幾分鐘後再試，或致電店舖。",
   errSoldOut: "你訂單裡有項目剛剛沽清。請檢查訂單再試。",
   errUnknownItem: "你訂單裡有項目已不在餐牌內。請檢查訂單再試。",
+  wifiFull: "這個 Wi-Fi 現時太多手機連線。請過幾分鐘再試，或改用手機數據。",
+  priceLimited: "暫時未能計算總額。請過幾分鐘再試、改用手機數據，或向店員點餐。",
   errLimited: "這裡送出太多訂單。請等幾分鐘再試。",
   errTooLarge: "這麼大的訂單，請致電店舖。",
   errCardUnavailable: "現在未能用卡付款。請選擇到店付款。",
@@ -1048,6 +1071,7 @@ export function errorKey(code: string): CopyKey {
     table_closed: "tableClosed",
     closed: "tableClosed",
     old_link: "tableOldLink",
+    table_gone: "tableGone",
     table_code_old: "tableCodeOld",
     table_not_open: "tableWaitStaff",
     table_paying: "tablePaying",
@@ -1086,6 +1110,9 @@ export function errorKey(code: string): CopyKey {
   };
   return map[code] ?? "errGeneric";
 }
+
+/** Why the menu could not be loaded or a table joined: too many asked for from one address is said of the Wi-Fi, not of orders (DAN-260). */
+export const loadErrorKey = (code: string): CopyKey => (code === "rate_limited" ? "wifiFull" : errorKey(code));
 
 /** The copy in each language. Every shop has the same words (Menu, Item, Items, Being prepared), written into it. */
 export const COPY: Record<Locale, { [K in CopyKey]: string }> = { en, "zh-Hant": zhHant };

@@ -5,15 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { sitePath } from "@/lib/site";
-import { joinTable, seatAddress, setSeat, setTableNotice, tableCode } from "@/lib/table";
+import { joinTable, nextTableTry, seatAddress, setSeat, setTableNotice, tableCode } from "@/lib/table";
 import { ShopFrame } from "./shop-frame";
 import { Button, Notice } from "./ui";
 
-/** While staff have not opened the table yet, the page tries again this often. */
-const WAIT_MS = 30_000;
-
 export function TableJoinScreen() {
-  return <ShopFrame>{() => <TableJoin />}</ShopFrame>;
+  return <ShopFrame joining>{() => <TableJoin />}</ShopFrame>;
 }
 
 /**
@@ -30,8 +27,9 @@ function TableJoin() {
   const code = tableCode(String(params.code ?? ""));
   const [waiting, setWaiting] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  // Read when a try fails: once waiting, a busy moment is waited out too.
-  const waited = useRef(false);
+  const [answered, setAnswered] = useState(0);
+  // Since when. Read when a try fails: once waiting, a busy moment is waited out too.
+  const waited = useRef<number | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -50,13 +48,14 @@ function TableJoin() {
         if (stale) return;
         const why = error instanceof ApiError ? error.code : "error";
         // Staff open the table: wait for them. A busy moment while waiting is waited out too.
-        if (why === "table_not_open" || (waited.current && ["rate_limited", "unreachable"].includes(why))) {
-          waited.current = true;
+        if (why === "table_not_open" || (waited.current !== null && ["rate_limited", "unreachable"].includes(why))) {
+          waited.current ??= Date.now();
           setWaiting(true);
+          setAnswered((count) => count + 1);
           return;
         }
         // The shop being closed is said on the menu already.
-        setTableNotice(why === "not_taking_orders" ? null : why);
+        setTableNotice(why === "not_taking_orders" ? null : why, code);
         router.replace(sitePath("/"));
       },
     );
@@ -67,9 +66,9 @@ function TableJoin() {
 
   useEffect(() => {
     if (!waiting) return;
-    const timer = window.setInterval(() => setAttempt((count) => count + 1), WAIT_MS);
-    return () => window.clearInterval(timer);
-  }, [waiting]);
+    const timer = window.setTimeout(() => setAttempt((count) => count + 1), nextTableTry(Date.now() - (waited.current ?? Date.now())));
+    return () => window.clearTimeout(timer);
+  }, [waiting, answered]);
 
   if (!waiting) {
     return (

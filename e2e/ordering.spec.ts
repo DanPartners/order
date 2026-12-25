@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
-import { payingWith, readHead, toCheck, toPay } from "./checkout";
+import { pressDown, payingWith, readHead, toCheck, toPay } from "./checkout";
 import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, loseAnswers, makeCloudShop, owner, refundSettled, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
@@ -674,6 +674,95 @@ test("an order whose answer is lost is sent again, after a reload too, and the s
   expect(sent[0].sendKey).toMatch(/^[0-9a-f]{32}-[0-9a-f]{14}$/);
   expect(new Set(sent.map((each) => each.sendKey)).size).toBe(1);
   expect(await page.evaluate((key) => localStorage.getItem(key), `dan.send:${shop.address}`)).toBeNull();
+});
+
+for (const [language, gone, old] of [
+  ["en", "This card no longer works. Ask a member of staff.", "This code no longer works. Scan the code on your table again."],
+  ["zh", "這張卡已失效，請問店員。", "這個二維碼已失效。請再掃描枱上的二維碼。"],
+]) {
+  test(`a card whose table is off the floor plan sends the guest to the staff, and an unknown code keeps its words (${language}) (DAN-211, text 32)`, async ({ page, request }) => {
+    await layTable(request, `Gone ${language}`);
+    try {
+      await ownCaller(page);
+      await page.setViewportSize({ width: 320, height: 568 });
+      const notice = page.getByTestId("table-notice");
+      const says = async (words: string) => {
+        await page.goto(`/${shop.address}/t/zzzz9999`);
+        await expect(notice).toBeVisible();
+        if (language === "zh") await page.getByRole("button", { name: "中文", exact: true }).first().click();
+        await expect(notice).toContainText(words);
+        await expect(page.getByTestId("table-retry")).toHaveCount(0);
+      };
+      // The cloud as it is today.
+      await says(old);
+      // The cloud that tells the two apart, stood in for.
+      await page.route(`${cloud}/graphql**`, (route) =>
+        (route.request().postData() ?? "").includes("joinTable(")
+          ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: null, errors: [{ message: "", extensions: { code: "table_gone" } }] } })
+          : route.fallback(),
+      );
+      await says(gone);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.screenshot({ path: test.info().outputPath("gone.png") });
+    } finally {
+      await backToCollection(request);
+    }
+  });
+}
+
+test("beside the menu, a press on the bill's button counts though the button moves under it, once, and one taken off the button does not (DAN-211, text 44)", async ({ page }) => {
+  await ownCaller(page);
+  await freshMenu(page);
+  await page.getByRole("button", { name: /^Add: 81 / }).click();
+  await page.getByTestId("basket-bar").click();
+  const step = page.getByTestId("checkout-step");
+  // A refusal opening above the button moves it as much, as the bill grows: here by hand, so that it is always while it is pressed.
+  const push = (by: number) => page.getByTestId("bill").evaluate((bill, px) => void (bill.style.marginTop = `${px}px`), by);
+  await pressDown(page, "checkout-next");
+  await push(70);
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  await expect(step).toHaveAttribute("data-step", "check");
+  await page.waitForTimeout(500);
+  await expect(step).toHaveAttribute("data-step", "check");
+
+  await page.getByTestId("checkout-back").click();
+  await expect(step).toHaveAttribute("data-step", "order");
+  await page.waitForTimeout(500);
+  const at = await pressDown(page, "checkout-next");
+  await page.mouse.move(at.x + at.width / 2, at.y - 120);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  await expect(step).toHaveAttribute("data-step", "order");
+  await push(0);
+
+  // On Pay it sends one order, and asks for one payment, however long the shop's answer takes.
+  await toPay(page);
+  let orders = 0;
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("placeOrder")) return route.fallback();
+    orders += 1;
+    await held;
+    return route.fallback();
+  });
+  await pressDown(page, "send-order");
+  await push(70);
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  await expect(page.getByTestId("send-order")).toHaveAttribute("data-state", "busy");
+  await page.waitForTimeout(500);
+  expect(orders).toBe(1);
+  // Pressed again meanwhile, where it is now.
+  const busy = (await page.getByTestId("send-order").boundingBox())!;
+  await page.mouse.click(busy.x + busy.width / 2, busy.y + busy.height / 2);
+  await page.waitForTimeout(500);
+  expect(orders).toBe(1);
+  answer();
+  await cardAsked(page);
+  await page.waitForTimeout(500);
+  expect(orders).toBe(1);
 });
 
 test("a table's order whose answer is lost opens by itself, as the table's cart has gone to the shop (DAN-257)", async ({ page, request }) => {

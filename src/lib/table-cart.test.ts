@@ -177,3 +177,65 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
     expect(COPY["zh-Hant"].backToBill).toBe("返回帳單");
   });
 });
+
+describe("what somebody else did to it (DAN-211, text 44)", () => {
+  const sent = (version: number, by: { number: number; name: string }) => ({ you: ana, cart: { version, lines: [], sending: null, lastSent: { by, number: 7, at: "2026-12-24T12:00:00Z" } } });
+  const two = [line("l1", 81, 1), line("l2", 82, 1, ben)];
+
+  it("tells another guest's change from this phone's own, whichever way the news of its own comes first", async () => {
+    const { addToTableCart, othersDid, setTableCart, setTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    expect(othersDid("tok")).toEqual({ changes: 0, before: "", emptied: false });
+    setTableCart("tok", answer(2, two));
+    const first = othersDid("tok");
+    expect(first).toMatchObject({ changes: 1, emptied: false });
+    expect(first.before).not.toBe("");
+
+    // Its own add: the table's channel says so before the answer does.
+    call.mockImplementationOnce(async () => {
+      setTableCart("tok", answer(3, [...two, line("l3", 83, 1)]));
+      return { addToTableCart: answer(3, [...two, line("l3", 83, 1)]) };
+    });
+    await addToTableCart("tok", { number: 83, options: [], addons: [] }, 1);
+    expect(othersDid("tok").changes).toBe(1);
+
+    // Its own, and another guest's right behind it in the same news.
+    call.mockImplementationOnce(async () => {
+      setTableCart("tok", answer(5, [line("l1", 81, 1)]));
+      return { setTableCartLine: answer(4, two) };
+    });
+    await setTableCartLine("tok", "l3", 0);
+    expect(othersDid("tok").changes).toBe(2);
+  });
+
+  it("does not blame another guest for a change of its own whose answer was lost, nor for a table that only started sending", async () => {
+    const { addToTableCart, othersDid, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockImplementationOnce(async () => {
+      setTableCart("tok", answer(2, two));
+      throw new ApiError("unreachable", "", {});
+    });
+    await expect(addToTableCart("tok", { number: 82, options: [], addons: [] }, 1)).rejects.toThrow();
+    setTableCart("tok", { you: ana, cart: { ...answer(3, two).cart, sending: ben } });
+    expect(othersDid("tok").changes).toBe(0);
+  });
+
+  it("says that the last of it was taken off, until there is something on it again; not when it was sent, ran out of hours, or was taken off here", async () => {
+    const { othersDid, setTableCart, setTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    setTableCart("tok", answer(2, []));
+    expect(othersDid("tok")).toMatchObject({ changes: 1, emptied: true });
+    setTableCart("tok", answer(3));
+    expect(othersDid("tok").emptied).toBe(false);
+    setTableCart("tok", sent(4, ben));
+    expect(othersDid("tok")).toMatchObject({ changes: 2, emptied: false });
+    setTableCart("tok", { ...answer(5), cart: { ...answer(5).cart, lastSent: sent(4, ben).cart.lastSent } });
+    setTableCart("tok", { ...answer(6), cart: { ...sent(6, ben).cart, takenOff: [{ number: 81, nameEn: "Full English", nameZh: "" }] } });
+    expect(othersDid("tok").emptied).toBe(false);
+
+    setTableCart("tok", { ...answer(7), cart: { ...answer(7).cart, lastSent: sent(4, ben).cart.lastSent } });
+    call.mockResolvedValueOnce({ setTableCartLine: sent(8, ben) });
+    await setTableCartLine("tok", "l1", 0);
+    expect(othersDid("tok").emptied).toBe(false);
+  });
+});

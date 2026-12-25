@@ -96,6 +96,28 @@ test("a customer's code is refused in their words, then taken off the food on th
   await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
   await picture(page, "2-code-on-the-bill");
 
+  // Too many prices asked for from this Wi-Fi (DAN-260): the total is not known, and a code that is on the bill stays on it.
+  const limited = (route: import("@playwright/test").Route) =>
+    (route.request().postData() ?? "").includes("quote(input")
+      ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: null, errors: [{ message: "", extensions: { code: "rate_limited" } }] } })
+      : route.fallback();
+  await page.route(`${cloud}/graphql**`, limited);
+  await page.getByTestId("checkout-line").first().getByRole("button", { name: /^Add: / }).click();
+  await expect(page.getByTestId("price-failed")).toContainText("We cannot work out the total just now.");
+  await expect(page.getByTestId("promo-applied")).toHaveText("LUNCH10");
+  // Refused a second time, it is still a code that was on the bill (DAN-211, text 44).
+  const again = page.waitForResponse((answer) => (answer.request().postData() ?? "").includes("quote(input"));
+  await page.getByTestId("price-failed").getByRole("button", { name: "Try again" }).click();
+  await again;
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("price-failed")).toContainText("We cannot work out the total just now.");
+  await expect(page.getByTestId("promo-applied")).toHaveText("LUNCH10");
+  await page.unroute(`${cloud}/graphql**`, limited);
+  await page.getByTestId("price-failed").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("checkout-promo-line")).toContainText("10%");
+  await page.getByTestId("checkout-line").first().getByRole("button", { name: /^Remove one: / }).click();
+  await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
+
   // Once per customer goes by the phone number: the details are asked for before the order goes, even paying by card,
   // which without the code would go to the kitchen first and have them added after (DAN-165).
   await toPay(page, { payWith: "card" });
@@ -173,6 +195,15 @@ test("a code that takes the bill to £0 is a free order: nothing to pay, no card
   await expect(page.getByTestId("bill-payment")).toContainText("Free order");
   await expect(page.getByTestId("bill-total")).toHaveText("£0.00");
   await picture(page, "6-free-order-bill");
+  // What the last step promised: the name and phone can be added here, and the shop has them (DAN-211, text 44).
+  const details = page.getByTestId("my-details");
+  await expect(details).toContainText("Add your name and phone");
+  await details.locator("#my-name, [autocomplete=name]").first().fill("Ann Lee");
+  await details.locator("[autocomplete=tel]").fill("07700 900456");
+  await page.getByTestId("my-details-save").click();
+  await expect(page.getByTestId("my-details-saved")).toBeVisible();
+  const { orders: named } = await owner<{ orders: { customerName: string }[] }>(request, shop.token, "{ orders { customerName } }");
+  expect(named).toEqual([{ customerName: "Ann Lee" }]);
   const { orders } = await owner<{ orders: Placed[] }>(request, shop.token, ORDERS);
   expect(orders).toHaveLength(1);
   expect(orders[0]).toMatchObject({ totalPence: 0, promo: { code: "OPENING", amountPence: -1180 }, payment: { method: "at_shop", status: "paid", free: true } });

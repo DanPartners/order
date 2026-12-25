@@ -35,6 +35,27 @@ export async function toPay(page: Page, { payWith = "card", name = "", phone = "
   }
 }
 
+/**
+ * The mouse goes down on the bill's button and stays down; `page.mouse.up()` ends the press. The button is still first, so
+ * that the press lands on it: beside the menu the bill grows as it gets a dish (DAN-211, text 44).
+ */
+export async function pressDown(page: Page, testId: "checkout-next" | "send-order") {
+  const button = page.getByTestId(testId);
+  await expect(button).toBeEnabled();
+  let at = (await button.boundingBox())!;
+  await expect
+    .poll(async () => {
+      const before = at.y;
+      await page.waitForTimeout(150);
+      at = (await button.boundingBox())!;
+      return Math.abs(at.y - before);
+    })
+    .toBeLessThan(0.5);
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  return at;
+}
+
 /** Every line the bill's head shows from now on under the shop's name, in order: under the stamp each is there for only a second. */
 export async function readHead(page: Page): Promise<() => Promise<string[]>> {
   // What was just added stands in its place for a moment first.

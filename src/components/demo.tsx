@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError } from "@/lib/api";
 import { clearAnswers } from "@/lib/checkout-answers";
-import { errorKey, useI18n } from "@/lib/i18n";
+import { loadErrorKey, useI18n } from "@/lib/i18n";
 import { forgetLatestOrder } from "@/lib/placed";
 import { addressNameOf, demoDashboardUrl, placeOf, sitePath } from "@/lib/site";
 import { writeLocal } from "@/lib/storage";
@@ -112,7 +112,7 @@ export function DemoTable() {
       </div>
       {problem ? (
         <Notice tone="warn" data-testid="demo-table-problem" data-code={problem}>
-          {t(errorKey(problem))}
+          {t(loadErrorKey(problem))}
         </Notice>
       ) : null}
     </div>
