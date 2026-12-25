@@ -49,8 +49,8 @@ const PROBLEM_COPY: Record<"name" | "phone" | "email" | "note", CopyKey> = {
 
 type Booked = { token: string; booking: PublicBooking; email: string };
 
-/** What the cloud answered to one asking: what it found, or the code of why it could not be asked. */
-type Answer<T> = { key: string; found: T | null; failed: string | null };
+/** What the cloud answered to one asking (the `attempt`th): what it found, or the code of why it could not be asked. */
+type Answer<T> = { key: string; attempt: number; found: T | null; failed: string | null };
 
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : "error");
 
@@ -130,8 +130,11 @@ function BookTable({ shop }: { shop: Shop }) {
   const off = daysNow?.failed === "bookings_off" || timesNow?.failed === "bookings_off";
 
   // London's day changes while the page is open: Today and Tomorrow by the new one, and the days asked for again.
+  // Not while the page is out of sight: coming back to it looks again.
   useEffect(() => {
-    const look = () => setToday(londonDay(new Date()));
+    const look = () => {
+      if (document.visibilityState !== "hidden") setToday(londonDay(new Date()));
+    };
     const timer = window.setInterval(look, 15_000);
     document.addEventListener("visibilitychange", look);
     return () => {
@@ -146,12 +149,12 @@ function BookTable({ shop }: { shop: Shop }) {
     getBookingDays(party)
       .then((found) => {
         if (!live) return;
-        setDaysAnswer({ key: daysKey, found, failed: null });
+        setDaysAnswer({ key: daysKey, attempt: daysTry, found, failed: null });
         setPickedDay((was) => pickedDayAfter(was, found));
       })
       .catch(async (error) => {
         const failed = await refusedWith(error);
-        if (live) setDaysAnswer({ key: daysKey, found: null, failed });
+        if (live) setDaysAnswer({ key: daysKey, attempt: daysTry, found: null, failed });
       });
     return () => {
       live = false;
@@ -163,11 +166,11 @@ function BookTable({ shop }: { shop: Shop }) {
     let live = true;
     getBookingTimes(day, party)
       .then((found) => {
-        if (live) setTimesAnswer({ key: timesKey, found, failed: null });
+        if (live) setTimesAnswer({ key: timesKey, attempt: timesTry, found, failed: null });
       })
       .catch(async (error) => {
         const failed = await refusedWith(error);
-        if (live) setTimesAnswer({ key: timesKey, found: null, failed });
+        if (live) setTimesAnswer({ key: timesKey, attempt: timesTry, found: null, failed });
       });
     return () => {
       live = false;
@@ -326,7 +329,7 @@ function BookTable({ shop }: { shop: Shop }) {
           <div ref={dayBlock}>
             <Label htmlFor="book-day">{t("bookDay")}</Label>
             {daysNow?.failed ? (
-              <NotLoaded ref={setMissing} missed={missed} words={t("bookDaysFailed")} onRetry={() => setDaysTry((was) => was + 1)} testId="book-days-failed" />
+              <NotLoaded ref={setMissing} missed={missed} words={t("bookDaysFailed")} asking={daysNow.attempt !== daysTry} onRetry={() => setDaysTry((was) => was + 1)} testId="book-days-failed" />
             ) : days === null ? (
               <div aria-hidden className="mt-1.5 shimmer h-12 rounded-field" />
             ) : days.length === 0 ? (
@@ -389,7 +392,7 @@ function BookTable({ shop }: { shop: Shop }) {
           <fieldset>
             <legend className="type-label text-ink-soft">{t("bookTime")}</legend>
             {timesNow?.failed ? (
-              <NotLoaded ref={setMissing} missed={missed} words={t("bookTimesFailed")} onRetry={() => setTimesTry((was) => was + 1)} testId="book-times-failed" />
+              <NotLoaded ref={setMissing} missed={missed} words={t("bookTimesFailed")} asking={timesNow.attempt !== timesTry} onRetry={() => setTimesTry((was) => was + 1)} testId="book-times-failed" />
             ) : times === null ? (
               <p className="mt-2 type-hint text-ink-soft" role="status">
                 {t("bookTimesLoading")}
@@ -489,7 +492,7 @@ function BookTable({ shop }: { shop: Shop }) {
 }
 
 /** Where the days or the times should be, when the asking failed: what happened, and Try again (DAN-211, text 53). */
-function NotLoaded({ ref, missed, words, onRetry, testId }: { ref: React.Ref<HTMLDivElement>; missed: number; words: string; onRetry: () => void; testId: string }) {
+function NotLoaded({ ref, missed, words, asking, onRetry, testId }: { ref: React.Ref<HTMLDivElement>; missed: number; words: string; asking: boolean; onRetry: () => void; testId: string }) {
   const { t } = useI18n();
   return (
     <div ref={ref} className="mt-1.5 space-y-2" data-testid={testId}>
@@ -497,7 +500,7 @@ function NotLoaded({ ref, missed, words, onRetry, testId }: { ref: React.Ref<HTM
       <Notice key={missed} tone={missed ? "alert" : "warn"}>
         {words}
       </Notice>
-      <Button type="button" variant="line" onClick={onRetry}>
+      <Button type="button" variant="line" onClick={onRetry} disabled={asking}>
         {t("retry")}
       </Button>
     </div>
@@ -524,7 +527,7 @@ function BookedView({ shop, booked, today, onAnother, path }: { shop: Shop; book
           </p>
         </div>
         <p className="type-sub">
-          {bookingWhen(booking.start, locale, today)} · {people(booking.party, t)}
+          {bookingWhen(booking.start, locale, today)} · <span className="whitespace-nowrap">{people(booking.party, t)}</span>
         </p>
         <div className="space-y-0.5 type-hint text-ink-soft">
           <p className="font-medium text-ink">{primaryName(shop.name, shop.nameZh, locale)}</p>

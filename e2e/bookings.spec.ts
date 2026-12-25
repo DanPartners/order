@@ -894,3 +894,158 @@ test.describe("a party the shop no longer takes online is told the new number (D
     await expect(page.getByTestId("book-too-many")).toHaveCount(0);
   });
 });
+
+/** The page taken out of sight, or brought back, as a browser says it. */
+const inSight = (page: Page, shown: boolean) =>
+  page.evaluate((shown) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (shown ? "visible" : "hidden") });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, shown);
+
+/** Every asking of `operation` fails, at once or, while `held`, when it is let go. */
+async function slowBadLine(page: Page, operation: string) {
+  const line = { held: false, letGo: () => {} };
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes(`${operation}(`)) return route.fallback();
+    if (line.held) await new Promise<void>((resolve) => (line.letGo = resolve));
+    await route.abort("connectionreset");
+  });
+  return line;
+}
+
+/** Try again, under `words`: it waits while the shop is asked, and the words stay when that fails too. */
+async function triedAgain(page: Page, line: { held: boolean; letGo: () => void }, where: Locator, words: string, state: string) {
+  await expect(where).toContainText(words);
+  const retry = where.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeEnabled();
+  line.held = true;
+  await retry.click();
+  await expect(retry).toBeDisabled();
+  await expect(where).toContainText(words);
+  await retry.scrollIntoViewIfNeeded();
+  if (pictures) {
+    for (const [language, short] of [["zh-Hant", "zh"], ["en", "en"]]) {
+      await page.locator(`[data-language="${language}"]`).click();
+      await where.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: `${pictures}/fix1-${state}-asking-320-${short}.png`, animations: "disabled" });
+    }
+  }
+  line.held = false;
+  line.letGo();
+  await expect(retry).toBeEnabled();
+  await expect(where).toContainText(words);
+}
+
+test.describe("asking again, midnight out of sight, and the date line (DAN-211, text 53)", () => {
+  test.use({ viewport: { width: 320, height: 568 } });
+  let shop: CloudShop;
+  test.beforeAll(async ({ request }) => {
+    // Two tables: one test books 19:00 before the last one does.
+    shop = await bookingShop(request, "again", [
+      { id: "t1", name: "1", seats: 4 },
+      { id: "t2", name: "2", seats: 4 },
+    ]);
+  });
+
+  test("Try again shows that it is asking: the days and the times", async ({ page }) => {
+    const days = await slowBadLine(page, "BookingDays");
+    await openBooking(page, shop);
+    await triedAgain(page, days, page.getByTestId("book-days-failed"), "The days could not be loaded.", "days");
+    const fresh = await page.context().newPage();
+    const times = await slowBadLine(fresh, "BookingTimes");
+    await fresh.setViewportSize({ width: 320, height: 568 });
+    await openBooking(fresh, shop);
+    await fresh.getByTestId("book-day").selectOption(tomorrow());
+    await triedAgain(fresh, times, fresh.getByTestId("book-times-failed"), "The times could not be loaded.", "times");
+  });
+
+  test("Try again shows that it is asking: the booking's own page", async ({ page }) => {
+    const line = await slowBadLine(page, "Booking");
+    await page.goto(`/${shop.address}/booking/${"a".repeat(64)}`);
+    await triedAgain(page, line, page.getByTestId("booking-problem"), "The shop could not be reached.", "booking");
+  });
+
+  test("midnight out of sight asks nothing until the guest comes back", async ({ page }) => {
+    const days = await badLine(page, "BookingDays");
+    await page.clock.install();
+    await openBooking(page, shop);
+    const day = page.getByTestId("book-day");
+    await day.selectOption(tomorrow());
+    await expect(day.locator("option:checked")).toHaveText("Tomorrow");
+    await inSight(page, false);
+    const asked = days.asked;
+    await page.clock.fastForward(Date.parse(londonInstant(tomorrow(), "00:00")) - Date.now() + 60_000);
+    // Nothing to wait for where nothing should happen: a moment for a request that should not be made.
+    await page.waitForTimeout(1_000);
+    expect(days.asked).toBe(asked);
+    await expect(day.locator("option:checked")).toHaveText("Tomorrow");
+    await inSight(page, true);
+    await expect(day.locator("option:checked")).toHaveText("Today");
+    await expect.poll(() => days.asked).toBeGreaterThan(asked);
+  });
+
+  test("a load that succeeds takes away what an earlier cancel could not reach", async ({ page, request }) => {
+    const guest = await guestBooked(request, shop, "Cy Wong", "07700 900789");
+    const line = await badLine(page, "Booking");
+    await page.goto(`/${shop.address}/booking/${guest.token}`);
+    await page.getByTestId("booking-cancel").click();
+    line.on = true;
+    await page.getByTestId("booking-cancel-yes").click();
+    const error = page.getByTestId("booking-error");
+    await expect(error).toContainText("The shop could not be reached.");
+    line.on = false;
+    await comeBack(page);
+    await expect(error).toHaveCount(0);
+    await expect(page.getByTestId("booking-status")).toContainText("Booked. See you then!");
+  });
+
+  test("the number of people stays with its word on the date line", async ({ page }) => {
+    /** However narrow the line, the words for the number stand unbroken. */
+    async function unbroken(line: Locator, words: string) {
+      await expect(line).toContainText(words);
+      const broken = await line.evaluate((node, words) => {
+        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let all = "";
+        const parts: { text: Node; from: number }[] = [];
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          parts.push({ text, from: all.length });
+          all += text.textContent;
+        }
+        const point = (at: number) => {
+          const part = [...parts].reverse().find((part) => part.from <= at)!;
+          return [part.text, at - part.from] as const;
+        };
+        const range = document.createRange();
+        range.setStart(...point(all.lastIndexOf(words)));
+        range.setEnd(...point(all.lastIndexOf(words) + words.length - 1));
+        const last = document.createRange();
+        last.setStart(...point(all.lastIndexOf(words) + words.length - 1));
+        last.setEnd(...point(all.lastIndexOf(words) + words.length));
+        const widths: number[] = [];
+        for (let width = 300; width >= 100; width -= 2) {
+          (node as HTMLElement).style.width = `${width}px`;
+          if (Math.abs(range.getClientRects()[0].top - last.getClientRects()[0].top) > 2) widths.push(width);
+        }
+        (node as HTMLElement).style.width = "";
+        return widths;
+      }, words);
+      expect(broken, `widths at which "${words}" breaks`).toEqual([]);
+    }
+
+    await openBooking(page, shop);
+    await fillBooking(page, { name: "Dee Ng", phone: "07700 900321", email: "dee@e2e.example" });
+    await page.getByTestId("book-submit").click();
+    const booked = page.getByTestId("booked");
+    const line = booked.locator("p").filter({ hasText: "19:00" }).first();
+    await unbroken(line, "2 people");
+    await page.locator('[data-language="zh-Hant"]').click();
+    await unbroken(line, "2 位");
+    await look(page, "fix1-booked");
+    await booked.locator('a[href*="/booking/"]').click();
+    const status = page.getByTestId("booking-status").locator("p").filter({ hasText: "19:00" }).first();
+    await unbroken(status, "2 people");
+    await page.locator('[data-language="zh-Hant"]').click();
+    await unbroken(status, "2 位");
+    await look(page, "fix1-status");
+  });
+});

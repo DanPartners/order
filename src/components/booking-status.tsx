@@ -45,6 +45,8 @@ function BookingStatus({ shop }: { shop: Shop }) {
   const [booking, setBooking] = useState<PublicBooking | null>(null);
   const [problem, setProblem] = useState<string | null>(isBookingToken(token) ? null : "booking_gone");
   const [asking, setAsking] = useState(false);
+  // "Try again" is out while the shop is asked (DAN-211, text 53).
+  const [retrying, setRetrying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const today = londonDay(new Date());
@@ -60,6 +62,8 @@ function BookingStatus({ shop }: { shop: Shop }) {
         if (mine !== asked.current) return;
         setBooking(found);
         setProblem(null);
+        // The shop is reached again: what an earlier cancel could not reach is no longer news.
+        setRefusal((was) => (was === "unreachable" ? null : was));
       })
       .catch((error) => {
         if (mine !== asked.current) return;
@@ -85,6 +89,12 @@ function BookingStatus({ shop }: { shop: Shop }) {
       document.removeEventListener("visibilitychange", again);
     };
   }, [gone, load]);
+
+  async function tryAgain() {
+    setRetrying(true);
+    await load();
+    setRetrying(false);
+  }
 
   async function cancel() {
     if (busy) return;
@@ -113,7 +123,7 @@ function BookingStatus({ shop }: { shop: Shop }) {
       <div className="arrive mx-auto card max-w-read space-y-stack p-6 text-center" data-testid="booking-problem">
         <p className="type-sub">{t(bookingErrorKey(problem))}</p>
         {gone ? null : (
-          <Button variant="ink" className="w-full" onClick={() => void load()}>
+          <Button variant="ink" className="w-full" onClick={() => void tryAgain()} disabled={retrying}>
             {t("retry")}
           </Button>
         )}
@@ -149,7 +159,7 @@ function BookingStatus({ shop }: { shop: Shop }) {
           <p className="mt-1 text-ink-soft">{t("bookedNumber").replace("{n}", bookingLabel(booking.number))}</p>
         </div>
         <p className={`type-sub ${cancelled ? "text-ink-soft line-through" : ""}`}>
-          {bookingWhen(booking.start, locale, today)} · {people(booking.party, t)}
+          {bookingWhen(booking.start, locale, today)} · <span className="whitespace-nowrap">{people(booking.party, t)}</span>
         </p>
         <Notice tone={cancelled || booking.state === "no_show" ? "warn" : booking.canCancel ? "ok" : "plain"}>{t(stateCopy(booking))}</Notice>
         <div className="space-y-0.5 type-hint text-ink-soft">
