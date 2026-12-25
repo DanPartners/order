@@ -287,6 +287,16 @@ test("a shop with no number has no such line; at a table it says to ask a member
   await expect(late(page)).toHaveText("等了很久，或想更改、取消訂單？請問店員。");
 });
 
+test("an order to be paid at the counter shows no time until it is paid", async ({ page, request }) => {
+  const sent = await place(request);
+  await open(page, sent);
+  await expect(page.getByTestId("order-message")).toContainText("Sent. The shop starts it once you have paid.");
+  await expect(page.getByTestId("pay-at-counter")).toBeVisible();
+  await expect(page.getByTestId("order-wait").or(page.getByTestId("order-queue"))).toHaveCount(0);
+  await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id: sent.id });
+  await expect(page.getByTestId("order-wait").or(page.getByTestId("order-queue"))).toBeVisible({ timeout: 15_000 });
+});
+
 /** The page's questions about an order, counted as they leave. */
 function questions(page: Page) {
   let count = 0;
