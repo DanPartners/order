@@ -480,19 +480,29 @@ test.describe("the demo shops", () => {
           expect(await words.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
           // Not a narrow column of words either: three lines at the most.
           expect(await words.evaluate((element) => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)))).toBeLessThanOrEqual(3);
-          // Even lines: no word left alone under two full ones, as "hours." was at 390.
+          // The words on each line as it is drawn, and how wide each line is.
           const lines = await words.evaluate((element) => {
+            const text = element.firstChild!;
             const range = document.createRange();
-            range.selectNodeContents(element);
-            const found = new Map<number, { left: number; right: number }>();
-            for (const box of range.getClientRects()) {
+            const found = new Map<number, { words: string; left: number; right: number }>();
+            for (let at = 0; at < text.textContent!.length; at++) {
+              range.setStart(text, at);
+              range.setEnd(text, at + 1);
+              const box = range.getBoundingClientRect();
+              if (box.width === 0) continue;
               const top = Math.round(box.top);
-              const line = found.get(top) ?? { left: box.left, right: box.right };
-              found.set(top, { left: Math.min(line.left, box.left), right: Math.max(line.right, box.right) });
+              const line = found.get(top) ?? { words: "", left: box.left, right: box.right };
+              found.set(top, { words: line.words + text.textContent![at], left: Math.min(line.left, box.left), right: Math.max(line.right, box.right) });
             }
-            return [...found.values()].map((line) => line.right - line.left);
+            return [...found.values()].map((line) => ({ words: line.words.trim(), width: line.right - line.left }));
           });
-          expect(Math.min(...lines) / Math.max(...lines), `line widths ${lines.map(Math.round)}`).toBeGreaterThan(0.6);
+          // English in even lines: no word left alone under two full ones, as "hours." was at 390.
+          if (language === "English") {
+            const widths = lines.map((line) => line.width);
+            expect(Math.min(...widths) / Math.max(...widths), `line widths ${widths.map(Math.round)}`).toBeGreaterThan(0.6);
+          }
+          // Chinese is left to break where it falls: made even, 訂單 was cut in two at 390.
+          if (language === "Chinese" && width === 390) expect(lines.map((line) => line.words)).toEqual(["示範店舖：不會扣款，訂單會在 2 小時", "後刪除。"]);
           // Nothing scrolls sideways. (The row of category tabs below scrolls within itself.)
           expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
           // 44px of it take a tap: looked for from the middle of what can be hit, not from the words.
