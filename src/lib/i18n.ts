@@ -737,7 +737,7 @@ const zhHant: { [K in CopyKey]: string } = {
   backToBill: "返回帳單",
   payAtBank: "銀行仍在處理這筆付款，可能仍會成功，請稍候，不要重複付款。",
   payNotStopped: "暫時未能停止這筆付款，請稍後再試。",
-  payStopLimited: "嘗試停止付款的次數太多，請遲些再試。",
+  payStopLimited: "嘗試停止付款的次數太多，請稍後再試。",
   payLapsed: "付款時間已過，沒有扣款。訂單已回到這張枱的帳單。",
   cartSentBy: "{name} 已送出這張枱的訂單。",
   cartSentByNumber: "{name} 已送出這張枱的訂單，編號 {n}。",

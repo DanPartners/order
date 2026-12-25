@@ -1028,6 +1028,24 @@ test("too many tries on the bill and then the time runs out: the dishes still co
   await expect(page.getByTestId("checkout-line")).toHaveCount(1);
 });
 
+test("the order's page says in Chinese that there were too many tries", async ({ page }) => {
+  await phone(page);
+  await billOf(page, shop, [81]);
+  await refused(page);
+  await toItsPage(page);
+  await page.getByRole("button", { name: "中文", exact: true }).first().click();
+  await tooMany(page);
+  await another(page).click();
+  await expect(failed(page)).toHaveText(TOO_MANY.zh);
+  for (const [width, height] of [[390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await another(page).scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: test.info().outputPath(`page-too-many-${width}-zh.png`) });
+  }
+});
+
 test("on a phone that did not place the order, 'Pay another way' brings its dishes and nothing of who ordered", async ({ page, browser, request }) => {
   const told = await phone(page);
   await billOf(page, shop, [81, 81]);
