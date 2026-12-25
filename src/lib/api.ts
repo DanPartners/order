@@ -161,8 +161,8 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * The shop, its menu with each item's options and the shop's add-ons, and its
  * groups of constraints, in one request. Every shop has the same words (Menu,
  * Item, Items, Being prepared), written into the copy, so none are asked for.
- * A cloud from before a field answers with an error for it: the request is
- * made again without it. One from before payment per way of ordering (DAN-63)
+ * A cloud from before a field says it does not know it: the request is made
+ * again without it. One from before payment per way of ordering (DAN-63)
  * is asked without it: every way then takes what the shop takes at all.
  *
  * A demo shop (DAN-105, DAN-110) is a shop like any other, at its own address
@@ -183,7 +183,9 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
       {},
       options,
     );
-  const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error";
+  // Only the cloud's own words for a field it does not know. Any other error with no code is a failed load: taken for an
+  // older cloud, one reading again would hand the page a shop without what it has (DAN-211, text 71).
+  const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error" && error.message.startsWith("Unknown field");
   let data;
   try {
     data = await ask(true, true, true, true, true, true, true, true, true, true);

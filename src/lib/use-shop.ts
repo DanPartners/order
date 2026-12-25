@@ -36,6 +36,9 @@ let again: number | null = null;
 let readFor: string | null = null;
 /** When the shop was last asked for, on the page's own clock. */
 let askedAt = -Infinity;
+/** Which asking is the latest, and the reading that answers it: an earlier one that comes late is not taken. */
+let asking = 0;
+let latest: Promise<void> = Promise.resolve();
 /** How often a page that waits on one of the shop's settings reads it again. */
 const READ_AGAIN_MS = 60_000;
 const listeners = new Set<() => void>();
@@ -52,10 +55,17 @@ function noShopNamed(): "which_shop" | "no_shop" | null {
   return window.location.pathname === "/" ? "which_shop" : "no_shop";
 }
 
-async function refresh() {
+/** Asks for the shop. Done once the screens have the latest answer, however many askings there were meanwhile. */
+function refresh(): Promise<void> {
   askedAt = performance.now();
+  latest = read(++asking);
+  return latest;
+}
+
+async function read(mine: number): Promise<void> {
   try {
     const { shop, menu, groups } = await loadShop();
+    if (mine !== asking) return latest;
     applyTheme(shop.theme);
     if (!shop.squareApplicationId) onlyStripeFrames();
     // The menu moved on with the time of day: what this phone's own order had of what is no longer served comes off.
@@ -75,6 +85,7 @@ async function refresh() {
     set({ status: "ready", shop, menu, groups });
     readAgainWhenItChanges(menu);
   } catch (error) {
+    if (mine !== asking) return latest;
     // Keep showing the last good menu if a refresh fails.
     // No shop at this address (DAN-45) is not a missing order: its own message.
     const code = noShopNamed() ?? (error instanceof ApiError ? (error.code === "not_found" ? "no_shop" : error.code) : "error");
@@ -115,24 +126,27 @@ export function reloadShop() {
 }
 
 /**
- * While `on`, reads the shop again once a minute, and on coming back to the
- * page; never while it is out of sight. A reading that fails changes nothing.
+ * Reads the shop again once a minute, and on coming back to the page; never
+ * while it is out of sight. A reading that fails changes nothing. Gives back
+ * what stops it.
  */
+export function watchShop(): () => void {
+  const again = () => {
+    // One return to the page is one reading: the menu's hours may have asked a moment ago.
+    if (document.visibilityState !== "visible" || performance.now() - askedAt < 1000) return;
+    void refresh();
+  };
+  const timer = window.setInterval(again, READ_AGAIN_MS);
+  document.addEventListener("visibilitychange", again);
+  return () => {
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", again);
+  };
+}
+
+/** Watches the shop (`watchShop`) while `on`. */
 export function useShopReadAgain(on: boolean) {
-  useEffect(() => {
-    if (!on) return;
-    const read = () => {
-      // One return to the page is one reading: the menu's hours may have asked a moment ago.
-      if (document.visibilityState !== "visible" || performance.now() - askedAt < 1000) return;
-      void refresh();
-    };
-    const timer = window.setInterval(read, READ_AGAIN_MS);
-    document.addEventListener("visibilitychange", read);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", read);
-    };
-  }, [on]);
+  useEffect(() => (on ? watchShop() : undefined), [on]);
 }
 
 export function retryShop() {

@@ -59,11 +59,11 @@ export function paidBeforeStart(ordering: Ordering, way: Way): boolean {
 
 /**
  * Whether an order's page reads the shop again while it is open (DAN-211, text
- * 71): only while the order is still to pay at the counter and waits in New,
- * where the owner changing when tables pay changes what the guest has to do.
+ * 71): only a table's, still to pay at the counter and waiting in New, where
+ * the owner changing when tables pay changes what the guest has to do.
  */
 export function readsShopAgain(order: Pick<PublicOrder, "status" | "fulfilment" | "payment"> | null): boolean {
-  return order !== null && order.status === "new" && toPayAtCounter(order);
+  return order !== null && order.fulfilment === "eat_in" && order.status === "new" && toPayAtCounter(order);
 }
 
 /**

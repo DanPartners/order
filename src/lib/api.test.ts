@@ -179,6 +179,34 @@ describe("public API client", () => {
     expect(orderFields()).toContain("paidPence");
   });
 
+  it("takes only the cloud's word for a field it does not know as an older cloud (DAN-211, text 71)", async () => {
+    const where = { base: "https://api.shop.example", shop: "goldendragon" };
+    const data = { shop: { name: "Golden Dragon", theme: {} }, catalog: { categories: [], items: [] }, addons: [] };
+    await loadShop({ fetchImpl: fake({ data }).fetchImpl, ...where });
+    // An error with no code and any other words, or an answer with no data: thrown, with nothing asked again.
+    for (const [body, status] of [
+      [{ data: null, errors: [{ message: "Internal server error." }] }, 200],
+      [{ data: null, errors: [{ message: 'Unknown argument "nope" on field "name" of type "PublicShop".' }] }, 200],
+      [{ data: null }, 500],
+    ] as const) {
+      const faulty = fake(body, status);
+      await expect(loadShop({ fetchImpl: faulty.fetchImpl, ...where })).rejects.toMatchObject({ code: "error" });
+      expect(faulty.seen).toHaveLength(1);
+      expect(knowsSendKeys()).toBe(true);
+    }
+    // The cloud's own words, as it says them.
+    const said = 'Unknown field "tablePaysAtEnd" on type "PublicOrdering". Did you mean "tablePaysAtEndX"?';
+    const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      const body = query.includes(" tablePaysAtEnd") ? { data: null, errors: [{ message: said }] } : { data };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+    };
+    await loadShop({ fetchImpl, ...where });
+    expect(knowsSendKeys()).toBe(false);
+    await loadShop({ fetchImpl: fake({ data }).fetchImpl, ...where });
+    expect(knowsSendKeys()).toBe(true);
+  });
+
   it("asks for the shop's colour and logo (DAN-92): the colour paints the pages, and a cloud from before keeps its theme", async () => {
     const hash = "b".repeat(64);
     const shop = { name: "Golden Dragon", theme: { preset: "seal" }, ordering: { acceptingOrders: true, open: true }, brand: { colour: "#1f6f4a", logo: `images/${hash}` } };

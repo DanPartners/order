@@ -181,9 +181,8 @@ describe("when an order's page reads the shop again (DAN-211, text 71)", () => {
     payment: { method, status: paid },
   });
 
-  it("does while an order to pay at the counter waits in New", () => {
+  it("does while a table's order to pay at the counter waits in New", () => {
     expect(readsShopAgain(order("new"))).toBe(true);
-    expect(readsShopAgain(order("new", "at_shop", "due", "collection"))).toBe(true);
   });
 
   it("stops once the order is accepted, paid, turned down or cancelled", () => {
@@ -191,7 +190,9 @@ describe("when an order's page reads the shop again (DAN-211, text 71)", () => {
     expect(readsShopAgain(order("new", "at_shop", "paid"))).toBe(false);
   });
 
-  it("does not for an order paid another way, one on delivery, or one not heard of yet", () => {
+  it("does not for an order paid another way, one for collection or delivery, or one not heard of yet", () => {
+    // Where tables pay at the end changes nothing for these, and each reading is the shop with its whole menu.
+    expect(readsShopAgain(order("new", "at_shop", "due", "collection"))).toBe(false);
     expect(readsShopAgain(order("new", "card"))).toBe(false);
     expect(readsShopAgain(order("new", "bank_transfer"))).toBe(false);
     expect(readsShopAgain(order("new", "at_shop", "due", "delivery"))).toBe(false);
