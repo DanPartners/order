@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { orderLabel } from "../src/lib/format";
-import { payingWith, readHead, toCheck, toPay } from "./checkout";
+import { pressDown, payingWith, readHead, toCheck, toPay } from "./checkout";
 import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, fakeStripe, itemId, loseAnswers, makeCloudShop, owner, refundSettled, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
@@ -641,26 +641,9 @@ test("beside the menu, a press on the bill's button counts though the button mov
   await page.getByRole("button", { name: /^Add: 81 / }).click();
   await page.getByTestId("basket-bar").click();
   const step = page.getByTestId("checkout-step");
-  const next = page.getByTestId("checkout-next");
   // A refusal opening above the button moves it as much, as the bill grows: here by hand, so that it is always while it is pressed.
   const push = (by: number) => page.getByTestId("bill").evaluate((bill, px) => void (bill.style.marginTop = `${px}px`), by);
-  const press = async () => {
-    await expect(next).toBeEnabled();
-    // Still, so that the pointer goes down on it: the bill grows as it gets a dish.
-    let at = (await next.boundingBox())!;
-    await expect
-      .poll(async () => {
-        const before = at.y;
-        await page.waitForTimeout(150);
-        at = (await next.boundingBox())!;
-        return Math.abs(at.y - before);
-      })
-      .toBeLessThan(0.5);
-    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-    await page.mouse.down();
-    return at;
-  };
-  await press();
+  await pressDown(page, "checkout-next");
   await push(70);
   await page.waitForTimeout(120);
   await page.mouse.up();
@@ -671,7 +654,7 @@ test("beside the menu, a press on the bill's button counts though the button mov
   await page.getByTestId("checkout-back").click();
   await expect(step).toHaveAttribute("data-step", "order");
   await page.waitForTimeout(500);
-  const at = await press();
+  const at = await pressDown(page, "checkout-next");
   await page.mouse.move(at.x + at.width / 2, at.y - 120);
   await page.mouse.up();
   await page.waitForTimeout(500);

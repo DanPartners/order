@@ -42,6 +42,11 @@ export function BillFoot({ total, children, ...props }: { total: React.ReactNode
  * arrives, and the button travels with its foot. A browser gives a click only
  * to what is under the pointer both as it goes down and as it comes up, so
  * such a press did nothing.
+ *
+ * A press belongs to the button as it was when the pointer went down: begun
+ * while it was busy, done or held, it does nothing, whatever the button has
+ * become by the release. `onPress` hears of each one begun, for whoever has
+ * to know what was on the screen then.
  */
 export function BillButton({
   state,
@@ -49,11 +54,14 @@ export function BillButton({
   children,
   className = "",
   onClick,
+  onPress,
   ...props
-}: Omit<React.ComponentProps<"button">, "children"> & { state: "idle" | "busy" | "done"; done: string; children: React.ReactNode }) {
+}: Omit<React.ComponentProps<"button">, "children"> & { state: "idle" | "busy" | "done"; done: string; children: React.ReactNode; onPress?: () => void }) {
   // When the button was last pressed, and when a press was last given to it by `letGo`.
   const taken = useRef(0);
   const given = useRef(-Infinity);
+  // Whether the button took presses as the pointer last went down on it.
+  const ready = useRef(true);
   /** The pointer went down on the button: wherever the button is as it comes up, a press let go where it was made counts. */
   const pressed = (button: HTMLButtonElement, pointer: number) => {
     const was = button.getBoundingClientRect();
@@ -89,14 +97,18 @@ export function BillButton({
       data-state={state}
       className={`bill-button w-full min-w-0 text-lg ${className}`}
       onPointerDown={(event) => {
-        if (event.button === 0) pressed(event.currentTarget, event.pointerId);
+        if (event.button !== 0) return;
+        ready.current = state === "idle" && !props.disabled;
+        onPress?.();
+        if (ready.current) pressed(event.currentTarget, event.pointerId);
       }}
       onClick={(event) => {
         // The browser's own click, come late for a press that has been given already.
         if (event.isTrusted && performance.now() - given.current < 400) return event.preventDefault();
         taken.current = event.timeStamp;
-        // Busy or done, a press (or Enter in a field of its form) sends nothing a second time.
-        if (state !== "idle") event.preventDefault();
+        // Busy or done, a press (or Enter in a field of its form) sends nothing a second time. Nor does one begun while it was:
+        // a click with a count is a pointer's, and one without is the keyboard's, or given above.
+        if (state !== "idle" || (event.detail > 0 && !ready.current)) event.preventDefault();
         else onClick?.(event);
       }}
     >

@@ -298,6 +298,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // out, which is said once that is known.
   const sheetTotal = useRef<number | null>(null);
   const [agreedMeanwhile, setAgreedMeanwhile] = useState(false);
+  // The total on the screen as the pointer went down on the bill's button. None: pressed with the keyboard.
+  const pressTotal = useRef<number | null>(null);
   // Stripe's form has been on the page: from then on it stays there, out of sight on the other steps, with what is typed in it.
   const [formOpened, setFormOpened] = useState(false);
   const sayPayFailed = (why: string | null, order = orderNow) => {
@@ -828,7 +830,16 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** The button at the bottom, and Enter in a field: on to the next step, and on the last the order itself. Among the ways to pay it is their own buttons that go on. */
   function submit(event: React.FormEvent) {
     event.preventDefault();
+    const agreed = pressTotal.current;
+    pressTotal.current = null;
     if (busy) return;
+    // Another total by the release, by a friend at the table: the press was for the one before, so nothing is sent, whatever
+    // the way to pay. They see the new one, and press again (DAN-211, text 44).
+    if (shown === "pay" && agreed !== null && agreed !== due) {
+      setRefused(null);
+      setFillIn(false);
+      return sayPayFailed(t("payTotalChanged").replace("{amount}", formatPence(due)));
+    }
     if (shown === "pay") void send();
     else if (shown === "order") advance("order", "check");
     else if (free) advance("check", "pay");
@@ -1512,7 +1523,20 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): on to the next step, and on the last the button that sends the order. A demo's card, and one in Stripe's form (DAN-242) or Square's, is paid from this button, so it says so. Where the ways to pay are the buttons, there is no other. */}
       <BillFoot total={<Figure value={unpaid || figured ? formatPence(due) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" inert={!billOpen || undefined}>
         {shown === "check" && !free ? null : (
-          <BillButton type="submit" state={stamp ? "done" : busy ? "busy" : "idle"} done={t(stamp === "paid" ? "stampPaid" : "stampSent")} disabled={held && !busy && !stamp} data-testid={paying ? "send-order" : "checkout-next"}>
+          <BillButton
+            type="submit"
+            state={stamp ? "done" : busy ? "busy" : "idle"}
+            done={t(stamp === "paid" ? "stampPaid" : "stampSent")}
+            disabled={held && !busy && !stamp}
+            onPress={() => {
+              pressTotal.current = due;
+            }}
+            onClick={(event) => {
+              // From the keyboard (Enter in a field clicks the button too) the press is over as it is made.
+              if (event.isTrusted && event.detail === 0) pressTotal.current = null;
+            }}
+            data-testid={paying ? "send-order" : "checkout-next"}
+          >
             <Roll variant="fade">{!paying ? t("next") : payWith !== "card" || free ? t("send") : `${t("payNow")} ${whole ? formatPence(due) : ""}`.trim()}</Roll>
             <ArrowIcon className="size-5" />
           </BillButton>

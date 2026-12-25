@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { toCheck, toPay } from "./checkout";
+import { pressDown, toCheck, toPay } from "./checkout";
 import { cardAsked, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
@@ -14,11 +14,18 @@ test.describe.configure({ timeout: 180_000 });
 
 const SMALL = { width: 320, height: 568 };
 const PHONE = { width: 390, height: 844 };
-const SAVE = "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }";
+const WIDE = { width: 1280, height: 900 };
+const SAVE = "mutation($s: OrderingSettingsInput!, $b: BankDetailsInput) { updateOrderingSettings(settings: $s, bank: $b) { __typename } }";
 const SERVICE = { id: "service", nameEn: "Service charge", nameZh: "服務費", level: "bill", kind: "percent", value: 1000, auto: true, required: true };
 type Language = "en" | "zh";
 
-const both = { ...serving("table"), collection: true, delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0 };
+const table = serving("table");
+const both = {
+  ...table, collection: true, delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0,
+  bankTransfer: true, payments: { ...table.payments, table: { inPerson: true, card: true, bankTransfer: true } },
+};
+// Made-up details: a test shop's, never a real account.
+const BANK = { accountName: "Mei Chan Kitchen", sortCode: "123456", accountNumber: "12345678", referencePrefix: "MC" };
 const CHARGES = "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }";
 
 let shop: CloudShop;
@@ -27,7 +34,7 @@ let cards: string[];
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
   shop = await makeCloudShop(request, "laststep");
-  await owner(request, shop.token, SAVE, { s: both });
+  await owner(request, shop.token, SAVE, { s: both, b: BANK });
   // With Call staff, which is part of Dan Pro. A running cloud takes up to a minute to know the plan.
   cloudCommand(["shop", "plan", shop.address, "pro"]);
   await expect
@@ -37,14 +44,14 @@ test.beforeAll(async ({ playwright }) => {
       return ((await answer.json()) as { errors?: unknown }).errors;
     }, { timeout: 90_000, intervals: [2000] })
     .toBeUndefined();
-  const tables = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: `tlast${Date.now()}${n}`, name: String(n), areaId: null }));
+  const tables = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((n) => ({ id: `tlast${Date.now()}${n}`, name: String(n), areaId: null }));
   await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables } });
   const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
   cards = tables.map((table) => tableCodes.find((entry) => entry.tableId === table.id)!.code);
   await request.dispose();
 });
 
-type Stub = { wallet: string[]; confirms: unknown[]; sheet: string | null; checks: boolean; agree: () => void };
+type Stub = { wallet: string[]; confirms: unknown[]; sheet: string | null; checks: boolean; hold: boolean; decline: string | null; agree: () => void; release: () => void };
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe: Stub }).stubStripe);
 const agree = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe: Stub }).stubStripe.agree());
 const set = (page: Page, what: Partial<Stub>) => page.evaluate((change) => void Object.assign((window as unknown as { stubStripe: Stub }).stubStripe, change), what);
@@ -87,6 +94,20 @@ async function friend(browser: Browser, table: number) {
 async function takeOff(page: Page, number: number) {
   if ((await page.getByTestId("bill").getAttribute("data-bill-state")) === "peek") await page.getByTestId("basket-bar").click();
   await page.getByTestId("checkout-line").getByRole("button", { name: `Remove one: ${number}`, exact: true }).click();
+}
+
+/** From here on the shop's answers about the price are held back, until `answer`. */
+async function holdQuotes(page: Page) {
+  let asked = 0;
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!(route.request().postData() ?? "").includes("quote(input")) return route.fallback();
+    asked += 1;
+    await held;
+    return route.fallback();
+  });
+  return { asked: () => asked, answer };
 }
 
 const TOTAL_NOW = {
@@ -137,6 +158,101 @@ for (const [language, table] of [["en", 1], ["zh", 2]] as const) {
     await ben.context().close();
   });
 }
+
+// The button at the foot, held down while the total changes: on a phone it stays where it is, beside the menu it moves away.
+for (const [name, table, size, payWith] of [
+  ["a typed card, on a phone", 8, PHONE, "card"],
+  ["a typed card, beside the menu", 9, WIDE, "card"],
+  ["the counter, on a phone", 10, PHONE, "at_shop"],
+  ["a bank transfer, beside the menu", 11, WIDE, "bank_transfer"],
+] as const) {
+  test(`a friend adds a dish between the press and the release: no order is placed, and the page says the new total (${name})`, async ({ page, browser }) => {
+    const sent = await phone(page, { size });
+    await sit(page, table);
+    const ben = await friend(browser, table);
+    await add(page, 81);
+    if (size !== WIDE) await page.getByTestId("basket-bar").click();
+    await toPay(page, { payWith });
+    await expect(page.getByTestId("checkout-total")).toHaveText("£3.90");
+    if (payWith === "card") await page.getByLabel("Stand-in card number").fill("4242424242424242");
+    await pressDown(page, "send-order");
+    await add(ben, 81);
+    await expect(page.getByTestId("table-changed").or(page.getByTestId("pay-failed")).first()).toBeVisible();
+    await expect(page.getByTestId("checkout-total")).toHaveText("£7.80");
+    // The bill has its new height, so beside the menu the button is no longer under the pointer.
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    await expect(page.getByTestId("pay-failed")).toHaveText(TOTAL_NOW.en("£7.80"));
+    await page.waitForTimeout(500);
+    expect(sent.orders).toBe(0);
+    expect((await seen(page)).confirms).toHaveLength(0);
+    // Agreed to: it goes, once.
+    await page.getByTestId("send-order").click();
+    if (payWith === "card") await cardAsked(page);
+    await expect.poll(() => sent.orders).toBe(1);
+    await ben.context().close();
+  });
+}
+
+test("a press begun on the button while it was still taking the payment before sends nothing", async ({ page }) => {
+  const sent = await phone(page, { size: WIDE });
+  await page.goto(`/${shop.address}`);
+  await add(page, 81);
+  await page.getByTestId("way-collection").check();
+  await toPay(page);
+  await page.getByLabel("Stand-in card number").fill("4242424242424242");
+  await set(page, { hold: true, decline: "Your card was declined." });
+  const send = page.getByTestId("send-order");
+  await send.click();
+  await cardAsked(page);
+  await expect(send).toHaveAttribute("data-state", "busy");
+  await pressDown(page, "send-order");
+  await page.evaluate(() => (window as unknown as { stubStripe: Stub }).stubStripe.release());
+  await expect(page.getByTestId("pay-failed")).toHaveText("Your card was declined.");
+  await expect(send).toHaveAttribute("data-state", "idle");
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  expect((await seen(page)).confirms).toHaveLength(1);
+  // A press of its own pays, for the same order.
+  await set(page, { hold: false, decline: null });
+  await send.click();
+  await cardAsked(page, 2);
+  expect(sent.orders).toBe(1);
+});
+
+test("a press begun on Pay while the total was still being worked out sends nothing once it is known", async ({ page, browser, request }) => {
+  await owner(request, shop.token, CHARGES, { a: [SERVICE] });
+  try {
+    const sent = await phone(page, { size: WIDE });
+    await sit(page, 14);
+    const ben = await friend(browser, 14);
+    await add(page, 81);
+    await toPay(page);
+    await page.getByLabel("Stand-in card number").fill("4242424242424242");
+    await expect(page.getByTestId("checkout-total")).toHaveText("£4.29");
+    const send = page.getByTestId("send-order");
+    await expect(send).toBeEnabled();
+    const quotes = await holdQuotes(page);
+    await add(ben, 81);
+    await expect.poll(quotes.asked).toBeGreaterThan(0);
+    await expect(send).toBeDisabled();
+    await page.waitForTimeout(600);
+    const at = (await send.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    quotes.answer();
+    await expect(send).toContainText("Pay £8.58");
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    expect(sent.orders).toBe(0);
+    await expect(send).toHaveAttribute("data-state", "idle");
+    await ben.context().close();
+  } finally {
+    await owner(request, shop.token, CHARGES, { a: [] });
+  }
+});
 
 for (const [language, wallet, size] of [["en", undefined, PHONE], ["en", "applePay", SMALL], ["zh", "googlePay", SMALL], ["zh", undefined, PHONE]] as const) {
   const name = wallet === "applePay" ? "Apple Pay" : "Google Pay";

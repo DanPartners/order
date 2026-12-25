@@ -1159,6 +1159,12 @@ dialog:not(.sheet)[open]::backdrop {
     opacity 0.2s ease;
 }
 
+/* The press is the button's own, not its words': the words are drawn anew as the total in them changes, and a browser gives
+   no click for a press begun on something that is gone by the release (DAN-211, text 44). */
+.bill-button > * {
+  pointer-events: none;
+}
+
 .bill-button[data-state="busy"],
 .bill-button[data-state="done"] {
   pointer-events: none;
