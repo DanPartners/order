@@ -30,6 +30,8 @@ export type Answers = {
   way: "collection" | "delivery" | null;
   /** The way the shop said it has stopped when the order was sent, until the customer chooses again. A page loaded again has what the shop offers then. */
   stopped: "collection" | "delivery" | null;
+  /** The customer has been asked for it on this page. A shop left with one way since then has settled it, and the page says so. */
+  wayAsked: boolean;
   /** The shop's charges and offers for the whole bill that are ticked, by id. Null: as the shop has them. */
   billTicked: string[] | null;
   /** The promo code as typed, and the one on the bill (DAN-67). */
@@ -60,15 +62,24 @@ export type Answers = {
    */
   ticked: Record<ConstraintGroup["id"], string[] | undefined>;
   payWith: PayWith | null;
-  /** What the shop last said the bill comes to, and for which bill. */
-  priced: { key: string; quote: Quote | null; code: string | null } | null;
+  /** What the shop last said the bill comes to, and for which bill. `codeOn`: with no total this time, the promo code that was on the bill before, however many times it was asked since (DAN-211, text 44). */
+  priced: { key: string; quote: Quote | null; code: string | null; codeOn?: string } | null;
   /** Something is typed in the card form. The form is Stripe's or Square's own, and a new one starts empty. */
   cardTyped: boolean;
+  /**
+   * Why the last try to pay did not go through, and for which order: none, where it stopped before there was one. The answer
+   * can come once the bill is drawn again, and is not for an order that has taken the first one's place. `why` is null where
+   * the total was another than the one agreed to: the page says it with the total there is now (DAN-211, text 44).
+   */
+  payFailed: { order: string | null; why: string | null } | null;
+  /** Somebody else at the table changed the bill while this guest was paying for it: what was on it before (`cartSays`), until they have looked at the order (DAN-211, text 44). */
+  tableChanged: string | null;
 };
 
 const NOTHING: Answers = {
   way: null,
   stopped: null,
+  wayAsked: false,
   billTicked: null,
   promoText: "",
   promo: null,
@@ -85,6 +96,8 @@ const NOTHING: Answers = {
   payWith: null,
   priced: null,
   cardTyped: false,
+  payFailed: null,
+  tableChanged: null,
 };
 
 /** What the customer chose or typed themselves: changed after an order was sent, it is for the next one. */

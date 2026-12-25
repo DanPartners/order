@@ -130,17 +130,74 @@ const tell = () => {
 };
 
 /**
+ * What somebody else at the table did to the cart (DAN-211, text 44), for the
+ * guest who is paying for it to be told. The cloud says what the cart is and
+ * not who changed it, so a change is another guest's when its version is none
+ * that this phone's own changes were answered with. The news of a change of
+ * its own can come live before its answer does: until that, it is not judged.
+ *
+ * `changes`: how many there were. `before`: what was on the cart before the
+ * last (`cartSays`). `emptied`: they took the last of it off, and nothing has
+ * been put on since. A cart that was sent, and dishes that the shop itself
+ * took off as their hours ended (DAN-166), have words of their own.
+ */
+export type OthersDid = { changes: number; before: string; emptied: boolean };
+const NOTHING_DONE: OthersDid = { changes: 0, before: "", emptied: false };
+let others: OthersDid = NOTHING_DONE;
+/** The versions this phone's own changes made; how many of those are on their way; and what came in meanwhile. */
+const own = new Set<number>();
+let asking = 0;
+let unjudged: { was: TableCart; next: TableCart }[] = [];
+
+/** What is on a cart, in one line: the same for the same dishes, taken the same way. */
+export const cartSays = (cart: TableCart) => JSON.stringify(cart.lines.map(({ id, number, qty, options, addons }) => [id, number, qty, options, addons]));
+
+function judge({ was, next }: { was: TableCart; next: TableCart }) {
+  let theirs = false;
+  for (let version = was.version + 1; version <= next.version; version += 1) theirs ||= !own.has(version);
+  if (!theirs || cartSays(was) === cartSays(next) || next.lastSent?.at !== was.lastSent?.at || next.takenOff.length > was.takenOff.length) return;
+  others = { changes: others.changes + 1, before: cartSays(was), emptied: next.lines.length === 0 };
+}
+
+/**
  * The table as the shop says it is now (from its live channel, or a change's
  * answer). An answer older than the cart already held is left: answers can
  * cross on the way. A name given changes no version, so the same version is
- * taken again.
+ * taken again. `mine`: it answers a change this phone made.
  */
-export function setTableCart(token: string, table: { you?: unknown; cart?: unknown }) {
+export function setTableCart(token: string, table: { you?: unknown; cart?: unknown }, mine = false) {
   const next = readCart(token, table);
   if (!next) return;
-  if (held && held.token === token && next.version < held.version) return;
+  if (mine) own.add(next.version);
+  const was = held && held.token === token ? held : null;
+  if (was && next.version < was.version) return;
   held = next;
+  if (was && !mine) {
+    if (asking > 0) unjudged.push({ was, next });
+    else judge({ was, next });
+  }
+  if (others.emptied && next.lines.length > 0) others = { ...others, emptied: false };
   tell();
+}
+
+/** Makes one change of this phone's, and once it is answered says whose the ones were that came in meanwhile. */
+async function changing<T>(work: () => Promise<T>): Promise<T> {
+  asking += 1;
+  try {
+    return await work();
+  } catch (error) {
+    // No answer: this phone's own change may be among them, and nobody else is blamed for it.
+    if (!(error instanceof ApiError) || error.code === "unreachable" || error.code === "error") unjudged = [];
+    throw error;
+  } finally {
+    asking -= 1;
+    if (asking === 0 && unjudged.length > 0) {
+      unjudged.forEach(judge);
+      unjudged = [];
+      if (others.emptied && held && held.lines.length > 0) others = { ...others, emptied: false };
+      tell();
+    }
+  }
 }
 
 /** Forgets the table's cart: the phone has left the table. */
@@ -148,6 +205,9 @@ export function clearTableCart() {
   if (!held && !problem) return;
   held = null;
   problem = null;
+  others = NOTHING_DONE;
+  own.clear();
+  unjudged = [];
   tell();
 }
 
@@ -164,6 +224,13 @@ export function useTableCart(token: string | null): TableCart | null {
   return token && now?.token === token ? now : null;
 }
 
+export const othersDid = (token: string | null): OthersDid => (token && held?.token === token ? others : NOTHING_DONE);
+
+/** What somebody else at the table did to its cart, as it happens. */
+export function useOthersDid(token: string | null): OthersDid {
+  return useSyncExternalStore(subscribe, () => othersDid(token), () => NOTHING_DONE);
+}
+
 /** Why the last change from this phone did not take: a code the cloud sent. Each is a new one (`id`), said for a moment. */
 export function useCartProblem(): { code: string; id: number } | null {
   return useSyncExternalStore(subscribe, () => problem, () => null);
@@ -177,7 +244,8 @@ export function sayCartProblem(code: string | null) {
 // One change at a time from this phone, each at the version the one before left.
 let queue: Promise<unknown> = Promise.resolve();
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const run = queue.then(work, work);
+  const change = () => changing(work);
+  const run = queue.then(change, change);
   queue = run.catch(() => undefined);
   return run;
 }
@@ -208,7 +276,7 @@ export function addToTableCart(token: string, line: { number: number; options: s
   return inTurn(async () => {
     const send = async (version: number) => {
       const data = await call<{ addToTableCart: Answer }>(ADD, { token, version, line: { number: line.number, qty, options: line.options, addons: line.addons } });
-      setTableCart(token, data.addToTableCart);
+      setTableCart(token, data.addToTableCart, true);
     };
     const version = held && held.token === token ? held.version : await refresh(token);
     try {
@@ -229,7 +297,7 @@ export function setTableCartLine(token: string, lineId: string, qty: number): Pr
   return inTurn(async () => {
     try {
       const data = await call<{ setTableCartLine: Answer }>(SET, { token, version: versionFor(token), lineId, qty });
-      setTableCart(token, data.setTableCartLine);
+      setTableCart(token, data.setTableCartLine, true);
     } catch (error) {
       if (error instanceof ApiError && error.code === "cart_changed") await refresh(token).catch(() => undefined);
       throw error;
@@ -241,7 +309,7 @@ export function setTableCartLine(token: string, lineId: string, qty: number): Pr
 export function nameTableGuest(token: string, name: string): Promise<void> {
   return inTurn(async () => {
     const data = await call<{ nameTableGuest: Answer }>(NAME, { token, name: name.trim().slice(0, MAX_NAME) });
-    setTableCart(token, data.nameTableGuest);
+    setTableCart(token, data.nameTableGuest, true);
   });
 }
 
@@ -256,7 +324,7 @@ export function nameTableGuest(token: string, name: string): Promise<void> {
 export function cancelTablePayment(token: string): Promise<void> {
   return inTurn(async () => {
     const data = await call<{ cancelTablePayment: Answer }>(CANCEL, { token });
-    setTableCart(token, data.cancelTablePayment);
+    setTableCart(token, data.cancelTablePayment, true);
   });
 }
 

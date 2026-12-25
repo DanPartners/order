@@ -76,9 +76,20 @@ function ensureTerms(): string {
   return TERMS_VERSION;
 }
 
+/**
+ * A made-up caller address for one call the cloud counts by address, such as joining: it lets 20 new shops an hour
+ * join from one address, and a whole run makes more. The cloud takes the caller's address from do-connecting-ip
+ * (DAN_CLIENT_IP_HEADER's default, DAN-158), so a run never meets a limit meant for one person at one address.
+ * On the live cloud App Platform sets that header and a caller cannot.
+ */
+const ownerAddress = () => `10.${crypto.randomInt(1, 255)}.${crypto.randomInt(1, 255)}.${crypto.randomInt(1, 255)}`;
+
 /** One call to the cloud's one GraphQL address, as the owner when a token is given. */
-export async function owner<T>(request: APIRequestContext, token: string | null, query: string, variables: Record<string, unknown> = {}, headers: Record<string, string> = {}): Promise<T> {
-  const answer = await request.post(`${cloud}/graphql`, { headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) }, data: { query, variables } });
+export async function owner<T>(request: APIRequestContext, token: string | null, query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  const answer = await request.post(`${cloud}/graphql`, {
+    headers: { "do-connecting-ip": ownerAddress(), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    data: { query, variables },
+  });
   const body = (await answer.json()) as { data?: T; errors?: { message: string }[] };
   expect(body.errors, `${query.slice(0, 60)}: ${JSON.stringify(body.errors)}`).toBeUndefined();
   return body.data!;
@@ -106,12 +117,9 @@ export async function makeCloudShop(request: APIRequestContext, label: string): 
   const invite = cloudCommand(["waitlist", "invite", email]).match(/\/join#([0-9a-f]{64})/)![1];
   const address = `${label}-${stamp}`;
   const name = `${label} ${stamp}`;
-  const { join } = await owner<{ join: { token: string } }>(
-    request, null, "mutation($i: JoinInput!) { join(input: $i) { token } }",
-    { i: { invite, ownerName: "Mei Chan", password: "three small words", shopName: name, addressName: address, termsVersion } },
-    // An address of its own for each: the cloud takes only 20 joins an hour from one, fewer than the suite makes (DAN-273).
-    { "do-connecting-ip": `203.0.113.${crypto.randomInt(1, 255)}` },
-  );
+  const { join } = await owner<{ join: { token: string } }>(request, null, "mutation($i: JoinInput!) { join(input: $i) { token } }", {
+    i: { invite, ownerName: "Mei Chan", password: "three small words", shopName: name, addressName: address, termsVersion },
+  });
   const token = join.token;
   await owner(request, token, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });
   const categories: Record<string, string> = {};
@@ -228,14 +236,20 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
  * What was asked of it is kept in `window.stubStripe`: `made` (each form's
  * options), `updates`, `submits` and `confirms` (each payment's order, by its
  * client secret). A test that wants a payment refused sets
- * `window.stubStripe.decline` to Stripe's words for it. One that wants a phone
- * with a wallet sets `window.stubWallet` before the page loads: the wallet's
- * button is there, and its sheet is agreed to as soon as the page lets it open.
+ * `window.stubStripe.decline` to Stripe's words for it. One that wants the
+ * bank to take its time sets `window.stubStripe.hold`: the payment is answered
+ * once the test calls `window.stubStripe.release()`. One that wants a phone
+ * with a wallet sets `window.stubWallet` before the page loads (`true` is
+ * Google Pay, "applePay" Apple Pay): the wallet's button is there, and its sheet
+ * is agreed to as soon as the page lets it open, or, with
+ * `window.stubStripe.sheet` set to "held", once the test calls
+ * `window.stubStripe.agree()`. One that wants Stripe to look at what is typed
+ * sets `window.stubStripe.checks`: an empty card number is refused.
  * One that wants Stripe's form not to load sets `window.stubBroken`: Stripe says
  * so and destroys it, after which it cannot be put on a page.
  */
 export const STRIPE_STUB = `
-window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null };
+window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null, hold: false, sheet: null, checks: false };
 window.Stripe = function (key, options) {
   var seen = window.stubStripe;
   seen.opened.push({ key: key, options: options || null });
@@ -243,9 +257,13 @@ window.Stripe = function (key, options) {
     _registerWrapper: function () {},
     elements: function (asked) {
       seen.made.push(asked);
+      var card = null;
       return {
         update: function (change) { seen.updates.push(change); },
-        submit: function () { seen.submits += 1; return Promise.resolve({}); },
+        submit: function () {
+          seen.submits += 1;
+          return Promise.resolve(seen.checks && card && !card.value ? { error: { type: "validation_error", message: "Your card number is incomplete." } } : {});
+        },
         create: function (type) {
           var heard = {};
           var form = null;
@@ -282,7 +300,8 @@ window.Stripe = function (key, options) {
                 });
                 var number = document.createElement("input");
                 number.setAttribute("aria-label", "Stand-in card number");
-                number.oninput = function () { tell("change", { empty: number.value === "", complete: false, collapsed: folded, value: { type: "card" } }); };
+                card = number;
+                number.oninput = function () { tell("change", { empty: number.value === "", complete: number.value.length >= 16, collapsed: folded, value: { type: "card" } }); };
                 form.appendChild(number);
               }
               var has = type === "expressCheckout" && window.stubWallet;
@@ -293,14 +312,18 @@ window.Stripe = function (key, options) {
                 pay.onclick = function () {
                   tell("click", {
                     reject: function () { seen.wallet.push("rejected"); },
-                    resolve: function () { seen.wallet.push("opened"); tell("confirm", { paymentFailed: function () { seen.wallet.push("failed"); } }); },
+                    resolve: function () {
+                      seen.wallet.push("opened");
+                      seen.agree = function () { tell("confirm", { paymentFailed: function () { seen.wallet.push("failed"); } }); };
+                      if (seen.sheet !== "held") seen.agree();
+                    },
                   });
                 };
                 form.appendChild(pay);
               }
               element.appendChild(form);
               // Stripe's "ready" names the wallets the browser has: none, unless the test asks for one.
-              setTimeout(function () { if (!form) return; tell("ready", { availablePaymentMethods: has ? { googlePay: true } : undefined }); if (type === "payment") fold(false); }, 10);
+              setTimeout(function () { if (!form) return; tell("ready", { availablePaymentMethods: !has ? undefined : has === "applePay" ? { applePay: true, googlePay: false } : { applePay: false, googlePay: true } }); if (type === "payment") fold(false); }, 10);
             },
           };
         },
@@ -308,8 +331,9 @@ window.Stripe = function (key, options) {
     },
     confirmPayment: function (asked) {
       seen.confirms.push(asked.clientSecret || null);
-      if (seen.decline) return Promise.resolve({ error: { type: "card_error", message: seen.decline } });
-      return Promise.resolve({ paymentIntent: { status: "succeeded" } });
+      var answer = function () { return seen.decline ? { error: { type: "card_error", message: seen.decline } } : { paymentIntent: { status: "succeeded" } }; };
+      if (seen.hold) return new Promise(function (done) { seen.release = function () { done(answer()); }; });
+      return Promise.resolve(answer());
     },
   };
 };
@@ -339,12 +363,13 @@ export async function onSquare(request: APIRequestContext, shop: CloudShop): Pro
 /**
  * Square's Web Payments SDK, stood in for: a card form that is only a box, and Google Pay on a phone that has it.
  * `window.squareAnswers` is what the next taps give, one each; then a card that is charged. What the form was told
- * about the payment is kept in `window.squareTold`.
+ * about the payment is kept in `window.squareTold`. `window.squareTyped()` types a card number in it, as Square says so.
  */
 export const SQUARE_STUB = `
 window.squareAnswers = [];
 window.squareTold = [];
 window.squareForms = 0;
+window.squareTyped = function () {};
 window.Square = {
   payments: function (applicationId, locationId) {
     var next = function (details) {
@@ -367,7 +392,7 @@ window.Square = {
       paymentRequest: function (request) { window.squareRequest = request; return request; },
       applePay: function () { return Promise.reject(new Error("Not on this browser.")); },
       googlePay: function () { return Promise.resolve({ attach: box("Google Pay", "stub-google-pay"), tokenize: function () { return next(); }, destroy: destroy }); },
-      card: function () { window.squareForms += 1; return Promise.resolve({ attach: box("Test card form", "stub-square-card"), tokenize: next, destroy: destroy }); },
+      card: function () { window.squareForms += 1; return Promise.resolve({ attach: box("Test card form", "stub-square-card"), tokenize: next, destroy: destroy, addEventListener: function (event, callback) { if (event === "cardBrandChanged") window.squareTyped = callback; } }); },
     };
   },
 };

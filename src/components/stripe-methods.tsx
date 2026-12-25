@@ -1,6 +1,6 @@
 "use client";
 
-import type { StripeExpressCheckoutElementClickEvent, StripeExpressCheckoutElementConfirmEvent, StripePaymentElementChangeEvent } from "@stripe/stripe-js";
+import type { StripeExpressCheckoutElementClickEvent, StripeExpressCheckoutElementConfirmEvent, StripeExpressCheckoutElementReadyEvent, StripePaymentElementChangeEvent } from "@stripe/stripe-js";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { StripeForm } from "@/lib/stripe-form";
@@ -28,6 +28,8 @@ export function StripeMethods({
   onRetry,
   onReady,
   onTyped,
+  onWhole,
+  onWallets,
   onWallet,
   onWalletPaid,
 }: {
@@ -38,6 +40,10 @@ export function StripeMethods({
   onReady: (ready: boolean) => void;
   /** The customer has typed something in it. */
   onTyped: () => void;
+  /** What is chosen or typed in it is all there: Stripe asks for nothing more. */
+  onWhole: () => void;
+  /** The phone's own wallet by its name, as its button is there, or null: it has none. */
+  onWallets: (name: string | null) => void;
   /** A wallet's button was pressed: its sheet opens once this resolves the event. */
   onWallet: (event: StripeExpressCheckoutElementClickEvent) => void;
   /** The customer agreed in the wallet's sheet. */
@@ -50,12 +56,13 @@ export function StripeMethods({
   const [broken, setBroken] = useState(false);
   const [wallets, setWallets] = useState(false);
   // What the page asks now: Stripe's events are listened to once, and the page draws again meanwhile.
-  const now = useRef({ onReady, onTyped, onWallet, onWalletPaid });
+  const now = useRef({ onReady, onTyped, onWhole, onWallets, onWallet, onWalletPaid });
   useLayoutEffect(() => {
-    now.current = { onReady, onTyped, onWallet, onWalletPaid };
+    now.current = { onReady, onTyped, onWhole, onWallets, onWallet, onWalletPaid };
   });
 
-  // Put on the page, and taken off while it is still there. The form itself is kept for the next time (going back to the ways to pay).
+  // Put on the page, and taken off while it is still there. The checkout keeps it there from then on, out of sight on its
+  // other steps: taken off, Stripe's form loses what was typed in it (DAN-211, text 44).
   useLayoutEffect(() => {
     if (!form || !walletsAt.current || !methodsAt.current) return;
     const { express, payment } = form;
@@ -71,10 +78,17 @@ export function StripeMethods({
     };
     const typed = (event: StripePaymentElementChangeEvent) => {
       if (event.empty === false && event.value.type === "card") now.current.onTyped();
+      if (event.complete) now.current.onWhole();
     };
-    const walletsReady = (event: { availablePaymentMethods?: unknown }) => setWallets(Boolean(event.availablePaymentMethods));
+    const walletsReady = ({ availablePaymentMethods: has }: StripeExpressCheckoutElementReadyEvent) => {
+      setWallets(Boolean(has));
+      now.current.onWallets(has?.applePay ? "Apple Pay" : has?.googlePay ? "Google Pay" : null);
+    };
     // No wallet's buttons, then: the ways to pay under them still work, or say themselves that they did not load.
-    const walletsBroke = () => setWallets(false);
+    const walletsBroke = () => {
+      setWallets(false);
+      now.current.onWallets(null);
+    };
     const pressed = (event: StripeExpressCheckoutElementClickEvent) => now.current.onWallet(event);
     const agreed = (event: StripeExpressCheckoutElementConfirmEvent) => now.current.onWalletPaid(event);
     payment.on("ready", readied);

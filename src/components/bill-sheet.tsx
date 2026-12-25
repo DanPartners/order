@@ -117,9 +117,11 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     // A card payment left for later is paid from the order's own page; the menu leads back to it.
     setPlaced(null);
     setTaken(false);
-    // The next checkout has a card form of its own, and says nothing of what was typed in this one.
-    setAnswer("cardTyped", false);
-    if (placed) setVisit((n) => n + 1);
+    // Once an order is placed, the next checkout has a card form of its own, and says nothing of what was typed in this one.
+    if (placed) {
+      setAnswer("cardTyped", false);
+      setVisit((n) => n + 1);
+    }
     putDown();
   }, [placed]);
 

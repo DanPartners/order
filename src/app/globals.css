@@ -802,6 +802,11 @@ html[data-large-text] {
   bottom: calc(var(--bill-peek, 5.15rem) + 1rem + env(safe-area-inset-bottom));
 }
 
+/* A note where the bill was: the table's order was sent, or its last dish taken off (DAN-211, text 44). */
+:root:has(.foot-note) .call-dock {
+  bottom: calc(var(--foot-note, 4.75rem) + 1.75rem + env(safe-area-inset-bottom));
+}
+
 :root:has(.bill-sheet[data-state="open"]) .call-dock {
   visibility: hidden;
 }
@@ -810,7 +815,8 @@ html[data-large-text] {
   padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
 }
 
-:root:has(.bill-sheet[data-state="peek"]):has(.call-dock) .site-footer {
+:root:has(.bill-sheet[data-state="peek"]):has(.call-dock) .site-footer,
+:root:has(.foot-note):has(.call-dock) .site-footer {
   padding-bottom: calc(10rem + env(safe-area-inset-bottom));
 }
 
@@ -1187,6 +1193,12 @@ dialog:not(.sheet)[open]::backdrop {
     transform 0.16s var(--ease-arrive),
     background-color 0.3s ease,
     opacity 0.2s ease;
+}
+
+/* The press is the button's own, not its words': the words are drawn anew as the total in them changes, and a browser gives
+   no click for a press begun on something that is gone by the release (DAN-211, text 44). */
+.bill-button > * {
+  pointer-events: none;
 }
 
 .bill-button[data-state="busy"],

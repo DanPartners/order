@@ -13,6 +13,8 @@ import type { Shop } from "./types";
  * pay by card), Stripe.js is loaded and Stripe is asked which ways to pay the
  * shop accepts, so they are ready when the customer comes to pay. It is kept
  * from then on, and follows the total, the language and the shop's colours.
+ * `amountPence`: nothing while the bill is being worked out again, and the
+ * form keeps the amount it has.
  *
  * `failed`: it could not be loaded; `retry` tries again.
  */
@@ -33,8 +35,9 @@ export function useStripeForm({ shop, wanted, amountPence }: { shop: Shop; wante
     let close = () => {};
     import("./stripe-form")
       .then(async ({ openStripeForm, closeParts }) => {
-        given.current = { amountPence, locale, look };
-        const form = await openStripeForm({ publishableKey, stripeAccount, amountPence, theme, locale });
+        const amount = amountPence || given.current.amountPence;
+        given.current = { amountPence: amount, locale, look };
+        const form = await openStripeForm({ publishableKey, stripeAccount, amountPence: amount, theme, locale });
         if (form) close = () => closeParts(form.express, form.payment);
         if (gone) close();
         else setGot({ form });

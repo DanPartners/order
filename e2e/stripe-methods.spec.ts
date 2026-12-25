@@ -83,7 +83,8 @@ test("Stripe is asked what the shop accepts before the last step is opened, and 
   // Another way: Back, and its button. The bank transfer says how it works, and sends the order.
   await page.getByTestId("checkout-back").click();
   await toPay(page, { payWith: "bank_transfer" });
-  await expect(page.getByTestId("stripe-methods")).toHaveCount(0);
+  // Stripe's form is kept with what is typed in it, and is out of sight (DAN-211, text 44).
+  await expect(page.getByTestId("stripe-methods")).toBeHidden();
   await expect(page.getByTestId("checkout-step")).toContainText("You will see the shop's bank details and a reference.");
   await expect(send).toContainText("Send");
 
