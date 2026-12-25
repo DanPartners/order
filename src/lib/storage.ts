@@ -2,14 +2,17 @@
 
 import { useSyncExternalStore } from "react";
 import { parse, type Basket } from "./basket";
-import { readingOf, type MenuLanguage } from "./languages";
+import { shopChoice, startChoice, LANGUAGE_KEYS } from "./language";
+import type { MenuLanguage } from "./languages";
 import { shopKey } from "./site";
 
 /**
  * This browser's own conveniences: the language and the basket, kept per shop
- * (every shop on the shared ordering host shares one browser origin). Nothing here
- * is sent anywhere except the dishes in the basket when the order is placed.
- * Storage can be missing (private mode), so every read and write is guarded.
+ * (every shop on the shared ordering host shares one browser origin), and the
+ * language tapped last, kept once, so that the next shop starts in it
+ * (DAN-231). Nothing here is sent anywhere except the dishes in the basket when
+ * the order is placed. Storage can be missing (private mode), so every read and
+ * write is guarded.
  */
 export type Locale = "en" | "zh-Hant";
 /**
@@ -18,23 +21,33 @@ export type Locale = "en" | "zh-Hant";
  */
 export type Local = { locale: Locale; reading: MenuLanguage | null; basket: Basket };
 
-const KEY = "dan.customer.v1";
-const EMPTY: Local = { locale: "en", reading: null, basket: [] };
-let cache: Local | null = null;
+/** `chosen`: the language was tapped at this shop, and is not only the one it started in. */
+type Kept = Local & { chosen: boolean };
+
+/** What the server draws the page with, and the first draw in the browser with it. */
+const EMPTY: Kept = { locale: "en", reading: null, basket: [], chosen: false };
+let cache: Kept | null = null;
 const listeners = new Set<() => void>();
 
-function read(): Local {
+function stored(key: string): unknown {
   try {
-    const raw = window.localStorage.getItem(shopKey(KEY));
-    if (!raw) return EMPTY;
-    const value = JSON.parse(raw) as Partial<Local>;
-    return { locale: value.locale === "zh-Hant" ? "zh-Hant" : "en", reading: readingOf(value.reading), basket: parse(value.basket) };
+    return JSON.parse(window.localStorage.getItem(key) ?? "null");
   } catch {
-    return EMPTY;
+    return null;
   }
 }
 
-function snapshot(): Local {
+function read(): Kept {
+  const record = stored(shopKey(LANGUAGE_KEYS.shop));
+  const device = window.navigator?.languages?.[0] || window.navigator?.language;
+  return {
+    ...startChoice(record, stored(LANGUAGE_KEYS.last), device),
+    basket: parse((record as Partial<Local> | null)?.basket),
+    chosen: shopChoice(record) !== null,
+  };
+}
+
+function snapshot(): Kept {
   if (typeof window === "undefined") return EMPTY;
   if (!cache) cache = read();
   return cache;
@@ -45,14 +58,31 @@ export function readLocal(): Local {
   return snapshot();
 }
 
-export function writeLocal(patch: Partial<Local>) {
-  cache = { ...snapshot(), ...patch };
+function keep(key: string, value: unknown) {
   try {
-    window.localStorage.setItem(shopKey(KEY), JSON.stringify(cache));
+    window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Kept in memory for this visit.
   }
+}
+
+function write(next: Kept) {
+  cache = next;
+  const { locale, reading, basket, chosen } = next;
+  // A language not chosen here is written as English: a page left open since before the mark (DAN-231) takes
+  // Traditional Chinese in a record for a tap, and would write it back as one.
+  keep(shopKey(LANGUAGE_KEYS.shop), { ...(chosen ? { locale, reading } : { locale: "en", reading: null }), basket, chosen });
   for (const listener of listeners) listener();
+}
+
+export function writeLocal(patch: Partial<Pick<Local, "basket">>) {
+  write({ ...snapshot(), ...patch });
+}
+
+/** A tap on the language switch: the choice at this shop, and the one the next shop starts in (DAN-231). */
+export function chooseLocal(locale: Locale, reading: MenuLanguage | null) {
+  keep(LANGUAGE_KEYS.last, { locale, reading });
+  write({ ...snapshot(), locale, reading, chosen: true });
 }
 
 function subscribe(listener: () => void) {

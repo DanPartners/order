@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { Bodoni_Moda, Bricolage_Grotesque, Inter } from "next/font/google";
+import { LANGUAGE_BOOT_SCRIPT } from "@/lib/language";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -34,6 +35,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <head>
         {/* Paints the shop's last-seen theme before first paint. Accepts only hex colours and known typefaces. */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        {/* Says before first paint that the page will be Traditional Chinese, where it will be (DAN-231). */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: LANGUAGE_BOOT_SCRIPT }} />
       </head>
       <body className="min-h-full">{children}</body>
     </html>

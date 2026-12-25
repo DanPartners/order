@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { primaryName, secondaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
-import type { Locale } from "@/lib/storage";
+import { readLocal, type Locale } from "@/lib/storage";
 import { errorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { DAN_SITE, sitePath } from "@/lib/site";
@@ -123,7 +123,9 @@ export function ShopFrame({
   const tab = state.status === "ready" ? `${state.shop.name} · ${page ? t(page) : ordering}` : noShop ? t(whichShop ? "whichShopTitle" : "noShopTitle") : null;
   useEffect(() => {
     if (tab) document.title = tab;
-    document.documentElement.lang = locale === "zh-Hant" ? "zh-Hant" : "en";
+    // Asked of what the browser keeps, not of this draw: the first one is the server's, in English, and would undo
+    // what the script in <head> has said (DAN-231).
+    document.documentElement.lang = readLocal().locale;
   }, [tab, locale]);
   // An address that cannot be a shop's is known before the page's first title has arrived, which would then take the tab back (DAN-278).
   useEffect(() => {
@@ -188,10 +190,10 @@ export function ShopFrame({
       <LanguagePicker locale={locale} reading={reading} offered={offered} />
     ) : (
       <Segmented label="Language" className="shrink-0">
-        <Segment pressed={locale === "en"} onClick={() => setLocale("en")}>
+        <Segment pressed={locale === "en"} onClick={() => setLocale("en")} data-language="en">
           EN
         </Segment>
-        <Segment pressed={locale === "zh-Hant"} onClick={() => setLocale("zh-Hant")}>
+        <Segment pressed={locale === "zh-Hant"} onClick={() => setLocale("zh-Hant")} data-language="zh-Hant">
           <span className="font-zh font-medium">中文</span>
         </Segment>
       </Segmented>

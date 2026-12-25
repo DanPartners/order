@@ -99,13 +99,16 @@ describe("one browser, two shops", () => {
 
     browser("/goldendragon", local, session);
     const first = await import("./storage");
-    first.writeLocal({ basket: [{ number: 7, qty: 2, options: [], addons: [] }], locale: "zh-Hant" });
+    first.writeLocal({ basket: [{ number: 7, qty: 2, options: [], addons: [] }] });
+    first.chooseLocal("zh-Hant", null);
 
     browser("/lotus", local, session);
     const second = await import("./storage");
     expect(second.useLocal).toBeDefined();
     second.writeLocal({ basket: [{ number: 9, qty: 1, options: [], addons: [] }] });
-    expect([...local.keys()].sort()).toEqual(["dan.customer.v1:goldendragon", "dan.customer.v1:lotus"]);
+    // The last language tapped is kept once for the browser, for the next shop (DAN-231). Lotus starts in it, and has no choice of its own.
+    expect([...local.keys()].sort()).toEqual(["dan.customer.language.v1", "dan.customer.v1:goldendragon", "dan.customer.v1:lotus"]);
+    expect(second.readLocal().locale).toBe("zh-Hant");
 
     browser("/goldendragon/checkout", local, session);
     const again = await import("./storage");
