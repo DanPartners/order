@@ -8,13 +8,6 @@ import type { PublicOrder } from "./types";
  */
 export const PLACED_KEY = "dan.placed";
 
-/**
- * This browser's latest order at this shop (DAN-89), so a customer who skips
- * the queue and wanders off finds their order again from the menu. Kept until
- * the order is collected, cancelled, rejected or expired.
- */
-const LATEST_KEY = "dan.latest";
-
 /** Called by the checkout as it sends the customer to their order. */
 export function notePlaced(token: string) {
   try {
@@ -22,7 +15,7 @@ export function notePlaced(token: string) {
   } catch {
     // Without tab storage the order page opens as on any other visit.
   }
-  noteLatest(token);
+  noteLatest(token, Date.now(), true);
 }
 
 /**
@@ -58,31 +51,98 @@ export function forgetPaid(token: string) {
   }
 }
 
-/** This shop's latest order in this browser, or null. */
-export function latestOrder(): string | null {
+/**
+ * The orders this browser keeps at this shop (DAN-89; DAN-211, text 31), so a customer who skips the queue and wanders
+ * off finds each of them again from the menu. An order still on its way keeps its line until it is collected; one turned
+ * down, cancelled or run out until it is opened or closed.
+ */
+export type KeptOrder = {
+  token: string;
+  /** When it was placed, in milliseconds. Null for the one order kept before there was a list, until the shop says. */
+  at: number | null;
+  /** Placed on this phone. Another's, opened by its link, never takes the place of one of these. */
+  own: boolean;
+};
+
+export const LINES_AT_MOST = 5;
+
+const KEPT_KEY = "dan.orders";
+/** The one order a browser kept before there was a list. */
+const OLD_KEY = "dan.latest";
+const changed = new Set<() => void>();
+
+/** As it is in storage, the newest first. */
+function stored(): KeptOrder[] {
   try {
-    return window.localStorage.getItem(shopKey(LATEST_KEY));
+    const list = window.localStorage.getItem(shopKey(KEPT_KEY));
+    if (list === null) {
+      const old = window.localStorage.getItem(shopKey(OLD_KEY));
+      return old ? [{ token: old, at: null, own: true }] : [];
+    }
+    const read = JSON.parse(list) as unknown;
+    return Array.isArray(read) ? read.filter((order): order is KeptOrder => typeof (order as KeptOrder | null)?.token === "string") : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-/** Remembers an order still on its way, so the menu can lead back to it. */
-export function noteLatest(token: string) {
+/** The orders that have a line here, the newest first. */
+export function keptOrders(): KeptOrder[] {
+  return stored()
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+}
+
+/** This shop's latest order in this browser, or null: one placed here before any other. */
+export function latestOrder(): string | null {
+  const open = keptOrders();
+  return (open.find((order) => order.own) ?? open[0])?.token ?? null;
+}
+
+/** Told each time the list changes, here or in another tab of this shop: an order's own page open beside the menu. */
+export function subscribeKept(listener: () => void): () => void {
+  const other = (event: StorageEvent) => {
+    if (event.key === null || event.key === shopKey(KEPT_KEY)) listener();
+  };
+  changed.add(listener);
+  window.addEventListener("storage", other);
+  return () => {
+    changed.delete(listener);
+    window.removeEventListener("storage", other);
+  };
+}
+
+function write(list: KeptOrder[]) {
   try {
-    window.localStorage.setItem(shopKey(LATEST_KEY), token);
+    const still = list;
+    // One's own first, then the newest: what falls beyond the five is another's before it is one's own.
+    const lines = [...still]
+      .sort((a, b) => Number(b.own) - Number(a.own) || (b.at ?? 0) - (a.at ?? 0))
+      .slice(0, LINES_AT_MOST);
+    const next = JSON.stringify(still.filter((order) => lines.includes(order)));
+    if (next === window.localStorage.getItem(shopKey(KEPT_KEY))) return;
+    window.localStorage.setItem(shopKey(KEPT_KEY), next);
+    window.localStorage.removeItem(shopKey(OLD_KEY));
+    changed.forEach((listener) => listener());
   } catch {
     // Without storage the order's own link still works.
   }
 }
 
-/** Forgets the order once it is over, unless a newer one has taken its place. */
+/**
+ * Remembers an order still on its way, so the menu can lead back to it. `at`: when it was placed, where that is known;
+ * what is kept already stays.
+ */
+export function noteLatest(token: string, at: number | null = null, own = false) {
+  const list = stored();
+  const was = list.find((order) => order.token === token);
+  const now: KeptOrder = { token, at: was?.at ?? at, own: own || Boolean(was?.own) };
+  write(was ? list.map((order) => (order === was ? now : order)) : [now, ...list]);
+}
+
+/** Forgets the order: opened and over, closed, or given up. */
 export function forgetLatest(token: string) {
-  try {
-    if (window.localStorage.getItem(shopKey(LATEST_KEY)) === token) window.localStorage.removeItem(shopKey(LATEST_KEY));
-  } catch {
-    // Nothing to forget.
-  }
+  const list = stored();
+  if (list.some((order) => order.token === token)) write(list.filter((order) => order.token !== token));
 }
 
 /**
@@ -113,11 +173,7 @@ export function isOver(status: string): boolean {
   return status === "completed" || status === "cancelled" || status === "rejected" || status === "expired";
 }
 
-/** Forgets this shop's latest order, whichever it is: the demo starting again (DAN-100). */
+/** Forgets every order of this shop: the demo starting again (DAN-100). */
 export function forgetLatestOrder() {
-  try {
-    window.localStorage.removeItem(shopKey(LATEST_KEY));
-  } catch {
-    // Nothing to forget.
-  }
+  write([]);
 }

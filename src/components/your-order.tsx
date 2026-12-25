@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { isToken } from "@/lib/api";
 import { toPayAtCounter } from "@/lib/bill";
 import { followOrder } from "@/lib/follow";
 import { orderLabel } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { paidBeforeStart } from "@/lib/ordering";
-import { forgetLatest, handedOrder, isOver, latestOrder } from "@/lib/placed";
+import { forgetLatest, handedOrder, isOver, keptOrders, noteLatest, subscribeKept, type KeptOrder } from "@/lib/placed";
 import { useSitePath } from "@/lib/use-site-path";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -23,70 +23,41 @@ const STATUS: Partial<Record<PublicOrder["status"], CopyKey>> = {
   ready: "readyTitle",
 };
 
+const keptList = () => JSON.stringify(keptOrders().filter((order) => isToken(order.token)));
+const none = () => "[]";
+
 /**
- * Above the menu, while this browser has an order on its way at this shop
- * (DAN-89): its number and where it has got to, live, and the way back to it.
- * Gone once the order is collected, cancelled, rejected or expired. Waiting
- * to be paid for at the counter, it says so (DAN-118). It opens its own space
- * when the order is known and closes it when the order is over, so the menu
- * under it is not jolted; ready, it takes the shop's colour, as the order's
- * page does (DAN-114). While the bill is being filled in or paid it keeps out
- * of the way: an order left unpaid shows here once the bill is put down. When
- * the shop cannot be asked how the order stands, it says that instead, or
- * under what it last knew (DAN-259).
+ * Above the menu, while this browser keeps orders of this shop (DAN-89; DAN-211, text 31): a line for each, the newest
+ * first, with its number and where it has got to, live, and the way back to it. A line goes when its order is collected,
+ * served or delivered.
+ * Waiting to be paid for at the counter, it says so (DAN-118). A line opens its own space when the order is known and
+ * closes it when the order is collected, so the menu under it is not jolted; ready, it takes the shop's colour, as the
+ * order's page does (DAN-114). While the bill is being filled in or paid the lines keep out of the way (`hold`): an order
+ * left unpaid shows here once the bill is put down. When the shop cannot be asked how an order stands, that is said once,
+ * under the lines (DAN-259).
  */
-/** Another tab's order shows on this tab's next visit to the menu; nothing to follow meanwhile. */
-const noChanges = () => () => undefined;
-
 export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }) {
-  const path = useSitePath();
   // Read in the browser only: storage is the browser's, not the server's.
-  const saved = useSyncExternalStore(noChanges, latestOrder, () => null);
-  // An order found to be over is dropped at once; storage forgets it too.
-  const [over, setOver] = useState<string | null>(null);
-  const token = saved && isToken(saved) && saved !== over ? saved : null;
-  const [order, setOrder] = useState<PublicOrder | null>(null);
-  const [noAnswer, setNoAnswer] = useState(false);
-
-  useEffect(() => {
-    if (!token) return;
-    return followOrder(token, {
-      onData: ({ order: next }) => {
-        if (isOver(next.status)) {
-          forgetLatest(token);
-          setOver(token);
-          return;
-        }
-        setOrder(next);
-      },
-      onNoAnswer: setNoAnswer,
-      onRefused: () => {
-        forgetLatest(token);
-        setOver(token);
-      },
-    });
-  }, [token]);
-
-  // Not while the checkout is under way (`hold`), nor as the bill leaves for the order's own page: the menu keeps still under both.
-  const out = token !== null && !hold && handedOrder(token) === null;
-  const show = out && order !== null;
-  const ready = order?.status === "ready";
-  const waitsForPay = order !== null && order.status === "new" && toPayAtCounter(order) && paidBeforeStart(shop.ordering, order.fulfilment);
-  // Ready reads by where it is going: a table's order comes to the table, and a delivery is on its way (DAN-211, text 26).
-  const readyAs: CopyKey | null = !ready ? null : order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : null;
-  const say = !order ? "stepReceived" : (readyAs ?? (waitsForPay ? "payAtCounter" : (STATUS[order.status] ?? "stepReceived")));
+  const list = useSyncExternalStore(subscribeKept, keptList, none);
+  const kept = JSON.parse(list) as KeptOrder[];
+  const [unanswered, setUnanswered] = useState<string[]>([]);
+  const answer = useCallback((token: string, silent: boolean) => {
+    setUnanswered((tokens) => (tokens.includes(token) === silent ? tokens : silent ? [...tokens, token] : tokens.filter((other) => other !== token)));
+  }, []);
+  const lines = kept;
+  const silent = lines.filter((order) => unanswered.includes(order.token));
+  // Three or more, each takes less room, so that the menu stays in sight under five on a small phone.
+  const many = lines.length > 2;
   return (
     <>
-      <Collapse open={show} className="grid-cols-1">
-        {show && order ? (
-          <div>
-            <OrderLine href={path(`/order/${token}`)} status={order.status} ready={ready} state={say} number={order.number} />
-          </div>
-        ) : null}
-      </Collapse>
-      <Collapse open={out && noAnswer} className="grid-cols-1">
-        {out && noAnswer ? (
-          <div className={order ? "pt-2" : ""}>
+      <div>
+        {kept.map((order) => (
+          <KeptLine key={order.token} shop={shop} token={order.token} hold={hold} many={many} first={order.token === lines[0]?.token} onSilent={answer} />
+        ))}
+      </div>
+      <Collapse open={!hold && silent.length > 0} className="grid-cols-1">
+        {!hold && silent.length > 0 ? (
+          <div className="pt-2">
             <NoAnswer shop={shop} />
           </div>
         ) : null}
@@ -95,41 +66,119 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
   );
 }
 
+type LineProps = { shop: Shop; token: string; hold: boolean; many: boolean; first: boolean; onSilent: (token: string, silent: boolean) => void };
+
+/** One kept order, followed for its line. */
+function KeptLine({ shop, token, hold, many, first, onSilent }: LineProps) {
+  const path = useSitePath();
+  const [order, setOrder] = useState<PublicOrder | null>(null);
+
+  useEffect(() => {
+    const stop = followOrder(token, {
+      onData: ({ order: next }) => {
+        if (isOver(next.status)) {
+          forgetLatest(token);
+          return;
+        }
+        noteLatest(token, Date.parse(next.createdAt));
+        setOrder(next);
+      },
+      onNoAnswer: (silent) => onSilent(token, silent),
+      onRefused: () => forgetLatest(token),
+    });
+    return () => {
+      stop();
+      onSilent(token, false);
+    };
+  }, [token, onSilent]);
+
+  // Not while the checkout is under way (`hold`), nor as the bill leaves for the order's own page: the menu keeps still under both.
+  const show = !hold && order !== null && handedOrder(token) === null;
+  return (
+    <Collapse open={show} className="grid-cols-1">
+      {show ? (
+        <div className={first ? "" : many ? "pt-1" : "pt-2"}>
+          <OrderLine href={path(`/order/${token}`)} shop={shop} order={order} many={many} />
+        </div>
+      ) : null}
+    </Collapse>
+  );
+}
+
 /**
  * One order's line: what it is doing, or what is still to be done, in the top
  * line, and its number in the small line under it (DAN-211, text 26). The
  * state is never cut: on a narrow phone it takes a second line, and with the
- * browser's text much larger "Follow it" goes under it. One for each order.
+ * browser's text much larger "Follow it" goes under it. Among three or more (`many`)
+ * a line is as low as a button: the number stands beside the state where there
+ * is room, and "Follow it" is its arrow.
  */
-function OrderLine({ href, status, ready, state, number }: { href: string; status: PublicOrder["status"]; ready: boolean; state: CopyKey; number: number | null }) {
+function OrderLine({ href, shop, order, many }: { href: string; shop: Shop; order: PublicOrder; many: boolean }) {
   const { t } = useI18n();
+  const ready = order.status === "ready";
+  const waitsForPay = order.status === "new" && toPayAtCounter(order) && paidBeforeStart(shop.ordering, order.fulfilment);
+  // Ready reads by where it is going: a table's order comes to the table, and a delivery is on its way (DAN-211, text 26).
+  const readyAs: CopyKey | null = !ready ? null : order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : null;
+  const state = readyAs ?? (waitsForPay ? "payAtCounter" : (STATUS[order.status] ?? "stepReceived"));
+  const number = order.number != null ? orderLabel(order.number) : null;
+  const soft = ready ? "" : "text-ink-soft";
+  const dot = <span className={`live-dot shrink-0 ${ready ? "text-on-accent" : "text-ok"}`} aria-hidden />;
   return (
-    <Link
-      href={href}
-      prefetch={false}
-      transitionTypes={FORWARD}
-      className={`press flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-panel px-[20px] py-4 transition-colors duration-200 ${ready ? "bg-accent text-on-accent hover:bg-accent-deep" : "bg-card shadow-card hover:bg-card-tint"}`}
-      data-testid="your-order"
-      data-status={status}
+    <div
+      className={`flex items-center transition-colors duration-200 ${many ? "rounded-row" : "rounded-panel"} ${ready ? "bg-accent text-on-accent" : "bg-card shadow-card"}`}
+      data-testid="kept-order"
     >
-      {/* The least room the words take beside "Follow it": it grows with the browser's text, and then "Follow it" goes under. */}
-      <span className="flex min-w-0 flex-1 basis-[7rem] items-center gap-[12px]">
-        <span className={`live-dot shrink-0 ${ready ? "text-on-accent" : "text-ok"}`} aria-hidden />
-        <span className="min-w-0 flex-1">
-          {/* A new state fades in whole: the kit's Roll keeps its words on one line. */}
-          <span key={state} className="arrive block type-sub [overflow-wrap:anywhere]" data-testid="your-order-state">
-            {t(state)}
-          </span>
-          <span className={`block type-hint tabular-nums transition-colors duration-150 ${ready ? "" : "text-ink-soft"}`} data-testid="your-order-number">
-            {number != null ? `${orderLabel(number)} · ` : ""}
-            {t("yourOrder")}
-          </span>
-        </span>
-      </span>
-      <span className="flex shrink-0 items-center gap-1.5 font-display" data-testid="your-order-follow">
-        {t("yourOrderOpen")}
-        <ArrowIcon />
-      </span>
-    </Link>
+      <Link
+        href={href}
+        prefetch={false}
+        transitionTypes={FORWARD}
+        className={`press flex min-w-0 flex-1 items-center rounded-[inherit] transition-colors duration-200 ${many ? "min-h-control gap-[10px] px-3.5 py-1.5" : "flex-wrap justify-between gap-x-3 gap-y-1 px-[20px] py-4"} ${ready ? "hover:bg-accent-deep" : "hover:bg-card-tint"}`}
+        data-testid="your-order"
+        data-status={order.status}
+      >
+        {many ? (
+          <>
+            {dot}
+            <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 leading-snug">
+              <span key={state} className="arrive font-semibold [overflow-wrap:anywhere]" data-testid="your-order-state">
+                {t(state)}
+              </span>
+              <span className={number ? `type-hint tabular-nums ${soft}` : "sr-only"} data-testid="your-order-number">
+                {number}
+                <span className="sr-only">
+                  {number ? " · " : ""}
+                  {t("yourOrder")}
+                </span>
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center" data-testid="your-order-follow">
+              <span className="sr-only">{t("yourOrderOpen")}</span>
+              <ArrowIcon />
+            </span>
+          </>
+        ) : (
+          <>
+            {/* The least room the words take beside "Follow it": it grows with the browser's text, and then "Follow it" goes under. */}
+            <span className="flex min-w-0 flex-1 basis-[7rem] items-center gap-[12px]">
+              {dot}
+              <span className="min-w-0 flex-1">
+                {/* A new state fades in whole: the kit's Roll keeps its words on one line. */}
+                <span key={state} className="arrive block type-sub [overflow-wrap:anywhere]" data-testid="your-order-state">
+                  {t(state)}
+                </span>
+                <span className={`block type-hint tabular-nums transition-colors duration-150 ${soft}`} data-testid="your-order-number">
+                  {number ? `${number} · ` : ""}
+                  {t("yourOrder")}
+                </span>
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5 font-display" data-testid="your-order-follow">
+              {t("yourOrderOpen")}
+              <ArrowIcon />
+            </span>
+          </>
+        )}
+      </Link>
+    </div>
   );
 }

@@ -119,6 +119,44 @@ test.beforeEach(async ({ page }) => {
   await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": from } }));
 });
 
+test("two orders have a line each, newest first; a friend's link adds one and takes nobody's place; collected, only its own line goes", async ({ page, request }) => {
+  const first = await orderHere(page);
+  const second = await orderHere(page);
+  await menu(page);
+  await expect(numbers(page)).toHaveText([`${second} · Your order`, `${first} · Your order`]);
+  const friend = await place(request);
+  await open(page, friend);
+  await menu(page);
+  await expect(numbers(page)).toHaveText([`${friend.number} · Your order`, `${second} · Your order`, `${first} · Your order`]);
+  // The one in the middle is handed over, while the menu is open: its line alone goes.
+  const { orders } = await call<{ orders: { id: string; number: number }[] }>(request, "{ orders { id number } }");
+  const id = orders.find((order) => `#${String(order.number).padStart(4, "0")}` === second)!.id;
+  for (const to of ["preparing", "ready", "completed"]) await move(request, { id, token: "", number: second }, to);
+  await expect(numbers(page)).toHaveText([`${friend.number} · Your order`, `${first} · Your order`], { timeout: 15_000 });
+  await lines(page).last().click();
+  await expect(page.getByTestId("order-number")).toHaveText(first);
+});
+
+test("five lines at most, and on the smallest phone the menu is still in sight", async ({ page, request }) => {
+  const sent: Sent[] = [];
+  for (let i = 0; i < 6; i++) sent.push(await place(request));
+  await page.setViewportSize(SMALL);
+  for (const one of sent) await open(page, one);
+  await menu(page);
+  await expect(numbers(page)).toHaveText(sent.slice(1).reverse().map((one) => `${one.number} · Your order`));
+  for (const language of ["en", "zh"] as const) {
+    await speak(page, language);
+    await settled(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await spills(page), language).toEqual([]);
+    for (const line of await lines(page).all()) expect((await line.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const tabs = (await page.getByTestId("category-tabs").boundingBox())!;
+    expect(tabs.y + tabs.height, `${language}: the menu's tabs are on the first screen`).toBeLessThanOrEqual(SMALL.height);
+  }
+  await speak(page, "en");
+  await pictures(page, "five-lines");
+});
+
 test("an order on its way says how to ask the shop, with the number as a link that calls", async ({ page, request }) => {
   const card = await place(request, { payWith: "card" });
   await open(page, card);

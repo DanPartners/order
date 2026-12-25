@@ -103,8 +103,13 @@ async function closedAndOpened(page: Page) {
   await expect(note(page)).toBeVisible();
 }
 
-/** The waiting order's own code, as this phone keeps it. */
-const keptOrder = (page: Page) => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("dan.latest"))?.[1] ?? "");
+/** The code of the order this phone placed last, as it keeps it (DAN-211, text 31). */
+const keptOrder = (page: Page) =>
+  page.evaluate(() => {
+    const list = Object.entries(localStorage).find(([key]) => key.startsWith("dan.orders"))?.[1] ?? "[]";
+    const orders = JSON.parse(list) as { token: string; at: number | null; own: boolean }[];
+    return orders.filter((order) => order.own).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]?.token ?? "";
+  });
 
 /** What Stripe says of the shop's latest payment from now on (e2e/fake-stripe.mjs). */
 async function stripeSays(request: APIRequestContext, as: "processing" | "succeeded" | "down" | "") {
@@ -245,7 +250,7 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
-test("a phone that no longer knows the waiting order, or has opened another since, shows only Change the order", async ({ page, request }) => {
+test("a phone that no longer knows the waiting order shows only Change the order; opening another order does not lose it", async ({ page, request }) => {
   const path = await layTable(request);
   await sitDown(page, path);
   // The menu's own address: the card's link would take the phone to the table again, as another guest.
@@ -263,22 +268,23 @@ test("a phone that no longer knows the waiting order, or has opened another sinc
   const waiting = await keptOrder(page);
 
   // Nothing kept.
-  await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("dan.latest")).forEach((key) => localStorage.removeItem(key)));
+  await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dan.orders")).forEach((key) => localStorage.removeItem(key)));
   await page.goto(menu);
   await openBill(page);
   await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
   await look(page, "forgotten-en", "cart-you-paying");
 
-  // Another order opened since.
+  // Kept again, and another order opened since: the phone keeps both, and can still carry this one on (DAN-211, text 31).
+  await page.evaluate((token) => {
+    const key = `dan.orders:${location.pathname.split("/")[1]}`;
+    localStorage.setItem(key, JSON.stringify([{ token, at: Date.now(), own: true }]));
+  }, waiting);
   await page.goto(earlier);
   await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
-  expect(await keptOrder(page)).not.toBe(waiting);
+  expect(await keptOrder(page)).toBe(waiting);
   await page.goto(menu);
   await openBill(page);
-  await expect(note(page)).toBeVisible();
-  // Long enough for the page to have asked about the order it keeps.
-  await page.waitForTimeout(1_500);
-  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
+  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.carryOn, WORDS.en.change]);
   await change(page).click();
   await expect(note(page)).toHaveCount(0);
 });

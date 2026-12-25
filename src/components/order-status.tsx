@@ -132,7 +132,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         }
         // The menu leads back to an order still on its way, whoever's link this is (DAN-89).
         if (isOver(next.status)) forgetLatest(token);
-        else noteLatest(token);
+        else noteLatest(token, Date.parse(next.createdAt));
         // Ready while the page is open: a longer buzz, said in the tab's title too, for a phone in a pocket or another tab.
         if (next.status === "ready" && was !== null && was !== "ready") {
           navigator.vibrate?.([200, 100, 200]);

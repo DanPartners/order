@@ -1,8 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The latest order per shop (DAN-89): the menu leads back to it until it is over. */
+/** The orders this browser keeps per shop (DAN-89; DAN-211, text 31): the menu leads back to each until it is over. */
 describe("this browser's latest order", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 25, 12));
+  });
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.resetModules();
   });
@@ -13,15 +18,22 @@ describe("this browser's latest order", () => {
       setItem: (key: string, value: string) => void map.set(key, value),
       removeItem: (key: string) => void map.delete(key),
     });
-    vi.stubGlobal("window", { location: { host: "order.dan.partners", pathname }, localStorage: store(local), sessionStorage: store(new Map()) });
+    // What the browser tells one tab of another's writes to storage.
+    const tabs = new EventTarget();
+    vi.stubGlobal("window", { location: { host: "order.dan.partners", pathname }, localStorage: store(local), sessionStorage: store(new Map()), addEventListener: tabs.addEventListener.bind(tabs), removeEventListener: tabs.removeEventListener.bind(tabs), dispatchEvent: tabs.dispatchEvent.bind(tabs) });
     vi.resetModules();
     return import("./placed");
   }
 
   const first = "a".repeat(32);
   const second = "b".repeat(32);
+  const tokens = (shop: { keptOrders: () => { token: string }[] }) => shop.keptOrders().map((order) => order.token);
+  /** An order's code by a number: 32 hex characters, as the cloud's are. */
+  const code = (n: number) => n.toString(16).padStart(32, "0");
+  const HOUR = 3_600_000;
+  const at = (ms: number) => vi.setSystemTime(ms);
 
-  it("is kept per shop, and a newer order takes the older one's place", async () => {
+  it("is kept per shop, the newest one first", async () => {
     const local = new Map<string, string>();
     const golden = await browser("/goldendragon", local);
     golden.notePlaced(first);
@@ -33,7 +45,7 @@ describe("this browser's latest order", () => {
     expect((await browser("/lotus", local)).latestOrder()).toBe(second);
   });
 
-  it("is forgotten once over, but not when a newer order has taken its place", async () => {
+  it("is forgotten once over, and the others stay", async () => {
     const local = new Map<string, string>();
     const shop = await browser("/goldendragon", local);
     shop.noteLatest(first);
@@ -42,6 +54,101 @@ describe("this browser's latest order", () => {
     expect(shop.latestOrder()).toBe(second);
     shop.forgetLatest(second);
     expect(shop.latestOrder()).toBeNull();
+  });
+
+  it("keeps two orders, the newest first, however they were heard of again", async () => {
+    const shop = await browser("/goldendragon", new Map());
+    shop.notePlaced(first);
+    at(Date.now() + 60_000);
+    shop.notePlaced(second);
+    expect(tokens(shop)).toEqual([second, first]);
+    // The first one's page is opened again, and the bill hands it over again: it stays where it was.
+    shop.noteLatest(first, Date.now() - 60_000);
+    shop.notePlaced(first);
+    expect(tokens(shop)).toEqual([second, first]);
+  });
+
+  it("keeps five at most, the oldest going first", async () => {
+    const shop = await browser("/goldendragon", new Map());
+    for (let n = 1; n <= 6; n++) {
+      at(Date.now() + 60_000);
+      shop.notePlaced(code(n));
+    }
+    expect(tokens(shop)).toEqual([6, 5, 4, 3, 2].map(code));
+  });
+
+  it("lets somebody else's order add a line, but never take the place of one's own", async () => {
+    const shop = await browser("/goldendragon", new Map());
+    for (let n = 1; n <= 4; n++) {
+      at(Date.now() + 60_000);
+      shop.notePlaced(code(n));
+    }
+    // A friend's order, newer than all of them, takes the fifth line.
+    at(Date.now() + 60_000);
+    shop.noteLatest(code(9), Date.now());
+    expect(tokens(shop)).toEqual([9, 4, 3, 2, 1].map(code));
+    expect(shop.latestOrder()).toBe(code(4));
+    // One more of one's own: the friend's goes, however new.
+    at(Date.now() + 60_000);
+    shop.notePlaced(code(5));
+    expect(tokens(shop)).toEqual([5, 4, 3, 2, 1].map(code));
+    // Five of one's own: the friend's opened now adds nothing.
+    shop.noteLatest(code(9), Date.now());
+    expect(tokens(shop)).toEqual([5, 4, 3, 2, 1].map(code));
+  });
+
+  it("keeps the one order a phone kept before there was a list, and dates it by the shop's word", async () => {
+    const local = new Map([["dan.latest:goldendragon", first]]);
+    const shop = await browser("/goldendragon", local);
+    expect(tokens(shop)).toEqual([first]);
+    expect(shop.latestOrder()).toBe(first);
+    at(Date.now() + 60_000);
+    shop.notePlaced(second);
+    expect(tokens(shop)).toEqual([second, first]);
+    expect(local.has("dan.latest:goldendragon")).toBe(false);
+  });
+
+  it("tells whoever draws the lines that they changed, and only then", async () => {
+    const shop = await browser("/goldendragon", new Map());
+    const told = vi.fn();
+    const stop = shop.subscribeKept(told);
+    shop.notePlaced(first);
+    expect(told).toHaveBeenCalledTimes(1);
+    shop.noteLatest(first);
+    expect(told).toHaveBeenCalledTimes(1);
+    shop.forgetLatest(first);
+    expect(told).toHaveBeenCalledTimes(2);
+    stop();
+    shop.notePlaced(second);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells it of another tab's change too, and only of this shop's list", async () => {
+    const shop = await browser("/goldendragon", new Map());
+    const told = vi.fn();
+    const stop = shop.subscribeKept(told);
+    const other = (key: string | null) => window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    other("dan.orders:goldendragon");
+    other(null);
+    expect(told).toHaveBeenCalledTimes(2);
+    other("dan.orders:lotus");
+    other("dan.basket:goldendragon");
+    expect(told).toHaveBeenCalledTimes(2);
+    stop();
+    other("dan.orders:goldendragon");
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets them all when the demo starts again, and reads rubbish as nothing", async () => {
+    const local = new Map([["dan.latest:goldendragon", first]]);
+    const shop = await browser("/goldendragon", local);
+    shop.notePlaced(second);
+    shop.forgetLatestOrder();
+    expect(tokens(shop)).toEqual([]);
+    for (const rubbish of ["{", '"x"', "[1,null,{}]"]) {
+      local.set("dan.orders:goldendragon", rubbish);
+      expect(tokens(shop), rubbish).toEqual([]);
+    }
   });
 
   it("knows which orders are over", async () => {
