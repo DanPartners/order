@@ -268,7 +268,8 @@ test("a delivery: its own words, and a long address", async ({ page, request }) 
     await expect(strip).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
     for (const [language, words] of [["en", "On its way"], ["zh", "送餐中"]]) {
       await speak(page, language);
-      await expect(strip).toContainText(`${number} · ${words}`);
+      await expect(strip.getByTestId("your-order-state")).toHaveText(words);
+      await expect(strip.getByTestId("your-order-number")).toContainText(number);
       if (process.env.DAN_PICTURES) {
         await page.setViewportSize({ width: 320, height: 568 });
         await page.waitForTimeout(700);
