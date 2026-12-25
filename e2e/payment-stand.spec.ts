@@ -1,0 +1,261 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, type CloudShop } from "./cloud-shop";
+import { spills } from "./spills";
+
+/**
+ * An order's own page asks how the payment stands before it asks for money
+ * (DAN-262), on a shop of the spec's own in a local Dan cloud
+ * (e2e/cloud-shop.ts). Stripe.js is stood in for: what it answers is
+ * `window.stubIntent`. The page's clock is moved, never waited for. No real
+ * payment. `DAN_PICTURES=<folder>` also saves pictures.
+ */
+test.skip(!cloudShopOn, cloudShopSkip);
+test.setTimeout(90_000);
+
+const WORKING = {
+  en: "Your bank is still working on this payment. Do not pay again: this page changes by itself when it is done.",
+  zh: "銀行仍在處理這筆付款。請勿再次付款，完成後本頁會自動更新。",
+};
+const CHECKING = { en: "We are checking your payment. Do not pay again.", zh: "正在核對你的付款，請勿重複付款。" };
+const REFUSED = { en: "The payment did not go through. Nothing was charged. Please try again.", zh: "付款未能完成，沒有扣款。請再試一次。" };
+const refusal = { status: "requires_payment_method", last_payment_error: { type: "card_error", message: "Your card was declined." } };
+
+let shop: CloudShop;
+test.beforeAll(async ({ playwright }) => {
+  const request = await playwright.request.newContext();
+  shop = await makeCloudShop(request, "stand");
+  await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { __typename } }", { p: { phone: "020 7946 0018" } });
+  await request.dispose();
+});
+
+let placedSoFar = 0;
+/** A card order that waits to be paid, placed as the site places it. */
+async function place(request: APIRequestContext): Promise<string> {
+  const n = ++placedSoFar;
+  const placed = await request.post(`${cloud}/graphql?shop=${shop.address}`, {
+    // An address of its own for each: the cloud takes only so many orders from one.
+    headers: { origin: "http://localhost:3001", "do-connecting-ip": `10.114.${Math.floor(Math.random() * 250)}.${n}` },
+    data: {
+      query: "mutation($i: PlaceOrderInput!) { placeOrder(input: $i) { token } }",
+      variables: { i: { customerName: "Mei Chan", phone: `07700 9${String(Date.now() + n).slice(-5)}`, notes: "", lines: [{ number: 81, qty: 1 }], payWith: "card", allergensConfirmed: true, table: null } },
+    },
+  });
+  const answer = (await placed.json()) as { data?: { placeOrder: { token: string } }; errors?: unknown };
+  expect(answer.errors, JSON.stringify(answer.errors)).toBeUndefined();
+  return answer.data!.placeOrder.token;
+}
+
+type Stub = { asked: string[]; confirms: string[]; made: unknown[]; updates: unknown[]; decline: string | null; declineType: string | null };
+const seen = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe?: Stub }).stubStripe ?? { asked: [], confirms: [], made: [], updates: [], decline: null, declineType: null });
+const asked = async (page: Page) => (await seen(page)).asked.length;
+/** What Stripe answers from now on, and after a reload where `keep` is given. */
+const stripeSays = (page: Page, intent: unknown) => page.evaluate((said) => void ((window as unknown as { stubIntent: unknown }).stubIntent = said), intent);
+
+/** The order's page on a phone, with Stripe answering `intent` from the first question, after a reload too. */
+async function open(page: Page, token: string, intent?: unknown) {
+  await standInStripe(page);
+  if (intent !== undefined) await page.addInitScript((said) => void ((window as unknown as { stubIntent: unknown }).stubIntent = said), intent);
+  await page.clock.install();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/${shop.address}/order/${token}`);
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+}
+
+const speak = (page: Page, language: "en" | "zh") => page.getByRole("button", { name: language === "en" ? "EN" : "中文", exact: true }).click();
+
+/** Nothing on the page asks for money or takes it. */
+async function noWayToPay(page: Page) {
+  await expect(page.getByTestId("card-payment")).toHaveCount(0);
+  await expect(page.getByTestId("pay-button")).toHaveCount(0);
+  await expect(page.getByTestId("stub-card-form")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Pay|付款)/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^(Pay|付款)$/ })).toHaveCount(0);
+}
+
+/** Pictures of the page as it is, on two phones and in both languages, where asked for: nothing runs out. */
+async function looked(page: Page, state: string) {
+  for (const [width, height] of [[390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    for (const language of ["zh", "en"] as const) {
+      await speak(page, language);
+      await page.clock.runFor(1_000);
+      await expect.poll(() => spills(page), { message: `${state}, ${width}px wide, in ${language}`, timeout: 6_000 }).toEqual([]);
+      if (process.env.DAN_PICTURES) await page.screenshot({ path: `${process.env.DAN_PICTURES}/${state}-${width}-${language}.png` });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+}
+
+/** Puts the page in the background, or brings it back, as another app or tab does. */
+const view = (page: Page, state: "hidden" | "visible") =>
+  page.evaluate((to) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+
+test("the bank still working: no form and the words, asked again every 10 seconds, then paid", async ({ page, request }) => {
+  await open(page, await place(request), { status: "processing" });
+  const words = page.getByTestId("payment-working");
+  await expect(words).toHaveText(WORKING.en);
+  await noWayToPay(page);
+  await looked(page, "bank-working");
+  await speak(page, "zh");
+  await expect(words).toHaveText(WORKING.zh);
+  await speak(page, "en");
+
+  const before = await asked(page);
+  await page.clock.runFor(10_000);
+  await expect.poll(() => asked(page)).toBe(before + 1);
+  await expect(words).toBeVisible();
+  // In the background nothing is asked. Back again, once, at once.
+  await view(page, "hidden");
+  await page.clock.runFor(35_000);
+  expect(await asked(page)).toBe(before + 1);
+  await view(page, "visible");
+  await expect.poll(() => asked(page)).toBe(before + 2);
+
+  await stripeSays(page, { status: "succeeded" });
+  await page.clock.runFor(10_000);
+  await expect(page.getByTestId("payment-checking")).toHaveText(CHECKING.en);
+  await noWayToPay(page);
+  // Paid: Stripe is not asked on a timer any more.
+  const after = await asked(page);
+  await page.clock.runFor(30_000);
+  expect(await asked(page)).toBe(after);
+});
+
+test("the bank still working, then refusing: the form comes back under the words for a refused payment", async ({ page, request }) => {
+  await open(page, await place(request), { status: "processing" });
+  await expect(page.getByTestId("payment-working")).toBeVisible();
+  await noWayToPay(page);
+  await stripeSays(page, refusal);
+  await page.clock.runFor(10_000);
+  await expect(page.getByTestId("payment-refused")).toHaveText(REFUSED.en);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await expect(page.getByTestId("payment-working")).toHaveCount(0);
+});
+
+test("paid, and the shop's word is late: no form and the words, and the order appears with no reload", async ({ page, request }) => {
+  // The live channel says nothing, so the order comes by asking (DAN-259).
+  await page.routeWebSocket(/\/graphql\/ws/, () => undefined);
+  const token = await place(request);
+  await open(page, token, { status: "succeeded" });
+  const words = page.getByTestId("payment-checking");
+  await expect(words).toHaveText(CHECKING.en);
+  await noWayToPay(page);
+  await looked(page, "checking");
+  await speak(page, "zh");
+  await expect(words).toHaveText(CHECKING.zh);
+  await speak(page, "en");
+  await cardPaid(request, shop);
+  await page.clock.runFor(7_000);
+  await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "new", { timeout: 15_000 });
+  await expect(page.getByTestId("order-number")).toHaveText(/#\d+/);
+  await expect(words).toHaveCount(0);
+});
+
+test("refused or given up at the bank: the words above the form, and there after a reload, on a second phone too", async ({ page, request, browser }) => {
+  const token = await place(request);
+  await open(page, token, refusal);
+  const words = page.getByTestId("payment-refused");
+  await expect(words).toHaveText(REFUSED.en);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  const above = async () => {
+    const [said, form] = [(await words.boundingBox())!, (await page.getByTestId("card-payment").boundingBox())!];
+    return form.y - (said.y + said.height);
+  };
+  await expect.poll(above).toBeGreaterThanOrEqual(0);
+  await looked(page, "refused");
+  await speak(page, "zh");
+  await expect(words).toHaveText(REFUSED.zh);
+  await speak(page, "en");
+  await page.reload();
+  await expect(words).toHaveText(REFUSED.en);
+
+  const second = await (await browser.newContext({ baseURL: new URL(page.url()).origin })).newPage();
+  await open(second, token, refusal);
+  await expect(second.getByTestId("payment-refused")).toHaveText(REFUSED.en);
+  await second.context().close();
+});
+
+test("nobody has tried yet, or there is more to do: the form, and no words", async ({ page, request }) => {
+  const token = await place(request);
+  await open(page, token);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await expect.poll(() => asked(page)).toBe(1);
+  await expect(page.getByTestId("payment-refused")).toHaveCount(0);
+  // Not in a loop.
+  await page.clock.runFor(60_000);
+  expect(await asked(page)).toBe(1);
+  // Back from another app: asked again, and the form that stands keeps what is typed.
+  const number = page.getByLabel("Stand-in card number");
+  await number.fill("4242");
+  await stripeSays(page, { status: "requires_action" });
+  await view(page, "hidden");
+  await view(page, "visible");
+  await expect.poll(() => asked(page)).toBe(2);
+  await expect(number).toHaveValue("4242");
+  await expect(page.getByTestId("payment-refused")).toHaveCount(0);
+  // Back again, and the bank has it now: the form goes.
+  await stripeSays(page, { status: "processing" });
+  await view(page, "hidden");
+  await view(page, "visible");
+  await expect(page.getByTestId("payment-working")).toBeVisible();
+  await noWayToPay(page);
+});
+
+test("Stripe does not answer the question: the form is drawn as before, after 8 seconds or at its error", async ({ page, request }) => {
+  await open(page, await place(request), "never");
+  await expect.poll(() => asked(page)).toBe(1);
+  await noWayToPay(page);
+  await page.clock.runFor(6_000);
+  await expect(page.getByTestId("pay-button")).toHaveCount(0);
+  await page.clock.runFor(3_000);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await expect(page.getByTestId("payment-refused")).toHaveCount(0);
+
+  await page.addInitScript(() => void ((window as unknown as { stubIntent: unknown }).stubIntent = "error"));
+  await page.reload();
+  await expect(page.getByTestId("pay-button")).toBeEnabled({ timeout: 6_000 });
+});
+
+test("Pay pressed on a payment the bank already has: Stripe's sentence is not shown, and the page asks again", async ({ page, request }) => {
+  await open(page, await place(request));
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await page.evaluate(() => {
+    const stub = (window as unknown as { stubStripe: { decline: string; declineType: string } }).stubStripe;
+    stub.decline = "You cannot confirm this PaymentIntent because it has a status of processing.";
+    stub.declineType = "invalid_request_error";
+  });
+  // A card's refusal keeps Stripe's own words.
+  await stripeSays(page, { status: "processing" });
+  await page.getByTestId("pay-button").click();
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await expect(page.getByText("PaymentIntent")).toHaveCount(0);
+  await noWayToPay(page);
+});
+
+test("a card's own refusal is said in Stripe's words, any other fault in the page's", async ({ page, request }) => {
+  await open(page, await place(request));
+  const pay = page.getByTestId("pay-button");
+  await expect(pay).toBeEnabled();
+  const decline = (words: string, type: string) =>
+    page.evaluate(([said, kind]) => Object.assign((window as unknown as { stubStripe: object }).stubStripe, { decline: said, declineType: kind }), [words, type]);
+  await decline("Your card was declined.", "card_error");
+  await pay.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Your card was declined." })).toBeVisible();
+  await decline("Something only Stripe's makers would say.", "api_error");
+  await pay.click();
+  await expect(page.getByRole("alert").filter({ hasText: "The payment did not go through. Check the details, or choose another card." })).toBeVisible();
+  await expect(page.getByText("Something only Stripe")).toHaveCount(0);
+});
+
+test("a payment made here: the form gives way to the checking words", async ({ page, request }) => {
+  await open(page, await place(request));
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await stripeSays(page, { status: "succeeded" });
+  await page.getByTestId("pay-button").click();
+  await expect(page.getByTestId("payment-checking")).toHaveText(CHECKING.en);
+  await noWayToPay(page);
+  expect((await seen(page)).confirms).toHaveLength(1);
+});

@@ -35,6 +35,7 @@ export function PayStep({
   order,
   token,
   onPaid,
+  onUnsure,
   formId,
   onState,
 }: {
@@ -42,6 +43,8 @@ export function PayStep({
   order: PublicOrder;
   token: string;
   onPaid?: () => void;
+  /** Stripe's form met a fault that is not the card's: how the payment stands is not known (DAN-262). */
+  onUnsure?: () => void;
   formId?: string;
   onState?: (state: CardState) => void;
 }) {
@@ -76,6 +79,7 @@ export function PayStep({
           // A payment that has to leave the page comes back to the order's own page, not to the bill.
           returnUrl={new URL(sitePath(`/order/${token}`), window.location.origin).href}
           onPaid={() => onPaid?.()}
+          onUnsure={onUnsure}
           formId={formId}
           onState={onState}
         />

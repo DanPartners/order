@@ -247,9 +247,13 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
  * sets `window.stubStripe.checks`: an empty card number is refused.
  * One that wants Stripe's form not to load sets `window.stubBroken`: Stripe says
  * so and destroys it, after which it cannot be put on a page.
+ * How the payment stands, when the page asks (`retrievePaymentIntent`, DAN-262),
+ * is `window.stubIntent`: a payment intent's `status` and `last_payment_error`,
+ * "error" (Stripe answers with one) or "never" (it does not answer). Unless set,
+ * nobody has tried to pay. Each question's secret is kept in `asked`.
  */
 export const STRIPE_STUB = `
-window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null, hold: false, sheet: null, checks: false };
+window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], asked: [], decline: null, declineType: null, hold: false, sheet: null, checks: false };
 window.Stripe = function (key, options) {
   var seen = window.stubStripe;
   seen.opened.push({ key: key, options: options || null });
@@ -331,9 +335,17 @@ window.Stripe = function (key, options) {
     },
     confirmPayment: function (asked) {
       seen.confirms.push(asked.clientSecret || null);
-      var answer = function () { return seen.decline ? { error: { type: "card_error", message: seen.decline } } : { paymentIntent: { status: "succeeded" } }; };
+      var answer = function () { return seen.decline ? { error: { type: seen.declineType || "card_error", message: seen.decline } } : { paymentIntent: { status: "succeeded" } }; };
       if (seen.hold) return new Promise(function (done) { seen.release = function () { done(answer()); }; });
       return Promise.resolve(answer());
+    },
+    // How the payment stands (DAN-262): nobody has tried, unless the test sets window.stubIntent.
+    retrievePaymentIntent: function (secret) {
+      seen.asked.push(secret);
+      var intent = window.stubIntent || { status: "requires_payment_method" };
+      if (intent === "never") return new Promise(function () {});
+      if (intent === "error") return Promise.resolve({ error: { type: "api_error", message: "stood in for" } });
+      return Promise.resolve({ paymentIntent: intent });
     },
   };
 };

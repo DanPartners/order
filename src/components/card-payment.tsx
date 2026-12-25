@@ -1,6 +1,6 @@
 "use client";
 
-import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js";
+import { loadStripe, type Stripe, type StripeElements, type StripeError } from "@stripe/stripe-js";
 import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "@/lib/apply-theme";
 import { closeParts, paymentMethods, stripeLocale, walletButtons } from "@/lib/stripe-form";
@@ -43,6 +43,7 @@ export function CardPayment({
   theme,
   returnUrl,
   onPaid,
+  onUnsure,
   formId,
   onState,
 }: {
@@ -52,6 +53,8 @@ export function CardPayment({
   theme: ThemeChoice;
   returnUrl?: string;
   onPaid: () => void;
+  /** The payment met a fault that is not the card's or the form's: it may be with the bank, or made. */
+  onUnsure?: () => void;
   formId?: string;
   onState?: (state: CardState) => void;
 }) {
@@ -62,7 +65,19 @@ export function CardPayment({
   const [ready, setReady] = useState(false);
   const [wallets, setWallets] = useState(false);
   const [paying, setPaying] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
+  // Why a payment did not go through: Stripe's own words where they are the card's or the form's, else null and the page's.
+  const [failed, setFailed] = useState<{ words: string | null } | null>(null);
+  const unsure = useRef(onUnsure);
+  useEffect(() => {
+    unsure.current = onUnsure;
+  }, [onUnsure]);
+
+  /** Stripe's other sentences are its makers', and are never shown (DAN-262); the page asks how the payment stands. */
+  function refused(error: StripeError) {
+    const plain = error.type === "card_error" || error.type === "validation_error";
+    setFailed({ words: plain ? (error.message ?? null) : null });
+    if (!plain) unsure.current?.();
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -78,7 +93,7 @@ export function CardPayment({
         void stripe.confirmPayment({ elements, redirect: "if_required", confirmParams: { return_url: back } }).then((result) => {
           if (result.error) {
             event.paymentFailed({ reason: "fail" });
-            setFailed(result.error.message ?? t("paymentFailed"));
+            refused(result.error);
             return;
           }
           onPaid();
@@ -120,7 +135,7 @@ export function CardPayment({
       confirmParams: { return_url: returnUrl ?? window.location.href },
     });
     if (result.error) {
-      setFailed(result.error.message ?? t("paymentFailed"));
+      refused(result.error);
       setPaying(false);
       return;
     }
@@ -143,7 +158,7 @@ export function CardPayment({
       {wallets ? <OrAnotherWay /> : null}
       <div ref={mountRef} />
       {!ready ? <Hint>{t("paymentLoading")}</Hint> : null}
-      {failed ? <Notice tone="alert">{failed}</Notice> : null}
+      {failed ? <Notice tone="alert">{failed.words ?? t("paymentFailed")}</Notice> : null}
       {formId ? null : (
         <Button type="submit" variant="accent" className="bill-button w-full text-lg" disabled={!ready} aria-busy={paying || undefined} data-state={paying ? "busy" : "idle"} data-testid="pay-button">
           <States value={paying ? "busy" : "idle"} states={{ idle: t("payNow"), busy: <Spinner size={22} /> }} />
