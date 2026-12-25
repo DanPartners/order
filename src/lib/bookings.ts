@@ -1,5 +1,5 @@
 import { call } from "./api";
-import { errorKey, type CopyKey } from "./i18n";
+import { COPY, errorKey, type CopyKey } from "./i18n";
 import type { Locale } from "./storage";
 
 /*
@@ -90,17 +90,43 @@ const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const WEEKDAYS_ZH = ["日", "一", "二", "三", "四", "五", "六"];
 const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** A day as the guest picks it: "Today", "Tomorrow", or "Sat 19 Dec" (今天, 明天, 12月19日（六）). */
-export function dayLabel(day: string, locale: Locale, today: string): string {
+/** "Sat 19 Dec" (12月19日（六）). */
+function shortDate(day: string, locale: Locale): string {
   const date = new Date(`${day}T12:00:00Z`);
-  const days = Math.round((date.getTime() - new Date(`${today}T12:00:00Z`).getTime()) / 86_400_000);
+  const weekday = date.getUTCDay();
+  return locale === "zh-Hant"
+    ? `${date.getUTCMonth() + 1}月${date.getUTCDate()}日（${WEEKDAYS_ZH[weekday]}）`
+    : `${WEEKDAYS_EN[weekday]} ${date.getUTCDate()} ${MONTHS_EN[date.getUTCMonth()]}`;
+}
+
+/** "Today" or "Tomorrow" (今天, 明天); none for any other day. */
+function nearName(day: string, locale: Locale, today: string): string | null {
+  const days = Math.round((new Date(`${day}T12:00:00Z`).getTime() - new Date(`${today}T12:00:00Z`).getTime()) / 86_400_000);
   const zh = locale === "zh-Hant";
   if (days === 0) return zh ? "今天" : "Today";
   if (days === 1) return zh ? "明天" : "Tomorrow";
-  const weekday = date.getUTCDay();
-  return zh
-    ? `${date.getUTCMonth() + 1}月${date.getUTCDate()}日（${WEEKDAYS_ZH[weekday]}）`
-    : `${WEEKDAYS_EN[weekday]} ${date.getUTCDate()} ${MONTHS_EN[date.getUTCMonth()]}`;
+  return null;
+}
+
+/** A day as the guest picks it: "Today", "Tomorrow", or "Sat 19 Dec" (今天, 明天, 12月19日（六）). */
+export function dayLabel(day: string, locale: Locale, today: string): string {
+  return nearName(day, locale, today) ?? shortDate(day, locale);
+}
+
+/**
+ * The day that counts as picked once the days are known (DAN-211, text 53):
+ * the first open one when the form opens, and after that the guest's own,
+ * whatever becomes of it. "" when nothing was open to offer.
+ */
+export function pickedDayAfter(picked: string | null, days: BookingDay[]): string {
+  return picked ?? days.find((entry) => !entry.full)?.day ?? "";
+}
+
+/** Under the Day box when the picked day has no table left: "Saturday 26 December is now full. Pick another day." */
+export function fullDaySentence(day: string, locale: Locale, today: string): string {
+  const long = () => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T12:00:00Z`)).replace(",", "");
+  const name = nearName(day, locale, today) ?? (locale === "zh-Hant" ? shortDate(day, locale) : long());
+  return COPY[locale].bookDayFull.replace("{day}", name);
 }
 
 /** A time from the cloud (RFC 3339) on London's clock: "19:00". */
@@ -108,11 +134,16 @@ export function londonTime(at: string): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at));
 }
 
-/** A booking's day and time in London, as the guest reads it: "Sat 19 Dec, 19:30" or "12月19日（六） 19:30". */
+/**
+ * A booking's day and time in London, as the guest reads it: "Sat 19 Dec, 19:30"
+ * or "12月19日（六） 19:30". Today and tomorrow carry the date too, so that a
+ * screenshot or a page left open is right on any day (DAN-211, text 53).
+ */
 export function bookingWhen(start: string, locale: Locale, today: string): string {
-  const time = londonTime(start);
-  const day = dayLabel(londonDay(new Date(start)), locale, today);
-  return locale === "zh-Hant" ? `${day} ${time}` : `${day}, ${time}`;
+  const day = londonDay(new Date(start));
+  const parts = [nearName(day, locale, today), shortDate(day, locale), londonTime(start)].filter(Boolean);
+  if (locale !== "zh-Hant") return parts.join(", ");
+  return parts.join(" ");
 }
 
 /** A booking's number as staff and emails say it: "Booking 0042". The page pads it, as orders. */
@@ -120,7 +151,7 @@ export function bookingLabel(number: number): string {
   return String(number).padStart(4, "0");
 }
 
-const REFUSALS: Record<string, CopyKey> = {
+export const REFUSALS: Record<string, CopyKey> = {
   slot_taken: "errSlotTaken",
   already_booked: "errAlreadyBooked",
   bookings_full: "errBookingsFull",
@@ -134,6 +165,17 @@ const REFUSALS: Record<string, CopyKey> = {
 /** The words for a refusal from the booking API; anything else as the rest of the site says it. */
 export function bookingErrorKey(code: string): CopyKey {
   return REFUSALS[code] ?? errorKey(code);
+}
+
+/**
+ * What stands on the booking's page after a refused cancel, once it has been
+ * loaded again (DAN-211, text 53): by how the booking stands, not by the
+ * refusal's code, and never "check your details", as there are none here.
+ */
+export function cancelRefusalKey(code: string, state: BookingState): CopyKey | null {
+  if (state === "cancelled") return null;
+  if (state !== "booked") return "bookingNotCancellable";
+  return code === "bad_booking" ? "errGeneric" : bookingErrorKey(code);
 }
 
 /** A field the guest still has to put right before Book. */
