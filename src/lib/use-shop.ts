@@ -6,6 +6,7 @@ import { applyTheme } from "./apply-theme";
 import type { ConstraintGroup } from "./constraints";
 import { onlyStripeFrames } from "./frames";
 import { readAgainIn, stoppedServing, without } from "./serving";
+import { noteShopPhone } from "./shop-phone";
 import { placeOf } from "./site";
 import { readLocal, writeLocal } from "./storage";
 import { sayTakenOff } from "./taken-off";
@@ -63,6 +64,7 @@ async function refresh() {
         sayTakenOff(gone);
       }
     }
+    noteShopPhone(shop.phone);
     set({ status: "ready", shop, menu, groups });
     readAgainWhenItChanges(menu);
   } catch (error) {

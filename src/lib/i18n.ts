@@ -1,5 +1,6 @@
 "use client";
 
+import { useNoShopPhone } from "./shop-phone";
 import { chooseLocal, useLocal, type Locale } from "./storage";
 import type { Allergen } from "./types";
 
@@ -1043,9 +1044,50 @@ export function errorKey(code: string): CopyKey {
 /** The copy in each language. Every shop has the same words (Menu, Item, Items, Being prepared), written into it. */
 export const COPY: Record<Locale, { [K in CopyKey]: string }> = { en, "zh-Hant": zhHant };
 
+/**
+ * What a shop with no phone number says instead (DAN-273): none of its
+ * sentences may tell the customer to call. A new sentence that says to call
+ * needs its twin here. The words for booking a table are not among them.
+ */
+export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
+  en: {
+    unreachable: "The shop could not be reached. Check your connection, or ask at the shop.",
+    allergenCheckNone: "None of these items list an allergen. If you have an allergy, ask at the shop before ordering.",
+    allergenConfirm: "I have checked the allergens. If I have an allergy, I will ask at the shop before ordering.",
+    myDetailsErrFixed: "The details on this order are needed for it. Ask at the shop to change them.",
+    orderNoAnswer: "We cannot show your order just now. Your order is not lost. Try another connection, or ask at the shop.",
+    statusRejected: "The shop has not received this bank transfer, so the order was not made. If you did pay, ask at the shop.",
+    statusExpiredTransfer: "The shop did not confirm this bank transfer in time, so the order was not made. If you did pay, ask at the shop.",
+    refundFailed: "The shop will refund your payment. Ask at the shop if you have questions.",
+    notTakingOrders: "This shop is not taking online orders right now. Ask at the shop to order.",
+    errBusy: "The shop has a lot of orders waiting. Try again in a few minutes, or ask at the shop.",
+    errTooLarge: "For an order this size, please ask at the shop.",
+    errGeneric: "That did not work. Try again, or ask at the shop.",
+  },
+  "zh-Hant": {
+    unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
+    allergenCheckNone: "這些項目沒有列出致敏原。如有過敏，請在點餐前到店舖查詢。",
+    allergenConfirm: "我已查看致敏原。如有過敏，我會在點餐前到店舖查詢。",
+    myDetailsErrFixed: "這張訂單需要這些資料。如要更改，請到店舖查詢。",
+    orderNoAnswer: "暫時未能顯示你的訂單。訂單並沒有遺失。請轉用其他網絡，或到店舖查詢。",
+    statusRejected: "店舖沒有收到這筆銀行轉賬，所以訂單沒有成立。如你已付款，請到店舖查詢。",
+    statusExpiredTransfer: "店舖未能在時限內確認這筆銀行轉賬，所以訂單沒有成立。如你已付款，請到店舖查詢。",
+    refundFailed: "店舖會退回你的款項，如有疑問請到店舖查詢。",
+    notTakingOrders: "這間店舖現在不接受網上訂單。請到店舖落單。",
+    errBusy: "店舖現在很多訂單。請幾分鐘後再試，或到店舖查詢。",
+    errTooLarge: "這麼大的訂單，請到店舖查詢。",
+    errGeneric: "未能完成。請再試，或到店舖查詢。",
+  },
+};
+
+const WITHOUT_PHONE: typeof COPY = { en: { ...en, ...NO_PHONE.en }, "zh-Hant": { ...zhHant, ...NO_PHONE["zh-Hant"] } };
+
+/** The words in a language, for a shop with a number or without one. */
+export const copyFor = (locale: Locale, noPhone: boolean) => (noPhone ? WITHOUT_PHONE : COPY)[locale];
+
 export function useI18n() {
   const { locale } = useLocal();
-  const dictionary = COPY[locale];
+  const dictionary = copyFor(locale, useNoShopPhone());
   const t = (key: CopyKey) => dictionary[key];
   // English or Traditional Chinese: the menu's names in them too (DAN-137).
   const setLocale = (next: Locale) => chooseLocal(next, null);
