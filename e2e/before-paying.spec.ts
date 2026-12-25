@@ -79,7 +79,7 @@ async function rice(page: Page, language: Language = "en", path = `/${shop.addre
 }
 /** The table's bill is as it was found: a table's guests share it, and so do these tests. */
 async function takeOffAll(page: Page) {
-  const less = page.getByTestId("checkout-line").getByRole("button", { name: /^(Remove one|減一份): 81$/ });
+  const less = page.getByTestId("checkout-line").getByRole("button", { name: /^(Remove one: |減一份：)81$/ });
   await expect(async () => {
     if (await less.count()) await less.click({ timeout: 1_000 });
     await expect(less).toHaveCount(0, { timeout: 300 });

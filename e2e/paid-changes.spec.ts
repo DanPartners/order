@@ -231,7 +231,7 @@ test("on a page left open past midnight, yesterday's change gets its date: as th
   const lead = page.getByTestId("order-change").first();
   const timeAlone = /changed this order at \d\d:\d\d:/;
   // British English writes "Sept": four letters.
-  const dated = /changed this order at \d{1,2} \w{3,4} \d{4}, \d\d:\d\d:/;
+  const dated = /changed this order at \d{1,2}\s\w{3,4} \d{4}, \d\d:\d\d:/;
   await expect(lead).toContainText(timeAlone, { timeout: 15_000 });
   // It can fail in two small windows: London's midnight falling between the change and the checks of the time alone,
   // and the first hour of October's 25-hour day, when 24 hours on is still the same day.

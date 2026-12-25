@@ -405,7 +405,7 @@ for (const [language, table, which] of [["en", 3, "plain"], ["zh", 4, "plain"], 
     await add(page, 81);
     await page.getByTestId("basket-bar").click();
     // Their own change, on the first step, brings no such line.
-    await page.getByTestId("checkout-line").getByRole("button", { name: /^(Remove one|減一份): 81$/ }).click();
+    await page.getByTestId("checkout-line").getByRole("button", { name: /^(Remove one: |減一份：)81$/ }).click();
     await expect(page.getByTestId("checkout-total")).toHaveText(one);
     await toPay(page);
     const line = page.getByTestId("table-changed");
