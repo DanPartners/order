@@ -496,11 +496,11 @@ const en = {
   walletDone: "Done",
   walletDemoNote: "Demo: no card is charged.",
   stationsLabel: "Where your order is",
-  orPayAnother: "or pay another way",
+  orPayAnother: "Or pay another way",
   stripeTakes: "Stripe takes your payment and uses your payment details under its own {notice}.",
   squareTakes: "Square takes your payment and uses your payment details under its own {notice}.",
   privacyNotice: "privacy notice",
-  orPayByCard: "or pay by card",
+  orPayByCard: "Or pay by card",
   // Book a table (DAN-157).
   bookTable: "Book a table",
   bookTitle: "Book a table",

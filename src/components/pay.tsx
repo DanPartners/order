@@ -158,7 +158,7 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
           <p className="flex items-center gap-2 text-lg font-semibold">
             <Wallet className="size-6" strokeWidth={2} aria-hidden />
             {t("walletTitle")}
-            <span className="rounded-full bg-black px-2 py-0.5 text-[0.65rem] font-bold tracking-wide text-white uppercase">{t("demoTitle")}</span>
+            <span className="rounded-full bg-black px-2 py-0.5 text-xs font-semibold text-white">{t("demoTitle")}</span>
           </p>
           <button type="button" className="press min-h-control cursor-pointer rounded-full px-3 font-medium text-[#0a63d6] disabled:opacity-40" disabled={phase !== "ready"} onClick={cancel}>
             {t("cancelChoice")}

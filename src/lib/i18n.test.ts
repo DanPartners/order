@@ -55,6 +55,12 @@ describe("one name for one thing (DAN-301)", () => {
     for (const [key, text] of Object.entries(COPY.en)) if (!SAID_PLEASE.includes(key as CopyKey)) expect(text, key).not.toMatch(/please/i);
   });
 
+  it("starts a line that stands alone with a capital", () => {
+    // A word that belongs to a figure or to a longer sentence has none: "3 items", "15 min", "from £6.80".
+    const partOf: CopyKey[] = ["item", "items", "each", "inOrder", "priceFrom", "waitMinutesUnit", "demoNewTab", "privacyNotice", "headOnline", "headCounter", "headLeaving", "headBank", "headCash", "promoWayCollection", "promoWayDelivery", "promoWayEatIn"];
+    for (const [key, text] of Object.entries(COPY.en)) if (!partOf.includes(key as CopyKey)) expect(text, key).toMatch(/^[A-Z{+0-9]/);
+  });
+
   it("names the same figures and places in both languages", () => {
     const marks = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
     for (const key of Object.keys(COPY.en) as CopyKey[]) expect(marks(COPY["zh-Hant"][key]), key).toEqual(marks(COPY.en[key]));
