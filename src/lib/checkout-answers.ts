@@ -62,8 +62,8 @@ export type Answers = {
    */
   ticked: Record<ConstraintGroup["id"], string[] | undefined>;
   payWith: PayWith | null;
-  /** What the shop last said the bill comes to, and for which bill. */
-  priced: { key: string; quote: Quote | null; code: string | null } | null;
+  /** What the shop last said the bill comes to, and for which bill. `codeOn`: with no total this time, the promo code that was on the bill before, however many times it was asked since (DAN-211, text 44). */
+  priced: { key: string; quote: Quote | null; code: string | null; codeOn?: string } | null;
   /** Something is typed in the card form. The form is Stripe's or Square's own, and a new one starts empty. */
   cardTyped: boolean;
   /**

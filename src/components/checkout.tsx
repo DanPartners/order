@@ -228,7 +228,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           const code = error instanceof ApiError ? error.code : "error";
           // The code was refused, or too many were tried from here: it comes off, the bill is worked out without it, and the
           // reason is said by the field and on the step the customer is on.
-          const wasOn = readAnswers().priced?.quote?.promo?.code === asked.promoCode;
+          const last = readAnswers().priced;
+          const wasOn = Boolean(asked.promoCode) && (last?.quote?.promo?.code ?? last?.codeOn) === asked.promoCode;
           // One that is on the bill is good: too many prices were asked for from this Wi-Fi, and it stays on (DAN-260).
           if (asked.promoCode && (isPromoRefusal(code) || (code === "rate_limited" && !wasOn))) {
             setPromo(null);
@@ -241,7 +242,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           if (["sold_out", "unknown_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
           // What the shop asks to be confirmed changed after the page loaded: show it as it is now.
           if (["constraints_unconfirmed", "allergens_unconfirmed"].includes(code)) void reloadShop();
-          setAnswer({ key: quoteKey, quote: null, code });
+          setAnswer({ key: quoteKey, quote: null, code, ...(wasOn ? { codeOn: asked.promoCode } : {}) });
         },
       );
     }, 250);

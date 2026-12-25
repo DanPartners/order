@@ -105,6 +105,13 @@ test("a customer's code is refused in their words, then taken off the food on th
   await page.getByTestId("checkout-line").first().getByRole("button", { name: /^Add: / }).click();
   await expect(page.getByTestId("price-failed")).toContainText("We cannot work out the total just now.");
   await expect(page.getByTestId("promo-applied")).toHaveText("LUNCH10");
+  // Refused a second time, it is still a code that was on the bill (DAN-211, text 44).
+  const again = page.waitForResponse((answer) => (answer.request().postData() ?? "").includes("quote(input"));
+  await page.getByTestId("price-failed").getByRole("button", { name: "Try again" }).click();
+  await again;
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("price-failed")).toContainText("We cannot work out the total just now.");
+  await expect(page.getByTestId("promo-applied")).toHaveText("LUNCH10");
   await page.unroute(`${cloud}/graphql**`, limited);
   await page.getByTestId("price-failed").getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("checkout-promo-line")).toContainText("10%");
