@@ -966,8 +966,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // Why it could not be given up, where that was tried, in place of why the payment did not go through.
   const notice = wayBack.said ? t(wayBack.said) : notPaid;
   const failedHere = paying && notice !== null && !lapsedHere;
-  // Under why the payment did not go through, or why it could not be given up.
-  const anotherWay = canGiveUp && (wayBack.said !== null || Boolean(failedNow?.why));
+  // Under why the payment did not go through, under a total that changed, and under why it could not be given up.
+  const anotherWay = canGiveUp && (wayBack.said !== null || failedNow !== null);
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
   const waitsForCard = (byStripe || bySquare) && payWith === "card" && !cardReady;

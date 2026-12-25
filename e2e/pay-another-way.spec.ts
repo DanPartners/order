@@ -418,3 +418,31 @@ test("the bill still closes while the order is on its way to the shop", async ({
   await expect(page.getByTestId("bill")).not.toHaveAttribute("data-bill-state", "open");
   await expect(page).not.toHaveURL(/#/);
 });
+
+const PRICE = "mutation($id: ID!, $c: ItemPatch!) { updateItem(id: $id, patch: $c) { id } }";
+
+for (const by of ["Pay another way", "Back"] as const) {
+  test(`after a total that changed, '${by}' gives the order up and shows today's prices, on the order and in the total`, async ({ page, request }) => {
+    const told = await phone(page);
+    await billOf(page, shop, [81]);
+    await toPay(page);
+    await expect(cardButton(page)).toBeEnabled();
+    const id = await itemId(request, shop, 81);
+    await owner(request, shop.token, PRICE, { id, c: { pricePence: 450 } });
+    try {
+      await cardButton(page).click();
+      await expect(failed(page)).toHaveText("The total is now £4.50. Nothing has been charged. If that is right, press Pay.");
+      await expect(another(page)).toHaveText("Pay another way");
+      await (by === "Back" ? backButton(page) : another(page)).click();
+      await atTheWays(page, "£4.50");
+      expect(await standing(request, shop, told.placed[0].token)).toBe("expired");
+      await backButton(page).click();
+      // The menu was read again: the dish stands at today's price, where it can be taken off.
+      await expect(page.getByTestId("line-total")).toHaveText("£4.50");
+      await expect(page.getByTestId("checkout-total")).toHaveText("£4.50");
+      expect(told.placed).toHaveLength(1);
+    } finally {
+      await owner(request, shop.token, PRICE, { id, c: { pricePence: 390 } });
+    }
+  });
+}
