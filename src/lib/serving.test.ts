@@ -214,6 +214,16 @@ describe("a dish that sold out or left the menu (DAN-261)", () => {
     );
   });
 
+  it("says of a dish that changed that it is to be chosen again, by its name", () => {
+    const changed = { ...beef, reason: "changed" as const };
+    expect(takenOffText([changed], en, "en")).toBe("Crispy chilli beef has changed, so it was taken off your order. Choose it again.");
+    expect(takenOffText([changed], zh, "zh-Hant")).toBe("乾炒脆牛的選項已更改，已從你的訂單移除。請重新選擇。");
+    const all = [{ number: 1, nameEn: "Porridge", nameZh: "粥" }, changed, { ...soup, reason: "sold_out" as const }];
+    expect(takenOffText(all, en, "en")).toBe(
+      "Just sold out, so taken off your order: 13 Won ton soup. Crispy chilli beef has changed, so it was taken off your order. Choose it again. No longer served at this time, so taken off your order: 1 Porridge.",
+    );
+  });
+
   it("finds on an order what the menu now says is sold out, or no longer has, by two reads of it", () => {
     const before = menu([item(13, "mains"), item(42, "mains"), item(81, "mains")]);
     const now = menu([sold(13), item(81, "mains")]);

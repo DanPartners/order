@@ -106,8 +106,8 @@ export function readAgainIn(serving: Serving | null | undefined, now: number, re
   return serving.changesAt === readFor ? Math.max(wait, 60_000) : wait;
 }
 
-/** Why an item came off an order: its hours ended (DAN-166), it sold out, or it left the menu (DAN-261). */
-export type OffReason = "not_served" | "sold_out" | "off_menu";
+/** Why an item came off an order: its hours ended (DAN-166), it sold out, it left the menu (DAN-261), or what can be chosen for it changed (DAN-211, text 81; a table's cart alone). */
+export type OffReason = "not_served" | "sold_out" | "off_menu" | "changed";
 
 /**
  * An item that came off the order. Without a reason it is no longer served.
@@ -219,7 +219,12 @@ export function takenOffText(items: TakenOffItem[], t: (key: CopyKey) => string,
 
   const left = of("off_menu").filter((item) => !nameless(item));
   if (left.length > 0) sentences.push(listed("takenOffGone", left));
-  if ([...of("sold_out"), ...of("off_menu")].some(nameless)) sentences.push(t("takenOffGoneSome"));
+  if ([...of("sold_out"), ...of("off_menu"), ...of("changed")].some(nameless)) sentences.push(t("takenOffGoneSome"));
+
+  // Each by its name alone: it is to be chosen again, not found by its number.
+  for (const item of of("changed").filter((entry) => !nameless(entry))) {
+    sentences.push(t("takenOffChanged").replace("{which}", () => (zh ? item.nameZh || item.nameEn : item.nameEn || item.nameZh)));
+  }
 
   const hours = of("not_served");
   const named = hours.filter((item) => !nameless(item));

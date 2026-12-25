@@ -2,9 +2,9 @@
 
 import { useSyncExternalStore } from "react";
 import { call } from "./api";
-import { ApiError } from "./api-error";
+import { ApiError, unknownField } from "./api-error";
 import type { Basket } from "./basket";
-import type { TakenOffItem } from "./serving";
+import type { OffReason, TakenOffItem } from "./serving";
 import type { TableGuest } from "./types";
 
 /**
@@ -51,9 +51,26 @@ export type TableCart = {
   you: TableGuest | null;
 };
 
+/*
+ * Why a dish came off is newer than the rest (DAN-261). A cloud that does not
+ * know it refuses the whole question, so it is asked again without it, and not
+ * asked for it again until the phone has left the table.
+ */
+let asksReason = true;
+
 /** What the cloud is asked for, with the table, to know the cart. */
-export const CART_FIELDS =
-  "you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } takenOff { number nameEn nameZh } }";
+export const cartFields = () =>
+  `you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } takenOff { number nameEn nameZh${asksReason ? " reason" : ""} } }`;
+
+/** The cloud refused the question for a field it does not have: the reason is left out from now on. */
+export function askWithoutReason() {
+  asksReason = false;
+}
+
+const REASONS: Record<string, OffReason> = { NOT_SERVED: "not_served", SOLD_OUT: "sold_out", OFF_MENU: "off_menu", CHANGED: "changed" };
+
+/** A reason this site does not know says no more than that the dish cannot be had. None at all: an older cloud. */
+const reasonFrom = (value: unknown): { reason?: OffReason } => (typeof value === "string" ? { reason: REASONS[value] ?? "off_menu" } : {});
 
 /** A guest's first name, at most, as the cloud keeps it. */
 export const MAX_NAME = 20;
@@ -93,7 +110,7 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
         const item = (entry ?? {}) as Record<string, unknown>;
         if (!Number.isInteger(item.number) || (item.number as number) < 1) return [];
         const nameEn = typeof item.nameEn === "string" ? item.nameEn.slice(0, 120) : "";
-        return [{ number: item.number as number, nameEn, nameZh: typeof item.nameZh === "string" && item.nameZh ? item.nameZh.slice(0, 120) : nameEn }];
+        return [{ number: item.number as number, nameEn, nameZh: typeof item.nameZh === "string" && item.nameZh ? item.nameZh.slice(0, 120) : nameEn, ...reasonFrom(item.reason) }];
       })
     : [];
   return {
@@ -202,6 +219,7 @@ async function changing<T>(work: () => Promise<T>): Promise<T> {
 
 /** Forgets the table's cart: the phone has left the table. */
 export function clearTableCart() {
+  asksReason = true;
   if (!held && !problem) return;
   held = null;
   problem = null;
@@ -250,17 +268,28 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
   return run;
 }
 
-const TABLE = `query Table($token: String!) { table(token: $token) { status ${CART_FIELDS} } }`;
-const ADD = `mutation Add($token: String!, $version: Int!, $line: CreateOrderLine!) { addToTableCart(token: $token, version: $version, line: $line) { ${CART_FIELDS} } }`;
-const SET = `mutation Set($token: String!, $version: Int!, $lineId: String!, $qty: Int!) { setTableCartLine(token: $token, version: $version, lineId: $lineId, qty: $qty) { ${CART_FIELDS} } }`;
-const NAME = `mutation Name($token: String!, $name: String!) { nameTableGuest(token: $token, name: $name) { ${CART_FIELDS} } }`;
-const CANCEL = `mutation Back($token: String!) { cancelTablePayment(token: $token) { ${CART_FIELDS} } }`;
+const TABLE = () => `query Table($token: String!) { table(token: $token) { status ${cartFields()} } }`;
+const ADD = () => `mutation Add($token: String!, $version: Int!, $line: CreateOrderLine!) { addToTableCart(token: $token, version: $version, line: $line) { ${cartFields()} } }`;
+const SET = () => `mutation Set($token: String!, $version: Int!, $lineId: String!, $qty: Int!) { setTableCartLine(token: $token, version: $version, lineId: $lineId, qty: $qty) { ${cartFields()} } }`;
+const NAME = () => `mutation Name($token: String!, $name: String!) { nameTableGuest(token: $token, name: $name) { ${cartFields()} } }`;
+const CANCEL = () => `mutation Back($token: String!) { cancelTablePayment(token: $token) { ${cartFields()} } }`;
+
+/** Puts a question about the cart. One refused for the reason's field did nothing, so it is safe to put again. */
+async function ask<T>(query: () => string, variables: Record<string, unknown>): Promise<T> {
+  try {
+    return await call<T>(query(), variables);
+  } catch (error) {
+    if (!asksReason || !unknownField(error)) throw error;
+    askWithoutReason();
+    return call<T>(query(), variables);
+  }
+}
 
 type Answer = { you?: unknown; cart?: unknown };
 
 /** The cart as the shop has it now. */
 async function refresh(token: string): Promise<number> {
-  const data = await call<{ table: Answer | null }>(TABLE, { token });
+  const data = await ask<{ table: Answer | null }>(TABLE, { token });
   if (data.table) setTableCart(token, data.table);
   return versionFor(token);
 }
@@ -275,7 +304,7 @@ const versionFor = (token: string) => (held && held.token === token ? held.versi
 export function addToTableCart(token: string, line: { number: number; options: string[]; addons: string[] }, qty: number): Promise<void> {
   return inTurn(async () => {
     const send = async (version: number) => {
-      const data = await call<{ addToTableCart: Answer }>(ADD, { token, version, line: { number: line.number, qty, options: line.options, addons: line.addons } });
+      const data = await ask<{ addToTableCart: Answer }>(ADD, { token, version, line: { number: line.number, qty, options: line.options, addons: line.addons } });
       setTableCart(token, data.addToTableCart, true);
     };
     const version = held && held.token === token ? held.version : await refresh(token);
@@ -296,7 +325,7 @@ export function addToTableCart(token: string, line: { number: number; options: s
 export function setTableCartLine(token: string, lineId: string, qty: number): Promise<void> {
   return inTurn(async () => {
     try {
-      const data = await call<{ setTableCartLine: Answer }>(SET, { token, version: versionFor(token), lineId, qty });
+      const data = await ask<{ setTableCartLine: Answer }>(SET, { token, version: versionFor(token), lineId, qty });
       setTableCart(token, data.setTableCartLine, true);
     } catch (error) {
       if (error instanceof ApiError && error.code === "cart_changed") await refresh(token).catch(() => undefined);
@@ -308,7 +337,7 @@ export function setTableCartLine(token: string, lineId: string, qty: number): Pr
 /** The first name this phone's guest goes by at the table; empty to be "Guest 2" again. */
 export function nameTableGuest(token: string, name: string): Promise<void> {
   return inTurn(async () => {
-    const data = await call<{ nameTableGuest: Answer }>(NAME, { token, name: name.trim().slice(0, MAX_NAME) });
+    const data = await ask<{ nameTableGuest: Answer }>(NAME, { token, name: name.trim().slice(0, MAX_NAME) });
     setTableCart(token, data.nameTableGuest, true);
   });
 }
@@ -323,7 +352,7 @@ export function nameTableGuest(token: string, name: string): Promise<void> {
  */
 export function cancelTablePayment(token: string): Promise<void> {
   return inTurn(async () => {
-    const data = await call<{ cancelTablePayment: Answer }>(CANCEL, { token });
+    const data = await ask<{ cancelTablePayment: Answer }>(CANCEL, { token });
     setTableCart(token, data.cancelTablePayment, true);
   });
 }

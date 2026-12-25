@@ -9,6 +9,8 @@ import { goneFromOrder, mergeTakenOff, readAgainIn, stoppedServing, without } fr
 import { noteShopPhone } from "./shop-phone";
 import { placeOf } from "./site";
 import { readLocal, writeLocal } from "./storage";
+import { heldSeat } from "./table";
+import { reloadTableCart } from "./table-cart";
 import { sayTakenOff } from "./taken-off";
 import type { Menu, Shop } from "./types";
 
@@ -26,7 +28,8 @@ type State =
  *
  * What is on this phone's own order and has sold out or left the menu comes
  * off it as the menu is read, so that a dish back on sale is not put back by
- * itself, and the guest is told which (DAN-261).
+ * itself, and the guest is told which (DAN-261). A table's cart is the shop's:
+ * it is read again with the menu.
  *
  * A shop with menus by time of day (DAN-166) says when what it serves next
  * changes: the menu is read again then, once, and again if the page was in
@@ -85,6 +88,10 @@ async function read(mine: number): Promise<void> {
     noteShopPhone(shop.phone);
     set({ status: "ready", shop, menu, groups });
     readAgainWhenItChanges(menu);
+    // The table's cart too (DAN-261): the shop takes off it what is sold out or off the menu as a phone reads it. On a first
+    // load the table's own channel brings it.
+    const seat = heldSeat();
+    if (before && shop.ordering.table && seat?.status === "open") await reloadTableCart(seat.token).catch(() => undefined);
   } catch (error) {
     if (mine !== asking) return latest;
     // Keep showing the last good menu if a refresh fails.

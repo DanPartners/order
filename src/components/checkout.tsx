@@ -11,7 +11,7 @@ import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { goneItself, readRefusal, refusalStands, refusalText, STOCK_CODES, usesShort, type StockRefusal } from "@/lib/refusal";
 import { readLocal, writeLocal } from "@/lib/storage";
-import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
+import { clearTakenOff, markUnsent, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
 import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
@@ -772,15 +772,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         writeLocal({ basket: without(readLocal().basket, [gone]) });
         sayTakenOff([gone]);
       }
+      // All the table's order had was the dish just sold out: this phone, which sent it, is told that nothing went.
+      if (short && code === "sold_out" && goneItself(short) && shared && basket.every((entry) => entry.number === short.item.number)) markUnsent(short.item.number);
       // A dish sold out or left the menu after it loaded: the menu as it is now, before anything is said about it.
       if (STOCK_CODES.includes(code)) await reloadShop();
       if (code === "bad_options" || code === "bad_addon") void reloadShop();
       if (code === "not_served") {
         // No longer served at this time of day (DAN-166): what the shop named comes off the order, and the note on the bill
-        // says which and why. The table's cart lost them at the shop, which says so with the cart; this phone's own loses them here.
+        // says which and why. The table's cart lost them at the shop, which says so as it is read with the menu; this phone's own
+        // loses them here.
         const gone = namedItems(refusedNumbers(error instanceof ApiError ? error.details : {}), menu.items);
-        if (shared) void reloadTableCart(shared.token).catch(() => undefined);
-        else if (gone.length > 0) {
+        if (!shared && gone.length > 0) {
           writeLocal({ basket: without(basket, gone) });
           sayTakenOff(gone);
         }

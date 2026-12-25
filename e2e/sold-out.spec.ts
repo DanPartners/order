@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
 import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
@@ -34,6 +34,9 @@ const DISHES = [11, 13, 25, 42, 81, 100];
 
 let shop: CloudShop;
 const ids = new Map<number, string>();
+/** The card of each table. Each test takes tables nobody has used. */
+let cards: string[];
+let used = 0;
 
 const staff = <T,>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
 const patch = (request: APIRequestContext, number: number, p: Record<string, unknown>) =>
@@ -52,6 +55,10 @@ test.beforeAll(async ({ playwright }) => {
   await staff(request, "mutation($id: ID!) { publishMenuImport(id: $id) { id } }", { id: importMenuCsv.id });
   const { catalog } = await staff<{ catalog: { items: { id: string; number: number }[] } }>(request, "{ catalog { items { id number } } }");
   for (const item of catalog.items) ids.set(item.number, item.id);
+  const tables = Array.from({ length: 24 }, (_, at) => ({ id: `tsold${Date.now()}${at}`, name: String(at + 1), areaId: null }));
+  await staff(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables } });
+  const { tableCodes } = await staff<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
+  cards = tables.map((table) => tableCodes.find((entry) => entry.tableId === table.id)!.code);
   await request.dispose();
 });
 
@@ -414,4 +421,179 @@ test("a cloud that names no numbers: the old words, and a sold-out dish still co
   await expect(note(page)).toHaveText("Just sold out, so taken off your order: 42 Crispy chilli beef.");
   await expect(lineRows(page)).toHaveCount(1);
   await expect(line(page, "Egg fried rice")).toHaveCount(1);
+});
+
+/** A card nobody has sat down at, and on a worker started afresh one from further along. */
+const table = () => {
+  used += 1;
+  return cards[(test.info().workerIndex * 8 + used) % cards.length];
+};
+
+/** Sits this phone at a table, in this language. */
+async function sit(page: Page, card: string, language: "en" | "zh" = "en") {
+  await page.goto(`/${shop.address}/t/${card}`);
+  await expect(page.getByTestId("ordering-for")).toBeVisible();
+  if (language === "zh") {
+    await page.getByRole("button", { name: "中文", exact: true }).first().click();
+    await expect(page.getByRole("button", { name: /^加入.*81 / }).first()).toBeVisible();
+  }
+}
+
+/** A second phone at the same table. */
+async function friend(browser: Browser, card: string, language: "en" | "zh" = "en") {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await phone(page);
+  await sit(page, card, language);
+  return page;
+}
+
+/** Adds to the table's order, and waits for the shop to have it. */
+async function addAtTable(page: Page, number: number, times = 1) {
+  for (let at = 0; at < times; at += 1) {
+    const taken = page.waitForResponse((response) => /addToTableCart|setTableCartLine/.test(response.request().postData() ?? ""));
+    await page.getByRole("button", { name: new RegExp(`^(Add: |加入.*)${number} `) }).first().click();
+    await taken;
+  }
+}
+
+const NOTE_SOLD = { en: "Just sold out, so taken off your order: 42 Crispy chilli beef.", zh: "剛剛沽清，已從你的訂單移除：42 乾炒脆牛。" } as const;
+
+for (const language of LANGUAGES) {
+  test(`at a table, a dish sold out comes off for both phones, each is told, and the rest can be sent (${language})`, async ({ page, request, browser }) => {
+    await phone(page);
+    const card = table();
+    await sit(page, card, language);
+    const other = await friend(browser, card, language);
+    await addAtTable(page, 42);
+    await addAtTable(other, 81);
+    await ready(page);
+    await openBill(other);
+    await expect(lineRows(other)).toHaveCount(2);
+    await soldOut(request, 42);
+    const before = await orders(request);
+    await page.getByTestId("send-order").click();
+    for (const each of [page, other]) {
+      await expect(note(each)).toHaveText(NOTE_SOLD[language]);
+      await expect(lineRows(each)).toHaveCount(1);
+      await expect(each.getByTestId("checkout-refused")).toHaveCount(0);
+    }
+    await pictures(page, `table-sold-${language}`, note(page));
+    expect(await orders(request)).toBe(before);
+    // The next press sends it.
+    await toPay(page, { payWith: "at_shop" });
+    await details(page);
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    expect(await orders(request)).toBe(before + 1);
+    await other.context().close();
+  });
+
+  test(`at a table whose only dish sells out as it is sent, the sender is told that nothing went (${language})`, async ({ page, request, browser }) => {
+    await phone(page);
+    const card = table();
+    await sit(page, card, language);
+    const other = await friend(browser, card, language);
+    await addAtTable(page, 42);
+    await ready(page);
+    await soldOut(request, 42);
+    await page.getByTestId("send-order").click();
+    await expect(note(page)).toHaveText(WORDS[language].only);
+    await expect(note(other)).toHaveText(NOTE_SOLD[language]);
+    await page.waitForTimeout(1500);
+    await expect(note(page)).toBeInViewport();
+    await pictures(page, `table-only-${language}`, note(page));
+    // Back on sale, it is not put back by itself; the next dish starts a clean order.
+    await patch(request, 42, { soldOut: false });
+    await page.reload();
+    await expect(page.getByTestId("dish-42")).toBeVisible();
+    await addAtTable(page, 81);
+    await openBill(page);
+    await expect(lineRows(page)).toHaveCount(1);
+    await expect(page.getByTestId("checkout-refused")).toHaveCount(0);
+    await other.context().close();
+  });
+}
+
+test("at a table, a dish taken off the menu is named as no longer available", async ({ page, request }) => {
+  await phone(page);
+  await sit(page, table(), "zh");
+  await addAtTable(page, 42);
+  await addAtTable(page, 81);
+  await ready(page);
+  await offMenu(request, 42);
+  await page.getByTestId("send-order").click();
+  await expect(note(page)).toHaveText(WORDS.zh.gone);
+  await expect(lineRows(page)).toHaveCount(1);
+  await pictures(page, "table-off-zh", note(page));
+});
+
+test("at a table, a dish with some left and a set short of a dish stay, with their words", async ({ page, request }) => {
+  await pro(request);
+  await phone(page);
+  await sit(page, table());
+  await addAtTable(page, 81, 3);
+  await ready(page);
+  await count(request, 81, 2);
+  await page.getByTestId("send-order").click();
+  await expect(refused(page)).toHaveText(WORDS.en.left);
+  await expect(lineRows(page)).toHaveCount(1);
+  await expect(lineRows(page).locator("[data-short]")).toHaveCount(1);
+  await lineRows(page).getByRole("button", { name: /: 81$/ }).first().click();
+  await expect(refused(page)).toHaveCount(0);
+  await count(request, 81, null);
+  // A set whose dish has sold out stays too: only the guest takes it off.
+  await page.getByTestId("bill-close").click().catch(() => undefined);
+  await page.goto(page.url());
+  await addAtTable(page, 100);
+  await ready(page);
+  await soldOut(request, 25);
+  await page.getByTestId("send-order").click();
+  await expect(refused(page)).toHaveText(WORDS.en.setSold);
+  await expect(lineRows(page)).toHaveCount(2);
+});
+
+test("at a table where a friend is paying by card, a dish that sells out changes nothing under them", async ({ page, request, browser }) => {
+  await phone(page);
+  const card = table();
+  await sit(page, card);
+  const other = await friend(browser, card);
+  await addAtTable(page, 42);
+  await addAtTable(page, 81);
+  await ready(other, "card");
+  await other.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
+  await other.getByTestId("send-order").click();
+  await expect.poll(async () => (await seen(other)).confirms.length).toBe(1);
+  await soldOut(request, 42);
+  await page.reload();
+  await expect(page.getByTestId("dish-81")).toBeVisible();
+  await openBill(page);
+  // The shop keeps the cart as it is until the payment is done with: nothing is taken off, and nothing said.
+  await expect(page.getByTestId("checkout-total")).toBeVisible();
+  await expect(note(page)).toHaveCount(0);
+  await other.context().close();
+});
+
+test("a table on a cloud that does not say why: its cart still comes, and the channel is asked again without", async ({ page }) => {
+  await phone(page);
+  const unknown = { message: 'Unknown field "reason" on type "TableCartTakenOff".' };
+  const asked: boolean[] = [];
+  await page.route(`${cloud}/graphql**`, (route) =>
+    (route.request().postData() ?? "").includes("nameZh reason }") ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: null, errors: [unknown] } }) : route.fallback(),
+  );
+  await page.routeWebSocket(/\/graphql\/ws/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const text = String(message);
+      if (text.includes("subscription Table(")) asked.push(text.includes("nameZh reason }"));
+      if (text.includes("nameZh reason }")) socket.send(JSON.stringify({ type: "error", id: "1", payload: [unknown] }));
+      else server.send(message);
+    });
+  });
+  await sit(page, table());
+  await addAtTable(page, 81);
+  await openBill(page);
+  await expect(lineRows(page)).toHaveCount(1);
+  // Asked with it once; from then on without, however often the channel is opened again.
+  expect(asked.length).toBeGreaterThan(1);
+  expect(asked.map((withReason, at) => withReason === (at === 0))).not.toContain(false);
 });

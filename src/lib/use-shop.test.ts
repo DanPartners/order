@@ -12,6 +12,9 @@ vi.mock("./apply-theme", () => ({ applyTheme: () => {} }));
 vi.mock("./frames", () => ({ onlyStripeFrames: () => {} }));
 vi.mock("./shop-phone", () => ({ noteShopPhone: () => {} }));
 vi.mock("./storage", () => ({ readLocal: () => ({ basket: [] }), writeLocal: () => {} }));
+const at = vi.hoisted(() => ({ seat: null as { token: string; status: string } | null, read: [] as string[] }));
+vi.mock("./table", () => ({ heldSeat: () => at.seat }));
+vi.mock("./table-cart", () => ({ reloadTableCart: async (token: string) => void at.read.push(token) }));
 
 const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 const shopSaying = (tablePaysAtEnd: boolean) => answer({ data: { shop: { name: "Golden Dragon", theme: {}, ordering: { tablePaysAtEnd } }, catalog: { categories: [], items: [] }, addons: [] } });
@@ -144,5 +147,34 @@ describe("the shop read again", () => {
     page.visibilityState = "visible";
     back();
     expect(asked).toHaveLength(3);
+  });
+});
+
+describe("the table read with the menu (DAN-261)", () => {
+  const menuFor = (table: boolean) => answer({ data: { shop: { name: "Golden Dragon", theme: {}, ordering: { table } }, catalog: { categories: [], items: [] }, addons: [] } });
+  beforeEach(() => {
+    at.seat = { token: "seat-1", status: "open" };
+    at.read.length = 0;
+  });
+
+  it("reads the table again each time the menu is read again, and not on the first load, which the table's own channel covers", async () => {
+    const { read } = await site();
+    await read(menuFor(true));
+    expect(at.read).toEqual([]);
+    await read(menuFor(true));
+    await read(menuFor(true));
+    expect(at.read).toEqual(["seat-1", "seat-1"]);
+  });
+
+  it("asks nothing for a phone at no table, at one that is paying, or where the shop takes no table orders", async () => {
+    const { read } = await site();
+    await read(menuFor(true));
+    at.seat = null;
+    await read(menuFor(true));
+    at.seat = { token: "seat-1", status: "paying" };
+    await read(menuFor(true));
+    at.seat = { token: "seat-1", status: "open" };
+    await read(menuFor(false));
+    expect(at.read).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { ApiError } from "./api-error";
+import { unknownField, ApiError } from "./api-error";
 import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./constraints";
 import { ordinary } from "./full-width";
 import { readServing, withServed } from "./serving";
@@ -205,7 +205,6 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   // Only the cloud's own words for a field it does not know. Any other error with no code is a failed load: taken for an
   // older cloud, one reading again would hand the page a shop without what it has (DAN-211, text 71).
-  const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error" && error.message.startsWith("Unknown field");
   let data;
   try {
     data = await ask(true, true, true, true, true, true, true, true, true, true);
