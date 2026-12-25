@@ -513,7 +513,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
-        {refused && !saidWhich ? <Notice tone="alert" className="mb-4 text-left">{t(placeRefusalKey(refused.code))}</Notice> : null}
+        {/* Not "press the button again" where there is no button: the page asks about the order by itself (DAN-211, text 76). */}
+        {refused && !saidWhich && refused.code !== "no_answer" ? <Notice tone="alert" className="mb-4 text-left">{t(placeRefusalKey(refused.code))}</Notice> : null}
         <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-accent-tint text-accent-ink">
           <PlusIcon className="size-6" />
         </span>

@@ -502,6 +502,19 @@ test("the bill emptied while the question is up, the first order opens (DAN-211,
   await expect(page.getByTestId("order-number")).toHaveText(orderLabel((await named(request, who.name))[0].number));
 });
 
+test("an empty bill does not say to press a button it has not got (DAN-211, text 76)", async ({ page }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  await loseAnswers(page, line.caller);
+  line.questions = "lost";
+  await send(page, someone("Bare"));
+  await page.getByTestId("checkout-back").click();
+  await page.getByTestId("checkout-back").click();
+  await page.getByRole("button", { name: "Remove one: 81", exact: true }).click();
+  await expect(page.getByTestId("bill-empty")).toBeVisible();
+  await expect(page.getByTestId("bill-empty")).not.toContainText("Press the button");
+});
+
 test("the page asks about the order again where the cloud says there are too many requests (DAN-211, text 76)", async ({ page, request }) => {
   const line = await weakLine(page);
   await menu(page);
