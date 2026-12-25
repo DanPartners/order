@@ -254,6 +254,30 @@ test("a delivery: its own words, and a long address", async ({ page, request }) 
     for (const to of ["preparing", "ready"]) await move(request, id, to);
     await expect(status(page)).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
     await nothingSpills(page, "a delivery on its way");
+    // The tab and the line on the menu say that it is on its way, not that it waits to be collected (DAN-211, text 26).
+    const number = (await page.getByTestId("order-number").textContent())!;
+    // (Loaded again in each language: on a page that is open, a change of language puts the page's own title back.)
+    for (const [language, words] of [["en", "On its way"], ["zh", "送餐中"]]) {
+      await speak(page, language);
+      await page.reload();
+      await expect(page).toHaveTitle(`${words} · ${number}`, { timeout: 15_000 });
+    }
+    await speak(page, "en");
+    await page.goto(`/${shop.address}`);
+    const strip = page.getByTestId("your-order");
+    await expect(strip).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
+    for (const [language, words] of [["en", "On its way"], ["zh", "送餐中"]]) {
+      await speak(page, language);
+      await expect(strip).toContainText(`${number} · ${words}`);
+      if (process.env.DAN_PICTURES) {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.waitForTimeout(700);
+        await page.screenshot({ path: `${process.env.DAN_PICTURES}/delivery-menu-320-${language}.png` });
+        await page.setViewportSize({ width: 360, height: 740 });
+      }
+    }
+    await speak(page, "en");
+    await openOrder(page, order.token);
     await move(request, id, "completed");
     await expect(status(page)).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
     await nothingSpills(page, "a delivery, delivered");

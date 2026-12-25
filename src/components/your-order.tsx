@@ -74,7 +74,9 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
   const show = out && order !== null;
   const ready = order?.status === "ready";
   const waitsForPay = order !== null && order.status === "new" && toPayAtCounter(order) && paidBeforeStart(shop.ordering, order.fulfilment);
-  const say = !order ? "stepReceived" : ready && order.fulfilment === "eat_in" ? "readyTableTitle" : waitsForPay ? "payAtCounter" : (STATUS[order.status] ?? "stepReceived");
+  // Ready reads by where it is going: a table's order comes to the table, and a delivery is on its way (DAN-211, text 26).
+  const readyAs: CopyKey | null = !ready ? null : order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : null;
+  const say = !order ? "stepReceived" : (readyAs ?? (waitsForPay ? "payAtCounter" : (STATUS[order.status] ?? "stepReceived")));
   return (
     <>
       <Collapse open={show} className="grid-cols-1">

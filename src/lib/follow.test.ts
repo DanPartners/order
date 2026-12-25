@@ -573,3 +573,93 @@ describe("a transfer that was not made (DAN-272)", () => {
     expect(asked).toEqual([0]);
   });
 });
+
+/**
+ * An order that is over is followed no more, and the shop can still change it:
+ * a refund made by hand, a ticket put back. The page reads it once more each
+ * time the customer comes back to it (DAN-211, text 26).
+ */
+describe("an order that is over, when the page comes back into view (DAN-211, text 26)", () => {
+  const cancelled = (refund: string) => order("cancelled", { refund });
+
+  it("is read once each time, never while the page is hidden, and not in a loop", async () => {
+    Socket.refused = false;
+    answer = cancelled("failed");
+    const { told, stop } = follow();
+    await seconds(1);
+    view("hidden");
+    answer = cancelled("refunded");
+    await seconds(600);
+    expect(asked).toEqual([0]);
+    view("visible");
+    await seconds(0);
+    expect(asked).toEqual([0, 601]);
+    expect(told).toEqual(["cancelled", "cancelled"]);
+    await seconds(600);
+    expect(asked).toEqual([0, 601]);
+    // Again, with nothing new to say.
+    view("hidden");
+    view("visible");
+    await seconds(0);
+    expect(asked).toEqual([0, 601, 1201]);
+    expect(told).toEqual(["cancelled", "cancelled"]);
+    // The page is left: nothing is asked any more.
+    stop();
+    view("hidden");
+    view("visible");
+    await seconds(60);
+    expect(asked).toEqual([0, 601, 1201]);
+  });
+
+  it("a reading that fails says nothing, however it fails, and the next return reads again", async () => {
+    Socket.refused = false;
+    answer = order("completed");
+    const { told } = follow();
+    await seconds(1);
+    for (const failure of ["offline", { code: "internal" }, { code: "not_found" }, { code: "rate_limited" }, "silent"] as Answer[]) {
+      view("hidden");
+      answer = failure;
+      view("visible");
+      await seconds(30);
+    }
+    expect(asked).toEqual([0, 1, 31, 61, 91, 121]);
+    expect(told).toEqual(["completed"]);
+    view("hidden");
+    answer = order("cancelled", { refund: "refunded" });
+    view("visible");
+    await seconds(0);
+    expect(told).toEqual(["completed", "cancelled"]);
+  });
+
+  it("put back on its way by the shop, it is followed again", async () => {
+    Socket.refused = false;
+    answer = order("completed");
+    const { told } = follow();
+    await seconds(1);
+    const before = Socket.all.length;
+    view("hidden");
+    answer = order("ready");
+    view("visible");
+    await seconds(0);
+    expect(told).toEqual(["completed", "ready"]);
+    // A live channel of its own again, and what it says is heard.
+    expect(Socket.all.length).toBe(before + 1);
+    channel().opens();
+    channel().says(order("preparing"));
+    await seconds(60);
+    expect(told).toEqual(["completed", "ready", "preparing"]);
+    expect(asked).toEqual([0, 1]);
+  });
+
+  it("put back while the live channel is refused, it is asked for every 10 seconds again", async () => {
+    answer = order("completed");
+    const { told } = follow();
+    await seconds(1);
+    view("hidden");
+    answer = order("ready");
+    view("visible");
+    await seconds(25);
+    expect(asked).toEqual([0, 1, 11, 21]);
+    expect(told).toEqual(["completed", "ready"]);
+  });
+});

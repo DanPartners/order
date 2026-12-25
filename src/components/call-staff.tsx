@@ -20,7 +20,8 @@ const SAID: Record<CallKind, CopyKey> = { ...CHOICE, bill: "callBillShort" };
  * each call then reads "Sent" until staff tap Seen on the floor plan, and
  * "Staff have seen it" for ten minutes after. Nothing to type. A call nobody
  * has seen after five minutes puts one line under them: ask a member of staff
- * (DAN-211, text 54).
+ * (DAN-211, text 54). An open sheet is the guest's to close: with nothing left
+ * to call for, it says so (DAN-211, text 26).
  */
 export function CallStaff({ token, dock = false }: { token: string; dock?: boolean }) {
   const { t } = useI18n();
@@ -41,7 +42,8 @@ export function CallStaff({ token, dock = false }: { token: string; dock?: boole
   }, [due]);
   if (!calls) return null;
   const shown = shownCalls(calls.calls, clock);
-  if (calls.callable.length === 0 && shown.length === 0) return null;
+  // Not while the sheet is open: it would go with the button, and come back by itself when calls are switched on again.
+  if (calls.callable.length === 0 && shown.length === 0 && !open) return null;
   const button =
     calls.callable.length > 0 ? (
       <Button variant="line" onClick={() => setOpen(true)} data-testid="call-staff-open">
@@ -134,6 +136,11 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
     }
   };
 
+  // Nothing left to call for (the owner switched calls off): the line under the title says so, and a refusal from a tap
+  // made meanwhile has nothing left to say, now or when the choices return.
+  const none = callable.length === 0;
+  if (none && failed) setFailed(null);
+
   const small = callable.filter((kind) => kind !== "bill");
   const bill = callable.includes("bill");
   return createPortal(
@@ -148,7 +155,10 @@ function CallSheet({ token, callable, calls, onClose }: { token: string; callabl
             <CloseIcon />
           </IconButton>
         </div>
-        <p className="mt-1 type-hint text-ink-soft">{t("callStaffHint")}</p>
+        {/* A region that was there before the sentence changed, so the change is read out. */}
+        <p role="status" className="mt-1 type-hint text-ink-soft">
+          {t(none ? "errCallsOff" : "callStaffHint")}
+        </p>
         {small.length > 0 ? (
           <div className="mt-4 grid grid-cols-2 gap-2">
             {small.map((kind, at) => {

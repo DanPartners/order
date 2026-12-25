@@ -261,6 +261,7 @@ test("a pay-at-the-counter order waits to be paid, then is followed live until i
   await expect(page.getByTestId("order-ready")).toContainText(orderLabel(number));
   await expect(page).toHaveTitle(`Ready · ${orderLabel(number)}`);
   await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "ready");
+  await expect(menu.getByTestId("your-order")).toContainText(`${orderLabel(number)} · Ready`);
   await step("completed", "Collected");
   await expect(page.getByTestId("order-ready")).toHaveCount(0);
   // Collected, the menu forgets it.
