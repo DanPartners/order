@@ -83,8 +83,8 @@ describe("a shop with no phone number (DAN-273)", () => {
   });
 
   it("names nobody to call anywhere on the booking pages, refusals included (DAN-211, text 53)", () => {
-    // "Call us on {phone}" is drawn only with a number. "Please call the restaurant." is accepted by the brief and waits for RK.
-    const but = ["bookMore", "bookMoreCall"];
+    // "Call us on {phone}" is drawn only with a number.
+    const but = ["bookMore"];
     const booking = [...(Object.keys(COPY.en) as CopyKey[]).filter((key) => key.startsWith("book")), ...Object.values(REFUSALS)];
     for (const [locale, says] of [["en", /\bcall\b/i], ["zh-Hant", /致電/]] as const) {
       const calling = booking.filter((key) => !but.includes(key) && says.test(COPY[locale][key]));
@@ -101,6 +101,7 @@ describe("a shop with no phone number (DAN-273)", () => {
   it("says these on the booking pages, word for word (DAN-211, text 53)", () => {
     const words: [CopyKey, string, string][] = [
       ["bookTooManyOne", "Online we take 1 person.", "網上訂座最多 1 位。"],
+      ["bookMoreCall", "More than {n}? Please ask at the shop.", "多於 {n} 位？請到店舖查詢。"],
       ["errBookingsFull", "Online booking is full for today. Please ask at the shop.", "今日網上訂座已滿，請到店舖查詢。"],
       ["errBookingsOff", "We are not taking bookings online now. Please ask at the shop.", "現時不接受網上訂座，請到店舖查詢。"],
       ["errBookingLimited", "Too many bookings from here. Try again later.", "這裡的訂座次數太多，請稍後再試。"],
