@@ -201,8 +201,11 @@ describe("a dish that sold out or left the menu (DAN-261)", () => {
     const only = [{ ...beef, reason: "sold_out" as const, unsent: true }];
     expect(takenOffText(only, en, "en")).toBe("42 Crispy chilli beef has just sold out, so your order was not sent. Choose something else.");
     expect(takenOffText(only, zh, "zh-Hant")).toBe("42 乾炒脆牛剛剛沽清，訂單未有送出。請選擇其他項目。");
-    // With more gone too, the list: the sentence is about one dish.
-    expect(takenOffText([...only, { ...soup, reason: "sold_out" }], en, "en")).toBe("Just sold out, so taken off your order: 42 Crispy chilli beef, 13 Won ton soup.");
+    // With another gone before it, both are said: that nothing was sent, then the other.
+    expect(takenOffText([{ ...soup, reason: "sold_out" }, ...only], en, "en")).toBe(
+      "42 Crispy chilli beef has just sold out, so your order was not sent. Choose something else. Just sold out, so taken off your order: 13 Won ton soup.",
+    );
+    expect(takenOffText([{ ...soup, reason: "sold_out" }, ...only], zh, "zh-Hant")).toBe("42 乾炒脆牛剛剛沽清，訂單未有送出。請選擇其他項目。剛剛沽清，已從你的訂單移除：13 雲吞湯。");
   });
 
   it("says so without a name where there is none to read", () => {

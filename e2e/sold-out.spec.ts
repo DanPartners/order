@@ -740,3 +740,99 @@ test("where the shop works the bill out, going on asks for the price again, and 
     await staff(request, CHARGES, { a: [] });
   }
 });
+
+for (const language of LANGUAGES) {
+  test(`the only dish of an order sells out as it is sent: the next bill says nothing of it, with no reload (${language})`, async ({ page, request }) => {
+    await phone(page);
+    await menu(page, language);
+    await add(page, 42);
+    await ready(page);
+    await soldOut(request, 42);
+    await page.getByTestId("send-order").click();
+    await expect(page.locator('[data-testid="bill"]')).toHaveAttribute("data-bill-state", "away");
+    await expect(note(page)).toHaveText(WORDS[language].only);
+    // The note is left as it is, and another dish taken: its bill is a new one.
+    await add(page, 81);
+    await openBill(page);
+    await expect(lineRows(page)).toHaveCount(1);
+    await expect(note(page)).toHaveCount(0);
+    await pictures(page, `next-bill-${language}`, step(page));
+    // Over the menu it stays until it is closed.
+    await page.getByTestId("bill-close").click();
+    await expect(note(page)).toHaveText(WORDS[language].only);
+    // The rice sells out too as it is sent alone: it is what did not go, and the beef is said beside it.
+    await ready(page);
+    await soldOut(request, 81);
+    await page.getByTestId("send-order").click();
+    // The bill has gone down again, and the note is the one over the menu.
+    await expect(page.locator('[data-testid="bill"]')).toHaveAttribute("data-bill-state", "away");
+    await expect(note(page)).toHaveText(
+      language === "en"
+        ? "81 Egg fried rice has just sold out, so your order was not sent. Choose something else. Just sold out, so taken off your order: 42 Crispy chilli beef."
+        : "81 蛋炒飯剛剛沽清，訂單未有送出。請選擇其他項目。剛剛沽清，已從你的訂單移除：42 乾炒脆牛。",
+    );
+    // As the bill goes down the note is drawn over the menu afresh.
+    await page.waitForTimeout(1500);
+    await pictures(page, `only-more-${language}`, note(page));
+  });
+
+  test(`at a table, the sender is told that nothing went although another dish went before, or the note of this one was closed (${language})`, async ({ page, request }) => {
+    await phone(page);
+    await sit(page, table(), language);
+    const close = () => page.getByTestId("taken-off-close").click();
+    const sendAlone = async (number: number) => {
+      await ready(page);
+      await soldOut(request, number);
+      await page.getByTestId("send-order").click();
+    };
+    // Rice goes first, and the order has only the beef when it is sent.
+    await addAtTable(page, 81);
+    await soldOut(request, 81);
+    await addAtTable(page, 42);
+    await expect(note(page)).toContainText("81");
+    await sendAlone(42);
+    await expect(page.locator('[data-testid="bill"]')).toHaveAttribute("data-bill-state", "away");
+    await expect(note(page)).toContainText(WORDS[language].only);
+    // As the bill goes down the note is drawn over the menu afresh.
+    await page.waitForTimeout(1500);
+    await pictures(page, `table-only-more-${language}`, note(page));
+    await close();
+    await expect(note(page)).toHaveCount(0);
+    // The beef is back, as the menu says when it is read after another refusal, and goes again the same way.
+    await patch(request, 42, { soldOut: false });
+    await addAtTable(page, 13);
+    await sendAlone(13);
+    await expect(note(page)).toContainText("13");
+    await close();
+    await addAtTable(page, 42);
+    await sendAlone(42);
+    await expect(note(page)).toContainText(WORDS[language].only);
+  });
+
+  test(`at a table, nothing is said to have been unsent once the table has ordered something else (${language})`, async ({ page, request, browser }) => {
+    await phone(page);
+    const card = table();
+    await sit(page, card, language);
+    const other = await friend(browser, card, language);
+    await addAtTable(page, 42);
+    await ready(page);
+    await soldOut(request, 42);
+    await page.getByTestId("send-order").click();
+    await expect(note(page)).toHaveText(WORDS[language].only);
+    // A friend takes something else and sends it; this phone sends nothing.
+    await addAtTable(other, 81);
+    await ready(other);
+    await other.getByTestId("send-order").click();
+    await expect(other.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    // The same dish again, on the friend's order, and it sells out under it.
+    await patch(request, 42, { soldOut: false });
+    await other.goto(`/${shop.address}`);
+    await expect(other.getByTestId("dish-42")).toBeVisible();
+    await addAtTable(other, 42);
+    await addAtTable(other, 13);
+    await soldOut(request, 42);
+    await addAtTable(other, 13);
+    await expect(note(page)).toHaveText(NOTE_SOLD[language]);
+    await other.context().close();
+  });
+}

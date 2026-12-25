@@ -11,7 +11,7 @@ import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { goneItself, readRefusal, refusalText, STOCK_CODES, stillSaid, usesShort, type StockRefusal } from "@/lib/refusal";
 import { readLocal, writeLocal } from "@/lib/storage";
-import { clearTakenOff, markUnsent, sayTakenOff } from "@/lib/taken-off";
+import { clearTakenOff, forgetUnsent, markUnsent, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
 import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
@@ -765,7 +765,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       if (!tableCart) {
         writeLocal({ basket: [] });
         clearTakenOff();
-      }
+      } else forgetUnsent();
       // The order page shows the moment it goes through, once, to whoever placed it.
       notePlaced(placed.token);
       return next;
@@ -1033,7 +1033,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         </div>
 
         {/* What came off the order because it is no longer served at this time of day (DAN-166), on whichever page the customer is. */}
-        {billSeen ? <TakenOffNote className="mt-3" /> : null}
+        {billSeen ? <TakenOffNote withDishes className="mt-3" /> : null}
 
         {/* Keyed by the page, so each one arrives from the side it is on, as the one before hands over to it. While the order is being sent, what it was sent with is not to be changed. */}
         <StepPage key={shown} how={arrival} still={busy || stamp !== null} data-testid="checkout-step" data-step={shown} data-pay={paying && !free && payWith ? payWith : undefined}>

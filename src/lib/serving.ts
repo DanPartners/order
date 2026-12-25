@@ -215,7 +215,11 @@ export function takenOffText(items: TakenOffItem[], t: (key: CopyKey) => string,
   const sentences: string[] = [];
 
   const sold = of("sold_out").filter((item) => !nameless(item));
-  if (sold.length > 0) sentences.push(listed(sold.length === 1 && items.length === 1 && sold[0].unsent ? "takenOffUnsent" : "takenOffSoldOut", sold));
+  // First that nothing was sent, where one was all an order had (DAN-261), and then what else went.
+  const unsent = sold.filter((item) => item.unsent);
+  if (unsent.length > 0) sentences.push(listed("takenOffUnsent", unsent));
+  const rest = sold.filter((item) => !item.unsent);
+  if (rest.length > 0) sentences.push(listed("takenOffSoldOut", rest));
 
   const left = of("off_menu").filter((item) => !nameless(item));
   if (left.length > 0) sentences.push(listed("takenOffGone", left));

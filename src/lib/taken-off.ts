@@ -9,8 +9,11 @@ import { mergeTakenOff, toTell, type TakenOffItem } from "./serving";
  * phone's own order: said until the guest closes the note or sends the order.
  * Off a table's shared cart: the shop says so with the cart, to every phone
  * there; a guest who closed the note is told again only when more has gone.
+ * `unsent`: the dish this phone sent a table's order for, alone, and had
+ * refused (DAN-261), until the table's order has dishes again; `emptied`: it
+ * has been seen without any since.
  */
-type Told = { own: TakenOffItem[]; shut: number[]; unsent: number | null };
+type Told = { own: TakenOffItem[]; shut: number[]; unsent: { number: number; emptied: boolean } | null };
 
 const NONE: Told = { own: [], shut: [], unsent: null };
 let told: Told = NONE;
@@ -28,12 +31,22 @@ function subscribe(listener: () => void) {
 
 /** These came off this phone's own order. */
 export function sayTakenOff(items: TakenOffItem[]) {
-  if (items.length > 0) set({ ...told, own: mergeTakenOff(told.own, items) });
+  if (items.length === 0) return;
+  // Only the last order sent can be the one that did not go (DAN-261).
+  const before = items.some((item) => item.unsent) ? told.own.map((item) => ({ ...item, unsent: false })) : told.own;
+  // What is said now stands for a dish said before.
+  set({ ...told, own: mergeTakenOff(items, before) });
 }
 
 /** This phone sent a table's order that was this dish alone, and it was refused for it: nothing went (DAN-261). */
 export function markUnsent(number: number) {
-  set({ ...told, unsent: number });
+  // Said although the guest closed a note about this dish before.
+  set({ ...told, shut: told.shut.filter((closed) => closed !== number), unsent: { number, emptied: false } });
+}
+
+/** The table's order has gone to the shop, or has dishes again: what this phone could not send is past. */
+export function forgetUnsent() {
+  if (told.unsent) set({ ...told, unsent: null });
 }
 
 /** The guest has read the note: these are not said again. */
@@ -52,8 +65,9 @@ const EMPTY: TakenOffItem[] = [];
  * What to tell the guest came off. `table`: the shared cart's own list, once
  * the shop has said it. `atTable`: the visit orders from a table's cart, so
  * what came off this phone's own order waits until it orders from that again.
+ * `tableLines`: how many lines that cart has, once known.
  */
-export function useTakenOff(table: TakenOffItem[] | null, atTable: boolean): TakenOffItem[] {
+export function useTakenOff(table: TakenOffItem[] | null, atTable: boolean, tableLines: number | null): TakenOffItem[] {
   const now = useSyncExternalStore(
     subscribe,
     () => told,
@@ -64,8 +78,14 @@ export function useTakenOff(table: TakenOffItem[] | null, atTable: boolean): Tak
   useEffect(() => {
     if (over) set({ ...told, shut: [] });
   }, [over]);
+  const { unsent } = now;
+  useEffect(() => {
+    if (!unsent || tableLines === null) return;
+    if (tableLines > 0 && unsent.emptied) forgetUnsent();
+    else if (tableLines === 0 && !unsent.emptied) set({ ...told, unsent: { ...unsent, emptied: true } });
+  }, [unsent, tableLines]);
   return useMemo(() => {
-    const shared = (table ?? EMPTY).map((item) => (item.number === now.unsent && item.reason === "sold_out" ? { ...item, unsent: true } : item));
+    const shared = (table ?? EMPTY).map((item) => (item.number === now.unsent?.number && item.reason === "sold_out" ? { ...item, unsent: true } : item));
     const list = atTable ? toTell(EMPTY, shared, now.shut) : toTell(now.own, EMPTY, now.shut);
     return list.length > 0 ? list : EMPTY;
   }, [now, table, atTable]);
