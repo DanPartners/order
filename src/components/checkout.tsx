@@ -16,9 +16,9 @@ import { doneField } from "@/lib/done-key";
 import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
-import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, sendAnswered, unansweredCart, unansweredKey } from "@/lib/send-key";
+import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, sendAnswered, sentByThisPage, unansweredCart, unansweredKey } from "@/lib/send-key";
 import { keepMissedNote, missedNote } from "@/lib/missed-note";
-import { whatNow, type Found } from "@/lib/sent-order";
+import { typedSince, whatNow, type Found, type OnBill } from "@/lib/sent-order";
 import { cancelTablePayment, cartSays, guestLabel, reloadTableCart, sameGuest, useOthersDid } from "@/lib/table-cart";
 import { noAnswer, useLostSend, useSentOrder } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
@@ -497,7 +497,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     idle: !busy && !squarePaying && !wallet && !unpaid && !first,
     onFound: (there) => {
       // Nothing on the bill to be sent, or a table's bill in its place: there is nothing changed that could go too.
-      const changed = taking && !shared && order.length > 0 && billChanged(way && payWith ? wantsFor(payWith) : null, basket);
+      const changed = taking && !shared && order.length > 0 && changedFrom(there);
       const then = whatNow(there, changed);
       if (then === "open") openFound(there);
       else if (then === "ask") {
@@ -741,8 +741,35 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (missed) keepMissedNote(there.token, missed);
   }
 
+  /** What is typed and chosen on the bill, to set beside an order the shop has. */
+  const onBill = (): OnBill => ({
+    notes,
+    name,
+    phone,
+    address,
+    postcode,
+    way: chosenWay,
+    payWith: chosenPay,
+    promo: applied?.code ?? null,
+    addons: billTicked ? billIds : null,
+    offered: billAddons.filter((addon) => !addon.required).map((addon) => addon.id),
+  });
+
+  /**
+   * Whether the bill has changed since that order was sent (DAN-211, text 76). The page that sent it compares what it would
+   * send now, as the key would. After a load, what is typed and chosen is set beside the order found: a note must not be
+   * dropped unsaid.
+   */
+  function changedFrom(there: NonNullable<Found>): boolean {
+    const sendsNow = way && payWith ? wantsFor(payWith) : null;
+    if (sentByThisPage()) return billChanged(sendsNow, basket);
+    return billChanged(sendsNow, basket) || typedSince(onBill(), there.order);
+  }
+
   /** The order the shop already has, gone on with as one just placed: the bill empties and its page opens (DAN-211, text 76). */
   function openFound(there: NonNullable<Found>) {
+    // Said on its page where the bill has a note the order has not: the shop takes no more orders, or the customer chose to see it.
+    sayMissed(there);
     sendAnswered();
     setFirst(null);
     setRefused(null);

@@ -253,4 +253,5 @@ describe("the key an order is sent with", () => {
     expect(billChanged({ ...order, customerName: "", phone: "" }, basket, NOW)).toBe(false);
     expect(billChanged(null, [basket[0]], NOW)).toBe(true);
   });
+
 });

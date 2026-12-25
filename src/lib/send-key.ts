@@ -99,7 +99,7 @@ function markOf(text: string): string {
 export const words = (text = "") => text.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** A phone number's digits, a UK one the same with its 0 or its +44. */
-const digits = (phone: string) => `0${phone.replace(/\D+/g, "").replace(/^(00)?44/, "").replace(/^0+/, "")}`;
+export const digits = (phone: string) => `0${phone.replace(/\D+/g, "").replace(/^(00)?44/, "").replace(/^0+/, "")}`;
 
 /** One line of an order, or of the basket, the same however its choices were picked. */
 const lineText = (line: PlaceOrderInput["lines"][number]) => JSON.stringify([line.number, line.qty, [...(line.options ?? [])].sort(), [...(line.addons ?? [])].sort()]);

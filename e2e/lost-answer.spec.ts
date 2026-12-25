@@ -45,22 +45,32 @@ const speak = (page: Page, language: "en" | "zh") => page.getByRole("button", { 
  * A phone of its own (the cloud counts orders by address) on a line that can
  * go weak. `questions`: what happens to the page's question about an order
  * with no answer: it arrives, it is lost, or only the one a press asks
- * arrives. `down`: nothing else it asks arrives either, and nothing the shop
+ * arrives. `unpressed`: what happens to an order the page sends by itself (a
+ * table's cart, DAN-257). `from`: the address the next order or question about
+ * one goes from. `down`: nothing else it asks arrives either, and nothing the shop
  * says on the live channel; an order placed still reaches the shop.
  */
 async function weakLine(page: Page, { width = 390, height = 844 } = {}) {
   const caller = `10.115.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
   const sockets: WebSocketRoute[] = [];
-  const line = { caller, questions: "arrive" as "arrive" | "lost" | "for a press", down: false, asked: [] as string[] };
+  const line = { caller, questions: "arrive" as "arrive" | "lost" | "for a press", unpressed: "arrive" as "arrive" | "lost", from: null as string | null, down: false, asked: [] as string[] };
   await page.route(`${cloud}/graphql**`, async (route) => {
     const data = route.request().postData() ?? "";
+    // The button turns while a press sends: the page asks or sends by itself only while nothing is being sent.
+    const pressed = async () => (await page.getByTestId("send-order").getAttribute("data-state", { timeout: 1000 }).catch(() => null)) === "busy";
+    let from = caller;
     if (data.includes("sentOrder(")) {
       line.asked.push((JSON.parse(data) as { variables: { sendKey: string } }).variables.sendKey);
-      // The button turns while a press asks: the page asks by itself only while nothing is being sent.
-      const pressed = async () => (await page.getByTestId("send-order").getAttribute("data-state", { timeout: 1000 }).catch(() => null)) === "busy";
       if (line.questions === "lost" || (line.questions === "for a press" && !(await pressed()))) return route.abort("connectionreset");
+      from = line.from ?? caller;
+      line.from = null;
     } else if (line.down && !data.includes("placeOrder")) return route.abort("connectionreset");
-    await route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } });
+    else if (data.includes("placeOrder")) {
+      if (line.unpressed === "lost" && !(await pressed())) return route.abort("connectionreset");
+      from = line.from ?? caller;
+      line.from = null;
+    }
+    await route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": from } });
   });
   await page.routeWebSocket(/\/graphql\/ws/, (socket) => {
     const server = socket.connectToServer();
@@ -358,6 +368,44 @@ test("a shop with no phone number is not to be called about the first order (DAN
   } finally {
     await call(request, SHOP, { p: { phone: PHONE } });
   }
+});
+
+/** The bill after a reload or a change, taken to where the note is written, with what is to be confirmed ticked again. */
+async function toNote(page: Page) {
+  await expect(page.getByTestId("checkout-step")).toBeVisible();
+  if ((await page.getByTestId("checkout-step").getAttribute("data-step")) === "pay") await page.getByTestId("checkout-back").click();
+  await toCheck(page);
+  if (await page.getByTestId("add-note").count()) await page.getByTestId("add-note").click();
+  await expect(page.locator("#notes")).toBeVisible();
+}
+
+test("a note typed after a reload is not dropped with the first order: the customer is asked, and told on its page (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  const sent = await loseAnswers(page, line.caller);
+  const who = someone("Peanut");
+  line.questions = "lost";
+  await send(page, who);
+  await page.reload();
+  await toNote(page);
+  await page.locator("#notes").fill("No peanuts");
+  await toPay(page, { payWith: "at_shop", ...who });
+  const asked = line.asked.length;
+  await page.getByTestId("send-order").click();
+  await expect.poll(() => line.asked.length).toBeGreaterThan(asked);
+  await expect(page.getByTestId("checkout-refused")).toHaveText(SENT);
+  line.questions = "arrive";
+  await expect(page.getByTestId("first-order")).toContainText(HAS, { timeout: 15_000 });
+  await expect(page.getByTestId("order-status")).toHaveCount(0);
+  expect(await named(request, who.name)).toHaveLength(1);
+  expect(sent).toHaveLength(1);
+  // The note is still on the bill.
+  await page.getByTestId("checkout-back").click();
+  await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "check");
+  await expect(page.locator("#notes")).toHaveValue("No peanuts");
+  await page.getByTestId("see-first-order").click();
+  await expect(page.getByTestId("missed-note")).toContainText("Your order had already gone, without your note. Tell the staff: No peanuts.", { timeout: 15_000 });
+  expect(await named(request, who.name)).toEqual([expect.objectContaining({ notes: "" })]);
 });
 
 /** A table of its own at the shop, serving tables: its name and its card's code. */

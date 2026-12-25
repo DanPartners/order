@@ -1,5 +1,8 @@
+import { ordinary } from "./full-width";
 import type { CopyKey } from "./i18n";
-import type { PublicOrder } from "./types";
+import { missedNote } from "./missed-note";
+import { digits, words } from "./send-key";
+import type { PayWith, PublicOrder } from "./types";
 
 /**
  * An order that was sent and never heard back about, once the shop has been
@@ -24,3 +27,43 @@ export function whatNow(found: Found, changed: boolean): "nothing" | "open" | "a
 
 /** What says the shop has the first order: a guest at a table is not sent to the telephone. */
 export const alreadyKey = (order: PublicOrder): CopyKey => (order.fulfilment === "eat_in" ? "sentAlreadyTable" : "sentAlready");
+
+/**
+ * What is on the bill beside its dishes: what the customer has typed and
+ * chosen. Empty or null: nothing. `addons`: the bill's add-ons as ticked, once
+ * the customer has touched them; `offered`: the ids of those that can be.
+ */
+export type OnBill = {
+  notes: string;
+  name: string;
+  phone: string;
+  address: string;
+  postcode: string;
+  way: "collection" | "delivery" | null;
+  payWith: PayWith | null;
+  promo: string | null;
+  addons: string[] | null;
+  offered: string[];
+};
+
+/**
+ * Whether something typed or chosen is not on the order the shop has. After a
+ * load there is nothing else to compare it with: the phone keeps none of it.
+ * Only what is there counts, as a field still empty has not been changed.
+ */
+export function typedSince(bill: OnBill, order: PublicOrder): boolean {
+  const tight = (text: string) => words(ordinary(text)).replace(/ /g, "");
+  const delivered = order.fulfilment === "delivery";
+  const { addons } = bill;
+  return (
+    missedNote(bill.notes, order.notes) !== null ||
+    (words(bill.name) !== "" && words(bill.name) !== words(order.customerName)) ||
+    (bill.phone.trim() !== "" && digits(ordinary(bill.phone)) !== digits(order.phone)) ||
+    (delivered && !words(order.address).includes(words(bill.address))) ||
+    (delivered && !tight(order.address ?? "").includes(tight(bill.postcode))) ||
+    (bill.way !== null && order.fulfilment !== "eat_in" && bill.way !== order.fulfilment) ||
+    (bill.payWith !== null && !order.payment.free && bill.payWith !== order.payment.method) ||
+    (bill.promo !== null && words(bill.promo) !== words(order.promo?.code)) ||
+    (addons !== null && bill.offered.some((id) => addons.includes(id) !== Boolean(order.addons?.some((applied) => applied.id === id))))
+  );
+}

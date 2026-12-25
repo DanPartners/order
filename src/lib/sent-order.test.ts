@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alreadyKey, whatNow, type Found } from "./sent-order";
+import { alreadyKey, typedSince, whatNow, type Found, type OnBill } from "./sent-order";
 import type { PublicOrder } from "./types";
 
 const found = (patch: Partial<PublicOrder> = {}): Found => ({
@@ -41,5 +41,46 @@ describe("an order that had no answer, asked about", () => {
     expect(alreadyKey(found({ fulfilment: "eat_in" })!.order)).toBe("sentAlreadyTable");
     expect(alreadyKey(found()!.order)).toBe("sentAlready");
     expect(alreadyKey(found({ fulfilment: "delivery" })!.order)).toBe("sentAlready");
+  });
+});
+
+/** What is typed or chosen on the bill, after the page was loaded again (DAN-211, text 76). */
+describe("what has been typed or chosen since, against the order the shop has", () => {
+  const order = found({
+    customerName: "Alex Chan",
+    phone: "07700 900123",
+    notes: "Ring the bell",
+    fulfilment: "delivery",
+    address: "2 Mill Lane, LS1 1AA",
+    promo: { code: "TENOFF", kind: "percent", value: 1000, amountPence: -100 },
+    addons: [{ id: "bag", nameEn: "Bag", nameZh: "袋", kind: "fixed", value: 10, amountPence: 10 }],
+  })!.order;
+  const nothing: OnBill = { notes: "", name: "", phone: "", address: "", postcode: "", way: null, payWith: null, promo: null, addons: null, offered: ["bag", "tip"] };
+
+  it("is nothing where nothing is typed, or what is typed is what the order has", () => {
+    expect(typedSince(nothing, order)).toBe(false);
+    const same: OnBill = { ...nothing, notes: " ring  the bell ", name: "alex chan", phone: "+44 7700 900 123", address: "2 mill lane", postcode: "ls11aa", way: "delivery", payWith: "at_shop", promo: "tenoff", addons: ["bag"] };
+    expect(typedSince(same, order)).toBe(false);
+    expect(typedSince({ ...nothing, phone: "０７７００ ９００１２３", postcode: "ＬＳ１ １ＡＡ" }, order)).toBe(false);
+  });
+
+  it("is anything typed or chosen that the order has not", () => {
+    const changed: Partial<OnBill>[] = [
+      { notes: "No peanuts" },
+      { name: "Ben Chan" },
+      { phone: "07700 900124" },
+      { address: "3 Mill Lane" },
+      { postcode: "LS1 1AB" },
+      { way: "collection" },
+      { payWith: "card" },
+      { promo: "OTHER" },
+      { addons: ["bag", "tip"] },
+      { addons: [] },
+    ];
+    for (const patch of changed) expect(typedSince({ ...nothing, ...patch }, order), JSON.stringify(patch)).toBe(true);
+    expect(typedSince({ ...nothing, notes: "No peanuts" }, found({ notes: "" })!.order)).toBe(true);
+    // A free order has no way to pay to compare, and a table's order no way of having it.
+    expect(typedSince({ ...nothing, payWith: "card" }, found({ notes: "", payment: { method: "at_shop", status: "paid", free: true } })!.order)).toBe(false);
+    expect(typedSince({ ...nothing, way: "collection" }, found({ notes: "", fulfilment: "eat_in" })!.order)).toBe(false);
   });
 });
