@@ -50,8 +50,15 @@ const chinese = (page: Page) => page.getByRole("button", { name: "中文", exact
 const anyPhone = () => `07700 900${crypto.randomInt(100, 1000)}`;
 /** The bill, up: a phone's is opened from its bar, a wide screen's is beside the menu. */
 async function openBill(page: Page) {
-  if (await page.getByTestId("basket-bar").isVisible()) await page.getByTestId("basket-bar").click();
-  await expect(page.getByTestId("checkout-line").first()).toBeVisible();
+  const line = page.getByTestId("checkout-line").first();
+  if (page.viewportSize()!.width >= PHONE.width * 2) return expect(line).toBeVisible();
+  // A tap while the bar is still arriving may not open the bill. A bill that is down counts as visible, and a press on
+  // one of its buttons then waits for ever: so the bar is tapped until a dish of the bill is on the screen.
+  const bar = page.getByTestId("basket-bar");
+  await expect(async () => {
+    if (await bar.isVisible()) await bar.click({ timeout: 5_000 });
+    await expect(line).toBeInViewport({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 test.describe("only the button sends", () => {
@@ -460,8 +467,10 @@ test.describe("less than 30p to pay by card", () => {
       await expect(send(page)).toBeEnabled();
 
       const other = await friend(browser, shop, card);
-      await other.getByTestId("basket-bar").click();
-      await other.getByTestId("checkout-line").getByRole("button", { name: "Remove one: 81", exact: true }).click();
+      // The friend's bar says the table's cart before it is opened.
+      await expect(other.getByTestId("basket-bar")).toContainText("£4.10");
+      await openBill(other);
+      await other.getByTestId("checkout-line").getByRole("button", { name: "Remove one: 81", exact: true }).click({ timeout: 15_000 });
       await expect(page.getByTestId("checkout-total")).toContainText("£0.20");
       const button = which === "wallet" ? page.getByRole("button", { name: "Stand-in wallet" }) : which === "square-wallet" ? page.getByTestId("stub-google-pay") : send(page);
       await button.click();
