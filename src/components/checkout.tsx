@@ -932,8 +932,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         <ChoiceGlyph icon={way === "delivery" ? "delivery" : "collect"} />
         <span className="min-w-0 flex-1 font-medium">{wayWords}</span>
         {settled || settledWay ? null : (
-          <LinkButton className="shrink-0" disabled={busy} aria-label={`${t("myDetailsChange")}: ${wayWords}`} onClick={changeWay} data-testid="change-way">
-            {t("myDetailsChange")}
+          <LinkButton className="shrink-0" disabled={busy} aria-label={`${t("changeWay")}: ${wayWords}`} onClick={changeWay} data-testid="change-way">
+            {t("changeWay")}
           </LinkButton>
         )}
       </div>
