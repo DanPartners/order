@@ -854,3 +854,25 @@ test("a dish taken off the menu between two visits comes off the order on the ne
   await expect(lineRows(page)).toHaveCount(1);
   await expect(line(page, "Egg fried rice")).toHaveCount(1);
 });
+
+test("a wallet's sheet is told that the order was refused at once, however long the menu takes to be read", async ({ page, request }) => {
+  await phone(page, { wallet: "googlePay" });
+  let slow: (() => void) | null = null;
+  const read = new Promise<void>((done) => void (slow = done));
+  let holding = false;
+  // The cloud's own answer, only late: the reading of the menu after the refusal.
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (holding && (route.request().postData() ?? "").includes("catalog {")) await read;
+    await route.fallback();
+  });
+  await menu(page);
+  await add(page, 42);
+  await add(page, 81);
+  await ready(page, "card");
+  await soldOut(request, 42);
+  holding = true;
+  await page.getByRole("button", { name: "Stand-in wallet" }).click();
+  await expect.poll(async () => (await seen(page)).wallet).toEqual(["opened", "failed"]);
+  slow!();
+  await expect(note(page)).toHaveText("Just sold out, so taken off your order: 42 Crispy chilli beef.");
+});

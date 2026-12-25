@@ -725,7 +725,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
    * Places the order with the shop. `inPage`: whether it is then paid for on this page, which stays up as it is. Null when
    * the shop refused it, which is said where it is put right.
    */
-  async function placeWith(pay: PayWith, inPage: (order: PublicOrder) => boolean): Promise<Placed | null> {
+  async function placeWith(pay: PayWith, inPage: (order: PublicOrder) => boolean, sheet?: StripeExpressCheckoutElementConfirmEvent): Promise<Placed | null> {
     if (!way) return null;
     const bare = optionalFor(pay) && detailProblems.length > 0;
     const wants: PlaceOrderInput = {
@@ -771,6 +771,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       return next;
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
+      // A wallet's sheet is told at once: the menu and the table may be slow to read, and the sheet does not wait (DAN-261).
+      sheet?.paymentFailed({ reason: "fail" });
       // Refused, there is no order of the table's cart to ask the shop about.
       if (tableCart && !noAnswer(error)) cartRefused();
       // What the shop named (DAN-261): a dish gone itself comes off this phone's own order, and the note names it. A table's
@@ -878,8 +880,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     }
     setBusy(true);
     if (card && !(await checked(card, sheet))) return;
-    const next = await placeWith(payWith, (order) => card !== null && Boolean(order.clientSecret));
-    if (!next) return stop();
+    const next = await placeWith(payWith, (order) => card !== null && Boolean(order.clientSecret), sheet);
+    if (!next) return;
     if (!card || !next.here) {
       // The bill takes it from here: stamped, and sent up (DAN-101).
       stop();
