@@ -273,6 +273,14 @@ export function serializeResolved(resolved: ResolvedTheme, typeface: TypefaceId 
   return JSON.stringify({ scheme: resolved.scheme, vars: resolved.vars, typeface });
 }
 
+/** The lines of a script run before the page that leave the shop's name in `s`, as `placeOf` works it out. */
+export function shopInScript(configuredShop: string | undefined, shared: string | undefined): string {
+  const configured = (configuredShop?.trim() || "").toLowerCase();
+  return `var q=${JSON.stringify(configured)},h=location.host.toLowerCase(),s;if(q)s=q;else if(h===${JSON.stringify(
+    orderHost(shared),
+  )}){var m=/^\\/([^\\/]*)/.exec(location.pathname);s=m&&${SHOP_SEGMENT.toString()}.test(m[1])?m[1]:""}else s=h.replace(/:\\d{1,5}$/,"");if(!${SHOP_HOST.toString()}.test(s)||s.indexOf("..")>=0)s="";`;
+}
+
 /**
  * Runs in <head> before first paint. It trusts nothing in storage: a property
  * is applied only if its name is a `--dan-` token and its value is a hex colour,
@@ -284,10 +292,7 @@ export function serializeResolved(resolved: ResolvedTheme, typeface: TypefaceId 
  * the global `location`.
  */
 export function themeBootScript(configuredShop: string | undefined, shared: string | undefined): string {
-  const configured = (configuredShop?.trim() || "").toLowerCase();
-  return `(function(){try{var q=${JSON.stringify(configured)},h=location.host.toLowerCase(),s;if(q)s=q;else if(h===${JSON.stringify(
-    orderHost(shared),
-  )}){var m=/^\\/([^\\/]*)/.exec(location.pathname);s=m&&${SHOP_SEGMENT.toString()}.test(m[1])?m[1]:""}else s=h.replace(/:\\d{1,5}$/,"");if(!${SHOP_HOST.toString()}.test(s)||s.indexOf("..")>=0)s="";var c=JSON.parse(localStorage.getItem(${JSON.stringify(
+  return `(function(){try{${shopInScript(configuredShop, shared)}var c=JSON.parse(localStorage.getItem(${JSON.stringify(
     THEME_CACHE_KEY + ":",
   )}+s)||"null");if(!c||typeof c.vars!=="object"||!c.vars)return;var t=document.documentElement.style;for(var k in c.vars){var v=c.vars[k];if(/^--dan-[a-z-]+$/.test(k)&&typeof v==="string"&&/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v))t.setProperty(k,v)}if(c.scheme==="dark"||c.scheme==="light")t.colorScheme=c.scheme;if(${JSON.stringify(
     TYPEFACE_IDS,

@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { buttonClass, pillClass, type ButtonVariant } from "./button-style";
 
@@ -62,6 +62,10 @@ export function Notice({
   );
 }
 
+const noChanges = () => () => {};
+const yes = () => true;
+const no = () => false;
+
 /**
  * A choice of a few, side by side: the language (DAN-114, after the website's
  * hero demo and the dashboard's switch). A track in the 6.5% tint, 4px from
@@ -72,11 +76,14 @@ export function Notice({
 export function Segmented({ label, className = "", children, ...props }: React.HTMLAttributes<HTMLDivElement> & { label: string }) {
   const track = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
+  // The first draw in the browser is the server's, which does not know the choice (DAN-231): the highlight is not
+  // placed by it, or it would be seen to slide across from the other one.
+  const settled = useSyncExternalStore(noChanges, yes, no);
   // Every render: the chosen segment may have changed, or its words.
   useLayoutEffect(() => {
     const box = track.current;
     const knob = mark.current;
-    if (!box || !knob) return;
+    if (!box || !knob || !settled) return;
     const place = () => {
       const chosen = box.querySelector<HTMLElement>(':scope > [aria-pressed="true"]');
       if (!chosen) {

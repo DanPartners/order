@@ -55,17 +55,25 @@ function DemoTag() {
 
 /** Above the bar on every page of a demo shop: it is a demo, no card is charged, and orders go after two hours. */
 export function DemoRibbon() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const again = useStartAgain();
   useEffect(forgetOldDemoOrders, []);
+  // Under 360px the English sentence would stand four lines deep beside the button: it takes a row of its own
+  // under the tag and the button, in two. It also breaks into even lines, so that no word is left alone. The
+  // Chinese one is two lines beside them and breaks where it falls: made even, 訂單 was cut in two (DAN-230).
+  const english = locale === "en";
   return (
     <div className="bg-ink text-paper" data-testid="demo-ribbon">
-      <div className="mx-auto flex max-w-shop items-center justify-between gap-3 px-clear-4 py-1.5 text-[0.8125rem]">
-        <p className="flex min-w-0 items-center gap-2">
+      <div className={`mx-auto flex max-w-shop items-center justify-between gap-3 px-clear-4 py-1.5 text-[0.8125rem] max-sm:min-h-11 ${english ? "max-[22.5rem]:flex-wrap max-[22.5rem]:gap-y-0.5" : ""}`}>
+        <p className={`flex min-w-0 items-center gap-2 ${english ? "max-[22.5rem]:contents" : ""}`}>
           <span className="shrink-0 rounded-small bg-card px-2.5 font-display text-[0.8125rem] leading-6 text-ink">{t("demoTitle")}</span>
-          <span className="truncate opacity-90">{t("demoRibbon")}</span>
+          <span className={`opacity-90 ${english ? "text-balance max-[22.5rem]:order-last max-[22.5rem]:basis-full" : ""}`}>{t("demoRibbon")}</span>
         </p>
-        <button type="button" className="press relative shrink-0 cursor-pointer rounded-full px-2 py-1 font-medium underline decoration-1 underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-2" onClick={again} data-testid="demo-start-again">
+        <button
+          type="button"
+          // 44px to hit, all of it inside the strip: the header under it would take what hangs out (DAN-230).
+          className={`press relative z-10 shrink-0 cursor-pointer rounded-full px-2 py-1 font-medium underline decoration-1 underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-2 max-sm:after:-inset-y-2.5 ${english ? "max-[22.5rem]:after:-top-1.5 max-[22.5rem]:after:-bottom-3.5" : ""}`}
+          onClick={again} data-testid="demo-start-again">
           {t("demoStartAgain")}
         </button>
       </div>

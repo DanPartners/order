@@ -1,6 +1,6 @@
 "use client";
 
-import { useLocal, writeLocal, type Locale } from "./storage";
+import { chooseLocal, useLocal, type Locale } from "./storage";
 import type { Allergen } from "./types";
 
 const en = {
@@ -1070,6 +1070,6 @@ export function useI18n() {
   const dictionary = COPY[locale];
   const t = (key: CopyKey) => dictionary[key];
   // English or Traditional Chinese: the menu's names in them too (DAN-137).
-  const setLocale = (next: Locale) => writeLocal({ locale: next, reading: null });
+  const setLocale = (next: Locale) => chooseLocal(next, null);
   return { t, locale, setLocale };
 }

@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { call } from "./api";
 import { primaryName, secondaryName } from "./format";
-import { useLocal, writeLocal, type Locale } from "./storage";
+import { chooseLocal, useLocal, type Locale } from "./storage";
 import type { Menu } from "./types";
 import { MENU_LANGUAGES, type MenuLanguage } from "./languages";
 import { useShop } from "./use-shop";
@@ -151,8 +151,8 @@ export function useMenuReading(): { offered: MenuLanguage[]; reading: MenuLangua
 
 /** The guest picks a language: English or Traditional Chinese, or one the shop offers. */
 export function chooseLanguage(choice: Locale | MenuLanguage) {
-  if (choice === "en" || choice === "zh-Hant") writeLocal({ locale: choice, reading: null });
-  else writeLocal({ locale: pageLocale(choice), reading: choice });
+  if (choice === "en" || choice === "zh-Hant") chooseLocal(choice, null);
+  else chooseLocal(pageLocale(choice), choice);
 }
 
 /**

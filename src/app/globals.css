@@ -812,6 +812,18 @@ html[data-large-text] {
     width 0.22s var(--ease-travel);
 }
 
+/*
+ * The page as the server built it has EN chosen. Where the script in <head> has said the page will be Traditional
+ * Chinese, the switch shows 中文 as chosen until React says so itself (DAN-231).
+ */
+html[lang="zh-Hant"] [data-language="en"][aria-pressed="true"] {
+  color: var(--dan-ink-soft);
+}
+
+html[lang="zh-Hant"] [data-language="zh-Hant"][aria-pressed="false"] {
+  color: var(--dan-ink);
+}
+
 /* A switch of a few choices (the language): its highlight slides to the one chosen. */
 .segment-mark {
   transition:
