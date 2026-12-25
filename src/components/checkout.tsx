@@ -397,6 +397,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const reworking = shared !== null && !kept && lastStep !== null && lastStep !== "order" && !priceFailed && Boolean(answer?.quote);
   if (!known && !rechecking && !reworking) found.push("price");
   if (tooLarge) found.push("size");
+  // A set meal short of a dish (DAN-261): the guest takes it off before going on.
+  const shortSets = kept ? [] : order.filter((line, at) => line.item.short && order.findIndex((other) => other.item.number === line.item.number) === at).map((line) => line.item);
+  if (shortSets.length > 0) found.push("short");
   if (belowMinimum) found.push("minimum");
   if (way === "delivery") {
     if (!address.trim()) found.push("address");
@@ -561,6 +564,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     const here = problems.filter((problem) => stepOfProblem(problem) === from);
     setFlagged(here);
     setRefused(stillShort);
+    // The dish may be back meanwhile: the menu as it is now (DAN-261).
+    if (here.includes("short")) void reloadShop();
     if (here.length) return showProblem(form.current);
     if (from === "order") {
       setPromoNote(null);
@@ -956,6 +961,16 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       </Collapse>
     );
   };
+  // Said of each set on the order that the menu marks (DAN-261), in the words a refusal of it would have. Not twice, where
+  // a refusal at the send or of the price is saying it already, nor while a send is out: its refusal is about to.
+  const saidOf = (number: number) =>
+    (refused?.at === "items" && refused.short?.item.number === number && stands(refused.short)) || (priceFailed !== null && answer?.refusal?.item.number === number);
+  const setShort = shortSets
+    .filter((item) => !sending && !saidOf(item.number))
+    .flatMap((item) => {
+      const refusal = readRefusal(item.short!.reason === "sold_out" ? "sold_out" : "bad_item", { item: item.number, short: item.short!.number, left: 0 }, menu.items);
+      return refusal ? [{ number: item.number, words: refusalText(refusal, t, locale) }] : [];
+    });
   // How the order is had, on the steps after the one that asks (DAN-211, text 28), and the way back to change it until it is placed.
   const wayWords = t(way === "delivery" ? "chosenDelivery" : "chosenCollection");
   const wayLine =
@@ -1059,6 +1074,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           {shown === "order" ? (
             <>
               {refusedAt("items")}
+              <Collapse open={setShort.length > 0}>
+                {setShort.length > 0 ? (
+                  <div className="space-y-2 pt-3" data-testid="set-short">
+                    {setShort.map((set) => (
+                      <Notice key={set.number} tone="alert">
+                        {set.words}
+                      </Notice>
+                    ))}
+                  </div>
+                ) : null}
+              </Collapse>
               {shared ? <TableGuestName token={shared.token} you={you} /> : null}
               <ul data-testid="checkout-lines">
                 {rows.map(({ key, item: line, leaving }) => {
@@ -1067,8 +1093,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   const shops = leaving ? undefined : priced?.lines[order.indexOf(line)];
                   const onDish = shops?.addons ?? [];
                   const thumb = photoUrl(item.photo, "thumb");
-                  // One to take from, for what the shop refused the order for (DAN-261).
-                  const short = !leaving && Boolean(refused?.short && stands(refused.short) && usesShort(refused.short, line));
+                  // One to take from, for what the shop refused the order for, or a set it says cannot be made (DAN-261).
+                  const short = !leaving && Boolean(item.short || (refused?.short && stands(refused.short) && usesShort(refused.short, line)));
                   return (
                     // A line printed on: it feeds out (DAN-101). Going, it fades as its space closes, and is not to be used.
                     <li key={key} className={leaving ? "line-leaving" : "print-in"} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
@@ -1117,7 +1143,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                                 <span className="w-7 text-center font-display">
                                   <Figure value={String(qty)} live testId="line-qty" />
                                 </span>
-                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked} onClick={() => change(entry, 1)}>
+                                {/* A set that cannot be made is to be taken off, not added to (DAN-261). */}
+                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked || Boolean(item.short)} onClick={() => change(entry, 1)}>
                                   <PlusIcon className="size-4" />
                                 </QtyButton>
                               </span>
@@ -1295,7 +1322,15 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                         ? refusalWords(priceFailed, answer?.refusal, errorKey(priceFailed))
                         : t(priceFailed === "rate_limited" ? "priceLimited" : "priceFailed")}
                     </Notice>
-                    <Button type="button" variant="line" onClick={() => setAttempt((n) => n + 1)}>
+                    <Button
+                      type="button"
+                      variant="line"
+                      onClick={() => {
+                        // What was short may be back: the menu is asked for again with the price (DAN-261).
+                        if (STOCK_CODES.includes(priceFailed)) void reloadShop();
+                        setAttempt((n) => n + 1);
+                      }}
+                    >
                       {t("retry")}
                     </Button>
                   </div>

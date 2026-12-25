@@ -126,6 +126,9 @@ export function extrasFor(item: Pick<MenuItem, "id" | "categoryId">, shopAddons:
   );
 }
 
+/** Cannot be ordered now: sold out, or a set meal short of a dish (DAN-261). `lines` keeps a short set on the order. */
+export const offSale = (item: Pick<MenuItem, "soldOut" | "short">) => item.soldOut || Boolean(item.short);
+
 /**
  * The basket against the menu as it is now. A line is left out when its dish
  * has gone, sold out or is not served at this time of day (DAN-166), or when

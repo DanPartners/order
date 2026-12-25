@@ -207,6 +207,12 @@ export type MenuItem = {
    * it, so the set can show what is in it; it cannot be ordered by itself.
    */
   notServed?: boolean;
+  /**
+   * A set meal that cannot be made now (DAN-261): a dish in it, `number`, is
+   * sold out or off the menu. It is shown as sold out, and stays on an order
+   * that has it until the guest takes it off. `soldOut` is the owner's own.
+   */
+  short?: { number: number; reason: "sold_out" | "off_menu" };
 };
 
 /** A menu by time of day that is being served now (DAN-166). */

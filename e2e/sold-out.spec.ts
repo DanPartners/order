@@ -597,3 +597,107 @@ test("a table on a cloud that does not say why: its cart still comes, and the ch
   expect(asked.length).toBeGreaterThan(1);
   expect(asked.map((withReason, at) => withReason === (at === 0))).not.toContain(false);
 });
+
+/** The menu's search, with these words. */
+async function search(page: Page, words: string) {
+  if (!(await page.getByTestId("menu-search").count())) await page.getByTestId("menu-search-open").click();
+  await page.getByTestId("menu-search").fill(words);
+}
+const card = (page: Page, number: number) => page.getByTestId(`dish-${number}`);
+const addable = (page: Page, number: number) => card(page, number).getByRole("button", { name: new RegExp(`^(Add: |加入.*)${number} `) });
+const SOLD_TAG = { en: "Sold out", zh: "沽清" } as const;
+
+for (const language of LANGUAGES) {
+  test(`a set meal with a sold-out dish is shown as sold out, and is on sale again by itself when the dish is back (${language})`, async ({ page, request }) => {
+    await phone(page);
+    await menu(page, language);
+    await soldOut(request, 25);
+    await page.reload();
+    await expect(card(page, 100).getByText(SOLD_TAG[language], { exact: true })).toBeVisible();
+    await expect(addable(page, 100)).toHaveCount(0);
+    await pictures(page, `set-shown-menu-${language}`, card(page, 100));
+    // Its sheet, and the search.
+    await card(page, 100).getByRole("button").first().click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByText(SOLD_TAG[language], { exact: true }).first()).toBeVisible();
+    await expect(sheet.getByRole("button", { name: /£12\.50/ })).toHaveCount(0);
+    await pictures(page, `set-shown-sheet-${language}`, sheet);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await search(page, language === "en" ? "set meal" : "套餐");
+    await expect(card(page, 100).getByText(SOLD_TAG[language], { exact: true })).toBeVisible();
+    await expect(addable(page, 100)).toHaveCount(0);
+    await patch(request, 25, { soldOut: false });
+    await page.reload();
+    await expect(addable(page, 100)).toHaveCount(1);
+    await expect(card(page, 100).getByText(SOLD_TAG[language], { exact: true })).toHaveCount(0);
+  });
+
+  test(`on step 1, a set meal with a sold-out dish says so and goes no further until it is off, or the dish is back (${language})`, async ({ page, request }) => {
+    await phone(page);
+    await menu(page, language);
+    await add(page, 100);
+    await add(page, 11);
+    await soldOut(request, 25);
+    await page.reload();
+    await openBill(page);
+    const words = page.getByTestId("set-short").getByRole("alert");
+    await expect(words).toHaveText(WORDS[language].setSold);
+    await expect(lineRows(page)).toHaveCount(2);
+    // It cannot be made, so it can be taken off and no more of it added.
+    await expect(lineRows(page).getByRole("button", { name: /: 100$/ }).first()).toBeEnabled();
+    await expect(lineRows(page).getByRole("button", { name: /: 100$/ }).last()).toBeDisabled();
+    await expect(lineRows(page).getByRole("button", { name: /: 11$/ }).last()).toBeEnabled();
+    await pictures(page, `set-step1-${language}`, words);
+    await page.getByTestId("checkout-next").click();
+    await expect(step(page)).toHaveAttribute("data-step", "order");
+    // Back on sale meanwhile: going on asks for the menu again, and the words go.
+    await patch(request, 25, { soldOut: false });
+    await page.getByTestId("checkout-next").click();
+    await expect(page.getByTestId("set-short")).toHaveCount(0);
+    await page.getByTestId("checkout-next").click();
+    await expect(step(page)).toHaveAttribute("data-step", "check");
+  });
+}
+
+test("a set meal with a dish off the menu is shown as sold out, and says at step 1 that it cannot be made", async ({ page, request }) => {
+  await phone(page);
+  await menu(page);
+  await add(page, 100);
+  await offMenu(request, 25);
+  await page.reload();
+  await expect(card(page, 100).getByText("Sold out", { exact: true })).toBeVisible();
+  // The one on the order is said on the card too, which has no buttons for it now.
+  await expect(card(page, 100).getByTestId("in-order-100")).toBeVisible();
+  await openBill(page);
+  await expect(page.getByTestId("set-short").getByRole("alert")).toHaveText(WORDS.en.setOff);
+  await lineRows(page).getByRole("button", { name: /: 100$/ }).first().click();
+  await expect(lineRows(page)).toHaveCount(0);
+});
+
+test("a set meal short of a dish is not offered to be ordered again", async ({ page, request }) => {
+  await phone(page);
+  await sit(page, table());
+  await addAtTable(page, 100);
+  await ready(page);
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+  await page.goto(`/${shop.address}`);
+  await expect(page.getByTestId("order-again")).toContainText("Set meal for one");
+  await soldOut(request, 25);
+  await page.reload();
+  await expect(card(page, 100).getByText("Sold out", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("order-again")).toHaveCount(0);
+});
+
+test("a cloud that does not say which sets are short: the menu loads as before", async ({ page, request }) => {
+  await phone(page);
+  await page.route(`${cloud}/graphql**`, (route) =>
+    (route.request().postData() ?? "").includes("shortSets {")
+      ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: null, errors: [{ message: 'Unknown field "shortSets" on type "Catalog".' }] } })
+      : route.fallback(),
+  );
+  await soldOut(request, 25);
+  await menu(page);
+  await expect(addable(page, 100)).toHaveCount(1);
+});

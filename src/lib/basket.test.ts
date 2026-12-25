@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -255,5 +255,15 @@ describe("the two prices on the menu (DAN-211, text 30)", () => {
     expect(unitWithExtras(390, [share], [])).toBe(390);
     expect(unitWithExtras(390, [share], ["share"])).toBeNull();
     expect(unitWithExtras(390, [{ ...share, required: true }], [])).toBeNull();
+  });
+});
+
+describe("a set meal short of a dish (DAN-261)", () => {
+  const set = { id: "item-100", number: 100, categoryId: "sets", nameEn: "Set", nameZh: "套餐", pricePence: 1250, allergens: [], includes: [], soldOut: false, kind: "set" } as unknown as MenuItem;
+  const short: MenuItem = { ...set, short: { number: 25, reason: "sold_out" } };
+
+  it("cannot be ordered, and stays on an order that has it: the guest takes it off", () => {
+    expect([offSale(set), offSale(short), offSale({ ...set, soldOut: true })]).toEqual([false, true, true]);
+    expect(lines([{ number: 100, qty: 1, options: [], addons: [] }], [short])).toHaveLength(1);
   });
 });
