@@ -28,6 +28,7 @@ import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, of
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
+import { onceArrived } from "@/lib/history-back";
 import { latestOrder, notePlaced } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
 import { useLeaving } from "@/lib/use-leaving";
@@ -194,9 +195,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         notePlaced(waiting);
         if (found.order) onPlaced({ token: waiting, order: found.order, table: token });
         else {
-          // Not read just now: its own page reads for itself.
-          clearStep();
-          router.push(sitePath(`/order/${waiting}`), { transitionTypes: FORWARD });
+          // Not read just now: its own page reads for itself. The cart, read meanwhile, may have emptied the bill, which then
+          // goes back over its entry of the history: arriving there would drop a page asked for sooner.
+          onceArrived(() => {
+            clearStep();
+            router.push(sitePath(`/order/${waiting}`), { transitionTypes: FORWARD });
+          });
         }
       }
     }

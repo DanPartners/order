@@ -377,6 +377,37 @@ test("a payment that had gone through opens the order's page where the order can
   expect(dropped).toBeGreaterThan(0);
 });
 
+test("a payment that had gone through opens the order's page though the emptied bill is still on its way down", async ({ page, request }) => {
+  await sitDown(page, await layTable(request));
+  await refused(page);
+  const token = await keptOrder(page);
+  await closedAndOpened(page);
+  await expect(carryOn(page)).toBeVisible();
+  // One order of events, held to: the cart is read as paid and the emptied bill asks the browser to go back over its
+  // entry of the history; only then does the question about the order fail; and only after that does the browser arrive.
+  await page.evaluate(() => {
+    const go = window.history.go.bind(window.history);
+    const send = window.fetch.bind(window);
+    let asked: (entries?: number) => void = () => undefined;
+    const goingBack = new Promise<number | undefined>((done) => (asked = done));
+    let gone = false;
+    window.history.go = (entries) => asked(entries);
+    window.fetch = async (input, init) => {
+      if (window.location.pathname.includes("/order/") || !String(init?.body).includes("query Order(")) return send(input, init);
+      const entries = await goingBack;
+      if (!gone) window.setTimeout(() => go(entries), 0);
+      gone = true;
+      throw new TypeError("Failed to fetch");
+    };
+    window.addEventListener("popstate", () => Object.assign(window, { arrivedBack: true }), { once: true });
+  });
+  await stripeSays(request, "succeeded");
+  await change(page).click();
+  await page.waitForFunction(() => (window as unknown as { arrivedBack?: boolean }).arrivedBack);
+  await expect(page).toHaveURL(new RegExp(`/order/${token}$`), { timeout: 15_000 });
+  await expect(page.getByTestId("order-number")).toBeVisible({ timeout: 15_000 });
+});
+
 test("a payment whose time has run out puts the dishes back on the bill from the note, with nothing said to have failed", async ({ page, request }) => {
   const channel = await liveChannel(page);
   await sitDown(page, await layTable(request));
