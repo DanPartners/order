@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "./apply-theme";
 import { useI18n } from "./i18n";
 import type { StripeForm } from "./stripe-form";
+import { FORM_WAIT_MS, askForStripeScriptAgain } from "./stripe-wait";
 import type { Shop } from "./types";
 
 /**
@@ -16,7 +17,8 @@ import type { Shop } from "./types";
  * `amountPence`: nothing while the bill is being worked out again, and the
  * form keeps the amount it has.
  *
- * `failed`: it could not be loaded; `retry` tries again.
+ * `failed`: it could not be loaded, or has not come after 15 seconds (DAN-262);
+ * `retry` tries again. One that comes after all is given, and `failed` ends.
  */
 export function useStripeForm({ shop, wanted, amountPence }: { shop: Shop; wanted: boolean; amountPence: number }): { form: StripeForm | null; failed: boolean; retry: () => void } {
   const { locale } = useI18n();
@@ -24,6 +26,7 @@ export function useStripeForm({ shop, wanted, amountPence }: { shop: Shop; wante
   if (wanted && !asked) setAsked(true);
   const [attempt, setAttempt] = useState(0);
   const [got, setGot] = useState<{ form: StripeForm | null } | null>(null);
+  const [late, setLate] = useState(false);
   const { stripePublishableKey: publishableKey, stripeAccount, theme } = shop;
   const look = JSON.stringify(stripeAppearance(theme));
   // What the form was last given, so that Stripe is only told what is new to it.
@@ -33,22 +36,27 @@ export function useStripeForm({ shop, wanted, amountPence }: { shop: Shop; wante
     if (!asked || !publishableKey) return;
     let gone = false;
     let close = () => {};
+    const wait = setTimeout(() => setLate(true), FORM_WAIT_MS);
     import("./stripe-form")
       .then(async ({ openStripeForm, closeParts }) => {
         const amount = amountPence || given.current.amountPence;
         given.current = { amountPence: amount, locale, look };
         const form = await openStripeForm({ publishableKey, stripeAccount, amountPence: amount, theme, locale });
         if (form) close = () => closeParts(form.express, form.payment);
+        clearTimeout(wait);
         if (gone) close();
         else setGot({ form });
       })
       .catch(() => {
+        clearTimeout(wait);
         if (!gone) setGot({ form: null });
       });
     return () => {
       gone = true;
+      clearTimeout(wait);
       close();
       setGot(null);
+      setLate(false);
     };
     // The total, the language and the colours are given to the form it has (below): none is a reason for another.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,5 +78,10 @@ export function useStripeForm({ shop, wanted, amountPence }: { shop: Shop; wante
     form.wallets.update(change);
   }, [form, amountPence, locale, look]);
 
-  return { form, failed: got !== null && got.form === null, retry: () => setAttempt((n) => n + 1) };
+  function retry() {
+    askForStripeScriptAgain();
+    setAttempt((n) => n + 1);
+  }
+
+  return { form, failed: got ? got.form === null : late, retry };
 }

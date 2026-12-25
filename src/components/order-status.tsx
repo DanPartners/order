@@ -32,6 +32,7 @@ import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
 import { ShopFrame } from "./shop-frame";
+import { FormFailed } from "./stripe-methods";
 import { ArrowIcon, Hint, IconButton, Notice } from "./ui";
 import { Words } from "./words";
 
@@ -265,7 +266,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={paying} className="grid-cols-1">
         {paying ? (
           <div className="pb-4">
-            {card && !payment.answered ? (
+            {card && !payment.answered && !payment.slow ? (
               <section className="card p-5" data-testid="payment-asking">
                 <Hint>{t("paymentLoading")}</Hint>
               </section>
@@ -297,17 +298,22 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                     {t("payRefused")}
                   </Notice>
                 ) : null}
-                {/* Paying later, from the order's own page: the same as on the bill (DAN-101). */}
-                <PayStep
-                  shop={shop}
-                  order={order}
-                  token={token}
-                  onPaid={() => {
-                    askUntilPaid(token);
-                    payment.ask();
-                  }}
-                  onUnsure={payment.ask}
-                />
+                {card && !payment.answered ? (
+                  // Stripe's script has not come: no form to draw, and no answer either (DAN-262).
+                  <FormFailed onRetry={payment.retry} />
+                ) : (
+                  // Paying later, from the order's own page: the same as on the bill (DAN-101).
+                  <PayStep
+                    shop={shop}
+                    order={order}
+                    token={token}
+                    onPaid={() => {
+                      askUntilPaid(token);
+                      payment.ask();
+                    }}
+                    onUnsure={payment.ask}
+                  />
+                )}
               </section>
             )}
           </div>

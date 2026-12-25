@@ -1,5 +1,6 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, type CloudShop } from "./cloud-shop";
+import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
+import { toPay } from "./checkout";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, STRIPE_STUB, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
 /**
@@ -70,6 +71,12 @@ async function noWayToPay(page: Page) {
   await expect(page.getByTestId("stub-card-form")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^(Pay|付款)/ })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^(Pay|付款)$/ })).toHaveCount(0);
+}
+
+/** The form is not there to be used: no way to pay is on the page but what takes no press. */
+async function noWayToPayButTheWords(page: Page) {
+  await expect(page.getByTestId("stub-card-form")).toHaveCount(0);
+  for (const button of await page.getByTestId("pay-button").all()) await expect(button).toBeDisabled();
 }
 
 /** Pictures of the page as it is, on two phones and in both languages, where asked for: nothing runs out. */
@@ -258,4 +265,155 @@ test("a payment made here: the form gives way to the checking words", async ({ p
   await expect(page.getByTestId("payment-checking")).toHaveText(CHECKING.en);
   await noWayToPay(page);
   expect((await seen(page)).confirms).toHaveLength(1);
+});
+
+const FAILED = { en: "The payment form did not load. Check your connection and try again.", zh: "付款表格未能載入。請檢查網絡，然後再試一次。" };
+
+/** Stripe's script as a bad line leaves it: every request for it waits, until the test lets one through. */
+async function silentStripe(page: Page) {
+  const held: Route[] = [];
+  await page.route("https://js.stripe.com/**", (route) => void held.push(route));
+  return {
+    held,
+    come: (at = held.length - 1) => held[at].fulfill({ contentType: "application/javascript", body: STRIPE_STUB }),
+  };
+}
+
+/** The order's page where Stripe is the test's own to answer for: not waited for to have loaded, as a script may never. */
+async function openBare(page: Page, token: string) {
+  await page.clock.install();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/${shop.address}/order/${token}`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+}
+
+test("the form that never comes: the words after 15 seconds, and Try again asks for it anew", async ({ page, request }) => {
+  const stripe = await silentStripe(page);
+  await openBare(page, await place(request));
+  await expect.poll(() => stripe.held.length).toBe(1);
+  await page.clock.runFor(13_000);
+  const words = page.getByTestId("stripe-failed");
+  await expect(words).toHaveCount(0);
+  await page.clock.runFor(3_000);
+  await expect(words).toContainText(FAILED.en);
+  await noWayToPayButTheWords(page);
+  await looked(page, "form-failed");
+  await speak(page, "zh");
+  await expect(words).toContainText(FAILED.zh);
+  await speak(page, "en");
+  await words.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => stripe.held.length, { message: "the script is asked for again" }).toBe(2);
+  await expect(words).toHaveCount(0);
+  await stripe.come();
+  await expect(page.getByTestId("pay-button")).toBeEnabled({ timeout: 10_000 });
+  await expect(words).toHaveCount(0);
+});
+
+test("the form that comes after all is shown and the words go, unless the payment is made by then", async ({ page, request }) => {
+  const stripe = await silentStripe(page);
+  await openBare(page, await place(request));
+  await page.clock.runFor(16_000);
+  await expect(page.getByTestId("stripe-failed")).toBeVisible();
+  await stripe.come(0);
+  await expect(page.getByTestId("pay-button")).toBeEnabled({ timeout: 10_000 });
+  await expect(page.getByTestId("stripe-failed")).toHaveCount(0);
+
+  // Paid meanwhile: the question is asked once the script is there, and no form is drawn.
+  await page.addInitScript(() => void ((window as unknown as { stubIntent: unknown }).stubIntent = { status: "succeeded" }));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect.poll(() => stripe.held.length).toBe(2);
+  await page.clock.runFor(16_000);
+  await expect(page.getByTestId("stripe-failed")).toBeVisible();
+  await stripe.come(1);
+  await expect(page.getByTestId("payment-checking")).toHaveText(CHECKING.en);
+  await noWayToPay(page);
+  await expect(page.getByTestId("stripe-failed")).toHaveCount(0);
+});
+
+test("a blocked line is told on the order's page at once, and Try again brings the form", async ({ page, request }) => {
+  let up = false;
+  await page.route("https://js.stripe.com/**", (route) => (up ? route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }) : route.abort()));
+  await openBare(page, await place(request));
+  // No time is moved: nothing here waits for the 15 seconds.
+  await expect(page.getByTestId("stripe-failed")).toContainText(FAILED.en, { timeout: 10_000 });
+  await noWayToPayButTheWords(page);
+  up = true;
+  await page.getByTestId("stripe-failed").getByRole("button").click();
+  await expect(page.getByTestId("pay-button")).toBeEnabled({ timeout: 10_000 });
+  await expect(page.getByTestId("stripe-failed")).toHaveCount(0);
+});
+
+test("Stripe's script there and its form silent: the words after 15 seconds, the form if it comes, or anew by Try again", async ({ page, request }) => {
+  await page.addInitScript(() => void ((window as unknown as { stubSilent: boolean }).stubSilent = true));
+  await open(page, await place(request));
+  await expect(page.getByTestId("card-payment")).toBeVisible();
+  await page.clock.runFor(16_000);
+  const words = page.getByTestId("stripe-failed");
+  await expect(words).toContainText(FAILED.en);
+  await noWayToPayButTheWords(page);
+  await page.evaluate(() => (window as unknown as { stubStripe: { arrive: () => void } }).stubStripe.arrive());
+  await expect(page.getByTestId("stub-card-form")).toBeVisible();
+  await expect(words).toHaveCount(0);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+
+  await page.reload();
+  await expect(page.getByTestId("card-payment")).toBeVisible();
+  await page.clock.runFor(16_000);
+  await expect(words).toBeVisible();
+  await page.evaluate(() => void ((window as unknown as { stubSilent: boolean }).stubSilent = false));
+  await words.getByRole("button").click();
+  await expect(page.getByTestId("stub-card-form")).toBeVisible();
+  await expect(words).toHaveCount(0);
+});
+
+/** Step 3 of the checkout, with one egg fried rice to pay by card. */
+async function lastStep(page: Page) {
+  const caller = `10.115.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+  await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
+  await page.clock.install();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/${shop.address}`);
+  await page.getByRole("button", { name: /^Add: 81 / }).click();
+  await page.getByTestId("basket-bar").click();
+  await toPay(page);
+}
+
+test("step 3, the form that never comes: the words after 15 seconds, and Try again brings it", async ({ page }) => {
+  const stripe = await silentStripe(page);
+  await lastStep(page);
+  await expect.poll(() => stripe.held.length).toBe(1);
+  const words = page.getByTestId("stripe-failed");
+  await page.clock.runFor(16_000);
+  await expect(words).toContainText(FAILED.en);
+  await expect(page.getByTestId("send-order")).toBeDisabled();
+  await words.getByRole("button").click();
+  await expect.poll(() => stripe.held.length).toBe(2);
+  await expect(words).toHaveCount(0);
+  await stripe.come();
+  await expect(page.getByTestId("stub-card-form")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+});
+
+test("step 3, the form that comes after all is shown and the words go", async ({ page }) => {
+  const stripe = await silentStripe(page);
+  await lastStep(page);
+  await page.clock.runFor(16_000);
+  await expect(page.getByTestId("stripe-failed")).toBeVisible();
+  await stripe.come(0);
+  await expect(page.getByTestId("stub-card-form")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("stripe-failed")).toHaveCount(0);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
+});
+
+test("step 3, Stripe's script there and its form silent: the words after 15 seconds, and the form if it comes", async ({ page }) => {
+  await standInStripe(page);
+  await page.addInitScript(() => void ((window as unknown as { stubSilent: boolean }).stubSilent = true));
+  await lastStep(page);
+  await page.clock.runFor(16_000);
+  await expect(page.getByTestId("stripe-failed")).toContainText(FAILED.en);
+  await expect(page.getByTestId("send-order")).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { stubStripe: { arrive: () => void } }).stubStripe.arrive());
+  await expect(page.getByTestId("stub-card-form")).toBeVisible();
+  await expect(page.getByTestId("stripe-failed")).toHaveCount(0);
+  await expect(page.getByTestId("send-order")).toBeEnabled();
 });

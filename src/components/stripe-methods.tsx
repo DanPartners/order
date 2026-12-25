@@ -4,6 +4,7 @@ import type { StripeExpressCheckoutElementClickEvent, StripeExpressCheckoutEleme
 import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { StripeForm } from "@/lib/stripe-form";
+import { FORM_WAIT_MS } from "@/lib/stripe-wait";
 import { Button, Hint, Notice } from "./ui";
 
 /** Asks something of a part of Stripe's, which throws once it has destroyed the part. Whether it was done. */
@@ -54,6 +55,8 @@ export function StripeMethods({
   const methodsAt = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
+  /** On the page for 15 seconds and still not there (DAN-262): said so, and shown if it comes after all. */
+  const [late, setLate] = useState(false);
   const [wallets, setWallets] = useState(false);
   // What the page asks now: Stripe's events are listened to once, and the page draws again meanwhile.
   const now = useRef({ onReady, onTyped, onWhole, onWallets, onWallet, onWalletPaid });
@@ -66,12 +69,16 @@ export function StripeMethods({
   useLayoutEffect(() => {
     if (!form || !walletsAt.current || !methodsAt.current) return;
     const { express, payment } = form;
+    const wait = setTimeout(() => setLate(true), FORM_WAIT_MS);
     const readied = () => {
+      clearTimeout(wait);
+      setLate(false);
       setBroken(false);
       setReady(true);
       now.current.onReady(true);
     };
     const broke = () => {
+      clearTimeout(wait);
       setBroken(true);
       setReady(false);
       now.current.onReady(false);
@@ -103,6 +110,7 @@ export function StripeMethods({
     if (!quietly(() => payment.mount(methodsAt.current!))) broke();
     const { current: told } = now;
     return () => {
+      clearTimeout(wait);
       payment.off("ready", readied);
       payment.off("loaderror", broke);
       payment.off("change", typed);
@@ -114,6 +122,7 @@ export function StripeMethods({
       quietly(() => payment.unmount());
       setReady(false);
       setBroken(false);
+      setLate(false);
       told.onReady(false);
     };
   }, [form]);
@@ -125,16 +134,24 @@ export function StripeMethods({
       <div ref={walletsAt} className={wallets ? "" : "pointer-events-none absolute h-0 overflow-hidden opacity-0"} data-testid="wallet-buttons" aria-hidden={!wallets || undefined} />
       {wallets ? <OrAnotherWay /> : null}
       <div ref={methodsAt} className={unusable ? "hidden" : undefined} />
-      {unusable ? (
-        <div className="space-y-2" data-testid="stripe-failed">
-          <Notice tone="alert">{t("payFormFailed")}</Notice>
-          <Button type="button" variant="line" onClick={onRetry}>
-            {t("retry")}
-          </Button>
-        </div>
+      {unusable || late ? (
+        <FormFailed onRetry={onRetry} />
       ) : !ready ? (
         <Hint>{t("paymentLoading")}</Hint>
       ) : null}
+    </div>
+  );
+}
+
+/** Stripe's form did not load, or has not come (DAN-262): said, with a way to ask for it again. */
+export function FormFailed({ onRetry }: { onRetry: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-2" data-testid="stripe-failed">
+      <Notice tone="alert">{t("payFormFailed")}</Notice>
+      <Button type="button" variant="line" onClick={onRetry}>
+        {t("retry")}
+      </Button>
     </div>
   );
 }

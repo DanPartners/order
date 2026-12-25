@@ -5,10 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { stripeAppearance } from "@/lib/apply-theme";
 import { closeParts, paymentMethods, stripeLocale, walletButtons } from "@/lib/stripe-form";
 import { useI18n } from "@/lib/i18n";
+import { FORM_WAIT_MS, askForStripeScriptAgain } from "@/lib/stripe-wait";
 import type { ThemeChoice } from "@/lib/theme";
 import { States } from "@/stageshow/kit/motion/States";
 import { Spinner } from "@/stageshow/kit/parts/Spinner";
-import { OrAnotherWay } from "./stripe-methods";
+import { FormFailed, OrAnotherWay } from "./stripe-methods";
 import { Button, Hint, Notice } from "./ui";
 
 /** How the card form stands, for a Pay button kept outside it: whether Stripe's form is ready, and whether a payment is going through. */
@@ -63,6 +64,10 @@ export function CardPayment({
   const expressRef = useRef<HTMLDivElement>(null);
   const stripeRef = useRef<{ stripe: Stripe; elements: StripeElements } | null>(null);
   const [ready, setReady] = useState(false);
+  // Stripe's script or its form did not load, or neither said so and 15 seconds are gone (DAN-262).
+  const [broken, setBroken] = useState(false);
+  const [late, setLate] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [wallets, setWallets] = useState(false);
   const [paying, setPaying] = useState(false);
   // Why a payment did not go through: Stripe's own words where they are the card's or the form's, else null and the page's.
@@ -83,8 +88,14 @@ export function CardPayment({
     let cancelled = false;
     let destroy = () => {};
     const back = returnUrl ?? window.location.href;
+    const wait = setTimeout(() => setLate(true), FORM_WAIT_MS);
+    const broke = () => {
+      clearTimeout(wait);
+      if (!cancelled) setBroken(true);
+    };
     void loadStripe(publishableKey, stripeAccount ? { stripeAccount } : undefined).then((stripe) => {
-      if (cancelled || !stripe || !mountRef.current || !expressRef.current) return;
+      if (cancelled || !mountRef.current || !expressRef.current) return;
+      if (!stripe) return broke();
       const elements = stripe.elements({ clientSecret, appearance: stripeAppearance(theme), locale: stripeLocale(locale) });
       const express = walletButtons(elements);
       express.on("ready", (event) => setWallets(Boolean(event.availablePaymentMethods)));
@@ -101,19 +112,38 @@ export function CardPayment({
       });
       express.mount(expressRef.current);
       const element = paymentMethods(elements);
-      element.on("ready", () => setReady(true));
+      element.on("ready", () => {
+        clearTimeout(wait);
+        setLate(false);
+        setBroken(false);
+        setReady(true);
+      });
+      element.on("loaderror", () => {
+        setReady(false);
+        broke();
+      });
       element.mount(mountRef.current);
       stripeRef.current = { stripe, elements };
       // A new theme or language mounts a fresh form: the old one goes first.
       destroy = () => closeParts(express, element);
-    });
+    }, broke);
     return () => {
       cancelled = true;
+      clearTimeout(wait);
       destroy();
+      setReady(false);
+      setWallets(false);
+      setBroken(false);
+      setLate(false);
     };
     // `t` and `onPaid` are read when the payment confirms; a new one is no reason to mount the form again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [publishableKey, stripeAccount, clientSecret, theme, locale, returnUrl]);
+  }, [publishableKey, stripeAccount, clientSecret, theme, locale, returnUrl, attempt]);
+
+  function retry() {
+    askForStripeScriptAgain();
+    setAttempt((n) => n + 1);
+  }
 
   // The latest `onState`: the bill may draw again, and that is no reason to tell it again.
   const tell = useRef(onState);
@@ -156,8 +186,8 @@ export function CardPayment({
       {/* Hidden until Stripe says the phone has a wallet, so nothing jumps when it has none. */}
       <div ref={expressRef} className={wallets ? "" : "pointer-events-none absolute h-0 overflow-hidden opacity-0"} data-testid="wallet-buttons" aria-hidden={!wallets || undefined} />
       {wallets ? <OrAnotherWay /> : null}
-      <div ref={mountRef} />
-      {!ready ? <Hint>{t("paymentLoading")}</Hint> : null}
+      <div ref={mountRef} className={broken ? "hidden" : undefined} />
+      {broken || (late && !ready) ? <FormFailed onRetry={retry} /> : !ready ? <Hint>{t("paymentLoading")}</Hint> : null}
       {failed ? <Notice tone="alert">{failed.words ?? t("paymentFailed")}</Notice> : null}
       {formId ? null : (
         <Button type="submit" variant="accent" className="bill-button w-full text-lg" disabled={!ready} aria-busy={paying || undefined} data-state={paying ? "busy" : "idle"} data-testid="pay-button">

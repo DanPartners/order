@@ -250,7 +250,9 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
  * How the payment stands, when the page asks (`retrievePaymentIntent`, DAN-262),
  * is `window.stubIntent`: a payment intent's `status` and `last_payment_error`,
  * "error" (Stripe answers with one) or "never" (it does not answer). Unless set,
- * nobody has tried to pay. Each question's secret is kept in `asked`.
+ * nobody has tried to pay. Each question's secret is kept in `asked`. One that
+ * wants Stripe's form never to come sets `window.stubSilent`: it is put on the
+ * page once the test calls `window.stubStripe.arrive()`.
  */
 export const STRIPE_STUB = `
 window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], asked: [], decline: null, declineType: null, hold: false, sheet: null, checks: false };
@@ -290,6 +292,12 @@ window.Stripe = function (key, options) {
               if (dead) throw new Error("This Element has already been destroyed. Please create a new one.");
               if (window.stubBroken) {
                 setTimeout(function () { dead = true; tell("loaderror", { error: { message: "stood in for" } }); }, 10);
+                return;
+              }
+              // Stripe's form that says nothing at all (DAN-262): until the test calls seen.arrive().
+              if (window.stubSilent && type === "payment") {
+                var self = this;
+                seen.arrive = function () { window.stubSilent = false; self.mount(element); };
                 return;
               }
               form = document.createElement("div");
