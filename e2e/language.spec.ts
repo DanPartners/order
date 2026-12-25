@@ -39,8 +39,19 @@ async function inLanguage(page: Page, language: "en" | "zh-Hant") {
   await expect(page.locator("html")).toHaveAttribute("lang", language);
 }
 
+/** What the page throws or logs as an error, from its first request on: a draw that does not match the server's is one. */
+function errorsOf(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`);
+  });
+  return errors;
+}
+
 /** Every state the page goes through, from before there is a body: its words on show, the switch as it looks, and `<html lang>`. */
 async function watch(page: Page) {
+  const errors = errorsOf(page);
   await page.addInitScript(() => {
     const seen: { words: string; chosen: string; lang: string }[] = [];
     (window as unknown as { seen: typeof seen }).seen = seen;
@@ -75,6 +86,7 @@ async function watch(page: Page) {
     };
     requestAnimationFrame(frame);
   });
+  return errors;
 }
 
 /**
@@ -110,7 +122,7 @@ test.describe("on a phone set to Chinese (Hong Kong)", () => {
   test.use({ locale: "zh-HK" });
 
   test("a shop with nothing saved is Chinese from the first paint, and that is not saved as a choice (DAN-231)", async ({ page }) => {
-    await watch(page);
+    const errors = await watch(page);
     await firstPaint(page, "zh-Hant", () => page.goto(`/${shop.address}`, { waitUntil: "commit" }));
     expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dan.customer.language")))).toEqual([]);
     for (const [width, height] of [
@@ -120,18 +132,21 @@ test.describe("on a phone set to Chinese (Hong Kong)", () => {
       await page.setViewportSize({ width, height });
       await page.screenshot({ path: picture(`start-zh-hk-${width}.png`) });
     }
+    expect(errors, "errors on the page").toEqual([]);
   });
 
   test("EN tapped by hand stays English there after a reload, from the first paint (DAN-231)", async ({ page }) => {
-    await watch(page);
+    const errors = await watch(page);
     await page.goto(`/${shop.address}`);
     await inLanguage(page, "zh-Hant");
     await button(page, "EN").click();
     await inLanguage(page, "en");
     await firstPaint(page, "en", () => page.reload({ waitUntil: "commit" }));
+    expect(errors, "errors on the page").toEqual([]);
   });
 
   test("a further language tapped at one shop is carried, and a shop without it shows a whole page and asks for no names (DAN-231, DAN-137)", async ({ page, request }) => {
+    const errors = errorsOf(page);
     const translated = await japaneseShop(request);
     const asked: string[] = [];
     page.on("request", (sent) => {
@@ -155,6 +170,7 @@ test.describe("on a phone set to Chinese (Hong Kong)", () => {
     await page.goto(`/${translated.address}`);
     await expect(page.getByTestId("language-picker")).toHaveValue("ja");
     await expect(page.getByText("卵チャーハン")).toBeVisible();
+    expect(errors, "errors on the page").toEqual([]);
   });
 });
 
@@ -162,19 +178,21 @@ test.describe("on a phone set to English (UK)", () => {
   test.use({ locale: "en-GB" });
 
   test("a shop with nothing saved is English (DAN-231)", async ({ page }) => {
-    await watch(page);
+    const errors = await watch(page);
     await firstPaint(page, "en", () => page.goto(`/${shop.address}`, { waitUntil: "commit" }));
     await page.screenshot({ path: picture("start-en-gb-390.png") });
+    expect(errors, "errors on the page").toEqual([]);
   });
 
   test("中文 tapped at one shop: a reload there and the next shop open in Chinese, from the first paint (DAN-231)", async ({ page }) => {
-    await watch(page);
+    const errors = await watch(page);
     await page.goto(`/${shop.address}`);
     await inLanguage(page, "en");
     await button(page, "中文").click();
     await inLanguage(page, "zh-Hant");
     await firstPaint(page, "zh-Hant", () => page.reload({ waitUntil: "commit" }));
     await firstPaint(page, "zh-Hant", () => page.goto(`/${second.address}`, { waitUntil: "commit" }));
+    expect(errors, "errors on the page").toEqual([]);
   });
 });
 
