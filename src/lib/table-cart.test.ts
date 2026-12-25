@@ -42,6 +42,7 @@ describe("a table's shared cart (DAN-136)", () => {
       lines: [line("l1", 81, 2), { id: "l4", number: 84, qty: 1, options: ["large"], addons: [], by: ben }],
       sending: ana,
       paying: false,
+      paymentAtBank: false,
       lastSent: { by: ben, number: 12, at: "2026-12-09T12:00:00Z" },
       takenOff: [
         { number: 12, nameEn: "Full English", nameZh: "全英式早餐" },
@@ -147,6 +148,18 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
     expect(readCart("tok", answer(3))).toMatchObject({ paying: false });
   });
 
+  it("knows that a bank is still working on a payment, held or not, and reads an answer without it as no (DAN-211, text 05)", async () => {
+    const { CART_FIELDS, readCart } = await cartModule();
+    const said = (cart: object) => readCart("tok", { you: ben, cart: { version: 3, lines: [], sending: null, ...cart } })?.paymentAtBank;
+    expect(CART_FIELDS).toContain(" paymentAtBank ");
+    // It stays true after the cart is let go.
+    expect(said({ paying: false, paymentAtBank: true })).toBe(true);
+    expect(said({ paymentAtBank: false })).toBe(false);
+    // A cloud from before the field, or an answer kept on the phone.
+    expect(said({})).toBe(false);
+    expect(said({ paymentAtBank: "yes" })).toBe(false);
+  });
+
   it("goes back to the bill: the shop gives the cart back, as it was, at a new version", async () => {
     const { cancelTablePayment, setTableCart, setTableCartLine } = await cartModule();
     setTableCart("tok", paying(3, ben));
@@ -168,6 +181,19 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
     call.mockRejectedValueOnce(new ApiError("cart_paying", "Guest 2 is paying for the table's order now."));
     await expect(setTableCartLine("tok", "l1", 2)).rejects.toMatchObject({ code: "cart_paying" });
     expect(call.mock.calls[1][1]).toMatchObject({ version: 3 });
+  });
+
+  it("tells a bank still at work from any other way the payment could not be stopped (DAN-211, text 05)", async () => {
+    const { whyNotStopped } = await cartModule();
+    expect(whyNotStopped(new ApiError("payment_processing", "Your bank is still working on this payment."))).toBe("bank");
+    for (const code of ["payment_unavailable", "unreachable", "rate_limited", "table_closed", "error"]) {
+      expect(whyNotStopped(new ApiError(code, code)), code).toBe("failed");
+    }
+    expect(whyNotStopped(new Error("anything else"))).toBe("failed");
+    expect(COPY.en.payAtBank).toBe("Your bank is still working on this payment. It may still go through: wait a moment before you pay again.");
+    expect(COPY["zh-Hant"].payAtBank).toBe("銀行仍在處理這筆付款，可能仍會成功，請稍候，不要重複付款。");
+    expect(COPY.en.payNotStopped).toBe("We could not stop the payment just now. Try again in a moment.");
+    expect(COPY["zh-Hant"].payNotStopped).toBe("暫時未能停止這筆付款，請稍後再試。");
   });
 
   it("says who is paying, and going back, in English and Chinese", () => {
