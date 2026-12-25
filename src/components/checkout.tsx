@@ -26,7 +26,7 @@ import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, p
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
-import { notePlaced } from "@/lib/placed";
+import { isOver, notePlaced } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
 import { useLeaving } from "@/lib/use-leaving";
 import type { StripeForm } from "@/lib/stripe-form";
@@ -504,6 +504,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         setFirst(there);
         setRefused(null);
       }
+      // Over, and the bill changed since: there is nothing more to ask of it, and its key goes.
+      else if (changed && isOver(there.order.status)) forgetSent();
     },
   });
 

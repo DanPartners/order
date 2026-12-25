@@ -37,6 +37,14 @@ describe("an order that had no answer, asked about", () => {
     expect(whatNow(found({ fulfilment: "eat_in" }), false)).toBe("open");
   });
 
+  it("sends a changed bill where the first order is over, and opens it where nothing is changed", () => {
+    for (const status of ["completed", "cancelled", "rejected", "expired"] as const) {
+      expect(whatNow(found({ status }), true), status).toBe("nothing");
+      expect(whatNow(found({ status }), false), status).toBe("open");
+      expect(whatNow(found({ status, fulfilment: "eat_in" }), true), status).toBe("nothing");
+    }
+  });
+
   it("sends a guest at a table to the staff, and anyone else to the shop", () => {
     expect(alreadyKey(found({ fulfilment: "eat_in" })!.order)).toBe("sentAlreadyTable");
     expect(alreadyKey(found()!.order)).toBe("sentAlready");

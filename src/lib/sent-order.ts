@@ -1,6 +1,7 @@
 import { ordinary } from "./full-width";
 import type { CopyKey } from "./i18n";
 import { missedNote } from "./missed-note";
+import { isOver } from "./placed";
 import { digits, words } from "./send-key";
 import type { PayWith, PublicOrder } from "./types";
 
@@ -15,13 +16,14 @@ export type Found = { token: string; order: PublicOrder } | null;
 const withShop = (order: PublicOrder) => !(order.status === "awaiting_payment" && !order.bankTransfer);
 
 /**
- * `nothing`: the shop does not have it, and a press sends the bill as it now
- * stands. `open`: its page. `ask`: the customer says whether the changed bill
- * goes too. `changed`: the bill has something else on it now. A table's order
- * opens either way, as it did before (DAN-257).
+ * `nothing`: the shop does not have it, or it is over and the bill has been
+ * changed, and a press sends the bill as it now stands. `open`: its page.
+ * `ask`: the customer says whether the changed bill goes too. `changed`: the
+ * bill has something else on it now. A table's order opens either way, as it
+ * did before (DAN-257).
  */
 export function whatNow(found: Found, changed: boolean): "nothing" | "open" | "ask" {
-  if (!found || !withShop(found.order)) return "nothing";
+  if (!found || !withShop(found.order) || (changed && isOver(found.order.status))) return "nothing";
   return changed && found.order.fulfilment !== "eat_in" ? "ask" : "open";
 }
 

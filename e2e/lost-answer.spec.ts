@@ -34,8 +34,9 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 const call = <T>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
-type Order = { number: number; customerName: string; notes: string; table: string | null };
-const orders = async (request: APIRequestContext) => (await call<{ orders: Order[] }>(request, "{ orders { number customerName notes table } }")).orders;
+type Order = { id: string; number: number; customerName: string; notes: string; table: string | null };
+const orders = async (request: APIRequestContext) => (await call<{ orders: Order[] }>(request, "{ orders { id number customerName notes table } }")).orders;
+const cancel = (request: APIRequestContext, id: string) => call(request, "mutation($id: ID!) { cancelOrder(id: $id) { id } }", { id });
 const named = async (request: APIRequestContext, name: string) => (await orders(request)).filter((order) => order.customerName === name);
 const someone = (who: string) => ({ name: `${who} ${Date.now()}`, phone: `07700 9${String(Date.now()).slice(-5)}` });
 const kept = (page: Page) => page.evaluate((key) => localStorage.getItem(key), `dan.send:${shop.address}`);
@@ -406,6 +407,23 @@ test("a note typed after a reload is not dropped with the first order: the custo
   await page.getByTestId("see-first-order").click();
   await expect(page.getByTestId("missed-note")).toContainText("Your order had already gone, without your note. Tell the staff: No peanuts.", { timeout: 15_000 });
   expect(await named(request, who.name)).toEqual([expect.objectContaining({ notes: "" })]);
+});
+
+test("a first order that is over does not hold back the changed one (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await menu(page);
+  const sent = await loseAnswers(page, line.caller);
+  const who = someone("Over");
+  line.questions = "lost";
+  await send(page, who);
+  await cancel(request, (await named(request, who.name))[0].id);
+  await addNote(page, "No onions");
+  line.questions = "for a press";
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("first-order")).toHaveCount(0);
+  expect((await named(request, who.name)).map((order) => order.notes).sort()).toEqual(["", "No onions"]);
+  expect(sent).toHaveLength(2);
 });
 
 /** A table of its own at the shop, serving tables: its name and its card's code. */
