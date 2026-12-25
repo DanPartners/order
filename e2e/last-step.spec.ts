@@ -254,6 +254,29 @@ test("a press begun on Pay while the total was still being worked out sends noth
   }
 });
 
+test("the new total that is said stays true: the friend changes the bill again, and the language is changed", async ({ page, browser }) => {
+  const sent = await phone(page, { size: WIDE, wallet: "applePay" });
+  await sit(page, 12);
+  const ben = await friend(browser, 12);
+  await add(page, 81);
+  await toPay(page);
+  await set(page, { sheet: "held" });
+  await page.getByTestId("wallet-buttons").getByRole("button").click();
+  await expect.poll(async () => (await seen(page)).wallet).toEqual(["opened"]);
+  await add(ben, 81);
+  await expect(page.getByTestId("checkout-total")).toHaveText("£7.80");
+  await agree(page);
+  const says = page.getByTestId("pay-failed");
+  await expect(says).toHaveText(TOTAL_NOW.en("£7.80"));
+  await add(ben, 81);
+  await expect(page.getByTestId("checkout-total")).toHaveText("£11.70");
+  await expect(says).toHaveText(TOTAL_NOW.en("£11.70"));
+  await chinese(page);
+  await expect(says).toHaveText(TOTAL_NOW.zh("£11.70"));
+  expect(sent.orders).toBe(0);
+  await ben.context().close();
+});
+
 for (const [language, wallet, size] of [["en", undefined, PHONE], ["en", "applePay", SMALL], ["zh", "googlePay", SMALL], ["zh", undefined, PHONE]] as const) {
   const name = wallet === "applePay" ? "Apple Pay" : "Google Pay";
   const words = (language === "en" ? "Fill in your payment details." : "請填寫付款資料。") + (!wallet ? "" : language === "en" ? ` Or use ${name}.` : `或使用 ${name}。`);

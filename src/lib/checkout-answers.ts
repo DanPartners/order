@@ -68,9 +68,10 @@ export type Answers = {
   cardTyped: boolean;
   /**
    * Why the last try to pay did not go through, and for which order: none, where it stopped before there was one. The answer
-   * can come once the bill is drawn again, and is not for an order that has taken the first one's place.
+   * can come once the bill is drawn again, and is not for an order that has taken the first one's place. `why` is null where
+   * the total was another than the one agreed to: the page says it with the total there is now (DAN-211, text 44).
    */
-  payFailed: { order: string | null; why: string } | null;
+  payFailed: { order: string | null; why: string | null } | null;
   /** Somebody else at the table changed the bill while this guest was paying for it: what was on it before (`cartSays`), until they have looked at the order (DAN-211, text 44). */
   tableChanged: string | null;
 };

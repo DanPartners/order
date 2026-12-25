@@ -290,7 +290,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // Kept with the answers: a card can be refused while the tablet is being turned, and the checkout drawn again says so (DAN-211, text 28).
   const [failed, setFailed] = useAnswer("payFailed");
   const orderNow = unpaid?.token ?? null;
-  const payFailed = failed?.order === orderNow ? failed.why : null;
+  const failedNow = failed?.order === orderNow ? failed : null;
   // Pay was pressed with the card form not filled in; and the phone's own wallet, by name, which needs no card typed (DAN-211, text 44).
   const [fillIn, setFillIn] = useState(false);
   const [walletName, setWalletName] = useState<string | null>(null);
@@ -305,6 +305,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const sayPayFailed = (why: string | null, order = orderNow) => {
     setAgreedMeanwhile(false);
     setFailed(why === null ? null : { order, why });
+  };
+  /** The total is another than the one agreed to. Only that is kept: the words are written from the bill as it is now, which can change again. */
+  const sayTotalChanged = (order = orderNow) => {
+    setAgreedMeanwhile(false);
+    setFailed({ order, why: null });
   };
   // A card was typed in a form that is no longer there: the tablet was turned, and this one's is new (DAN-211, text 28).
   const [, setCardTyped] = useAnswer("cardTyped");
@@ -768,7 +773,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** The shop's prices moved while the page was open. Nobody is charged a total they were not shown: they see it, and press Pay again. */
   function totalMoved(placed: Placed): boolean {
     if (placed.order.totalPence === sum) return false;
-    sayPayFailed(t("payTotalChanged").replace("{amount}", formatPence(placed.order.totalPence)), placed.token);
+    sayTotalChanged(placed.token);
     setBusy(false);
     return true;
   }
@@ -804,7 +809,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     // The customer agreed to the total that was there as the sheet opened. Another one by now, by a friend at the table or a
     // code that came off, is not charged: they see it, and press again (DAN-211, text 44).
     if (sheet && sheetTotal.current !== null && sheetTotal.current !== due) {
-      sayPayFailed(t("payTotalChanged").replace("{amount}", formatPence(due)));
+      sayTotalChanged();
       return stop();
     }
     const card = payWith === "card" && byStripe ? stripe.form : null;
@@ -838,7 +843,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (shown === "pay" && agreed !== null && agreed !== due) {
       setRefused(null);
       setFillIn(false);
-      return sayPayFailed(t("payTotalChanged").replace("{amount}", formatPence(due)));
+      return sayTotalChanged();
     }
     if (shown === "pay") void send();
     else if (shown === "order") advance("order", "check");
@@ -880,7 +885,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // What holds the button: a price not worked out yet, or another guest sending the table's order. What is missing is said when it is pressed.
   const lapsedHere = unpaid !== null && lapsed && !stamp;
   // Why a payment did not go through is said with the way it was tried, and not beside the others.
-  const notPaid = agreedMeanwhile && figured ? t("payTotalChanged").replace("{amount}", formatPence(due)) : payFailed;
+  const otherTotal = agreedMeanwhile || (failedNow !== null && failedNow.why === null);
+  const notPaid = !otherTotal ? (failedNow?.why ?? null) : unpaid || figured ? t("payTotalChanged").replace("{amount}", formatPence(due)) : null;
   const failedHere = paying && notPaid !== null && !lapsedHere;
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
