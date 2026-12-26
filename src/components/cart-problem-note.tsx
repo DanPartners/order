@@ -10,7 +10,7 @@ import { CloseIcon, IconButton, Notice } from "./ui";
 /** The sentence for an add that did not take, where it has one of its own. */
 function addWords(code: string): CopyKey | null {
   if (code === "unreachable" || code === "error") return "notAdded";
-  if (code === "bad_options" || code === "bad_addon" || code === "menu_changed") return "notOnOrder";
+  if (code === "bad_options" || code === "bad_addon") return "notOnOrder";
   if (code === "sold_out") return "takenOffSoldOut";
   return code === "unknown_item" || code === "bad_item" ? "takenOffGone" : null;
 }
