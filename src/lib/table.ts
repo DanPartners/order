@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { apiBase, call, shopName } from "./api";
 import { ApiError } from "./api-error";
+import { entryNow } from "./history-back";
 import { loadErrorKey, type CopyKey } from "./i18n";
 import { live } from "./live";
 import { shopKey } from "./site";
@@ -105,6 +106,40 @@ function keepNotice(value: TableNotice | null, code: string | null) {
   }
 }
 
+/** The link of a sitting that closed under this phone: it does not sit the phone down again, only a scan does (DAN-274). */
+const CLOSED_KEY = "dan.customer.table-closed";
+
+let closedLink: string | null | undefined;
+
+const linkOf = (table: string, key: string) => `${table}.${key}`;
+
+function keep(name: string, value: string | null) {
+  try {
+    if (value) window.sessionStorage.setItem(shopKey(name), value);
+    else window.sessionStorage.removeItem(shopKey(name));
+  } catch {
+    // Kept in memory for this visit.
+  }
+}
+
+function kept(name: string): string | null {
+  try {
+    return window.sessionStorage.getItem(shopKey(name));
+  } catch {
+    return null;
+  }
+}
+
+function keepClosedLink(link: string | null) {
+  closedLink = link;
+  keep(CLOSED_KEY, link);
+}
+
+function readClosedLink(): string | null {
+  if (closedLink === undefined) closedLink = kept(CLOSED_KEY);
+  return closedLink;
+}
+
 /** Sits the phone at a table, or (null) takes it away. */
 export function setSeat(seat: Seat | null) {
   cache = seat && seat.status !== "closed" ? seat : null;
@@ -114,7 +149,10 @@ export function setSeat(seat: Seat | null) {
   } catch {
     // Kept in memory for this visit.
   }
-  if (cache) keepNotice(null, null);
+  if (cache) {
+    keepNotice(null, null);
+    keepClosedLink(null);
+  }
   tell();
 }
 
@@ -253,6 +291,21 @@ export function withoutOldTable(search: string): string {
 }
 
 /**
+ * Takes a closed table's number and key out of the page's address (DAN-274), so that loading the page again does not
+ * sit the phone down there.
+ */
+export function dropClosedTableFromAddress() {
+  const found = tableInAddress(window.location.search);
+  if (found?.kind !== "link" || linkOf(found.table, found.key) !== readClosedLink()) return;
+  const params = new URLSearchParams(window.location.search);
+  params.delete("t");
+  params.delete("k");
+  const rest = params.toString();
+  // With only what the site keeps in the entry: the framework then hears of the new address, and does not put the old one back.
+  window.history.replaceState(entryNow(), "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`);
+}
+
+/**
  * Takes the table from the address when the menu opens: a link's table and
  * key join it (or keep the seat this tab already has there); an old card's
  * `?table=` is set aside and said.
@@ -266,6 +319,8 @@ export async function adoptTableFromAddress(search: string): Promise<void> {
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${withoutOldTable(window.location.search)}${window.location.hash}`);
     return;
   }
+  // An entry of the history may still have the address of a table that closed under this phone (DAN-274).
+  if (linkOf(found.table, found.key) === readClosedLink()) return dropClosedTableFromAddress();
   const seat = read();
   if (seat && seat.tableId === found.table && seat.key === found.key) return;
   try {
@@ -326,7 +381,10 @@ export function seatNow(token: string, table: PublicTable) {
 
 /** The table closed under the phone: it is no longer at it, and is told why. The sitting's dishes go with it. */
 export function seatClosed() {
-  clearSitting(read()?.token ?? null);
+  const seat = read();
+  clearSitting(seat?.token ?? null);
+  if (seat?.key) keepClosedLink(linkOf(seat.tableId, seat.key));
   setSeat(null);
   setTableNotice("closed");
+  dropClosedTableFromAddress();
 }

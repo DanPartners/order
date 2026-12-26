@@ -7,7 +7,7 @@ import { spills } from "./spills";
  * A table closed while guests still use it (DAN-274): the phone's bill is put
  * away and the guest is taken to the words at the top of the menu, with the +
  * buttons off until they ask for collection or scan again; an order's own page
- * stays. Each test has a shop of
+ * stays; and only a scan sits a phone down again. Each test has a shop of
  * its own in a local Dan cloud, so that the cloud does not close it for being
  * unwatched before the test is done. DAN_PICTURES names a folder for pictures.
  */
@@ -64,6 +64,12 @@ const openBill = async (page: Page) => {
   await page.getByTestId("basket-bar").click();
   await expect(page.getByTestId("checkout-step")).toBeVisible();
 };
+/** Whether the address still has the table's number or key. */
+const inAddress = (page: Page) => {
+  const found = new URL(page.url()).searchParams;
+  return found.has("t") || found.has("k");
+};
+
 async function look(page: Page, name: string, shown: string) {
   for (const [width, height] of [[320, 568], [390, 844]]) {
     await page.setViewportSize({ width, height });
@@ -106,8 +112,15 @@ for (const language of ["en", "zh"] as const) {
     await closeTable(request, shop, tableId);
     await toldAtTheTop(page, language);
     await expect(bill(page)).toHaveAttribute("data-bill-state", "away");
+    expect(inAddress(page)).toBe(false);
     await expect(notice(page).getByTestId("table-notice-collection")).toHaveText(words.collect);
     await look(page, `closed-menu-${language}`, "table-notice");
+
+    // Loaded again, it is as it was: only a scan sits the phone down.
+    await page.reload();
+    await expect(notice(page)).toContainText(words.closed, { timeout: 15_000 });
+    await expect(plus(page)).toBeDisabled();
+    await expect(page.getByTestId("ordering-for")).not.toContainText("1");
 
     await page.getByTestId("table-notice-collection").click();
     await expect(notice(page)).toHaveCount(0);
@@ -118,10 +131,11 @@ for (const language of ["en", "zh"] as const) {
     // The card scanned again sits them at the table once more.
     await sitDown(page, card, language);
     await expect(plus(page)).toBeEnabled();
+    await expect.poll(() => inAddress(page)).toBe(true);
   });
 }
 
-test("the bill that is up is put away, and the phone's own dishes wait to be asked for (DAN-274)", async ({ page, request }) => {
+test("the bill that is up is put away, the phone's own dishes wait to be asked for, and Back does not sit the phone down (DAN-274)", async ({ page, request }) => {
   const { shop, tableId, card } = await shopWithTable(request);
   await aPhone(page);
   // A dish of the phone's own, for collection, from before it sat down.
@@ -137,7 +151,17 @@ test("the bill that is up is put away, and the phone's own dishes wait to be ask
   await expect(bill(page)).toHaveAttribute("data-bill-state", "away", { timeout: 15_000 });
   await toldAtTheTop(page, "en");
   await expect.poll(() => new URL(page.url()).hash).toBe("");
+  await expect.poll(() => inAddress(page)).toBe(false);
   await look(page, "closed-from-the-bill-en", "table-notice");
+
+  // Forward over what was open: the bill has nothing to show, and loading the page again does not sit the phone down.
+  await page.goForward();
+  await expect(bill(page)).toHaveAttribute("data-bill-state", "away");
+  await expect.poll(() => new URL(page.url()).hash).toBe("");
+  await page.reload();
+  await expect(notice(page)).toContainText(WORDS.en.closed, { timeout: 15_000 });
+  await expect(page.getByTestId("ordering-for")).not.toContainText("1");
+  expect(inAddress(page)).toBe(false);
 
   await page.getByTestId("table-notice-collection").click();
   await expect(bill(page)).toHaveAttribute("data-bill-state", "peek");

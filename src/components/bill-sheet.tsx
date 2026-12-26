@@ -20,7 +20,7 @@ import { goingBackItself, onceArrived } from "@/lib/history-back";
 import { useGiveUp } from "@/lib/use-give-up";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
-import { useTableClosed } from "@/lib/table";
+import { dropClosedTableFromAddress, useTableClosed } from "@/lib/table";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -315,7 +315,10 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     if (!closed || paying) return;
     putDown();
     // Once the browser is back where the bill was opened from: it would be scrolled there as it was.
-    onceArrived(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    onceArrived(() => {
+      dropClosedTableFromAddress();
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
   }, [closed, paying]);
   if (seen !== basket) {
     const before = new Map(lines(seen, menu.items, menu.addons).map((line) => [line.key, line.qty]));

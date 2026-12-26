@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COPY, errorKey, loadErrorKey } from "./i18n";
-import { closedUnder, nextTableTry, seatAddress, seatFrom, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable } from "./table";
+import { adoptTableFromAddress, closedUnder, nextTableTry, seatAddress, seatClosed, seatFrom, setSeat, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable, type Seat } from "./table";
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), call }));
 
 const KEY = "a".repeat(64);
 
@@ -110,11 +113,78 @@ describe("a phone that could not sit down yet (DAN-260)", () => {
 });
 
 describe("a table that closed under the phone (DAN-274)", () => {
+  const seat: Seat = { token: "tok", tableId: "t1", key: KEY, name: "1", status: "open" };
+  const link = `?t=t1&k=${KEY}`;
+  let kept: Map<string, string>;
+  let address: { host: string; pathname: string; search: string; hash: string };
+  let replaced: unknown[][];
+
+  beforeEach(() => {
+    kept = new Map();
+    address = { host: "order.dan.partners", pathname: "/golden", search: link, hash: "" };
+    replaced = [];
+    vi.stubGlobal("window", {
+      location: address,
+      sessionStorage: {
+        getItem: (name: string) => kept.get(name) ?? null,
+        setItem: (name: string, value: string) => void kept.set(name, value),
+        removeItem: (name: string) => void kept.delete(name),
+      },
+      history: {
+        state: { __NA: true, danBill: 2 },
+        replaceState: (state: unknown, title: string, url: string) => {
+          replaced.push([state, title, url]);
+          const to = new URL(url, "https://order.dan.partners");
+          address.search = to.search;
+          address.hash = to.hash;
+        },
+      },
+    });
+    setSeat(null);
+    setTableNotice(null);
+    call.mockReset();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
   it("is told by the notice, at no table", () => {
     expect(closedUnder("closed", false)).toBe(true);
     expect(closedUnder("table_closed", false)).toBe(true);
     expect(closedUnder("closed", true)).toBe(false);
     expect(closedUnder("table_code_old", false)).toBe(false);
     expect(closedUnder(null, false)).toBe(false);
+  });
+
+  it("takes the table out of the page's address, and keeps the rest of it", () => {
+    address.search = `${link}&lang=zh`;
+    address.hash = "#order";
+    setSeat(seat);
+    seatClosed();
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0][2]).toBe("/golden?lang=zh#order");
+    // Without the framework's own mark, so that it hears of the new address.
+    expect(replaced[0][0]).not.toHaveProperty("__NA");
+    expect(replaced[0][0]).toMatchObject({ danBill: 2 });
+  });
+
+  it("does not sit the phone down again from an address that still has the closed table", async () => {
+    setSeat(seat);
+    seatClosed();
+    address.search = link;
+    await adoptTableFromAddress(link);
+    expect(call).not.toHaveBeenCalled();
+    expect(address.search).toBe("");
+  });
+
+  it("sits it down from another table's link, and a scan forgets the closed one", async () => {
+    setSeat(seat);
+    seatClosed();
+    call.mockResolvedValue({ joinTable: { token: "tok2", tableId: "t2", key: KEY, name: "2", status: "open" } });
+    await adoptTableFromAddress(`?t=t2&k=${KEY}`);
+    expect(call).toHaveBeenCalledTimes(1);
+    // Scanned: table 1 once more, and left again with no close. Its link counts as before.
+    setSeat(seat);
+    setSeat(null);
+    await adoptTableFromAddress(link);
+    expect(call).toHaveBeenCalledTimes(2);
   });
 });
