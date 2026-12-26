@@ -126,7 +126,8 @@ test("a payment Stripe refuses is paid again on the same page, for the same orde
   // The page is where it was, with the form and the total; what the order was sent with can no longer be changed.
   await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
   await expect(page.getByTestId("stub-card-form")).toBeVisible();
-  await expect(page.getByTestId("checkout-back")).toHaveCount(0);
+  // "Back" stays: it gives the order up, to pay another way (DAN-211, text 05).
+  await expect(page.getByTestId("checkout-back")).toBeEnabled();
   const send = page.getByTestId("send-order");
   await expect(send).toContainText("Pay £7.80");
   await expect(send).toBeEnabled();
@@ -225,6 +226,45 @@ test("at a table, a payment refused can be given up: back to the bill, with the 
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
     await owner(request, shop.token, "mutation($t: String!) { closeTable(tableId: $t) }", { t: saveFloorPlan.tables[0].id });
+  } finally {
+    await owner(request, shop.token, save, { s: every("collection"), b: bank });
+  }
+});
+
+test("the bill's own card form says what it said before for every fault: Stripe's sentence, or the page's where there is none (DAN-262)", async ({ page, request }) => {
+  await owner(request, shop.token, save, { s: every("table"), b: bank });
+  try {
+    // Beside whatever table is there: one with an order still open cannot be taken off the plan.
+    const id = `tbill${Date.now()}`;
+    const { floorPlan } = await owner<{ floorPlan: { tables: { id: string; name: string }[] } }>(request, shop.token, "{ floorPlan { tables { id name } } }");
+    await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", {
+      p: { areas: [], tables: [...floorPlan.tables, { id, name: "Window 4" }].map((table) => ({ ...table, areaId: null })) },
+    });
+    const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
+    const code = tableCodes.find((entry) => entry.tableId === id)!.code;
+    const caller = await phone(page);
+    // The answer to the order is lost, so the bill takes the order it finds, with its own form to pay on.
+    await loseAnswers(page, caller);
+    await page.goto(`/${shop.address}/t/${code}`);
+    await page.getByRole("button", { name: /^Add: 81 / }).click();
+    await page.getByTestId("basket-bar").click();
+    await toPay(page);
+    await expect(page.getByTestId("send-order")).toBeEnabled();
+    await page.getByTestId("send-order").click();
+    const bill = page.getByTestId("bill-paying");
+    await expect(bill).toBeVisible({ timeout: 20_000 });
+    const pay = page.getByTestId("pay-button");
+    await expect(pay).toBeEnabled({ timeout: 15_000 });
+    const tries = (how: object) => page.evaluate((said) => void Object.assign((window as unknown as { stubStripe: object }).stubStripe, said), how);
+    await tries({ decline: "A sentence of Stripe's about its connection.", declineType: "api_connection_error" });
+    await pay.click();
+    await expect(bill.getByRole("alert").filter({ hasText: "A sentence of Stripe's about its connection." })).toBeVisible();
+    await expect(pay).toBeEnabled();
+    await tries({ decline: null, reject: true });
+    await pay.click();
+    await expect(bill.getByRole("alert").filter({ hasText: "The payment did not go through. Check the details, or choose another card." })).toBeVisible();
+    await expect(pay).toBeEnabled();
+    await owner(request, shop.token, "mutation($t: String!) { closeTable(tableId: $t) }", { t: id });
   } finally {
     await owner(request, shop.token, save, { s: every("collection"), b: bank });
   }

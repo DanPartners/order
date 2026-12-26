@@ -36,15 +36,24 @@ export function PayStep({
   order,
   token,
   onPaid,
+  onPaying,
+  onUnsure,
   formId,
   onState,
+  formWait,
 }: {
   shop: Shop;
   order: PublicOrder;
   token: string;
   onPaid?: () => void;
+  /** A try to pay with Stripe's form has started, or is over (DAN-262). */
+  onPaying?: (paying: boolean) => void;
+  /** Stripe's form met a fault that is not the card's: how the payment stands is not known (DAN-262). */
+  onUnsure?: () => void;
   formId?: string;
   onState?: (state: CardState) => void;
+  /** The page's own clock for Stripe's form (DAN-262): see `CardPayment`. */
+  formWait?: { late: boolean; again: () => void };
 }) {
   const { t } = useI18n();
   if (!shop.demo && order.squarePayment && shop.squareApplicationId && shop.squareLocationId) {
@@ -78,8 +87,11 @@ export function PayStep({
           // A payment that has to leave the page comes back to the order's own page, not to the bill.
           returnUrl={new URL(sitePath(`/order/${token}`), window.location.origin).href}
           onPaid={() => onPaid?.()}
+          onPaying={onPaying}
+          onUnsure={onUnsure}
           formId={formId}
           onState={onState}
+          formWait={formWait}
         />
       </Suspense>
     );

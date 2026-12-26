@@ -41,6 +41,8 @@ const followed = new Map<string, ReturnType<typeof start>>();
  * when the customer comes back to the page, every 10 seconds while the
  * channel is not open, and every 6 seconds after a payment until the order no
  * longer waits for it. Nothing is asked while the page is in the background.
+ * An order that is over is followed no more, but the shop can still change it:
+ * it is read once more each time the customer comes back (DAN-211, text 26).
  *
  * The newer state wins, whichever way it comes. However many parts of the
  * page follow an order, it has one channel and one question at a time.
@@ -207,9 +209,32 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
     plan();
   }
 
+  /**
+   * One reading of an order that is over, as the customer comes back to it. Nobody waits for it, so one that fails says
+   * nothing. An order the shop has put back on its way is followed again.
+   */
+  async function again() {
+    if (refused || question) return;
+    const mine = new AbortController();
+    question = mine;
+    const late = setTimeout(() => mine.abort(), NO_ANSWER_MS);
+    const answer = await loadOrder(token, { ...ways, signal: mine.signal }).catch(() => null);
+    clearTimeout(late);
+    if (question !== mine) return;
+    question = null;
+    if (!answer) return;
+    take(answer, false);
+    // Whoever was told may have left as they heard it: then no channel is opened, which nobody would close.
+    if (!followers.size || finished(answer)) return;
+    over = false;
+    from = performance.now();
+    moved("connecting");
+    open();
+  }
+
   /** In the background nothing is asked, and nobody is told that no answer came. Back again, the shop is asked at once. */
   function seen() {
-    if (!away()) return void ask();
+    if (!away()) return void (over ? again() : ask());
     clearTimeout(next);
     clearTimeout(missing);
     missing = undefined;
@@ -222,7 +247,6 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
     for (const timer of [next, missing, reopen]) clearTimeout(timer);
     question?.abort();
     question = null;
-    document.removeEventListener("visibilitychange", seen);
     stopLive();
   }
 
@@ -244,6 +268,7 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
       }
       return () => {
         if (!followers.delete(follower) || followers.size) return;
+        document.removeEventListener("visibilitychange", seen);
         end();
         left();
       };

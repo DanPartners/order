@@ -12,3 +12,6 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
+
+/** Whether a cloud refused a question for a field it does not have: an older one, asked for something newer than itself. */
+export const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error" && error.message.startsWith("Unknown field");

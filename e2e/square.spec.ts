@@ -114,8 +114,8 @@ test("a card on Square: refused, then paid once for the whole bill, and Square m
   await pay.click();
   await expect(page.getByTestId("pay-failed")).toContainText("The payment did not go through.");
   await expect(pay).toHaveAttribute("data-state", "idle");
-  // The order is with the shop now, waiting for its payment: it is that one that is paid.
-  await expect(page.getByTestId("checkout-back")).toHaveCount(0);
+  // The order is with the shop now, waiting for its payment: it is that one that is paid. "Back" would give it up (DAN-211, text 05).
+  await expect(page.getByTestId("checkout-back")).toBeEnabled();
 
   await pay.click();
   const status = page.getByTestId("order-status");
@@ -258,6 +258,8 @@ test("at a table, a friend's dish added while Pay is pressed or the wallet's she
     await expect(total).toHaveText("£3.90");
 
     // The card in Square's form: it is not even asked for.
+    // A press in the first half second of the step is not taken (DAN-263).
+    await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
     await pressDown(page, "send-order");
     await rice.click();
     await expect(total).toHaveText("£7.80");

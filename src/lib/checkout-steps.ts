@@ -94,7 +94,7 @@ export function partsFor({ ways, way, askAgain = false, checks, free, details }:
  * - `address`, `postcode`, `quote`: where a delivery goes, and Uber's price for it.
  * - `name`, `phone`: who is ordering.
  */
-export type Problem = "way" | "price" | "size" | "minimum" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
+export type Problem = "way" | "price" | "size" | "short" | "unshown" | "minimum" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
 
 const ON_PAY: readonly Problem[] = ["address", "postcode", "quote", "name", "phone"];
 
@@ -124,8 +124,9 @@ export function reachable(wanted: string | null | undefined, problems: Problem[]
 
 /** What each refusal is about. One not here is about nothing the customer can put right: it is said by the button, to send again. */
 const ABOUT: Partial<Record<Part, readonly string[]>> = {
-  // An item sold out, no longer served at this time of day (DAN-166) or changed, an order too large, a table's shared cart changed by another guest.
-  items: ["sold_out", "not_served", "unknown_item", "bad_options", "bad_addon", "too_large_order", "cart_changed", "cart_empty", "cart_full"],
+  // An item sold out, no longer served at this time of day (DAN-166) or changed, an order too large, a table's shared cart changed by another guest,
+  // or less to pay than a card can be charged (DAN-263).
+  items: ["sold_out", "not_served", "unknown_item", "bad_item", "bad_options", "bad_addon", "too_large_order", "cart_changed", "cart_empty", "cart_full", "card_minimum"],
   way: ["collection_off", "delivery_off", "below_minimum"],
   checks: ["allergens_unconfirmed", "constraints_unconfirmed"],
   address: ["postcode", "address", "quote_expired", "uber_undeliverable", "uber_busy", "uber_unavailable", "uber_account", "uber_shop_details"],

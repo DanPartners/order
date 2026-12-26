@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookingErrorKey, bookingLabel, bookingProblems, bookingWhen, dayLabel, londonDay, londonTime, partyChoices } from "./bookings";
+import { bookingErrorKey, bookingLabel, bookingProblems, bookingWhen, cancelRefusalKey, dayLabel, fullDaySentence, londonDay, londonTime, partyChoices, pickedDayAfter } from "./bookings";
 import { COPY } from "./i18n";
 
 describe("Book a table (DAN-157)", () => {
@@ -32,11 +32,51 @@ describe("Book a table (DAN-157)", () => {
   });
 
   it("says a booking's day and time, and its number as staff say it", () => {
-    expect(bookingWhen("2026-12-16T19:00:00.000Z", "en", "2026-12-15")).toBe("Tomorrow, 19:00");
+    // Today and tomorrow carry their date too: a screenshot, or a page left open, stays right (DAN-211, text 53).
+    expect(bookingWhen("2026-12-25T19:00:00.000Z", "en", "2026-12-24")).toBe("Tomorrow, Fri 25\u00a0Dec, 19:00");
+    expect(bookingWhen("2026-12-25T19:00:00.000Z", "zh-Hant", "2026-12-24")).toBe("明天 12月25日（五） 19:00");
+    expect(bookingWhen("2026-12-25T19:00:00.000Z", "en", "2026-12-25")).toBe("Today, Fri 25\u00a0Dec, 19:00");
+    expect(bookingWhen("2026-12-25T19:00:00.000Z", "zh-Hant", "2026-12-25")).toBe("今天 12月25日（五） 19:00");
     expect(bookingWhen("2026-12-19T12:30:00.000Z", "en", "2026-12-15")).toBe("Sat 19\u00a0Dec, 12:30");
     expect(bookingWhen("2026-12-19T12:30:00.000Z", "zh-Hant", "2026-12-15")).toBe("12月19日（六） 12:30");
     expect(bookingLabel(42)).toBe("0042");
     expect(bookingLabel(12345)).toBe("12345");
+  });
+
+  it("offers the first open day when the form opens, and after that leaves the day to the guest (DAN-211, text 53)", () => {
+    const days = [
+      { day: "2026-12-25", full: true },
+      { day: "2026-12-26", full: false },
+      { day: "2026-12-27", full: false },
+    ];
+    expect(pickedDayAfter(null, days)).toBe("2026-12-26");
+    // Picked, it stays: full now, or gone from the list, no other day is taken in its place.
+    expect(pickedDayAfter("2026-12-27", days)).toBe("2026-12-27");
+    expect(pickedDayAfter("2026-12-25", days)).toBe("2026-12-25");
+    expect(pickedDayAfter("2026-12-24", days)).toBe("2026-12-24");
+    // Nothing was open when the form opened: nothing is picked, and no later answer picks for the guest.
+    expect(pickedDayAfter(null, [{ day: "2026-12-25", full: true }])).toBe("");
+    expect(pickedDayAfter("", days)).toBe("");
+  });
+
+  it("says that the picked day is full, by name (DAN-211, text 53)", () => {
+    expect(fullDaySentence("2026-12-25", "en", "2026-12-25")).toBe("Today is now full. Choose another day.");
+    expect(fullDaySentence("2026-12-26", "en", "2026-12-25")).toBe("Tomorrow is now full. Choose another day.");
+    expect(fullDaySentence("2026-12-26", "en", "2026-12-20")).toBe("Saturday 26\u00a0December is now full. Choose another day.");
+    expect(fullDaySentence("2027-01-04", "en", "2026-12-25")).toBe("Monday 4\u00a0January is now full. Choose another day.");
+    expect(fullDaySentence("2026-12-25", "zh-Hant", "2026-12-25")).toBe("今天已滿座，請選另一天。");
+    expect(fullDaySentence("2026-12-26", "zh-Hant", "2026-12-25")).toBe("明天已滿座，請選另一天。");
+    expect(fullDaySentence("2026-12-26", "zh-Hant", "2026-12-20")).toBe("12月26日（六）已滿座，請選另一天。");
+  });
+
+  it("after a refused cancel, goes by how the booking stands, never by 'check your details' (DAN-211, text 53)", () => {
+    expect(cancelRefusalKey("bad_booking", "seated")).toBe("bookingNotCancellable");
+    expect(cancelRefusalKey("unreachable", "no_show")).toBe("bookingNotCancellable");
+    expect(cancelRefusalKey("too_late", "booked")).toBe("errTooLate");
+    expect(cancelRefusalKey("unreachable", "booked")).toBe("unreachable");
+    expect(cancelRefusalKey("bad_booking", "booked")).toBe("errGeneric");
+    // Cancelled after all: the card says it.
+    expect(cancelRefusalKey("unreachable", "cancelled")).toBeNull();
   });
 
   it("finds what the guest still has to give before Book, as the cloud checks it", () => {

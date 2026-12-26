@@ -5,7 +5,8 @@ import { COPY, errorKey } from "./i18n";
 import type { MenuItem } from "./types";
 
 const call = vi.fn();
-vi.mock("./api", () => ({ call: (...args: unknown[]) => call(...args) }));
+const loadOrder = vi.fn();
+vi.mock("./api", () => ({ call: (...args: unknown[]) => call(...args), loadOrder: (...args: unknown[]) => loadOrder(...args) }));
 
 const cartModule = () => import("./table-cart");
 
@@ -19,6 +20,7 @@ const item = (number: number): MenuItem =>
 
 beforeEach(async () => {
   call.mockReset();
+  loadOrder.mockReset();
   (await cartModule()).clearTableCart();
 });
 
@@ -42,6 +44,7 @@ describe("a table's shared cart (DAN-136)", () => {
       lines: [line("l1", 81, 2), { id: "l4", number: 84, qty: 1, options: ["large"], addons: [], by: ben }],
       sending: ana,
       paying: false,
+      paymentAtBank: false,
       lastSent: { by: ben, number: 12, at: "2026-12-09T12:00:00Z" },
       takenOff: [
         { number: 12, nameEn: "Full English", nameZh: "全英式早餐" },
@@ -50,7 +53,7 @@ describe("a table's shared cart (DAN-136)", () => {
       you: ben,
     });
     // Asked for with the cart, every time.
-    expect((await cartModule()).CART_FIELDS).toContain("takenOff { number nameEn nameZh }");
+    expect((await cartModule()).cartFields()).toContain("takenOff { number nameEn nameZh reason }");
     // A cart nothing came off has an empty list.
     expect(readCart("tok", answer(1))?.takenOff).toEqual([]);
     // A closed table, or a cloud from before the cart: none.
@@ -147,6 +150,18 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
     expect(readCart("tok", answer(3))).toMatchObject({ paying: false });
   });
 
+  it("knows that a bank is still working on a payment, held or not, and reads an answer without it as no (DAN-211, text 05)", async () => {
+    const { cartFields, readCart } = await cartModule();
+    const said = (cart: object) => readCart("tok", { you: ben, cart: { version: 3, lines: [], sending: null, ...cart } })?.paymentAtBank;
+    expect(cartFields()).toContain(" paymentAtBank ");
+    // It stays true after the cart is let go.
+    expect(said({ paying: false, paymentAtBank: true })).toBe(true);
+    expect(said({ paymentAtBank: false })).toBe(false);
+    // A cloud from before the field, or an answer kept on the phone.
+    expect(said({})).toBe(false);
+    expect(said({ paymentAtBank: "yes" })).toBe(false);
+  });
+
   it("goes back to the bill: the shop gives the cart back, as it was, at a new version", async () => {
     const { cancelTablePayment, setTableCart, setTableCartLine } = await cartModule();
     setTableCart("tok", paying(3, ben));
@@ -170,11 +185,144 @@ describe("a table's cart waits for its card payment (DAN-145)", () => {
     expect(call.mock.calls[1][1]).toMatchObject({ version: 3 });
   });
 
+  it("tells a bank still at work from any other way the payment could not be stopped (DAN-211, text 05)", async () => {
+    const { whyNotStopped } = await cartModule();
+    expect(whyNotStopped(new ApiError("payment_processing", "Your bank is still working on this payment."))).toBe("bank");
+    for (const code of ["payment_unavailable", "unreachable", "rate_limited", "table_closed", "error"]) {
+      expect(whyNotStopped(new ApiError(code, code)), code).toBe("failed");
+    }
+    expect(whyNotStopped(new Error("anything else"))).toBe("failed");
+    expect(COPY.en.payAtBank).toBe("Your bank is still working on this payment. It may still go through: wait a moment before you pay again.");
+    expect(COPY["zh-Hant"].payAtBank).toBe("銀行仍在處理這筆付款，可能仍會成功，請稍候，不要重複付款。");
+    expect(COPY.en.payNotStopped).toBe("We could not stop the payment just now. Try again in a moment.");
+    expect(COPY["zh-Hant"].payNotStopped).toBe("暫時未能停止這筆付款，請稍後再試。");
+  });
+
   it("says who is paying, and going back, in English and Chinese", () => {
     expect(COPY.en.cartPayingBy.replace("{name}", "Ana")).toBe("Ana is paying for the table’s order.");
     expect(COPY["zh-Hant"].cartPayingBy.replace("{name}", "Ana")).toBe("Ana 正在為這張枱付款。");
     expect(COPY.en.backToBill).toBe("Back to the bill");
     expect(COPY["zh-Hant"].backToBill).toBe("返回賬單");
+  });
+});
+
+describe("giving a table's payment up (DAN-211, text 05)", () => {
+  const paying = { you: ana, cart: { version: 3, lines: [line("l1", 81, 1)], sending: ana, paying: true, lastSent: null } };
+  const refusing = (code: string) => call.mockRejectedValueOnce(new ApiError(code, code));
+  const giveUp = async (order: string | null = "ord") => (await cartModule()).giveUpTablePayment("tok", order);
+
+  it("gives the cart back", async () => {
+    call.mockResolvedValueOnce({ cancelTablePayment: answer(4) });
+    expect(await giveUp()).toEqual({ kind: "back" });
+    expect(loadOrder).not.toHaveBeenCalled();
+  });
+
+  it("says a payment that went through did, with the order where it can be read", async () => {
+    refusing("already_paid");
+    loadOrder.mockResolvedValueOnce({ status: "new" });
+    expect(await giveUp()).toEqual({ kind: "paid", order: { status: "new" } });
+    // The shop's word that it went through is enough, where the order cannot be read or is not known here.
+    refusing("already_paid");
+    loadOrder.mockRejectedValueOnce(new ApiError("unreachable", "unreachable"));
+    expect(await giveUp()).toEqual({ kind: "paid", order: null });
+    refusing("already_paid");
+    expect(await giveUp(null)).toEqual({ kind: "paid", order: null });
+    // No longer waiting, so it went through, though the shop said only that no payment waits.
+    refusing("not_paying");
+    loadOrder.mockResolvedValueOnce({ status: "accepted" });
+    expect(await giveUp()).toEqual({ kind: "paid", order: { status: "accepted" } });
+  });
+
+  it("says when the time to pay ran out", async () => {
+    for (const code of ["not_paying", "already_paid"]) {
+      refusing(code);
+      loadOrder.mockResolvedValueOnce({ status: "expired" });
+      expect(await giveUp(), code).toEqual({ kind: "lapsed" });
+    }
+  });
+
+  it("says why nothing was given up, and reads the cart again", async () => {
+    const { setTableCart } = await cartModule();
+    setTableCart("tok", paying);
+    refusing("payment_processing");
+    call.mockResolvedValueOnce({ table: paying });
+    expect(await giveUp()).toEqual({ kind: "kept", why: "bank", ended: false });
+    await vi.waitFor(() => expect(call.mock.calls.at(-1)![0]).toContain("query Table"));
+    refusing("payment_unavailable");
+    expect(await giveUp()).toEqual({ kind: "kept", why: "failed", ended: false });
+    // Ended, and nothing says the order went through or ran out of time.
+    refusing("not_paying");
+    loadOrder.mockResolvedValueOnce({ status: "awaiting_payment" });
+    expect(await giveUp()).toEqual({ kind: "kept", why: "failed", ended: true });
+    refusing("not_paying");
+    expect(await giveUp(null)).toEqual({ kind: "kept", why: "failed", ended: true });
+  });
+
+  it("says the bank is still working, not to try again, once the cart was let go with the bank at work", async () => {
+    const { setTableCart } = await cartModule();
+    setTableCart("tok", { you: ana, cart: { version: 3, lines: [line("l1", 81, 1)], sending: null, paying: false, paymentAtBank: true, lastSent: null } });
+    refusing("not_paying");
+    loadOrder.mockResolvedValueOnce({ status: "awaiting_payment" });
+    expect(await giveUp()).toEqual({ kind: "kept", why: "bank", ended: true });
+    // A fault of the line is still only that.
+    refusing("payment_unavailable");
+    expect(await giveUp()).toEqual({ kind: "kept", why: "failed", ended: false });
+  });
+
+  it("says a payment went through where the shop had heard of it first and only the cart, read again, shows it sent", async () => {
+    const { setTableCart } = await cartModule();
+    const sent = (at: string, by = ana) => ({ by, number: 7, at });
+    const behind = { you: ana, cart: { ...paying.cart, lastSent: sent("2026-12-25T18:00:00Z") } };
+    const now = (version: number, lastSent: ReturnType<typeof sent>) => ({ table: { you: ana, cart: { version, lines: [], sending: null, lastSent } } });
+    // This phone's cart is behind, and it no longer knows the order.
+    setTableCart("tok", behind);
+    refusing("not_paying");
+    call.mockResolvedValueOnce(now(4, sent("2026-12-25T19:00:00Z")));
+    expect(await giveUp(null)).toEqual({ kind: "paid", order: null });
+    // It knows the order, which cannot be read just then.
+    setTableCart("tok", { you: ana, cart: { ...behind.cart, version: 5, lastSent: sent("2026-12-25T19:00:00Z") } });
+    refusing("not_paying");
+    loadOrder.mockRejectedValueOnce(new ApiError("unreachable", "unreachable"));
+    call.mockResolvedValueOnce(now(6, sent("2026-12-25T20:00:00Z")));
+    expect(await giveUp()).toEqual({ kind: "paid", order: null });
+    // A payment that lapsed leaves the last send as it was, and another guest's send is not this guest's payment.
+    for (const [version, lastSent] of [[8, sent("2026-12-25T20:00:00Z")], [10, sent("2026-12-25T21:00:00Z", { number: 2, name: "" })]] as const) {
+      setTableCart("tok", { you: ana, cart: { ...behind.cart, version: version - 1, lastSent: sent("2026-12-25T20:00:00Z") } });
+      refusing("not_paying");
+      call.mockResolvedValueOnce(now(version, lastSent));
+      expect(await giveUp(null), lastSent.at).toEqual({ kind: "kept", why: "failed", ended: true });
+    }
+  });
+
+  it("keeps the word that it went through until it is closed or someone adds to the cart again", async () => {
+    const { sayWentThrough, setTableCart, wentThroughAt, clearTableCart } = await cartModule();
+    setTableCart("tok", paying);
+    sayWentThrough("tok");
+    expect(wentThroughAt("tok")).toBe(true);
+    expect(wentThroughAt("other")).toBe(false);
+    // The cart read again is empty: it is still said.
+    setTableCart("tok", answer(4, []));
+    expect(wentThroughAt("tok")).toBe(true);
+    setTableCart("tok", answer(5));
+    expect(wentThroughAt("tok")).toBe(false);
+    sayWentThrough("tok");
+    sayWentThrough(null);
+    expect(wentThroughAt("tok")).toBe(false);
+    sayWentThrough("tok");
+    clearTableCart();
+    expect(wentThroughAt("tok")).toBe(false);
+  });
+
+  it("drops the word where somebody else has added before this phone saw the cart empty", async () => {
+    const { sayWentThrough, setTableCart, wentThroughAt } = await cartModule();
+    setTableCart("tok", paying);
+    sayWentThrough("tok");
+    // The same cart read again, as it stands: still said.
+    setTableCart("tok", paying);
+    expect(wentThroughAt("tok")).toBe(true);
+    // Sent and paid, and added to again, both since this phone last read it: the empty cart is never seen.
+    setTableCart("tok", answer(5, [line("l2", 81, 1, ben)]));
+    expect(wentThroughAt("tok")).toBe(false);
   });
 });
 
@@ -237,5 +385,37 @@ describe("what somebody else did to it (DAN-211, text 44)", () => {
     call.mockResolvedValueOnce({ setTableCartLine: sent(8, ben) });
     await setTableCartLine("tok", "l1", 0);
     expect(othersDid("tok").emptied).toBe(false);
+  });
+});
+
+describe("why a dish came off the table's cart (DAN-261)", () => {
+  const off = (reason?: unknown) => ({ ...answer(3), cart: { ...answer(3).cart, takenOff: [{ number: 13, nameEn: "Won ton soup", nameZh: "雲吞湯", reason }] } });
+
+  it("reads each reason the cloud gives, and one it does not know as no longer available", async () => {
+    const { readCart } = await cartModule();
+    const read = (reason?: unknown) => readCart("tok", off(reason))!.takenOff[0].reason;
+    expect(["NOT_SERVED", "SOLD_OUT", "OFF_MENU", "CHANGED", "SOMETHING_NEW"].map(read)).toEqual(["not_served", "sold_out", "off_menu", "changed", "off_menu"]);
+    // A cloud from before the reason takes off only what is no longer served.
+    expect(read()).toBeUndefined();
+  });
+
+  it("asks a cloud that does not know the reason again without it, and does not ask for it after", async () => {
+    const { cartFields, reloadTableCart } = await cartModule();
+    call.mockRejectedValueOnce(new ApiError("error", 'Unknown field "reason" on type "TableCartTakenOff".'));
+    call.mockResolvedValue({ table: answer(2) });
+    await reloadTableCart("tok");
+    await reloadTableCart("tok");
+    expect(call.mock.calls.map(([query]) => (query as string).includes("reason"))).toEqual([true, false, false]);
+    expect(cartFields()).toContain("takenOff { number nameEn nameZh }");
+  });
+
+  it("asks a change again the same way: a cloud that refused the question made no change", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockRejectedValueOnce(new ApiError("error", 'Unknown field "reason" on type "TableCartTakenOff".'));
+    call.mockResolvedValue({ addToTableCart: answer(2) });
+    await addToTableCart("tok", { number: 81, options: [], addons: [] }, 1);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[1][0]).not.toContain("reason");
   });
 });

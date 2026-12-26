@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALL_KINDS, readCalls, SEEN_SHOWN_MS, shownCalls, UNANSWERED_MS, unanswered, unansweredAt, waiting, type TableCall } from "./calls";
+import { callOffKey, CALL_KINDS, readCalls, SEEN_SHOWN_MS, shownCalls, UNANSWERED_MS, unanswered, unansweredAt, waiting, type TableCall } from "./calls";
 import { COPY } from "./i18n";
 
 const at = "2026-12-08T12:00:00.000Z";
@@ -107,5 +107,18 @@ describe("calls from a table (DAN-132)", () => {
     expect(CALL_KINDS).toHaveLength(5);
     expect(words("en")).toEqual(["Water", "Cutlery", "Napkins", "Someone to come over", "Ask for the bill"]);
     expect(words("zh-Hant")).toEqual(["水", "餐具", "紙巾", "請過來", "埋單"]);
+  });
+});
+
+describe("a call the shop refuses as off (DAN-211, text 26)", () => {
+  it("is this call alone while the table can still call for something else", () => {
+    expect(callOffKey("water", ["cutlery", "napkins"])).toBe("errCallOff");
+    // The live list has not caught up with the refusal yet: it still holds the call.
+    expect(callOffKey("water", ["water", "bill"])).toBe("errCallOff");
+  });
+
+  it("is every call once the list holds nothing else", () => {
+    expect(callOffKey("water", [])).toBe("errCallsOff");
+    expect(callOffKey("water", ["water"])).toBe("errCallsOff");
   });
 });

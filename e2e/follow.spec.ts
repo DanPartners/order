@@ -230,3 +230,31 @@ test("back from the bank's own page, the order is asked for every 6 seconds unti
   await expect(status).toHaveAttribute("data-status", "new", { timeout: 8_000 });
   await placed(page, request);
 });
+
+test("an order that is over is read again when the page comes back into view (DAN-211, text 26)", async ({ page, request }) => {
+  await phone(page, { live: true });
+  await rice(page, "at_shop");
+  await page.getByTestId("send-order").click();
+  const status = page.getByTestId("order-status");
+  await expect(status).toHaveAttribute("data-payment", "due", { timeout: 10_000 });
+  const { id } = await placed(page, request);
+  await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id });
+  for (const next of ["preparing", "ready", "completed"]) await move(request, id, next);
+  await expect(status).toHaveAttribute("data-status", "completed", { timeout: 12_000 });
+  // Mark the page, so a reload would show.
+  await page.evaluate(() => ((window as unknown as { untouched: boolean }).untouched = true));
+  const visibility = (state: "hidden" | "visible") =>
+    page.evaluate((to) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await visibility("hidden");
+  // The shop gives the money back after all, with the order already over: nothing tells this page.
+  await call(request, "mutation($id: ID!) { cancelOrder(id: $id) { id } }", { id });
+  await page.waitForTimeout(1_500);
+  await expect(status).toHaveAttribute("data-status", "completed");
+  await visibility("visible");
+  await expect(status).toHaveAttribute("data-status", "cancelled", { timeout: 5_000 });
+  await expect(page.getByTestId("order-message")).toHaveText("The shop has cancelled this order.");
+  expect(await page.evaluate(() => (window as unknown as { untouched?: boolean }).untouched)).toBe(true);
+});

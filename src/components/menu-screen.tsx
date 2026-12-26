@@ -4,7 +4,7 @@ import { Info, Menu as MenuIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf } from "@/lib/basket";
+import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf, offSale } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
 import { formatPence, labelled, primaryName, secondaryName } from "@/lib/format";
@@ -189,7 +189,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
           from={choosing.from}
           menu={menu}
           dishAddons={extrasFor(choosing.item, menu.addons)}
-          canAdd={canOrder && !choosing.item.soldOut}
+          canAdd={canOrder && !offSale(choosing.item)}
           onClose={() => setChoosing(null)}
           onAdd={(choice) => ordering.add({ number: choosing.item.number, options: choice.options, addons: choice.addons }, choice.qty)}
         />
@@ -692,9 +692,11 @@ function Dish({
     return () => window.clearTimeout(timer);
   }, [added]);
 
-  const soldOut = item.soldOut ? <span className="block rounded-small bg-ink px-3 py-1 type-tag whitespace-nowrap text-paper">{t("soldOut")}</span> : null;
+  // Sold out, or a set meal short of a dish (DAN-261): shown and not added, alike.
+  const off = offSale(item);
+  const soldOut = off ? <span className="block rounded-small bg-ink px-3 py-1 type-tag whitespace-nowrap text-paper">{t("soldOut")}</span> : null;
   const plus =
-    item.soldOut || !canOrder ? null : simple && qty > 0 ? (
+    off || !canOrder ? null : simple && qty > 0 ? (
       <span className="pointer-events-auto relative z-10 inline-flex items-center gap-1" data-testid={`stepper-${item.number}`}>
         <QtyButton label={labelled(t("remove"), label, locale)} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
           <MinusIcon className="size-4" />
@@ -738,27 +740,27 @@ function Dish({
   ));
 
   const inOrder =
-    qty > 0 && !simple ? (
+    qty > 0 && (!simple || off) ? (
       <span className={`arrive inline-flex items-center gap-1 rounded-small px-3 py-1 type-tag ${layout === "card" ? "bg-card text-ink max-[22.5rem]:px-2 max-[22.5rem]:text-[0.8125rem]" : "bg-accent-tint text-accent-tint-ink"}`}>
         <Figure value={`${qty} ${t("inOrder")}`} live testId={`in-order-${item.number}`} />
       </span>
-    ) : qty > 0 && simple ? (
+    ) : qty > 0 ? (
       <span className="sr-only" data-testid={`in-order-${item.number}`}>
         {qty} {t("inOrder")}
       </span>
     ) : null;
 
   // − qty + is on the card in place of the +.
-  const stepping = simple && qty > 0 && !item.soldOut && canOrder;
+  const stepping = simple && qty > 0 && !off && canOrder;
 
   if (layout === "row") {
     return (
       <li className="rise border-t border-rule-faint first:border-t-0 sm:[&:nth-child(2)]:border-t-0" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
         <article className="relative flex h-full gap-3 py-4">
           <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1 hover:delay-80 active:bg-tint-3 active:delay-0 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={(event) => onChoose(event.currentTarget)} />
-          <span className={`pointer-events-none relative w-7 shrink-0 font-display text-[1.0625rem] leading-snug tabular-nums ${item.soldOut ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
+          <span className={`pointer-events-none relative w-7 shrink-0 font-display text-[1.0625rem] leading-snug tabular-nums ${off ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
-            <p className={`font-display text-[1.0625rem] leading-snug ${item.soldOut ? "text-ink-soft" : ""}`} lang={shown.lang}>
+            <p className={`font-display text-[1.0625rem] leading-snug ${off ? "text-ink-soft" : ""}`} lang={shown.lang}>
               {name}
             </p>
             {shown.secondary ? <p className={`${secondaryZh(shown)} text-ink-soft`}>{shown.secondary}</p> : null}
@@ -768,10 +770,10 @@ function Dish({
             {inOrder ? <p className="mt-2">{inOrder}</p> : null}
           </div>
           <div className="relative z-10 flex shrink-0 flex-col items-end justify-between gap-3">
-            <span className={`font-display text-[1.0625rem] leading-snug whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
+            <span className={`font-display text-[1.0625rem] leading-snug whitespace-nowrap ${off ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
               {price}
             </span>
-            {item.soldOut ? soldOut : plus}
+            {off ? soldOut : plus}
           </div>
         </article>
       </li>
@@ -785,9 +787,9 @@ function Dish({
         <div className="pointer-events-none relative aspect-square overflow-hidden rounded-tile bg-accent-tint sm:aspect-[5/4]">
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
-            <img src={photo} alt="" loading="lazy" decoding="async" className={`size-full object-cover ${item.soldOut ? "opacity-60 grayscale" : ""}`} onError={() => setFailed(true)} data-testid={`photo-${item.number}`} />
+            <img src={photo} alt="" loading="lazy" decoding="async" className={`size-full object-cover ${off ? "opacity-60 grayscale" : ""}`} onError={() => setFailed(true)} data-testid={`photo-${item.number}`} />
           ) : (
-            <span className={`grid size-full place-items-center font-display text-5xl tracking-tight tabular-nums ${item.soldOut ? "text-ink-soft" : "text-accent-tint-ink"}`}>{item.number}</span>
+            <span className={`grid size-full place-items-center font-display text-5xl tracking-tight tabular-nums ${off ? "text-ink-soft" : "text-accent-tint-ink"}`}>{item.number}</span>
           )}
           {/* On a photo the number has a ground of its own; with no photo it is the picture. */}
           {photo ? <span className="absolute top-2 left-2 grid h-7 min-w-7 place-items-center rounded-small bg-card px-2 font-display text-sm tabular-nums text-accent-ink">{item.number}</span> : null}
@@ -797,7 +799,7 @@ function Dish({
           {inOrder ? <span className="absolute bottom-2 left-2 max-[22.5rem]:bottom-1.5 max-[22.5rem]:left-1.5">{inOrder}</span> : null}
         </div>
         <div className="pointer-events-none relative flex flex-1 flex-col px-2 pt-3">
-          <p className={`font-display text-base leading-tight ${item.soldOut ? "text-ink-soft" : ""}`} lang={shown.lang}>
+          <p className={`font-display text-base leading-tight ${off ? "text-ink-soft" : ""}`} lang={shown.lang}>
             {name}
           </p>
           {shown.secondary ? <p className={`mt-0.5 ${secondaryZh(shown)} text-sm text-ink-soft`}>{shown.secondary}</p> : null}
@@ -809,7 +811,7 @@ function Dish({
           <div className={`mt-auto pt-2 ${stepping ? "pointer-events-auto" : ""}`}>
             {mark ? <p className="mb-1">{mark}</p> : null}
             <div className={`flex items-end justify-between gap-x-2 gap-y-1.5 ${stepping ? "flex-wrap" : ""}`}>
-              <span className={`min-w-0 pb-2 font-display text-[1.0625rem] leading-tight ${item.soldOut ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
+              <span className={`min-w-0 pb-2 font-display text-[1.0625rem] leading-tight ${off ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
                 {price}
               </span>
               {/* 8px from the card's own edges, so its round corner sits inside the card's. */}
@@ -832,7 +834,7 @@ function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolea
   const seat = useSeat();
   const dishes = useSitting(seat?.token ?? null);
   const cards = dishes.flatMap((dish) => {
-    const item = menu.items.find((entry) => entry.number === dish.number && !entry.soldOut && !entry.notServed);
+    const item = menu.items.find((entry) => entry.number === dish.number && !offSale(entry) && !entry.notServed);
     return item ? [{ dish, item }] : [];
   });
   if (!seat || cards.length === 0) return null;

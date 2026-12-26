@@ -1,4 +1,4 @@
-import { ApiError } from "./api-error";
+import { unknownField, ApiError } from "./api-error";
 import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./constraints";
 import { ordinary } from "./full-width";
 import { readServing, withServed } from "./serving";
@@ -190,11 +190,11 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * special here.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
-  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false, withPaysAtEnd = false) =>
+  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false, withPaysAtEnd = false, withShort = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}${withServing ? `\n      serving { ${SERVING_FIELDS} }` : ""}
       shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}${withPaysAtEnd ? " tablePaysAtEnd" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
-      catalog {
+      catalog {${withShort ? "\n        shortSets { number short reason }" : ""}
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } } }
       }
@@ -205,8 +205,17 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   // Only the cloud's own words for a field it does not know. Any other error with no code is a failed load: taken for an
   // older cloud, one reading again would hand the page a shop without what it has (DAN-211, text 71).
-  const unknownField = (error: unknown) => error instanceof ApiError && error.code === "error" && error.message.startsWith("Unknown field");
   let data;
+  try {
+    data = await ask(true, true, true, true, true, true, true, true, true, true, true);
+    current = true;
+    constrained = true;
+    keyed = true;
+    return shaped(data);
+  } catch (error) {
+    // A cloud from before it said which set meals are short of a dish (DAN-261): none is marked.
+    if (!unknownField(error)) throw error;
+  }
   try {
     data = await ask(true, true, true, true, true, true, true, true, true, true);
     current = true;
@@ -303,7 +312,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   return shaped(await ask());
 }
 
-type Loaded = { shop: Shop; catalog: Omit<Menu, "addons" | "serving">; addons?: Menu["addons"]; constraintGroups?: unknown; serving?: unknown };
+type Loaded = { shop: Shop; catalog: Omit<Menu, "addons" | "serving"> & { shortSets?: { number: number; short: number; reason: string }[] }; addons?: Menu["addons"]; constraintGroups?: unknown; serving?: unknown };
 
 /** An add-on from a cloud older than levels: on the bill, or on every dish. */
 function withLevel(addon: Omit<Addon, "level" | "targets"> & Partial<Pick<Addon, "level" | "targets">>): Addon {
@@ -314,12 +323,19 @@ function withLevel(addon: Omit<Addon, "level" | "targets"> & Partial<Pick<Addon,
 /** What the cloud is asked about the menus by time of day (DAN-166). */
 const SERVING_FIELDS = "nothing changesAt menus { id nameEn nameZh until } next { at time daysAhead nameEn nameZh }";
 
+/** Marks the set meals the cloud says cannot be made now, with the dish each is short of (DAN-261). */
+function withShort({ shortSets, ...catalog }: Loaded["catalog"]) {
+  if (!shortSets?.length) return catalog;
+  const short = new Map(shortSets.map((set) => [set.number, { number: set.short, reason: set.reason === "SOLD_OUT" ? ("sold_out" as const) : ("off_menu" as const) }]));
+  return { ...catalog, items: catalog.items.map((item) => (short.has(item.number) ? { ...item, short: short.get(item.number) } : item)) };
+}
+
 /** The answer as the site uses it: the theme and groups read leniently. */
 function shaped(data: Loaded): { shop: Shop; menu: Menu; groups: ConstraintGroup[] } {
   return {
     // The shop's colour paints its pages in Dan's look (DAN-92); a cloud from before has its theme.
     shop: { ...data.shop, demo: data.shop.demo === true, theme: data.shop.brand !== undefined ? brandTheme(data.shop.brand) : normalizeTheme(data.shop.theme) },
-    menu: { ...withServed(data.catalog), addons: (data.addons ?? []).map(withLevel), serving: readServing(data.serving) },
+    menu: { ...withShort(withServed(data.catalog)), addons: (data.addons ?? []).map(withLevel), serving: readServing(data.serving) },
     // A cloud from before groups has the allergens alone, asked on every order.
     groups: normalizeGroups(data.constraintGroups),
   };
@@ -392,6 +408,18 @@ export async function loadOrder(token: string, options?: Options): Promise<Publi
     noWaits();
     return (await ask(false)).order;
   }
+}
+
+/**
+ * Gives up an order that waits for its payment, by its private link (DAN-211,
+ * text 05): the payment is stopped, and the portions and the promo code it held
+ * are free. Answers `expired`, also when it had lapsed or was given up before.
+ * Refused with `already_paid`, `payment_processing`, `payment_unavailable`,
+ * `bank_transfer`, `not_paying`, `not_found` or `rate_limited`.
+ */
+export async function giveUpPayment(token: string, options?: Options): Promise<Pick<PublicOrder, "status">> {
+  const data = await call<{ giveUpPayment: Pick<PublicOrder, "status"> }>("mutation GiveUp($token: String!) { giveUpPayment(token: $token) { status } }", { token }, options);
+  return data.giveUpPayment;
 }
 
 /**

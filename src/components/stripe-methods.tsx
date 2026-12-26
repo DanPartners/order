@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { StripeForm } from "@/lib/stripe-form";
 import { PaymentUse } from "./details-use";
+import { useFormWait } from "@/lib/stripe-wait";
 import { Button, Hint, Notice } from "./ui";
 
 /** Asks something of a part of Stripe's, which throws once it has destroyed the part. Whether it was done. */
@@ -55,6 +56,9 @@ export function StripeMethods({
   const methodsAt = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
+  // Waited for, from the moment this is on the page, for 15 seconds, its script and itself (DAN-262): said so then, and
+  // shown if it comes after all.
+  const wait = useFormWait(!ready);
   const [wallets, setWallets] = useState(false);
   // What the page asks now: Stripe's events are listened to once, and the page draws again meanwhile.
   const now = useRef({ onReady, onTyped, onWhole, onWallets, onWallet, onWalletPaid });
@@ -126,17 +130,30 @@ export function StripeMethods({
       <div ref={walletsAt} className={wallets ? "" : "pointer-events-none absolute h-0 overflow-hidden opacity-0"} data-testid="wallet-buttons" aria-hidden={!wallets || undefined} />
       {wallets ? <OrAnotherWay /> : null}
       <div ref={methodsAt} className={unusable ? "hidden" : undefined} />
-      {unusable ? (
-        <div className="space-y-2" data-testid="stripe-failed">
-          <Notice tone="alert">{t("payFormFailed")}</Notice>
-          <Button type="button" variant="line" onClick={onRetry}>
-            {t("retry")}
-          </Button>
-        </div>
+      {unusable || wait.late ? (
+        <FormFailed
+          onRetry={() => {
+            wait.again();
+            onRetry();
+          }}
+        />
       ) : !ready ? (
         <Hint>{t("paymentLoading")}</Hint>
       ) : null}
       <PaymentUse by="stripe" className="pt-3" />
+    </div>
+  );
+}
+
+/** Stripe's form did not load, or has not come (DAN-262): said, with a way to ask for it again. */
+export function FormFailed({ onRetry }: { onRetry: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-2" data-testid="stripe-failed">
+      <Notice tone="alert">{t("payFormFailed")}</Notice>
+      <Button type="button" variant="line" onClick={onRetry}>
+        {t("retry")}
+      </Button>
     </div>
   );
 }

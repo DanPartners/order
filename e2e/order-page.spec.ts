@@ -254,12 +254,54 @@ test("a delivery: its own words, and a long address", async ({ page, request }) 
     for (const to of ["preparing", "ready"]) await move(request, id, to);
     await expect(status(page)).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
     await nothingSpills(page, "a delivery on its way");
+    // The tab and the line on the menu say that it is on its way, not that it waits to be collected (DAN-211, text 26).
+    const number = (await page.getByTestId("order-number").textContent())!;
+    await expect(page).toHaveTitle(`On its way · ${number}`);
+    // A change of language on the open page: the tab goes on saying it, in the new one.
+    await speak(page, "zh");
+    await expect(page).toHaveTitle(`送餐中 · ${number}`);
+    await speak(page, "en");
+    await expect(page).toHaveTitle(`On its way · ${number}`);
+    await page.goto(`/${shop.address}`);
+    const strip = page.getByTestId("your-order");
+    await expect(strip).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
+    for (const [language, words] of [["en", "On its way"], ["zh", "送餐中"]]) {
+      await speak(page, language);
+      await expect(strip.getByTestId("your-order-state")).toHaveText(words);
+      await expect(strip.getByTestId("your-order-number")).toContainText(number);
+      if (process.env.DAN_PICTURES) {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.waitForTimeout(700);
+        await page.screenshot({ path: `${process.env.DAN_PICTURES}/delivery-menu-320-${language}.png` });
+        await page.setViewportSize({ width: 360, height: 740 });
+      }
+    }
+    await speak(page, "en");
+    await openOrder(page, order.token);
     await move(request, id, "completed");
     await expect(status(page)).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
     await nothingSpills(page, "a delivery, delivered");
   } finally {
     await settings(request, base);
   }
+});
+
+test("an order to collect that is ready: the tab keeps saying so through a change of language, and has the page's own title again after (DAN-211, text 26)", async ({ page, request }) => {
+  const order = await queued(request);
+  await openOrder(page, order.token);
+  const own = `${shop.name} · Your order`;
+  await expect(page).toHaveTitle(own);
+  for (const to of ["preparing", "ready"]) await move(request, order.id, to);
+  await expect(status(page)).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
+  const number = (await page.getByTestId("order-number").textContent())!;
+  await expect(page).toHaveTitle(`Ready · ${number}`);
+  await speak(page, "zh");
+  await expect(page).toHaveTitle(`已準備好 · ${number}`);
+  await speak(page, "en");
+  await expect(page).toHaveTitle(`Ready · ${number}`);
+  await move(request, order.id, "completed");
+  await expect(status(page)).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
+  await expect(page).toHaveTitle(own);
 });
 
 // Brought to the table, so ready reads differently and shows no number to collect by.

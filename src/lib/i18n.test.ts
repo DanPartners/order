@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { REFUSALS } from "./bookings";
 import { COPY, copyFor, NO_PHONE, type CopyKey } from "./i18n";
 
 describe("the copy", () => {
@@ -114,7 +115,14 @@ describe("a shop with no phone number (DAN-273)", () => {
     expect(copyFor("en", true).send).toBe(COPY.en.send);
   });
 
-  // The button that calls is not drawn without a number. The words for booking a table are not this ticket's.
+  it("says only to order again where an order's card cannot be taken (DAN-262)", () => {
+    expect(copyFor("en", false).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Order again and pay another way, or call the shop.");
+    expect(copyFor("en", true).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Order again and pay another way.");
+    expect(copyFor("zh-Hant", false).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請重新點餐並選擇其他付款方式，或致電店舖。");
+    expect(copyFor("zh-Hant", true).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。");
+  });
+
+  // The button that calls is not drawn without a number. The words for booking a table have their own test below.
   it("has a twin for every sentence that says to call the shop", () => {
     const button = ["call", "callShop"];
     for (const [locale, says] of [["en", /call the shop|call them/i], ["zh-Hant", /致電店舖/]] as const) {
@@ -124,6 +132,41 @@ describe("a shop with no phone number (DAN-273)", () => {
         for (const language of ["en", "zh-Hant"] as const) expect(NO_PHONE[language][key as CopyKey], `${language} ${key}`).toBeTruthy();
       }
       for (const [key, text] of Object.entries(copyFor(locale, true))) if (!button.includes(key)) expect(text, key).not.toMatch(says);
+    }
+  });
+
+  it("names nobody to call anywhere on the booking pages, refusals included (DAN-211, text 53)", () => {
+    // "Call us on {phone}" is drawn only with a number.
+    const but = ["bookMore"];
+    const booking = [...(Object.keys(COPY.en) as CopyKey[]).filter((key) => key.startsWith("book")), ...Object.values(REFUSALS)];
+    for (const [locale, says] of [["en", /\bcall\b/i], ["zh-Hant", /致電/]] as const) {
+      const calling = booking.filter((key) => !but.includes(key) && says.test(COPY[locale][key]));
+      expect(calling.length).toBeGreaterThanOrEqual(10);
+      for (const key of calling) expect(copyFor(locale, true)[key], `${locale} ${key}`).not.toMatch(says);
+    }
+  });
+
+  it("says a largest party of one as one person, where there is a number to call (DAN-211, text 53)", () => {
+    expect(COPY.en.bookTooManyOne).toBe("Online we take 1\u00a0person. For more, call us.");
+    expect(COPY["zh-Hant"].bookTooManyOne).toBe("網上訂座最多 1\u00a0位，人數更多請致電。");
+  });
+
+  it("says these on the booking pages, word for word (DAN-211, text 53)", () => {
+    const words: [CopyKey, string, string][] = [
+      ["bookTooManyOne", "Online we take 1\u00a0person.", "網上訂座最多 1\u00a0位。"],
+      ["bookMoreCall", "More than {n}? Ask at the shop.", "多於 {n}\u00a0位？請到店舖查詢。"],
+      ["errBookingsFull", "Online booking is full for today. Ask at the shop.", "今日網上訂座已滿，請到店舖查詢。"],
+      ["errBookingsOff", "We are not taking bookings online now. Ask at the shop.", "現時不接受網上訂座，請到店舖查詢。"],
+      ["errBookingLimited", "Too many bookings from here. Try again later.", "這裡的訂座次數太多，請稍後再試。"],
+      ["errBookingGone", "This booking link no longer works. Use the link in your latest email, or ask at the shop.", "此訂座連結已失效，請使用最新電郵中的連結，或到店舖查詢。"],
+      ["errTooLate", "The booking time has come, so it cannot be cancelled online. Ask at the shop.", "訂座時間已到，無法在網上取消，請到店舖查詢。"],
+      ["bookingStarted", "The booking time has come. To change anything, ask at the shop.", "訂座時間已到，如需更改請到店舖查詢。"],
+    ];
+    for (const [key, en, zh] of words) {
+      expect(copyFor("en", true)[key], key).toBe(en);
+      expect(copyFor("zh-Hant", true)[key], key).toBe(zh);
+      expect(copyFor("en", false)[key], key).toBe(COPY.en[key]);
+      expect(copyFor("zh-Hant", false)[key], key).toBe(COPY["zh-Hant"][key]);
     }
   });
 });

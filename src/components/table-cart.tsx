@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { ApiError } from "@/lib/api-error";
 import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
-import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, useOthersDid, type CartSent } from "@/lib/table-cart";
+import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, sayWentThrough, useOthersDid, useWentThrough, type CartSent } from "@/lib/table-cart";
 import type { TableGuest } from "@/lib/types";
 import { useExit } from "@/lib/use-exit";
 import { useOrderBasket } from "@/lib/use-order-basket";
@@ -145,11 +145,22 @@ export function TableSentNote() {
   const cart = table?.cart ?? null;
   const did = useOthersDid(table?.token ?? null);
   const [shutEmptied, setShutEmptied] = useState(0);
+  // This guest's own payment, which went through as they gave it up, on a phone that cannot open its order (DAN-211, text 05).
+  const paid = Boolean(useWentThrough(table?.token ?? null)) && cart?.lines.length === 0;
   const last = cart?.lastSent && cart.lines.length === 0 && !sameGuest(cart.lastSent.by, cart.you) ? cart.lastSent : null;
   // What there is to say, kept while its note leaves.
-  const now = did.emptied ? (shutEmptied === did.changes ? null : { emptied: did.changes }) : last && shut !== last.at ? { sent: last } : null;
-  const { shown, leaving } = useExit<{ emptied: number } | { sent: NonNullable<typeof last> }>(now, now?.sent ? `sent ${now.sent.at}` : `emptied ${did.changes}`, 200);
+  const now: { paid: true } | { emptied: number } | { sent: NonNullable<typeof last> } | null = paid ? { paid: true } : did.emptied ? (shutEmptied === did.changes ? null : { emptied: did.changes }) : last && shut !== last.at ? { sent: last } : null;
+  const { shown, leaving } = useExit(now, now === null ? "" : "paid" in now ? "paid" : "sent" in now ? `sent ${now.sent.at}` : `emptied ${now.emptied}`, 200);
   if (!shown) return null;
+  if ("paid" in shown) {
+    return (
+      <AtTheFoot leaving={leaving} onClose={() => sayWentThrough(null)} data-testid="cart-paid-note">
+        <Notice tone="ok" className="min-w-0 flex-1">
+          {t("errAlreadyPaid")}
+        </Notice>
+      </AtTheFoot>
+    );
+  }
   if ("emptied" in shown) {
     return (
       <AtTheFoot leaving={leaving} onClose={() => setShutEmptied(shown.emptied)} data-testid="cart-emptied-note">
