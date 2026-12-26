@@ -178,6 +178,11 @@ const en = {
   tableJoining: "Finding your table…",
   tableWaitStaff: "Your table is not open yet. Ask a member of staff to open it.",
   tableWaitAuto: "This page carries on by itself once it is open.",
+  // Seating that failed, or a shop not open yet: the page keeps the table (DAN-211, text 60).
+  tableNotSeated: "We could not seat you at your table yet. Try again.",
+  tableNotTaking: "The shop is not taking orders yet. This page carries on by itself once it does.",
+  tableScanWhenOpen: "When the shop opens, scan the code on your table again to order from your table.",
+  seeMenu: "See the menu",
   tableClosed: "This table is closed. Scan the code on your table to order again.",
   tableOldLink: "This link no longer takes orders from tables. Scan the new code on your table.",
   // The card's table is no longer on the shop's floor plan: scanning it again cannot help (DAN-211, text 32).
@@ -732,6 +737,10 @@ const zhHant: { [K in CopyKey]: string } = {
   tableJoining: "正在找你的枱…",
   tableWaitStaff: "你的枱未開。請叫店員開枱。",
   tableWaitAuto: "開枱後，此頁會自動繼續。",
+  tableNotSeated: "暫時未能為你入座，請再試。",
+  tableNotTaking: "店舖暫停接單。恢復接單後，此頁會自動繼續。",
+  tableScanWhenOpen: "店舖恢復接單後，請再掃描枱上的二維碼，以便在座位點餐。",
+  seeMenu: "查看餐牌",
   tableClosed: "這張枱已關。請再掃描枱上的二維碼點餐。",
   tableOldLink: "這個連結已不能在枱上點餐。請掃描枱上的新二維碼。",
   tableGone: "這張卡已失效，請問店員。",

@@ -148,7 +148,8 @@ describe("one browser, two shops", () => {
     // An old card's `?table=` in one shop sits no one anywhere, and leaves the other shop's table as it was.
     browser("/goldendragon", local, session);
     const table = await import("./table");
-    table.setSeat(null);
+    // Given up: the browser keeps no seat of it either (DAN-211, text 60).
+    table.leaveSeat();
     vi.stubGlobal("window", { ...window, history: { state: null, replaceState: vi.fn() }, location: { host: shared, pathname: "/goldendragon", search: "?table=9", hash: "" } });
     await table.adoptTableFromAddress("?table=9");
     expect(session.has("dan.customer.seat:goldendragon")).toBe(false);

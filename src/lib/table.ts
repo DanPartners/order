@@ -2,7 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import { apiBase, call, shopName } from "./api";
-import { ApiError } from "./api-error";
+import { ApiError, unknownField } from "./api-error";
+import { entryNow } from "./history-back";
 import { loadErrorKey, type CopyKey } from "./i18n";
 import { live } from "./live";
 import { shopKey } from "./site";
@@ -20,9 +21,11 @@ import { askWithoutReason, cartFields } from "./table-cart";
  * table carry the phone's token, never the table's name: a typed `?table=3`
  * orders nothing.
  *
- * Kept for this browser tab only (sessionStorage), per shop, as one browser
- * origin serves every shop. The table is followed live: once it is paid or
- * closed the phone goes back to the first screen.
+ * The seat is the tab's own (sessionStorage), per shop, as one browser origin
+ * serves every shop. The browser keeps its token too (localStorage), so that a
+ * phone whose page was shut sits where it sat while its table is open (DAN-211,
+ * text 60): the shop is asked before it is used again. The table is followed
+ * live: once it is paid or closed the phone goes back to the first screen.
  *
  * A demo shop has no card to scan (RK, 17 Dec 2026): the cloud seats the
  * visitor at a table nobody is at (`joinDemoTable`). That seat has no key,
@@ -108,8 +111,100 @@ function keepNotice(value: TableNotice | null, code: string | null) {
   }
 }
 
-/** Sits the phone at a table, or (null) takes it away. */
+const KEPT_KEY = "dan.customer.seat-kept";
+/** The tables this tab's phone left. An older link to one does not sit it there again: a scan does. */
+const GONE_KEY = "dan.customer.tables-left";
+
+const tableIds = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)).slice(-10) : []);
+
+function goneHere(): string[] {
+  try {
+    return tableIds(JSON.parse(window.sessionStorage.getItem(shopKey(GONE_KEY)) ?? "[]"));
+  } catch {
+    return [];
+  }
+}
+
+function keepGone(tables: string[]) {
+  try {
+    if (tables.length > 0) window.sessionStorage.setItem(shopKey(GONE_KEY), JSON.stringify(tables.slice(-10)));
+    else window.sessionStorage.removeItem(shopKey(GONE_KEY));
+  } catch {
+    // Not remembered without storage.
+  }
+}
+
+const noteGone = (tableId: string) => keepGone([...goneHere().filter((id) => id !== tableId), tableId]);
+
+/** How long the browser keeps a seat from when it was first taken. No meal is longer, and a table left open by mistake is not sat at from home the next day. */
+export const KEPT_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * What the browser keeps of a seat: the phone's token there, the table, and
+ * the code of the card it sits by. Not the table's key: the shop gives that
+ * again to the token while the table is open.
+ */
+export type KeptSeat = { token: string; tableId: string; name: string; code: string | null; at: number };
+
+/** A kept seat, or null if it is not one or is too old. */
+export function keptFrom(value: unknown, now: number): KeptSeat | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const seat = seatFrom({ token: raw.token, tableId: raw.tableId, name: raw.name, key: "", status: "open" });
+  if (!seat || typeof raw.at !== "number" || !(now - raw.at < KEPT_MS)) return null;
+  return { token: seat.token, tableId: seat.tableId, name: seat.name, code: typeof raw.code === "string" ? tableCode(raw.code) : null, at: raw.at };
+}
+
+function writeKept(kept: KeptSeat | null) {
+  try {
+    if (kept) window.localStorage.setItem(shopKey(KEPT_KEY), JSON.stringify(kept));
+    else window.localStorage.removeItem(shopKey(KEPT_KEY));
+  } catch {
+    // The seat is the tab's alone then, as before.
+  }
+}
+
+function keptSeat(): KeptSeat | null {
+  try {
+    const raw = window.localStorage.getItem(shopKey(KEPT_KEY));
+    const kept = raw ? keptFrom(JSON.parse(raw), Date.now()) : null;
+    if (raw && !kept) writeKept(null);
+    return kept;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps a seat this phone has just taken. A demo's has no card and no key, and is not kept. */
+function keepSeat(seat: Seat) {
+  if (!seat.key) return;
+  const was = keptSeat();
+  const same = was?.token === seat.token ? was : null;
+  writeKept({ token: seat.token, tableId: seat.tableId, name: seat.name, code: same?.code ?? null, at: same?.at ?? Date.now() });
+}
+
+/** What the shop says of the kept seat now. Never brings back one that was given up. */
+function updateKept(token: string, patch: { tableId?: string; name?: string; code?: string | null }) {
+  const kept = keptSeat();
+  if (kept?.token !== token) return;
+  writeKept({ ...kept, tableId: patch.tableId ?? kept.tableId, name: patch.name ?? kept.name, code: patch.code ?? kept.code });
+}
+
+/** Forgets the kept seat: the one with this token, or whichever it is. */
+function forgetKept(token?: string) {
+  if (!token || keptSeat()?.token === token) writeKept(null);
+}
+
+/** Sits the phone at a table, or (null) takes it out of this tab's seat. */
 export function setSeat(seat: Seat | null) {
+  writeSeat(seat);
+  if (!cache) return;
+  const at = cache.tableId;
+  keepGone(goneHere().filter((id) => id !== at));
+  keepSeat(cache);
+}
+
+function writeSeat(seat: Seat | null) {
   cache = seat && seat.status !== "closed" ? seat : null;
   try {
     if (cache) window.sessionStorage.setItem(shopKey(KEY), JSON.stringify(cache));
@@ -176,6 +271,8 @@ export function useTableNotice(): TableNotice | null {
  * its own line.
  */
 export function tableNoticeCopy(value: TableNotice, demo: boolean, offered: boolean): CopyKey {
+  // A card was scanned while the shop takes no orders (DAN-211, text 60). A demo has none to scan.
+  if (value === "not_taking_orders" && !demo) return "tableScanWhenOpen";
   const key = loadErrorKey(value);
   if (!demo || key !== "tableClosed") return key;
   return offered ? "demoTableClosedSit" : "demoTableClosed";
@@ -187,6 +284,21 @@ export function tableNoticeCopy(value: TableNotice, demo: boolean, offered: bool
  * then a minute, and never longer, so that it gets in soon after (DAN-260).
  */
 export const nextTableTry = (waitedMs: number): number => (waitedMs < 10 * 60_000 ? 30_000 : 60_000);
+
+/** Why the page a card opened has not sat the phone down yet, and may (DAN-211, text 60). */
+export type SeatWait = "staff" | "failed" | "busy" | "closed";
+
+/**
+ * How long until it asks again by itself, after `tries` answers of one kind
+ * over `waitedMs`. A shop that could not be reached: after 5 seconds, 15 more,
+ * then every 30. Too many asking from this Wi-Fi: once a minute. Staff to open
+ * the table, or the shop to take orders: as `nextTableTry`.
+ */
+export function nextSeatTry(why: SeatWait, tries: number, waitedMs: number): number {
+  if (why === "busy") return 60_000;
+  if (why === "failed") return [5_000, 15_000][tries - 1] ?? 30_000;
+  return nextTableTry(waitedMs);
+}
 
 /** A table's code as printed on its card: 8 letters and digits. */
 export function tableCode(value: string | null | undefined): string | null {
@@ -246,22 +358,140 @@ export function withoutOldTable(search: string): string {
   return rest ? `?${rest}` : "";
 }
 
+/** Fields of a table that are newer than the rest: where it is, and its key and card code now. */
+let asksWhere = true;
+const whereFields = () => (asksWhere ? " tableId key code" : "");
+
+type Now = { name: string; status: TableStatus; tableId?: string; key?: string | null; code?: string | null };
+
+/** The shop, asked about a seat by its token: the table as it is now, "gone" once it is closed or not known, or null where it cannot be asked. */
+async function askSeat(token: string): Promise<Now | "gone" | null> {
+  const ask = () => call<{ table: Now | null }>(`query Seat($token: String!) { table(token: $token) { name status${whereFields()} } }`, { token });
+  try {
+    let data;
+    try {
+      data = await ask();
+    } catch (error) {
+      if (!asksWhere || !unknownField(error)) throw error;
+      asksWhere = false;
+      data = await ask();
+    }
+    return data.table && data.table.status !== "closed" ? data.table : "gone";
+  } catch (error) {
+    return error instanceof ApiError && error.code === "table_closed" ? "gone" : null;
+  }
+}
+
+/** The seat of a token, as the shop's answer has it. What an older cloud does not say stays as it was kept. */
+const seatWith = (was: { token: string; tableId: string; key?: string }, now: Now): Seat | null =>
+  seatFrom({ token: was.token, tableId: now.tableId ?? was.tableId, key: now.key ?? was.key ?? "", name: now.name, status: now.status });
+
+/**
+ * What a scanned card sits the phone at (DAN-211, text 60): the seat it has
+ * there already, asked of the shop first, or a new one. A seat whose table has
+ * closed is forgotten. One at another table than the card's stands until the
+ * new one is taken. Where the shop cannot be asked, nothing is forgotten and
+ * nothing joined.
+ */
+export async function seatAtCard(code: string): Promise<Seat> {
+  const tab = read();
+  const kept = keptSeat();
+  const had = [tab ? { ...tab, code: kept?.token === tab.token ? kept.code : null } : null, kept && kept.token !== tab?.token ? { ...kept, key: "" } : null];
+  for (const was of had) {
+    if (!was) continue;
+    const now = await askSeat(was.token);
+    if (now === null) throw new ApiError("unreachable", "The shop could not be reached.");
+    if (now === "gone") {
+      clearSitting(was.token);
+      forgetKept(was.token);
+      if (read()?.token === was.token) writeSeat(null);
+      continue;
+    }
+    if ((now.code !== undefined ? now.code : was.code) !== code) continue;
+    const seat = seatWith(was, now);
+    if (seat) return seat;
+  }
+  return joinTable({ code });
+}
+
+/** Keeps the card a seat was taken with. */
+export const keepCard = (token: string, code: string) => updateKept(token, { code });
+
+/**
+ * A page opened in a new tab, or after it was shut, by a phone that has a seat
+ * (DAN-211, text 60): the shop is asked, and it sits there again while the
+ * table is open. A table closed meanwhile is forgotten without a word. Where
+ * the shop cannot be asked the phone sits, and following the table will tell.
+ */
+export async function restoreSeat(): Promise<void> {
+  if (read()) return;
+  const kept = keptSeat();
+  if (!kept) return;
+  const now = await askSeat(kept.token);
+  // Seated, or given up, while the shop was asked.
+  if (read() || keptSeat()?.token !== kept.token) return;
+  if (now === "gone") return forgetKept(kept.token);
+  const seat = seatWith(kept, now ?? { name: kept.name, status: "open" });
+  if (!seat) return;
+  setSeat(seat);
+}
+
+/** Takes the table out of the page's address, with only what the site keeps in the history's entry, so that the framework hears of the new one. */
+function setTableInAddress(seat: Pick<Seat, "tableId" | "key"> | null) {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  if (seat) {
+    params.set("t", seat.tableId);
+    params.set("k", seat.key);
+  } else {
+    params.delete("t");
+    params.delete("k");
+  }
+  const rest = params.toString();
+  window.history.replaceState(entryNow(), "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`);
+}
+
+/**
+ * "Not at a table? Order for collection": the phone leaves its seat for good,
+ * and the table leaves the address, so that a reload stays with collection
+ * (DAN-211, text 60).
+ */
+export function leaveSeat() {
+  const seat = read();
+  if (seat) noteGone(seat.tableId);
+  forgetKept();
+  if (typeof window !== "undefined" && tableInAddress(window.location.search)?.kind === "link") setTableInAddress(null);
+  setSeat(null);
+}
+
 /**
  * Takes the table from the address when the menu opens: a link's table and
- * key join it (or keep the seat this tab already has there); an old card's
- * `?table=` is set aside and said.
+ * key join it (or keep the seat this phone already has there); an old card's
+ * `?table=` is set aside and said. With no table in the address, a phone that
+ * has a seat sits there again.
  */
 export async function adoptTableFromAddress(search: string): Promise<void> {
   const found = tableInAddress(search);
-  if (!found) return;
+  if (!found) return restoreSeat();
   if (found.kind === "old") {
+    await restoreSeat();
     // A phone already at a table stays there; any other is told to scan the new code.
     if (!read()) setTableNotice("old_link");
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${withoutOldTable(window.location.search)}${window.location.hash}`);
     return;
   }
   const seat = read();
-  if (seat && seat.tableId === found.table && seat.key === found.key) return;
+  if (seat && seat.tableId === found.table && (seat.key === found.key || !seat.key)) return;
+  // A link of the table this browser has a seat at, or of one it left (an older entry of the history, say): the
+  // seat it has, and never a new guest at the table behind it (DAN-211, text 60).
+  const kept = keptSeat();
+  const gone = goneHere().includes(found.table);
+  if (gone || (!seat && kept?.tableId === found.table)) {
+    await restoreSeat();
+    const at = read();
+    if (at?.key) return setTableInAddress(at);
+    if (at || gone) return gone ? setTableInAddress(null) : undefined;
+  }
   try {
     setSeat(await joinTable({ table: found.table, key: found.key }));
   } catch (error) {
@@ -331,7 +561,9 @@ export function seatNow(token: string, table: PublicTable) {
 
 /** The table closed under the phone: it is no longer at it, and is told why. The sitting's dishes go with it. */
 export function seatClosed() {
-  clearSitting(read()?.token ?? null);
+  const token = read()?.token ?? null;
+  clearSitting(token);
+  if (token) forgetKept(token);
   setSeat(null);
   setTableNotice("closed");
 }
