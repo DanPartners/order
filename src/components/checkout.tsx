@@ -605,8 +605,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // waiting order stands under that note instead, and goes with it.
   const heldByNote = billSeen && namedGone ? heldBy(refused?.code) : null;
   // A refusal the phone's own earlier order may have caused is not to leave with the bill, where the dish it names was
-  // the only one. A phone that knows no such order has its bill go down as before.
-  const sayRefusal = !unpaid && refused !== null && mayBeHeld(refused.code);
+  // the only one. A phone that knows no such order has its bill go down as before. So does a bill with nothing left to say:
+  // the note that named the dish closed, or what was short no longer asked for (DAN-261).
+  const sayRefusal = !unpaid && refused !== null && mayBeHeld(refused.code) && (namedGone || (!saidWhich && stands(refused)));
   useEffect(() => onSaying(sayRefusal && latestOrder() !== null), [sayRefusal, onSaying]);
   // Stripe draws no form for less than 30p, the least it takes: under that the shop refuses the card, and says why.
   const stripe = useStripeForm({ shop, wanted: byStripe && billOpen && order.length > 0 && figured && sum > 0, amountPence: unpaid || figured ? Math.max(due, 30) : 0 });
