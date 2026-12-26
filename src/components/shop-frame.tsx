@@ -10,7 +10,7 @@ import { readLocal, type Locale } from "@/lib/storage";
 import { loadErrorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { DAN_SITE, sitePath } from "@/lib/site";
-import { adoptTableFromAddress, backToLeftSeat, followTable, leaveSeat, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, tableToTry, useLeftSeat, useSeat, useTableNotice } from "@/lib/table";
+import { adoptTableFromAddress, backToLeftSeat, followTable, leaveSeat, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, tableToTry, tableWords, useLeftSeat, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
@@ -338,15 +338,18 @@ export function ShopFrame({
           <div className="mb-4" data-testid="not-ordering" data-reason={offer.reason}>
             <Notice tone="warn">
               {t(
-                offer.reason === "paused"
-                  ? "shopClosedNow"
-                  : offer.reason === "table_off"
-                    ? "tableOff"
-                    : offer.reason === "table_only"
-                      ? "tableOnly"
-                      : offer.reason === "table_paying"
-                        ? "tablePaying"
-                        : "notTakingOrders",
+                tableWords(
+                  offer.reason === "paused"
+                    ? "shopClosedNow"
+                    : offer.reason === "table_off"
+                      ? "tableOff"
+                      : offer.reason === "table_only"
+                        ? "tableOnly"
+                        : offer.reason === "table_paying"
+                          ? "tablePaying"
+                          : "notTakingOrders",
+                  seat !== null,
+                ),
               )}
             </Notice>
           </div>

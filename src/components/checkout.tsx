@@ -20,7 +20,7 @@ import { orderRefusalKey } from "@/lib/card-refusal";
 import { doneField } from "@/lib/done-key";
 import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, forgetUnsent, markUnsent, sayTakenOff } from "@/lib/taken-off";
-import { seatClosed, setSeat, useSeat } from "@/lib/table";
+import { seatClosed, setSeat, tableWords, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
 import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
@@ -659,7 +659,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         {heldByNote ? <div className="-mt-2.5 mb-4 text-left">{heldByNote}</div> : null}
         {refused && !saidWhich && stands(refused) ? (
           <div className="mb-4 text-left">
-            <Notice tone="alert">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code))}</Notice>
+            <Notice tone="alert">{refusalWords(refused.code, refused.short, tableWords(placeRefusalKey(refused.code), table !== null))}</Notice>
             {heldBy(refused.code)}
           </div>
         ) : null}
@@ -1174,7 +1174,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <Collapse open={here}>
         {here ? (
           <div className={spacing} data-testid="checkout-refused" data-code={refused.code} data-at={part}>
-            <Notice tone="alert">{refusalWords(refused.code, refused.short, orderRefusalKey(refused.code, payWays))}</Notice>
+            <Notice tone="alert">{refusalWords(refused.code, refused.short, tableWords(orderRefusalKey(refused.code, payWays), table !== null))}</Notice>
             {heldBy(refused.code)}
           </div>
         ) : null}

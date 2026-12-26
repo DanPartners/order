@@ -257,13 +257,23 @@ export function useTableClosed(): boolean {
 }
 
 /**
+ * A table's guest is in the shop: where the words would have them telephone it, or order later, they are told to ask a
+ * member of staff (DAN-274). Dan closes a shop with no dashboard open, and its tables stay taken (DAN-275).
+ */
+export function tableWords(key: CopyKey, atTable: boolean): CopyKey {
+  if (atTable && key === "notTakingOrders") return "notTakingOrdersTable";
+  if (atTable && key === "shopClosedNow") return "shopClosedNowTable";
+  return key;
+}
+
+/**
  * The line a notice shows. A demo has no code to scan (RK, 17 Dec 2026): a
  * demo's table that closed says so, and points at the button below where the
  * menu offers one (`offered`). Any other shop, and any other notice, keeps
  * its own line.
  */
 export function tableNoticeCopy(value: TableNotice, demo: boolean, offered: boolean): CopyKey {
-  const key = loadErrorKey(value);
+  const key = tableWords(loadErrorKey(value), true);
   if (!demo || key !== "tableClosed") return key;
   return offered ? "demoTableClosedSit" : "demoTableClosed";
 }

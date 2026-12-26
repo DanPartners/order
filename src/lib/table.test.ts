@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COPY, errorKey, loadErrorKey } from "./i18n";
-import { adoptTableFromAddress, backToLeftSeat, closedUnder, leaveSeat, leftSeat, nextTableTry, seatAddress, seatClosed, seatFrom, setSeat, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable, type Seat } from "./table";
+import { adoptTableFromAddress, backToLeftSeat, closedUnder, leaveSeat, leftSeat, nextTableTry, seatAddress, seatClosed, seatFrom, setSeat, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, tableWords, withoutOldTable, type Seat } from "./table";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), call }));
@@ -51,6 +51,21 @@ describe("a table's card and link (DAN-130)", () => {
     expect(seatFrom({ ...seat, key: 4 })).toBeNull();
     expect(seatFrom({ ...seat, key: "k".repeat(129) })).toBeNull();
     expect(seatFrom({ ...seat, token: "" })).toBeNull();
+  });
+});
+
+describe("what a table's guest is told when the shop is closed (DAN-274)", () => {
+  it("asks them to ask a member of staff, never to telephone or to come back later", () => {
+    expect(tableWords("notTakingOrders", true)).toBe("notTakingOrdersTable");
+    expect(tableWords("shopClosedNow", true)).toBe("shopClosedNowTable");
+    expect(tableWords("errSoldOut", true)).toBe("errSoldOut");
+    expect(tableNoticeCopy("not_taking_orders", false, false)).toBe("notTakingOrdersTable");
+    for (const locale of ["en", "zh-Hant"] as const) for (const key of ["notTakingOrdersTable", "shopClosedNowTable"] as const) expect(COPY[locale][key]).not.toMatch(/call the shop|later|致電|稍後/i);
+  });
+
+  it("leaves everybody else's words as they are", () => {
+    expect(tableWords("notTakingOrders", false)).toBe("notTakingOrders");
+    expect(tableWords("shopClosedNow", false)).toBe("shopClosedNow");
   });
 });
 

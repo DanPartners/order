@@ -21,7 +21,7 @@ import { goingBackItself, onceArrived } from "@/lib/history-back";
 import { useGiveUp } from "@/lib/use-give-up";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
-import { dropClosedTableFromAddress, useSeat, useTableClosed } from "@/lib/table";
+import { dropClosedTableFromAddress, tableWords, useSeat, useTableClosed } from "@/lib/table";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { useOver } from "@/lib/use-over";
@@ -363,7 +363,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const [told, setTold] = useState<number | null>(null);
   if (problem && problem.id !== told) {
     setTold(problem.id);
-    setTicker({ text: t(problem.code === "cart_changed" ? "cartChangedRetry" : errorKey(problem.code)), id: (ticker?.id ?? 0) + 1, on: true, alert: true });
+    setTicker({ text: t(problem.code === "cart_changed" ? "cartChangedRetry" : tableWords(errorKey(problem.code), true)), id: (ticker?.id ?? 0) + 1, on: true, alert: true });
   }
   const tick = ticker?.on ? ticker.id : null;
   useEffect(() => {
