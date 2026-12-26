@@ -120,3 +120,36 @@ for (const language of ["en", "zh"] as const) {
     await owner(request, shop.token, SAVE, { s: settings(250, 1500) });
   });
 }
+
+for (const language of ["en", "zh"] as const) {
+  test(`an address over 120 letters is kept whole, is said to be too long, and nothing is sent with it (${language}) (DAN-211, text 29)`, async ({ page }) => {
+    const sent = await network(page);
+    await menu(page, language);
+    await add(page, 1);
+    await add(page, 1);
+    await openBill(page);
+    await page.getByTestId("way-delivery").check();
+    await toPay(page, { payWith: "at_shop" });
+    await page.waitForTimeout(700);
+    const long = `27 Long Road, ${"Lower Caversham, ".repeat(7)}use the back door, code 4417`;
+    expect(long.length).toBeGreaterThan(120);
+    await page.locator("#address").fill(long);
+    await page.locator("#postcode").fill("RG1 8EA");
+    await page.locator("#name").fill("Dev Patel");
+    await page.locator("#phone").fill("07700 900111");
+    const words = page.locator("#address-error");
+    await expect(words).toHaveText(language === "en" ? "Up to 120 letters. Go back one step to put directions in the note for the shop." : "最多 120 個字。指示請返回上一步，寫在給店舖的備註。");
+    await expect(page.locator("#address")).toHaveValue(long);
+    await page.getByTestId("send-order").click();
+    await expect(words).toBeInViewport({ ratio: 1 });
+    await expect(step(page)).toHaveAttribute("data-step", "pay");
+    await page.waitForTimeout(500);
+    expect(sent.orders).toBe(0);
+    await picture(page, `address-${language}`, words);
+    await page.locator("#address").fill("27 Long Road");
+    await expect(words).toHaveCount(0);
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+    expect(sent.orders).toBe(1);
+  });
+}

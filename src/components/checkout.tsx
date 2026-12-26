@@ -24,7 +24,7 @@ import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, s
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED } from "@/lib/promo";
-import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
+import { addressTooLong, detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
@@ -509,7 +509,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   if (shortSets.length > 0) found.push("short");
   if (belowMinimum) found.push("minimum");
   if (way === "delivery") {
-    if (!address.trim()) found.push("address");
+    // One too long counts as not filled in yet (DAN-211, text 29): the shop would refuse it.
+    if (!address.trim() || addressTooLong(address)) found.push("address");
     if (!postcodeLooksRight(postcode)) found.push("postcode");
     if (quoted && !currentQuote) found.push("quote");
   }
@@ -1605,7 +1606,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 <div data-testid="delivery-address" className={asPlaced} inert={settled || undefined}>
                   {refusedAt("address")}
                   <div className="mt-3 space-y-stack">
-                    <Field {...doneField} id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
+                    <Field {...doneField} id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" error={addressTooLong(address) ? t("addressLong") : told("address", "needAddress")} />
                     <Field {...doneField} id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
                     {quoted ? (
                       <>

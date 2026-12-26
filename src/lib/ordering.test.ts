@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import { addressTooLong, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
 import { formatPence } from "./format";
 import { COPY, type CopyKey } from "./i18n";
 import type { Ordering, PublicOrder } from "./types";
@@ -229,5 +229,16 @@ describe("what delivery costs and asks for, in the choice of it (DAN-211, text 2
     expect(en({ ...uber, deliveryMinimumPence: 1500, deliveryFreeOverPence: 3000 })).toBe("Brought by an Uber courier. The price depends on your address. Delivery orders start at £15.00 · Free delivery for food over £30.00");
     expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: 3000 })).toBe("Brought by an Uber courier. The price depends on your address. Free delivery for food over £30.00");
     expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: 0 })).toBe("Brought by an Uber courier. The price depends on your address. Free delivery");
+  });
+});
+
+describe("a delivery address longer than the shop takes (DAN-211, text 29)", () => {
+  it("is counted as the shop counts it: its characters, with the spaces run together", () => {
+    expect(addressTooLong("a".repeat(120))).toBe(false);
+    expect(addressTooLong("a".repeat(121))).toBe(true);
+    expect(addressTooLong(`  ${"a".repeat(60)}     ${"b".repeat(59)}  `)).toBe(false);
+    expect(addressTooLong("𠮷".repeat(120))).toBe(false);
+    expect(addressTooLong("𠮷".repeat(121))).toBe(true);
+    expect(addressTooLong("")).toBe(false);
   });
 });

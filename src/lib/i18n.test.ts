@@ -123,6 +123,10 @@ describe("the bill says what is missing, and what is too much (DAN-211, text 29)
     expect(COPY["zh-Hant"][key], key).toBe(zh);
   };
 
+  it("that an address is too long, and where directions go", () => {
+    says("addressLong", "Up to 120 letters. Go back one step to put directions in the note for the shop.", "最多 120 個字。指示請返回上一步，寫在給店舖的備註。");
+  });
+
   it("how much more food a delivery needs", () => {
     says("deliveryShort", "Add {short} more food for delivery. The {minimum} minimum is without the delivery charge.", "外送最低消費為 {minimum}（不包括運費），還差 {short}。");
   });

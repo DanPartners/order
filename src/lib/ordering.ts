@@ -156,6 +156,15 @@ export function deliveryHint(ordering: Ordering, t: (key: CopyKey) => string, mo
   return `${t("wayDeliveryHint")} ${[charge, minimum].filter(Boolean).join(" · ")}`;
 }
 
+/** The most letters the shop takes in an address (DAN-211, text 29). */
+export const MAX_ADDRESS = 120;
+
+/** Characters as the shop counts them: one that takes two halves in the browser is one. */
+export const lettersIn = (text: string): number => [...text].length;
+
+/** Whether the shop would refuse the address as too long: it counts it with the spaces run together. */
+export const addressTooLong = (address: string): boolean => lettersIn(address.trim().split(/\s+/).join(" ")) > MAX_ADDRESS;
+
 /** A UK postcode, roughly, as the server checks it, once any full-width letters are ordinary ones (DAN-211, text 27). */
 export function postcodeLooksRight(value: string): boolean {
   return /^[A-Z][A-Z0-9]{1,3}[0-9][A-Z]{2}$/i.test(ordinary(value).replace(/\s+/g, ""));
