@@ -320,29 +320,41 @@ test("the line to the site breaks as the bill is stamped: the order's page was f
   await one.context.close();
 });
 
-test("a fault in the page around every screen is said too, in the browser's language, with no shop needed", async ({ browser }) => {
-  const one = await customer(browser, { viewport: SMALL, locale: "zh-HK" });
-  // A browser that cannot say how wide it is: every screen with the shop's bar fails, the error page among them.
-  await one.page.addInitScript(() => {
-    (window as unknown as { asks: typeof window.matchMedia }).asks = window.matchMedia.bind(window);
-    window.matchMedia = () => {
-      throw new Error("e2e: no media queries");
-    };
+for (const [language, locale, lang] of [["en", "en-GB", "en"], ["zh", "zh-HK", "zh-Hant"]] as const) {
+  test(`a fault in the page around every screen is said too, in the browser's language, with no shop needed (${language})`, async ({ browser }) => {
+    // `isMobile`: the page is laid out as a phone lays it out, by the width the page itself asks for.
+    const one = await customer(browser, { viewport: SMALL, locale, isMobile: true, hasTouch: true });
+    // A browser that cannot say how wide it is: every screen with the shop's bar fails, the error page among them.
+    await one.page.addInitScript(() => {
+      (window as unknown as { asks: typeof window.matchMedia }).asks = window.matchMedia.bind(window);
+      window.matchMedia = () => {
+        throw new Error("e2e: no media queries");
+      };
+    });
+    await one.page.goto(`/${shop.address}`);
+    const failed = one.page.getByTestId("page-failed");
+    await expect(failed).toBeVisible({ timeout: 20_000 });
+    for (const words of FAILED[language].says) await expect(failed).toContainText(words);
+    await expect(one.page.locator("html")).toHaveAttribute("lang", lang);
+    await expect(one.page.locator('meta[name="viewport"]')).toHaveAttribute("content", /width=device-width/);
+    await expect(one.page).toHaveTitle(FAILED[language].says[0]);
+    await expect(one.page.locator("body")).not.toContainText(/e2e|error/i);
+    const again = failed.getByRole("button", { name: FAILED[language].again, exact: true });
+    for (const size of [SMALL, PHONE]) {
+      await one.page.setViewportSize(size);
+      await expect.poll(() => one.page.evaluate(() => window.innerWidth)).toBe(size.width);
+      expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await one.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+      await one.page.evaluate(() => document.fonts.ready);
+      await settled(one.page);
+      const name = `failed-no-bar-${size.width}x${size.height}-${language}.png`;
+      await one.page.screenshot({ path: process.env.DAN_PICTURES ? `${process.env.DAN_PICTURES}/${name}` : test.info().outputPath(name) });
+    }
+    // The fault passes, and Try again brings the page.
+    await one.page.evaluate(() => void (window.matchMedia = (window as unknown as { asks: typeof window.matchMedia }).asks));
+    await again.click();
+    await expect(one.page.getByRole("button", { name: /^(Add: |加入.*)81 / }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(failed).toHaveCount(0);
+    await one.context.close();
   });
-  await one.page.goto(`/${shop.address}`);
-  const failed = one.page.getByTestId("page-failed");
-  await expect(failed).toBeVisible({ timeout: 20_000 });
-  for (const words of FAILED.zh.says) await expect(failed).toContainText(words);
-  await expect(one.page.locator("html")).toHaveAttribute("lang", "zh-Hant");
-  await expect(one.page.locator("body")).not.toContainText(/e2e|error/i);
-  expect((await failed.getByRole("button", { name: FAILED.zh.again, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  expect(await one.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await settled(one.page);
-  await one.page.screenshot({ path: process.env.DAN_PICTURES ? `${process.env.DAN_PICTURES}/failed-no-bar-320x568-zh.png` : test.info().outputPath("failed-no-bar.png") });
-  // The fault passes, and Try again brings the page.
-  await one.page.evaluate(() => void (window.matchMedia = (window as unknown as { asks: typeof window.matchMedia }).asks));
-  await failed.getByRole("button", { name: FAILED.zh.again, exact: true }).click();
-  await expect(one.page.getByRole("button", { name: /^(Add: |加入.*)81 / }).first()).toBeVisible({ timeout: 20_000 });
-  await expect(failed).toHaveCount(0);
-  await one.context.close();
-});
+}
