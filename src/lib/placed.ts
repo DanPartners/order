@@ -220,9 +220,10 @@ export function dropHanded() {
 }
 
 /** What the menu's line says of an order that ended without the food, or null for one that did not (DAN-276). */
-export function endedWords({ status, rejected }: Pick<PublicOrder, "status" | "rejected">): CopyKey | null {
+export function endedWords({ status, rejected, payment }: Pick<PublicOrder, "status" | "rejected" | "payment">): CopyKey | null {
   if (status === "cancelled") return rejected ? "lineTurnedDown" : "lineCancelled";
-  if (status === "expired") return "lineExpired";
+  // A transfer that ran out may well have been sent (DAN-272): never "not paid".
+  if (status === "expired") return payment.method === "bank_transfer" ? "lineTransferLate" : "lineExpired";
   return status === "rejected" ? "lineNoTransfer" : null;
 }
 

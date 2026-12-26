@@ -240,12 +240,15 @@ describe("this browser's latest order", () => {
 
   it("says why on the line of an order that ended badly, and nothing for the others", async () => {
     const { endedWords } = await browser("/goldendragon", new Map());
-    expect(endedWords({ status: "cancelled", rejected: true })).toBe("lineTurnedDown");
-    expect(endedWords({ status: "cancelled", rejected: false })).toBe("lineCancelled");
-    expect(endedWords({ status: "cancelled" })).toBe("lineCancelled");
-    expect(endedWords({ status: "expired" })).toBe("lineExpired");
-    expect(endedWords({ status: "rejected" })).toBe("lineNoTransfer");
-    for (const status of ["awaiting_payment", "new", "preparing", "ready", "completed"] as const) expect(endedWords({ status })).toBeNull();
+    const card = { method: "card", status: "due" } as const;
+    expect(endedWords({ status: "cancelled", rejected: true, payment: card })).toBe("lineTurnedDown");
+    expect(endedWords({ status: "cancelled", rejected: false, payment: card })).toBe("lineCancelled");
+    expect(endedWords({ status: "cancelled", payment: card })).toBe("lineCancelled");
+    expect(endedWords({ status: "expired", payment: card })).toBe("lineExpired");
+    // A transfer that ran out may well have been sent: the line says the shop did not confirm it, never that it was not paid.
+    expect(endedWords({ status: "expired", payment: { method: "bank_transfer", status: "due" } })).toBe("lineTransferLate");
+    expect(endedWords({ status: "rejected", payment: { method: "bank_transfer", status: "due" } })).toBe("lineNoTransfer");
+    for (const status of ["awaiting_payment", "new", "preparing", "ready", "completed"] as const) expect(endedWords({ status, payment: card })).toBeNull();
   });
 
   it("knows which orders are over", async () => {
