@@ -311,6 +311,8 @@ const en = {
   deliveryFee: "Delivery",
   freeDelivery: "Free delivery",
   minimumOrder: "Delivery orders start at {amount}",
+  // How far the shop delivers, in the shop's own words after the colon (DAN-211, text 33).
+  deliveryArea: "Delivery area: {area}",
   deliveryShort: "Add {short} more food for delivery. The {minimum} minimum is without the delivery charge.",
   payCashOnDelivery: "Cash on delivery",
   payCashOnDeliveryHint: "Pay the driver in cash when it arrives.",
@@ -961,6 +963,7 @@ const zhHant: { [K in CopyKey]: string } = {
   deliveryFee: "運費",
   freeDelivery: "免運費",
   minimumOrder: "外送最低消費 {amount}",
+  deliveryArea: "外送範圍：{area}",
   deliveryShort: "外送最低消費為 {minimum}（不包括運費），還差 {short}。",
   payCashOnDelivery: "貨到付現金",
   payCashOnDeliveryHint: "送到時付現金給司機。",

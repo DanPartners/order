@@ -1004,3 +1004,22 @@ describe("a shop Dan has stopped (DAN-211, text 64)", () => {
     expect(fresh.knowsRecent()).toBe(false);
   });
 });
+
+describe("how far a shop delivers (DAN-211, text 33)", () => {
+  it("is asked of the shop, and left out for a cloud from before, with everything else still asked", async () => {
+    const asked: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      asked.push(query);
+      const body = query.includes("deliveryAreaEn")
+        ? { errors: [{ message: 'Unknown field "deliveryAreaEn" on type "PublicOrdering"' }] }
+        : { data: { shop: { name: "Golden Dragon", ordering: {}, theme: null }, catalog: { categories: [], items: [] } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain("deliveryMinimumPence deliveryAreaEn deliveryAreaZh");
+    expect(asked[1]).not.toContain("deliveryArea");
+    expect(asked[1]).toContain("shortSets");
+  });
+});

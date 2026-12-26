@@ -29,7 +29,7 @@ import { askForCart, noAnswer, notHeard, useLostSend, useSentOrder } from "@/lib
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED, type PromoRefusal } from "@/lib/promo";
 import { orderButton, withSum } from "@/lib/order-button";
-import { addressTooLong, MAX_NOTE, noteLength, detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
+import { addressTooLong, MAX_NOTE, noteLength, detailProblems as detailProblemsOf, detailsOptional, deliveryAreaLine, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { readShopSoon, reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
@@ -1634,6 +1634,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       const refusal = readRefusal(item.short!.reason === "sold_out" ? "sold_out" : "bad_item", { item: item.number, short: item.short!.number, left: 0 }, menu.items);
       return refusal ? [{ number: item.number, words: refusalText(refusal, t, locale) }] : [];
     });
+  // How far the shop delivers, in its own words (DAN-211, text 33): by the delivery choice, under the items where there
+  // is no choice, and above the address.
+  const area = deliveryAreaLine(ordering, t, locale);
   // How the order is had, on the steps after the one that asks (DAN-211, text 28), and the way back to change it until it is placed.
   const wayWords = t(way === "delivery" ? "chosenDelivery" : "chosenCollection");
   const wayLine =
@@ -2011,6 +2014,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                         icon={option === "delivery" ? "delivery" : "collect"}
                         title={t(option === "delivery" ? "wayDelivery" : "wayCollection")}
                         hint={option !== "delivery" ? t("wayCollectionHint") : deliveryHint(ordering, t, formatPence, locale)}
+                        more={option === "delivery" ? area : null}
                       />
                     ))}
                   </fieldset>
@@ -2022,6 +2026,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   <h3 className="type-sub">{t("howToGet")}</h3>
                   {wayLine}
                 </div>
+              ) : null}
+              {way === "delivery" && !parts.includes("way") && area ? (
+                <p className="pt-3 type-hint text-ink-soft wrap-anywhere" data-testid="delivery-area">
+                  {area}
+                </p>
               ) : null}
               {/* The delivery fee, a line of the bill. The total is at the bill's foot (DAN-114), and on the last step under all it is made of (DAN-286). */}
               <Collapse open={Boolean(fee)}>
@@ -2181,6 +2190,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               </OrderSummary>
               {parts.includes("address") ? (
                 <div data-testid="delivery-address" className={asPlaced} inert={settled || undefined}>
+                  {area ? (
+                    <p className="mt-3 type-hint text-ink-soft wrap-anywhere" data-testid="delivery-area">
+                      {area}
+                    </p>
+                  ) : null}
                   {refusedAt("address")}
                   <div className="mt-3 space-y-stack">
                     <Field {...doneField} id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" error={addressTooLong(address) ? t("addressLong") : told("address", "needAddress")} />
@@ -2601,13 +2615,15 @@ function GroupCheck({ group, names, blank, none, checked, again, missing, onChan
  * (DAN-191). The whole row is the button: its round mark is there for a
  * screen reader, not drawn.
  */
-function Choice({ name, testId, checked, onChange, icon, title, hint }: { name: string; testId: string; checked: boolean; onChange: () => void; icon: ChoiceIcon; title: string; hint: string }) {
+function Choice({ name, testId, checked, onChange, icon, title, hint, more = null }: { name: string; testId: string; checked: boolean; onChange: () => void; icon: ChoiceIcon; title: string; hint: string; more?: string | null }) {
   return (
     <label className="choice flex min-h-[3.875rem] items-center gap-3.5 px-3.5 py-2.5">
       <ChoiceGlyph icon={icon} />
       <span className="min-w-0 flex-1">
         <span className="block leading-snug font-semibold">{title}</span>
         <span className="block type-hint text-ink-soft">{hint}</span>
+        {/* On a line of its own, broken where the owner's words are too long for one. */}
+        {more ? <span className="block type-hint text-ink-soft wrap-anywhere">{more}</span> : null}
       </span>
       <input type="radio" name={name} className="choice-whole" checked={checked} onChange={onChange} data-testid={testId} />
     </label>

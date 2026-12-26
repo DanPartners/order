@@ -1,6 +1,6 @@
 import { formatPence } from "./format";
 import type { CopyKey } from "./i18n";
-import { paidBeforeStart, payWaysFor, type PayWay, type Way } from "./ordering";
+import { deliveryAreaLine, paidBeforeStart, payWaysFor, type PayWay, type Way } from "./ordering";
 import type { Locale } from "./storage";
 import type { Ordering } from "./types";
 
@@ -34,5 +34,8 @@ export function menuHead(ordering: Ordering, ways: Way[], locale: Locale, t: (ke
   } else lines.push(fee > 0 ? t("headDelivery").replace("{amount}", formatPence(fee)) : t("headDeliveryFree"));
   const least = ordering.deliveryMinimumPence ?? 0;
   if (least > 0) lines.push(t("headMinimum").replace("{amount}", formatPence(least)));
+  // Last, as it ends in the owner's own words (DAN-211, text 33).
+  const area = deliveryAreaLine(ordering, t, locale);
+  if (area) lines.push(area);
   return lines;
 }

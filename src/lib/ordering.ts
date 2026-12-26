@@ -169,6 +169,16 @@ export function deliveryHint(ordering: Ordering, t: (key: CopyKey) => string, mo
   return `${t("wayDeliveryHint")}${gap(locale)}${[charge, minimum].filter(Boolean).join(" · ")}`;
 }
 
+/**
+ * "Delivery area: within 3 miles" (DAN-211, text 33), with the owner's own words in the page's language, or in the
+ * other where only that one is written. Null where the owner wrote nothing.
+ */
+export function deliveryAreaLine(ordering: Ordering, t: (key: CopyKey) => string, locale: string): string | null {
+  const [own, other] = locale === "zh-Hant" ? [ordering.deliveryAreaZh, ordering.deliveryAreaEn] : [ordering.deliveryAreaEn, ordering.deliveryAreaZh];
+  const area = own?.trim() || other?.trim();
+  return area ? fill(t("deliveryArea"), { area }) : null;
+}
+
 /** The most letters the shop takes in an address (DAN-211, text 29). */
 export const MAX_ADDRESS = 120;
 

@@ -68,6 +68,12 @@ export type Ordering = {
   delivery: boolean;
   deliveryFeePence: number | null;
   deliveryMinimumPence: number | null;
+  /**
+   * How far the shop delivers, in the owner's own words (DAN-211, text 33): sent where it delivers and the owner wrote
+   * it, in one language or both. Missing from an older cloud.
+   */
+  deliveryAreaEn?: string | null;
+  deliveryAreaZh?: string | null;
   payInPerson: boolean;
   cashOnDelivery: boolean;
   card: boolean;

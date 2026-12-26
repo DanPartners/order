@@ -216,7 +216,9 @@ export const orderFields = (withWait = waits, withRecent = false) =>
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
-const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments { card atShop } ordering { acceptingOrders table collection delivery deliveryFeePence deliveryMinimumPence payInPerson cashOnDelivery card bankTransfer deliveryQuoted deliveryFreeOverPence } stripePublishableKey stripeAccount`;
+/** How far the shop delivers, in its own words (DAN-211, text 33). */
+const AREA = " deliveryAreaEn deliveryAreaZh";
+const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments { card atShop } ordering { acceptingOrders table collection delivery deliveryFeePence deliveryMinimumPence${AREA} payInPerson cashOnDelivery card bankTransfer deliveryQuoted deliveryFreeOverPence } stripePublishableKey stripeAccount`;
 /** With each way of ordering's own payments (DAN-63), for a cloud that knows them. */
 const SHOP_FIELDS_BY_WAY = `${SHOP_FIELDS.replace("deliveryFreeOverPence }", `deliveryFreeOverPence payments { table { ${WAY_PAY} } collection { ${WAY_PAY} } delivery { ${WAY_PAY} } } }`)} emailBills`;
 const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence allergens soldOut kind includes { number qty } photo";
@@ -237,10 +239,12 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   // Whether to ask what an owner can say of a dish: it has none of the 14 (DAN-211, text 55). Left out once the cloud says
   // by name that it does not know it, and only that: what is blank is then not known.
   let withNone = true;
+  // And how far the shop delivers (DAN-211, text 33), left out the same way.
+  let withArea = true;
   const askOnce = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false, withPaysAtEnd = false, withShort = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}${withServing ? `\n      serving { ${SERVING_FIELDS} }` : ""}
-      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}${withPaysAtEnd ? " tablePaysAtEnd" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace(withArea ? "" : AREA, "").replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}${withPaysAtEnd ? " tablePaysAtEnd" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
       catalog {${withShort ? "\n        shortSets { number short reason }" : ""}
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} } } }
@@ -256,9 +260,11 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     try {
       return await askOnce(...rungs);
     } catch (error) {
-      if (!withNone || !unknownField(error) || !(error as Error).message.includes('"noAllergens"')) throw error;
-      withNone = false;
-      return askOnce(...rungs);
+      const said = unknownField(error) ? (error as Error).message : "";
+      if (withNone && said.includes('"noAllergens"')) withNone = false;
+      else if (withArea && said.includes('"deliveryArea')) withArea = false;
+      else throw error;
+      return ask(...rungs);
     }
   };
   let data;

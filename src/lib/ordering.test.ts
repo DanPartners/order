@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressTooLong, noteLength, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, heldAfterClose, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import { addressTooLong, noteLength, deliveryAreaLine, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, heldAfterClose, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
 import { formatPence } from "./format";
 import { COPY, type CopyKey } from "./i18n";
 import type { Ordering, PublicOrder } from "./types";
@@ -264,5 +264,24 @@ describe("after a table closed under a phone (DAN-274)", () => {
 
   it("holds nothing where there is no such button to press: a shop that delivers and does not collect", () => {
     expect(heldAfterClose({ ...basic, collection: false, delivery: true }, true)).toBe(false);
+  });
+});
+
+describe("how far a shop delivers (DAN-211, text 33)", () => {
+  const t = (key: CopyKey) => COPY.en[key];
+  const zh = (key: CopyKey) => COPY["zh-Hant"][key];
+  const said = (deliveryAreaEn: string | null, deliveryAreaZh: string | null) => ({ deliveryAreaEn, deliveryAreaZh }) as Ordering;
+
+  it("is the shop's words after the colon, in the page's language", () => {
+    const both = said("within 3 miles", "3 英里內");
+    expect(deliveryAreaLine(both, t, "en")).toBe("Delivery area: within 3 miles");
+    expect(deliveryAreaLine(both, zh, "zh-Hant")).toBe("外送範圍：3 英里內");
+  });
+
+  it("shows the one language written in both, and nothing where neither is", () => {
+    expect(deliveryAreaLine(said("RG1 to RG6 {area} $&", null), zh, "zh-Hant")).toBe("外送範圍：RG1 to RG6 {area} $&");
+    expect(deliveryAreaLine(said(null, "3 英里內"), t, "en")).toBe("Delivery area: 3 英里內");
+    expect(deliveryAreaLine(said(null, null), t, "en")).toBeNull();
+    expect(deliveryAreaLine({} as Ordering, t, "en")).toBeNull();
   });
 });
