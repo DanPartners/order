@@ -83,34 +83,32 @@ const PRICE = {
 const RETRY = { en: "Try again", zh: "再試一次" };
 
 for (const [language, table] of [["en", 1], ["zh", 2]] as [Language, number][]) {
-  test(`a first scan refused for its Wi-Fi says so on the menu, and Try again tries the same table (${language})`, async ({ page }) => {
+  test(`a first scan refused for its Wi-Fi keeps the table and says so, and Try again tries it (${language})`, async ({ page }) => {
     const net = await network(page);
     net.refuse.join = { code: "rate_limited", status: 200 };
     await page.goto(`/${shop.address}/t/${cards[table - 1]}`);
-    const notice = page.getByTestId("table-notice");
-    await expect(notice).toBeVisible();
+    const waiting = page.getByTestId("table-waiting");
+    await expect(waiting).toBeVisible();
     if (language === "zh") await chinese(page);
-    await expect(notice).toContainText(WIFI[language]);
-    const retry = notice.getByRole("button", { name: RETRY[language], exact: true });
+    await expect(waiting).toContainText(WIFI[language]);
+    const retry = waiting.getByRole("button", { name: RETRY[language], exact: true });
     expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(43.9);
     expect(await wide(page)).toBeLessThanOrEqual(320);
-    // Where the two buttons stand side by side, they do not touch.
-    const [one, other] = [(await retry.boundingBox())!, (await notice.getByTestId("table-notice-collection").boundingBox())!];
-    expect(Math.max(other.x - (one.x + one.width), other.y - (one.y + one.height))).toBeGreaterThanOrEqual(8);
+    const [one, other] = [(await retry.boundingBox())!, (await waiting.getByTestId("table-wait-collection").boundingBox())!];
+    expect(other.y - (one.y + one.height)).toBeGreaterThanOrEqual(8);
     await page.screenshot({ path: test.info().outputPath("scan-refused.png") });
 
-    // Refused once more, by the limit on all requests, then after a reload, and the card's code is still there to try.
+    // Refused once more, by the limit on all requests, then after a reload: the card's address is still the page's own.
     net.refuse.join = LIMIT;
     await retry.click();
     await expect.poll(() => net.asked.join).toBe(2);
-    await expect(notice).toContainText(WIFI[language]);
+    await expect(waiting).toContainText(WIFI[language]);
     await page.reload();
-    await expect(notice).toContainText(WIFI[language]);
+    await expect(waiting).toContainText(WIFI[language]);
     delete net.refuse.join;
     await retry.click();
     await expect(page.getByTestId("ordering-for")).toContainText(String(table));
     await expect(page).toHaveURL(/\?t=.*&k=/);
-    await expect(notice).toHaveCount(0);
     expect(net.variables).toEqual(Array.from({ length: net.asked.join }, () => ({ code: cards[table - 1] })));
   });
 

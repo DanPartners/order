@@ -55,6 +55,29 @@ describe("public API client", () => {
     expect(orderFields(false)).not.toContain("wait {");
   });
 
+  it("asks whether the bank has the payment (DAN-262), and asks again without it when the cloud is from before", async () => {
+    // A copy of the module of its own: what an older cloud refuses is not asked for again, here or by any later test.
+    vi.resetModules();
+    const fresh = await import("./api");
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    const current = fake({ data: { order: { number: null, paymentAtBank: false } } });
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: current.fetchImpl, ...where })).paymentAtBank).toBe(false);
+    expect(String(current.seen[0].init.body)).toContain("paymentAtBank");
+    // Never asked of an order as it is placed: that answer is always null.
+    expect(fresh.orderFields(false)).not.toContain("paymentAtBank");
+    const before: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      before.push(query);
+      const body = query.includes("paymentAtBank") ? { errors: [{ message: 'Unknown field "paymentAtBank" on type "PublicOrder"' }] } : { data: { order: { number: 3 } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older, ...where })).number).toBe(3);
+    expect(before).toHaveLength(2);
+    expect(before[1]).not.toContain("paymentAtBank");
+    expect(fresh.orderFields()).not.toContain("paymentAtBank");
+  });
+
   it("asks for the customer's own phone and whether their details can still be added (DAN-165)", async () => {
     const { fetchImpl, seen } = fake({ data: { order: { number: 3, phone: "", detailsOpen: true } } });
     const order = await loadOrder("a".repeat(32), { fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });

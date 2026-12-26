@@ -316,6 +316,11 @@ export type PublicOrder = {
   clientSecret: string | null;
   /** True while a Square card payment is waiting (DAN-98). Missing from an older cloud. */
   squarePayment?: boolean;
+  /**
+   * For a card order that waits (DAN-262): whether the bank has the payment. False only where Stripe was asked for that
+   * very answer. Null when not known now, and for every other order. Missing from an older cloud.
+   */
+  paymentAtBank?: boolean | null;
   payBy: string | null;
   /** The Uber courier bringing it, once booked. */
   courier?: { status: string; trackingUrl: string; dropoffEta: string } | null;

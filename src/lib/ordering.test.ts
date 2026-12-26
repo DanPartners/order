@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressTooLong, noteLength, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import { addressTooLong, noteLength, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, heldAfterClose, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
 import { formatPence } from "./format";
 import { COPY, type CopyKey } from "./i18n";
 import type { Ordering, PublicOrder } from "./types";
@@ -248,5 +248,21 @@ describe("how long the note is (DAN-211, text 29)", () => {
     expect(noteLength("")).toBe(0);
     expect(noteLength(`  ${"a".repeat(200)}  `)).toBe(200);
     expect(noteLength("𠮷".repeat(200))).toBe(200);
+  });
+});
+
+describe("after a table closed under a phone (DAN-274)", () => {
+  it("adds nothing until the guest scans again or presses Order for collection", () => {
+    expect(heldAfterClose(basic, true)).toBe(true);
+    expect(heldAfterClose(basic, false)).toBe(false);
+  });
+
+  it("holds while the shop takes nothing too, so nothing comes back by itself when it opens", () => {
+    expect(heldAfterClose({ ...basic, open: false }, true)).toBe(true);
+    expect(heldAfterClose({ ...basic, acceptingOrders: false }, true)).toBe(true);
+  });
+
+  it("holds nothing where there is no such button to press: a shop that delivers and does not collect", () => {
+    expect(heldAfterClose({ ...basic, collection: false, delivery: true }, true)).toBe(false);
   });
 });

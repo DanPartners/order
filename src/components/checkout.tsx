@@ -20,11 +20,11 @@ import { orderRefusalKey } from "@/lib/card-refusal";
 import { doneField } from "@/lib/done-key";
 import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, forgetUnsent, markUnsent, sayTakenOff } from "@/lib/taken-off";
-import { seatClosed, setSeat, useSeat } from "@/lib/table";
+import { seatClosed, setSeat, tableWords, useSeat } from "@/lib/table";
 import { billChanged, cartKey, cartRefused, forgetSent, keepSent, orderKey, sendAnswered, sentByThisPage, unansweredCart, unansweredKey } from "@/lib/send-key";
 import { keepMissedNote, missedNote } from "@/lib/missed-note";
 import { onlyTakenOff, typedSince, whatNow, type Found, type OnBill } from "@/lib/sent-order";
-import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
+import { cartSays, giveUpTablePayment, guestLabel, lineProblemCopy, useLineProblems, reloadTableCart, sameGuest, sayWentThrough, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
 import { askForCart, noAnswer, notHeard, useLostSend, useSentOrder } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED, type PromoRefusal } from "@/lib/promo";
@@ -218,6 +218,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const unshown = missing && !locked;
   // A line taken out stays a moment, closing, so the lines under it move up and do not jump.
   const rows = useLeaving(order, (line) => line.key);
+  // Why a line's + or - did not take (DAN-211, text 60); and where that dish has since gone, said above the bill.
+  const lineProblems = useLineProblems();
+  const goneProblem = shared && order.length > 0 ? Object.entries(lineProblems).find(([id]) => !order.some((line) => line.entry.id === id))?.[1] : undefined;
   const allergens = allergensIn(order, menu.items);
   // The groups the customer confirms for this order (DAN-69): each one that is on, and asked on every order or carried by something in it.
   const carriedNow = useMemo(() => carriedIn(order, menu.items), [order, menu.items]);
@@ -777,7 +780,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         {heldByNote ? <div className="-mt-2.5 mb-4 text-left">{heldByNote}</div> : null}
         {refused && !saidWhich && refused.code !== "no_answer" && stands(refused) ? (
           <div className="mb-4 text-left">
-            <Notice tone="alert">{refusalWords(refused.code, refused.short, placeRefusalKey(refused.code))}</Notice>
+            <Notice tone="alert">{refusalWords(refused.code, refused.short, tableWords(placeRefusalKey(refused.code), table !== null))}</Notice>
             {heldBy(refused.code)}
           </div>
         ) : null}
@@ -1506,7 +1509,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <Collapse open={here}>
         {here ? (
           <div className={spacing} data-testid="checkout-refused" data-code={refused.code} data-at={part}>
-            <Notice tone="alert">{refusalWords(refused.code, refused.short, orderRefusalKey(refused.code, payWays))}</Notice>
+            <Notice tone="alert">{refusalWords(refused.code, refused.short, tableWords(orderRefusalKey(refused.code, payWays), table !== null))}</Notice>
             {heldBy(refused.code)}
           </div>
         ) : null}
@@ -1637,6 +1640,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 ) : null}
               </Collapse>
               {shared ? <TableGuestName token={shared.token} you={you} /> : null}
+              {/* The dish it was said of is off the bill: somebody took it off first. */}
+              {goneProblem ? (
+                <p className="pt-2 type-hint font-medium text-bad-ink" role="alert" data-testid="line-not-changed">
+                  {t(lineProblemCopy(goneProblem))}
+                </p>
+              ) : null}
               <ul data-testid="checkout-lines">
                 {rows.map(({ key, item: line, leaving }) => {
                   const { item, qty, entry } = line;
@@ -1707,6 +1716,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                                 </QtyButton>
                               </span>
                             </div>
+                            {/* A + or - that did not take says so under its own dish (DAN-211, text 60). */}
+                            {shared && !leaving && entry.id && lineProblems[entry.id] ? (
+                              <p className="mt-1 type-hint font-medium text-bad-ink" role="alert" data-testid="line-not-changed">
+                                {t(lineProblemCopy(lineProblems[entry.id]))}
+                              </p>
+                            ) : null}
                             {/* Why the + stops there (DAN-211, text 29). */}
                             {qty >= MAX_QTY ? (
                               <p className="mt-1.5 type-hint text-ink-soft" data-testid="line-limit">

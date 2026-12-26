@@ -4,9 +4,10 @@ import { useMemo } from "react";
 import { ApiError } from "./api-error";
 import { add, MAX_QTY, roomFor, type Basket, type BasketEntry, type Room } from "./basket";
 import { useLocal, writeLocal } from "./storage";
-import { seatClosed, setSeat, useSeat } from "./table";
+import { heldAfterClose } from "./ordering";
+import { seatClosed, setSeat, useSeat, useTableClosed } from "./table";
 import { isPromoRefusal } from "./promo";
-import { addToTableCart, basketOf, sameGuest, sayCartProblem, setTableCartExtras, setTableCartLine, useTableCart, type TableCart } from "./table-cart";
+import { addToTableCart, basketOf, sameGuest, sayCartProblem, setTableCartExtras, tapTableCartLine, useTableCart, type TableCart } from "./table-cart";
 import { reloadShop, useShop } from "./use-shop";
 
 type Taken = Pick<BasketEntry, "number" | "options" | "addons">;
@@ -42,8 +43,16 @@ function afterRefusal(code: string) {
   if (["sold_out", "not_served", "unknown_item", "bad_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
 }
 
+/** Nothing is added after a table closed under the phone, until the guest scans again or asks for collection (DAN-274). */
+export function useOrderingHeld(): boolean {
+  const closed = useTableClosed();
+  const state = useShop();
+  return state.status === "ready" && heldAfterClose(state.shop.ordering, closed);
+}
+
 export function useOrderBasket(): OrderBasket {
   const { basket: own } = useLocal();
+  const held = useOrderingHeld();
   const seat = useSeat();
   const state = useShop();
   // Shared only where the shop takes orders from its tables: switched off, a phone at a table orders for collection, from its own basket.
@@ -51,6 +60,9 @@ export function useOrderBasket(): OrderBasket {
   const token = seat && tablesOn ? seat.token : null;
   const cart = useTableCart(token);
   const shared = useMemo(() => (cart ? basketOf(cart) : NONE), [cart]);
+
+  // Held: the bill is put away, and the phone's own basket waits as it is for the guest to ask for collection.
+  if (held) return { basket: NONE, table: null, room: (taken) => roomFor(NONE, taken), add: () => undefined, change: () => undefined, setExtras: async () => {} };
 
   if (!token || !seat) {
     return {
@@ -83,7 +95,7 @@ export function useOrderBasket(): OrderBasket {
     change: (entry, by) => {
       if (!entry.id) return;
       sayCartProblem(null);
-      setTableCartLine(token, entry.id, Math.min(MAX_QTY, Math.max(0, entry.qty + by))).catch(refused);
+      tapTableCartLine(token, entry.id, by, entry.qty, MAX_QTY).catch(refused);
     },
     setExtras: (change) => {
       sayCartProblem(null);

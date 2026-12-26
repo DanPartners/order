@@ -21,7 +21,7 @@ import { goingBackItself, onceArrived } from "@/lib/history-back";
 import { useGiveUp } from "@/lib/use-give-up";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
-import { useSeat } from "@/lib/table";
+import { dropClosedTableFromAddress, tableWords, useSeat, useTableClosed } from "@/lib/table";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { useOver } from "@/lib/use-over";
@@ -354,11 +354,32 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   // added says who (DAN-136).
   const [seen, setSeen] = useState(basket);
   const [ticker, setTicker] = useState<{ text: string; id: number; on: boolean; alert?: boolean } | null>(null);
+  // The table closed under the phone, or the guest has since asked for collection (DAN-274). The checkout after it is a
+  // new one, which says nothing of the table's; and the phone's own dishes coming back are not said to be added.
+  const closed = useTableClosed();
+  const [wasClosed, setWasClosed] = useState(closed);
+  if (wasClosed !== closed) {
+    setWasClosed(closed);
+    setSeen(basket);
+    if (closed && !placed) setVisit((n) => n + 1);
+  }
+  // Closed, the bill is put away and the page goes to the top of the menu, where the words are. A card payment that
+  // waits on the bill stays: it can still be paid, and "Back to the bill" leaves it.
+  const paying = placed !== null;
+  useEffect(() => {
+    if (!closed || paying) return;
+    putDown();
+    // Once the browser is back where the bill was opened from: it would be scrolled there as it was.
+    onceArrived(() => {
+      dropClosedTableFromAddress();
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
+  }, [closed, paying]);
   if (seen !== basket) {
     const before = new Map(lines(seen, menu.items, menu.addons, held).map((line) => [line.key, line.qty]));
     const grew = rows.find((line) => line.qty > (before.get(line.key) ?? 0));
     setSeen(basket);
-    if (grew) {
+    if (grew && wasClosed === closed) {
       const by = grew.entry.by && !sameGuest(grew.entry.by, you) ? ` · ${guestLabel(grew.entry.by, t("guestN"))}` : "";
       setTicker({ text: `+ ${grew.qty - (before.get(grew.key) ?? 0)}\u00a0×\u00a0${primaryName(grew.item.nameEn, grew.item.nameZh, locale)}${by}`, id: (ticker?.id ?? 0) + 1, on: true });
     }
@@ -368,7 +389,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const [told, setTold] = useState<number | null>(null);
   if (problem && problem.id !== told) {
     setTold(problem.id);
-    setTicker({ text: t(problem.code === "cart_changed" ? "cartChangedRetry" : errorKey(problem.code)), id: (ticker?.id ?? 0) + 1, on: true, alert: true });
+    setTicker({ text: t(problem.code === "cart_changed" ? "cartChangedRetry" : tableWords(errorKey(problem.code), true)), id: (ticker?.id ?? 0) + 1, on: true, alert: true });
   }
   // What did not take is said whole, on as many lines as it takes, and the bar is as tall as that while it is said (DAN-211, text 29).
   const whole = Boolean(ticker?.on && ticker.alert);
