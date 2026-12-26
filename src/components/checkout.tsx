@@ -1483,8 +1483,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         data-testid="checkout-held"
         data-reason={offer.reason ?? ""}
       >
-        <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : offer.reason === "closed" ? "notTakingOrders" : "orderingClosed")}</Notice>
-        {offer.reason === "closed" && shop.phone ? (
+        <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : offer.reason === "closed" ? tableWords("notTakingOrders", table !== null) : "orderingClosed")}</Notice>
+        {/* At a table a member of staff takes the order (DAN-274). */}
+        {offer.reason === "closed" && table === null && shop.phone ? (
           <div className="mt-3">
             <CallShop phone={shop.phone} />
           </div>
