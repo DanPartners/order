@@ -1014,7 +1014,7 @@ test("a shop with only the card has no link on its order's page, and where it ca
   await expect(another(page)).toHaveCount(0);
   await pausedByStripe(page, told);
   await page.reload();
-  await expect(page.getByTestId("payment-no_card")).toContainText("Please order again and pay another way");
+  await expect(page.getByTestId("payment-no_card")).toContainText("Order again and pay another way");
   await expect(page.getByTestId("new-order")).toBeVisible();
   await expect(another(page)).toHaveCount(0);
 });
