@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { primaryName, secondaryName } from "@/lib/format";
+import { gap, primaryName, secondaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
 import { readLocal, type Locale } from "@/lib/storage";
@@ -26,8 +26,8 @@ import { nothingServedNow } from "@/lib/serving";
 import { CallStaff } from "./call-staff";
 import { DemoRibbon, DemoTable } from "./demo";
 import { buttonClass } from "./button-style";
-import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
+import { SiteFoot } from "./site-foot";
 import { ChevronDown } from "lucide-react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
@@ -211,7 +211,7 @@ export function ShopFrame({
     offered.length > 0 ? (
       <LanguagePicker locale={locale} reading={reading} offered={offered} />
     ) : (
-      <Segmented label="Language" className="shrink-0">
+      <Segmented label={t("language")} className="shrink-0">
         <Segment pressed={locale === "en"} onClick={() => setLocale("en")} data-language="en">
           EN
         </Segment>
@@ -370,7 +370,7 @@ export function ShopFrame({
         {offer?.open && offer.reason === "table_off" ? (
           <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-off">
             <Notice tone="warn" className="sm:flex-1">
-              {t("tableOff")} {t("tableOffCollection")}
+              {t("tableOff")}{gap(locale)}{t("tableOffCollection")}
             </Notice>
             <Button variant="line" onClick={() => setSeat(null)}>
               {t("collectionOnly")}
@@ -391,12 +391,7 @@ export function ShopFrame({
 
       {/* Once there is a page to stand under. Drawn while the menu is on its way, it was pushed off the screen as the menu came, and the whole page counted as jumping (DAN-217). */}
       {state.status === "loading" ? null : (
-        <footer className="site-footer">
-          <p className="mx-auto flex max-w-shop items-center justify-center gap-2 px-clear-4 py-6 type-hint text-ink-soft">
-            <DanMark size={18} />
-            {t("poweredBy")} <span className="font-wordmark text-base text-ink">Dan</span>
-          </p>
-        </footer>
+        <SiteFoot shop={state.status === "ready" ? state.shop : null} />
       )}
     </div>
   );
@@ -461,9 +456,10 @@ export function ShopLogo({ shop, size = "size-11" }: { shop: Shop; size?: string
  * English, or Traditional Chinese for Simplified.
  */
 function LanguagePicker({ locale, reading, offered }: { locale: Locale; reading: MenuLanguage | null; offered: MenuLanguage[] }) {
+  const { t } = useI18n();
   return (
     <label className="relative inline-flex shrink-0 items-center rounded-control bg-tint-2">
-      <span className="sr-only">Language</span>
+      <span className="sr-only">{t("language")}</span>
       <select
         value={reading ?? locale}
         onChange={(event) => chooseLanguage(event.target.value as Locale | MenuLanguage)}

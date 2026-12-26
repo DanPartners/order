@@ -172,8 +172,8 @@ export async function cardPaid(request: APIRequestContext, shop: CloudShop) {
 }
 
 /**
- * Stands in for Stripe.js on a page. Every checkout of a shop that takes cards asks Stripe what it accepts before
- * the customer comes to pay (DAN-242), so a spec that opens one never reaches the real Stripe, however it pays.
+ * Stands in for Stripe.js on a page. The checkout of a shop that takes cards asks Stripe what it accepts as the
+ * customer comes to pay online (DAN-242, DAN-286), so a spec that pays there never reaches the real Stripe.
  */
 export const standInStripe = (page: Page) =>
   page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
@@ -196,6 +196,9 @@ export async function loseAnswers(page: Page, caller: string, times = 1) {
   });
   return sent;
 }
+
+/** Waits until Stripe (`STRIPE_STUB`) is on the page: it is asked for once the customer comes to pay online, and not before (DAN-286). */
+export const stripeThere = (page: Page) => page.waitForFunction(() => "stubStripe" in window);
 
 /** Waits until the page has asked Stripe (`STRIPE_STUB`) for a payment, so that the shop's latest payment is this order's. */
 export const cardAsked = (page: Page, times = 1) =>

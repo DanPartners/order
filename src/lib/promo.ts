@@ -1,4 +1,4 @@
-import { formatPence } from "./format";
+import { DAY_AND_MONTH, formatPence } from "./format";
 import { ordinary } from "./full-width";
 import { errorKey, type CopyKey } from "./i18n";
 import type { AppliedPromo, Fulfilment, QuoteInput } from "./types";
@@ -39,7 +39,7 @@ export function isPromoOver(code: string): boolean {
 export function formatDay(day: string, locale: string): string {
   const date = new Date(`${day}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(date.getTime())) return day;
-  return new Intl.DateTimeFormat(locale === "zh-Hant" ? "zh-Hant-HK" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+  return new Intl.DateTimeFormat(locale === "zh-Hant" ? "zh-Hant-HK" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(date).replace(DAY_AND_MONTH, "$1\u00a0");
 }
 
 const WAY_WORDS: Record<Fulfilment, CopyKey> = { collection: "promoWayCollection", delivery: "promoWayDelivery", eat_in: "promoWayEatIn" };

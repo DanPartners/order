@@ -10,6 +10,6 @@ describe("a refusal the customer's own waiting order may have caused (DAN-211, t
 
   it("says where that order is, in both languages", () => {
     expect(COPY.en.waitingMayUseIt).toBe("Your order waiting for payment may be using it. Open it from the menu to pay.");
-    expect(COPY["zh-Hant"].waitingMayUseIt).toBe("可能是你那張等待付款的訂單正在使用，請從餐牌打開該訂單付款。");
+    expect(COPY["zh-Hant"].waitingMayUseIt).toBe("可能是你那張等待付款的訂單正在使用，請從餐牌開啟該訂單付款。");
   });
 });

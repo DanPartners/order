@@ -8,6 +8,7 @@ import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, sayWentThrough, useOth
 import type { TableGuest } from "@/lib/types";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { DetailsUse } from "./details-use";
 import { Button, CloseIcon, Field, IconButton, LinkButton, Notice } from "./ui";
 
 /**
@@ -79,6 +80,7 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
               error={failed ? t(errorKey(failed)) : null}
               data-testid="table-guest-input"
             />
+            <DetailsUse className="pb-1" />
             <div className="flex items-center gap-2">
               <Button type="button" variant="line" className="min-h-control px-4 text-sm" disabled={busy} onClick={() => void save()} data-testid="table-guest-save">
                 {t("saveName")}

@@ -19,8 +19,8 @@ describe("what a refused order says where the card cannot be taken (DAN-263)", (
   it("is today's words where the counter is among the ways", () => {
     for (const code of ["card_unavailable", "payment_unavailable"]) {
       for (const noPhone of [false, true]) {
-        expect(words(noPhone, "en", code, ["card", "at_shop"])).toBe("Card payment is not available right now. Choose to pay at the shop.");
-        expect(words(noPhone, "zh-Hant", code, ["card", "at_shop", "bank_transfer"])).toBe("現在未能用卡付款。請選擇到店付款。");
+        expect(words(noPhone, "en", code, ["card", "at_shop"])).toBe("Card payment is not available right now. Choose another way to pay.");
+        expect(words(noPhone, "zh-Hant", code, ["card", "at_shop", "bank_transfer"])).toBe("現在未能用卡付款。請選擇其他付款方式。");
       }
     }
   });

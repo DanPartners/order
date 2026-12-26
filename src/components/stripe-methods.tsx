@@ -4,6 +4,7 @@ import type { StripeExpressCheckoutElementClickEvent, StripeExpressCheckoutEleme
 import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { StripeForm } from "@/lib/stripe-form";
+import { PaymentUse } from "./details-use";
 import { useFormWait } from "@/lib/stripe-wait";
 import { Button, Hint, Notice } from "./ui";
 
@@ -139,6 +140,7 @@ export function StripeMethods({
       ) : !ready ? (
         <Hint>{t("paymentLoading")}</Hint>
       ) : null}
+      <PaymentUse by="stripe" className="pt-3" />
     </div>
   );
 }

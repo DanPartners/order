@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { allergensOf, firstChoices, MAX_QTY, unitWithExtras, withParts, offSale } from "@/lib/basket";
 import { carried, carriedBy, ownLabels } from "@/lib/constraints";
-import { amountLabel, formatPence, plusPence } from "@/lib/format";
+import { amountLabel, formatPence, labelled, plusPence } from "@/lib/format";
 import { closed, opened as backCloses } from "@/lib/history-back";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames } from "@/lib/menu-languages";
@@ -226,7 +226,7 @@ export function DishChooser({
                 ) : null}
                 {labels.map((group) => (
                   <p key={group.id} className="mt-2 type-hint font-medium text-accent-ink">
-                    {group.name}: {group.names.join(" · ")}
+                    {labelled(group.name, group.names.join(" · "), locale)}
                   </p>
                 ))}
               </div>
@@ -257,16 +257,16 @@ export function DishChooser({
                         {/* Said before it is chosen: a choice can bring an allergen the item does not have. */}
                         {option.allergens.length > 0 ? (
                           <span className="mt-0.5 block text-[0.8125rem] leading-snug text-ink-soft" data-testid={`choice-allergens-${option.id}`}>
-                            {t("allergens")}: {option.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}
+                            {labelled(t("allergens"), option.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · "), locale)}
                           </span>
                         ) : null}
                         {ownLabels(carried(option), constraintGroups, locale).map((carriedGroup) => (
                           <span key={carriedGroup.id} className="mt-0.5 block text-[0.8125rem] leading-snug font-medium text-accent-ink" data-testid={`choice-constraints-${option.id}`}>
-                            {carriedGroup.name}: {carriedGroup.names.join(" · ")}
+                            {labelled(carriedGroup.name, carriedGroup.names.join(" · "), locale)}
                           </span>
                         ))}
                         {/* What it adds, under its name, so two side by side never squeeze it. */}
-                        {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-[0.9375rem]">{plusPence(option.pricePence)}</span> : null}
+                        {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-[0.9375rem] tabular-nums">{plusPence(option.pricePence)}</span> : null}
                       </span>
                       <input
                         type={group.kind === "one" ? "radio" : "checkbox"}
@@ -299,7 +299,7 @@ export function DishChooser({
                         {addonName.secondary ? <span className={`block ${secondaryZh(addonName)} type-hint text-ink-soft`}>{addonName.secondary}</span> : null}
                         {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
                       </span>
-                      <span className="shrink-0 font-display text-[0.9375rem]">{amountLabel(addon)}</span>
+                      <span className="shrink-0 font-display text-[0.9375rem] tabular-nums">{amountLabel(addon)}</span>
                       <input
                         type="checkbox"
                         checked={addon.required || addons.includes(addon.id)}

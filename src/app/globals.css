@@ -157,6 +157,15 @@
     font-weight: 600;
     letter-spacing: -0.01em;
   }
+
+  /* No title ends on one word, and no paragraph's last line is one word alone (DAN-301). In English only: evened out,
+     a Chinese line broke in the middle of a word (DAN-230). */
+  :is(h1, h2, h3, h4):lang(en) {
+    text-wrap: balance;
+  }
+  :is(p, li):lang(en) {
+    text-wrap: pretty;
+  }
 }
 
 /*
@@ -273,7 +282,8 @@
     border-radius: 10px;
     cursor: pointer;
     appearance: -apple-pay-button;
-    -apple-pay-button-type: plain;
+    /* "Buy with": the button places the order and pays for it, and has to say so (DAN-286). */
+    -apple-pay-button-type: buy;
     -apple-pay-button-style: black;
   }
   .choice {
@@ -436,7 +446,7 @@ body {
   font-family: var(--font-body);
   font-size: 1.0625rem;
   line-height: 1.5;
-  text-rendering: optimizeLegibility;
+  font-kerning: normal;
 }
 
 /*
@@ -1096,6 +1106,23 @@ dialog:not(.sheet)[open]::backdrop {
   }
   .bill-foot-total .type-figure {
     font-size: 1.5rem;
+  }
+}
+
+/* The last button where its words are long, as they say what the order comes to and how it is paid (DAN-286): smaller, and on a
+   phone both low and narrow the button has the bill's whole width again, under the total. */
+[data-long] .bill-button {
+  padding: 0.5rem 1rem;
+  font-size: 1rem;
+}
+
+@media (max-height: 43rem) and (max-width: 30rem) {
+  [data-long] > .bill-foot {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  [data-long] > .bill-foot .bill-foot-total {
+    display: flex;
   }
 }
 

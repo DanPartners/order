@@ -95,7 +95,7 @@ test("a customer chooses how an item is taken, ticks add-ons, and pays the bill 
   await expect(addons.getByTestId("bill-addon-service")).toHaveCount(0);
   await expect(addons.getByTestId("bill-addon-amount-service")).toHaveText("£2.52");
   await expect(addons.getByTestId("bill-addon-web")).toBeChecked();
-  await expect(addons.getByTestId("bill-addon-amount-web")).toHaveText("-£1.26");
+  await expect(addons.getByTestId("bill-addon-amount-web")).toHaveText("−£1.26");
   await expect(addons.getByTestId("bill-addon-bag")).not.toBeChecked();
   await expect(page.getByTestId("checkout-total")).toHaveText("£26.46");
   await addons.getByTestId("bill-addon-bag").check();

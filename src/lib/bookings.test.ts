@@ -12,9 +12,9 @@ describe("Book a table (DAN-157)", () => {
   it("names a day as Today, Tomorrow or the date, in English and Chinese", () => {
     expect(dayLabel("2026-12-15", "en", "2026-12-15")).toBe("Today");
     expect(dayLabel("2026-12-16", "en", "2026-12-15")).toBe("Tomorrow");
-    expect(dayLabel("2026-12-19", "en", "2026-12-15")).toBe("Sat 19 Dec");
+    expect(dayLabel("2026-12-19", "en", "2026-12-15")).toBe("Sat 19\u00a0Dec");
     expect(dayLabel("2027-01-01", "en", "2026-12-31")).toBe("Tomorrow");
-    expect(dayLabel("2027-01-04", "en", "2026-12-31")).toBe("Mon 4 Jan");
+    expect(dayLabel("2027-01-04", "en", "2026-12-31")).toBe("Mon 4\u00a0Jan");
     expect(dayLabel("2026-12-15", "zh-Hant", "2026-12-15")).toBe("今天");
     expect(dayLabel("2026-12-16", "zh-Hant", "2026-12-15")).toBe("明天");
     expect(dayLabel("2026-12-19", "zh-Hant", "2026-12-15")).toBe("12月19日（六）");
@@ -33,11 +33,11 @@ describe("Book a table (DAN-157)", () => {
 
   it("says a booking's day and time, and its number as staff say it", () => {
     // Today and tomorrow carry their date too: a screenshot, or a page left open, stays right (DAN-211, text 53).
-    expect(bookingWhen("2026-12-25T19:00:00.000Z", "en", "2026-12-24")).toBe("Tomorrow, Fri 25 Dec, 19:00");
+    expect(bookingWhen("2026-12-25T19:00:00.000Z", "en", "2026-12-24")).toBe("Tomorrow, Fri 25\u00a0Dec, 19:00");
     expect(bookingWhen("2026-12-25T19:00:00.000Z", "zh-Hant", "2026-12-24")).toBe("明天 12月25日（五） 19:00");
-    expect(bookingWhen("2026-12-25T19:00:00.000Z", "en", "2026-12-25")).toBe("Today, Fri 25 Dec, 19:00");
+    expect(bookingWhen("2026-12-25T19:00:00.000Z", "en", "2026-12-25")).toBe("Today, Fri 25\u00a0Dec, 19:00");
     expect(bookingWhen("2026-12-25T19:00:00.000Z", "zh-Hant", "2026-12-25")).toBe("今天 12月25日（五） 19:00");
-    expect(bookingWhen("2026-12-19T12:30:00.000Z", "en", "2026-12-15")).toBe("Sat 19 Dec, 12:30");
+    expect(bookingWhen("2026-12-19T12:30:00.000Z", "en", "2026-12-15")).toBe("Sat 19\u00a0Dec, 12:30");
     expect(bookingWhen("2026-12-19T12:30:00.000Z", "zh-Hant", "2026-12-15")).toBe("12月19日（六） 12:30");
     expect(bookingLabel(42)).toBe("0042");
     expect(bookingLabel(12345)).toBe("12345");
@@ -60,10 +60,10 @@ describe("Book a table (DAN-157)", () => {
   });
 
   it("says that the picked day is full, by name (DAN-211, text 53)", () => {
-    expect(fullDaySentence("2026-12-25", "en", "2026-12-25")).toBe("Today is now full. Pick another day.");
-    expect(fullDaySentence("2026-12-26", "en", "2026-12-25")).toBe("Tomorrow is now full. Pick another day.");
-    expect(fullDaySentence("2026-12-26", "en", "2026-12-20")).toBe("Saturday 26 December is now full. Pick another day.");
-    expect(fullDaySentence("2027-01-04", "en", "2026-12-25")).toBe("Monday 4 January is now full. Pick another day.");
+    expect(fullDaySentence("2026-12-25", "en", "2026-12-25")).toBe("Today is now full. Choose another day.");
+    expect(fullDaySentence("2026-12-26", "en", "2026-12-25")).toBe("Tomorrow is now full. Choose another day.");
+    expect(fullDaySentence("2026-12-26", "en", "2026-12-20")).toBe("Saturday 26\u00a0December is now full. Choose another day.");
+    expect(fullDaySentence("2027-01-04", "en", "2026-12-25")).toBe("Monday 4\u00a0January is now full. Choose another day.");
     expect(fullDaySentence("2026-12-25", "zh-Hant", "2026-12-25")).toBe("今天已滿座，請選另一天。");
     expect(fullDaySentence("2026-12-26", "zh-Hant", "2026-12-25")).toBe("明天已滿座，請選另一天。");
     expect(fullDaySentence("2026-12-26", "zh-Hant", "2026-12-20")).toBe("12月26日（六）已滿座，請選另一天。");
@@ -97,7 +97,7 @@ describe("Book a table (DAN-157)", () => {
   });
 
   it("says each refusal in the guest's words, and the rest as the site does", () => {
-    expect(COPY.en[bookingErrorKey("slot_taken")]).toBe("That time has just gone. Pick another.");
+    expect(COPY.en[bookingErrorKey("slot_taken")]).toBe("That time has just gone. Choose another.");
     expect(bookingErrorKey("already_booked")).toBe("errAlreadyBooked");
     expect(bookingErrorKey("bookings_full")).toBe("errBookingsFull");
     expect(bookingErrorKey("bookings_off")).toBe("errBookingsOff");

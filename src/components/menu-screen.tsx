@@ -7,13 +7,15 @@ import { photoUrl } from "@/lib/api";
 import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf, offSale } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
-import { formatPence, primaryName, secondaryName } from "@/lib/format";
+import { formatPence, labelled, primaryName, secondaryName } from "@/lib/format";
 import { closed, opened, watchBack } from "@/lib/history-back";
 import { useI18n, type CopyKey } from "@/lib/i18n";
+import { fill } from "@/lib/money";
 import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
 import { offerFor, type Way } from "@/lib/ordering";
 import { nothingServedNow, servingLine, startsAgain } from "@/lib/serving";
 import { useSitting } from "@/lib/sitting";
+import { menuHead } from "@/lib/menu-head";
 import { menuSlices, orderingAtTable, tableLine } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
@@ -103,7 +105,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
       <>
         <Hero shop={shop} open={false} ways={offer.ways} />
         {/* An order already sent is still on its way (DAN-259). */}
-        <div className="mt-3">
+        <div className="mt-1">
           <YourOrder shop={shop} />
         </div>
         {/* What was on the order when the hours ended came off it. */}
@@ -129,7 +131,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   return (
     <div className={`menu-list ${atTable ? "menu-list-table" : ""}`}>
       <Hero shop={shop} open={offer.open} ways={offer.ways} serving={menu.serving ?? null} />
-      <div className="mt-3">
+      <BeforeOrdering shop={shop} ways={offer.ways} />
+      <div className="mt-1">
         <YourOrder shop={shop} hold={checkingOut} />
       </div>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
@@ -148,8 +151,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
             }}
           />
           {query.trim() && slices.length === 0 ? (
-            <p className="mb-6 type-lede text-ink-soft" data-testid="search-none">
-              {t("searchNone")}
+            <p className="mb-6 wrap-anywhere type-lede text-ink-soft" data-testid="search-none">
+              {fill(t("searchNone"), { query: query.trim() })}
             </p>
           ) : null}
           {atTable ? <OrderAgain menu={menu} canOrder={canOrder} onChoose={choose} /> : null}
@@ -259,6 +262,24 @@ function Hero({ shop, open, ways, serving = null }: { shop: Shop; open: boolean;
         ) : null}
       </div>
     </section>
+  );
+}
+
+/**
+ * What a customer has to know before anything is on the bill (DAN-286), under
+ * the shop's panel and on the page's own ground, where small words read well:
+ * how to pay, what a delivery adds and its minimum, and that the prices
+ * include any VAT. Read in a further language (DAN-137), also that the names
+ * are a translation.
+ */
+function BeforeOrdering({ shop, ways }: { shop: Shop; ways: Way[] }) {
+  const { t, locale } = useI18n();
+  const { reading } = useMenuReading();
+  return (
+    <div className="mt-2 space-y-1 px-1 type-hint text-ink-soft">
+      <p data-testid="menu-head" className="break-keep wrap-anywhere text-pretty">{menuHead(shop.ordering, ways, locale, t).join(locale === "en" ? " " : "")}</p>
+      {reading ? <p data-testid="menu-translated">{t("headTranslated")}</p> : null}
+    </div>
   );
 }
 
@@ -663,20 +684,20 @@ function Dish({
   const plus =
     off || !canOrder ? null : simple && qty > 0 ? (
       <span className="pointer-events-auto relative z-10 inline-flex items-center gap-1" data-testid={`stepper-${item.number}`}>
-        <QtyButton label={`${t("remove")}: ${label}`} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
+        <QtyButton label={labelled(t("remove"), label, locale)} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
           <MinusIcon className="size-4" />
         </QtyButton>
         <span className="min-w-6 text-center font-display text-base tabular-nums" data-testid={`qty-${item.number}`}>
           {qty}
         </span>
-        <QtyButton label={`${t("add")}: ${label}`} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
+        <QtyButton label={labelled(t("add"), label, locale)} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
           {added ? <TickIcon className="size-4" /> : <PlusIcon className="size-4" />}
         </QtyButton>
       </span>
     ) : (
       <button
         type="button"
-        aria-label={`${t(asks ? "choose" : "add")}: ${label}`}
+        aria-label={labelled(t(asks ? "choose" : "add"), label, locale)}
         disabled={!asks && qty >= MAX_QTY}
         className={`press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${added ? "add-confirm" : ""}`}
         onClick={asks ? onChoose : addOne}
@@ -697,7 +718,7 @@ function Dish({
   // What it carries from the shop's own groups (DAN-69): an age limit, say. Said here, and confirmed at checkout.
   const carries = ownLabels(carriedBy(item, items), constraintGroups, locale).map((group) => (
     <p key={group.id} className="mt-1 text-[0.8125rem] leading-snug font-medium text-accent-ink" data-testid={`constraints-${item.number}`}>
-      {group.name}: {group.names.join(" · ")}
+      {labelled(group.name, group.names.join(" · "), locale)}
     </p>
   ));
 
@@ -826,7 +847,7 @@ function AgainCard({
   canOrder: boolean;
   onChoose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const ordering = useOrderBasket();
   const shown = useMenuNames()(item.nameEn, item.nameZh, refs.item(item.id));
   const [failed, setFailed] = useState(false);
@@ -865,7 +886,7 @@ function AgainCard({
           <div className="mt-auto flex items-end justify-between gap-2 pt-2">
             <span className="min-w-0 pb-2 font-display text-base leading-tight">{price}</span>
             {canOrder ? (
-              <button type="button" aria-label={`${t("add")}: ${item.number} ${shown.primary}`} className="press -mr-2 grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep" onClick={addAgain}>
+              <button type="button" aria-label={labelled(t("add"), `${item.number} ${shown.primary}`, locale)} className="press -mr-2 grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep" onClick={addAgain}>
                 <PlusIcon className="size-5" />
               </button>
             ) : null}

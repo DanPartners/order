@@ -7,9 +7,11 @@ import { useRouter } from "next/navigation";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, deliveryQuote, isToken, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
-import { allergensIn, lines, MAX_ORDER_PENCE, offSale, orderLines, total } from "@/lib/basket";
-import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
+import { allergensIn, asPriced, lines, MAX_ORDER_PENCE, offSale, orderLines, total } from "@/lib/basket";
+import { billRows } from "@/lib/bill";
+import { amountLabel, formatPence, gap, labelled, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
+import { fill } from "@/lib/money";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { goneItself, readRefusal, refusalText, STOCK_CODES, stillSaid, usesShort, type StockRefusal } from "@/lib/refusal";
 import { readLocal, writeLocal } from "@/lib/storage";
@@ -24,6 +26,7 @@ import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, s
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
+import { orderButton, withSum } from "@/lib/order-button";
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
@@ -47,11 +50,13 @@ import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
 import { BoxesBelow } from "./boxes-below";
 import type { Placed } from "./bill-sheet";
+import { DetailsUse } from "./details-use";
 import { NoAnswer } from "./no-answer";
 import { FORWARD } from "./page-transition";
 import { buttonClass } from "./button-style";
+import { OrderSummary, type SummaryRow } from "./order-summary";
 import { WalletSheet } from "./pay";
-import { Figure } from "./rolling";
+import { Figure, Figured } from "./rolling";
 import type { SquarePay } from "./square-payment";
 import { StripeMethods } from "./stripe-methods";
 import { TableGuestName } from "./table-cart";
@@ -572,7 +577,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       setTicked({});
     }
   }, [emptyNow, setTicked]);
-  // Stripe's own ways to pay (DAN-242), asked for as soon as the bill is up, so they are ready when the customer comes to pay.
+  // Stripe's own ways to pay (DAN-242).
   const byStripe = takesStripe(shop) && payWays.includes("card") && !free;
   // Or Square's form, on the last step as Stripe's is.
   const bySquare = takesSquare(shop) && payWays.includes("card") && !free;
@@ -609,10 +614,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // the note that named the dish closed, or what was short no longer asked for (DAN-261).
   const sayRefusal = !unpaid && refused !== null && mayBeHeld(refused.code) && (namedGone || (!saidWhich && stands(refused)));
   useEffect(() => onSaying(sayRefusal && latestOrder() !== null), [sayRefusal, onSaying]);
-  // Stripe draws no form for less than 30p, the least it takes: under that the shop refuses the card, and says why.
-  const stripe = useStripeForm({ shop, wanted: byStripe && billOpen && order.length > 0 && figured && sum > 0, amountPence: unpaid || figured ? Math.max(due, 30) : 0 });
   const onCardForm = shown === "pay" && payWith === "card" && byStripe;
   if (onCardForm && !formOpened) setFormOpened(true);
+  // Asked for once the customer has come to pay online, and not before (DAN-286): the page tells Stripe nothing of one who
+  // pays another way. Stripe draws no form for less than 30p, the least it takes: under that the shop refuses the card, and says why.
+  const stripe = useStripeForm({ shop, wanted: onCardForm && billOpen && order.length > 0 && figured && sum > 0, amountPence: unpaid || figured ? Math.max(due, 30) : 0 });
   // Somebody else at the table changed the bill while this guest was paying for it (DAN-211, text 44), sent back a step by it or
   // not. Said by the button until they have looked at the order, or it is as it was. Their own changes are none of these.
   const did = useOthersDid(shared?.token ?? null);
@@ -681,7 +687,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** What is missing, said under its own field: only what the customer pressed on without, and only while it is missing. */
   const told = (problem: Problem, key: CopyKey) => (flagged.includes(problem) && problems.includes(problem) ? t(key) : undefined);
 
-  /** Why there is no delivery price yet: what Uber or the shop said, or that it has still to be asked for. */
+  /** Why there is no delivery fee yet: what Uber or the shop said, or that it has still to be asked for. */
   const quoteSaid = stillSaid(quoteFailed, order, menu);
   const quoteProblem = quoteSaid ? refusalWords(quoteSaid.code, quoteSaid.short, errorKey(quoteSaid.code)) : told("quote", "needQuote");
 
@@ -1132,9 +1138,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // a dish of it cannot be drawn, so that no list of allergens leaves it out (DAN-261). What is missing is said when it is pressed.
   // Why a payment did not go through is said with the way it was tried, and not beside the others.
   const otherTotal = agreedMeanwhile || (failedNow !== null && failedNow.why === null);
-  // The last button's words where it does not say Pay. The sentence about the total names the button by the same ones.
-  const sendWords = payWith !== "card" || free ? t("send") : null;
-  const totalNow = (sendWords ? t("sendTotalChanged").replace("{button}", sendWords) : t("payTotalChanged")).replace("{amount}", formatPence(due));
+  // What the last button says: that it places the order, what that comes to and how it is paid (DAN-286). The sentence about
+  // the total names the button by the words it begins with.
+  const lastButton = orderButton({ payWith, way, free, payFirst: way === null || paidBeforeStart(ordering, way) });
+  const totalNow = (lastButton === "payNowSum" ? t("payTotalChanged") : t("sendTotalChanged").replace("{button}", t("send"))).replace("{amount}", formatPence(due));
+  const dueNow = unpaid || whole ? formatPence(due) : null;
+  // The order as the last step lists it, above what places it. Its figures wait while the shop works them out, and a courier's until it is asked.
+  const listed: SummaryRow[] = unpaid
+    ? billRows(unpaid.order, locale, t)
+    : [
+        ...billRows({ ...(priced ?? { lines: order.map(asPriced) }), deliveryFeePence: fee }, locale, t).map((row) => (figured ? row : { ...row, amount: null })),
+        ...(figured && !whole ? [{ label: t("deliveryFee"), notes: [], amount: null }] : []),
+      ];
   const notPaid = !otherTotal ? (failedNow?.why ?? null) : unpaid || figured ? totalNow : null;
   // Why it could not be given up, where that was tried, in place of why the payment did not go through.
   const notice = wayBack.said ? t(wayBack.said) : notPaid;
@@ -1189,27 +1204,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         <ChoiceGlyph icon={way === "delivery" ? "delivery" : "collect"} />
         <span className="min-w-0 flex-1 font-medium">{wayWords}</span>
         {settled || settledWay ? null : (
-          <LinkButton className="shrink-0" disabled={busy} aria-label={`${t("myDetailsChange")}: ${wayWords}`} onClick={changeWay} data-testid="change-way">
-            {t("myDetailsChange")}
+          <LinkButton className="shrink-0" disabled={busy} aria-label={labelled(t("changeWay"), wayWords, locale)} onClick={changeWay} data-testid="change-way">
+            {t("changeWay")}
           </LinkButton>
         )}
       </div>
     ) : null;
   // Said on whichever step the customer is, and then not under the code's field too.
   const promoGone = Boolean(promoNote?.gone);
-  // The delivery fee, a line of the bill: with the order, and again where it is paid. The total is at the bill's foot, once (DAN-114).
-  const feeLine = (
-    <Collapse open={Boolean(fee)}>
-      {fee ? (
-        <div className="flex items-baseline justify-between pt-3 text-ink-soft" data-testid="checkout-fee">
-          <span>{t("deliveryFee")}</span>
-          <span className="font-display tabular-nums">
-            <Roll>{formatPence(fee)}</Roll>
-          </span>
-        </div>
-      ) : null}
-    </Collapse>
-  );
   // Its field is open once it is asked for, and while there is a note in it.
   const noteOpen = noting || notes !== "";
   const phoneField = <Field {...doneField} id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={phoneGiven} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />;
@@ -1358,14 +1360,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                                 ) : null}
                               </span>
                               <span className="mt-1 ml-auto flex shrink-0 items-center gap-1">
-                                <QtyButton label={`${t("remove")}: ${item.number}`} className="size-10" disabled={locked} onClick={() => change(entry, -1)}>
+                                <QtyButton label={labelled(t("remove"), String(item.number), locale)} className="size-10" disabled={locked} onClick={() => change(entry, -1)}>
                                   <MinusIcon className="size-4" />
                                 </QtyButton>
                                 <span className="w-7 text-center font-display">
                                   <Figure value={String(qty)} live testId="line-qty" />
                                 </span>
                                 {/* A dish sold out, or a set that cannot be made, is to be taken off, not added to (DAN-261). */}
-                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked || offSale(item)} onClick={() => change(entry, 1)}>
+                                <QtyButton label={labelled(t("add"), String(item.number), locale)} tone="accent" className="size-10" disabled={locked || offSale(item)} onClick={() => change(entry, 1)}>
                                   <PlusIcon className="size-4" />
                                 </QtyButton>
                               </span>
@@ -1511,8 +1513,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                           option !== "delivery"
                             ? t("wayCollectionHint")
                             : ordering.deliveryQuoted
-                              ? `${t("wayUberHint")} ${t("minimumOrder")} ${formatPence(ordering.deliveryMinimumPence ?? 0)}${ordering.deliveryFreeOverPence != null ? ` · ${t("freeDeliveryOver")} ${formatPence(ordering.deliveryFreeOverPence)}` : ""}`
-                              : `${t("wayDeliveryHint")} ${t("deliveryFee")} ${formatPence(ordering.deliveryFeePence ?? 0)} · ${t("minimumOrder")} ${formatPence(ordering.deliveryMinimumPence ?? 0)}`
+                              ? `${t("wayUberHint")}${gap(locale)}${fill(t("minimumOrder"), { amount: formatPence(ordering.deliveryMinimumPence ?? 0) })}${ordering.deliveryFreeOverPence != null ? ` · ${fill(t("freeDeliveryOver"), { amount: formatPence(ordering.deliveryFreeOverPence) })}` : ""}`
+                              : `${t("wayDeliveryHint")}${gap(locale)}${t("deliveryFee")} ${formatPence(ordering.deliveryFeePence ?? 0)} · ${fill(t("minimumOrder"), { amount: formatPence(ordering.deliveryMinimumPence ?? 0) })}`
                         }
                       />
                     ))}
@@ -1526,17 +1528,27 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   {wayLine}
                 </div>
               ) : null}
-              {feeLine}
+              {/* The delivery fee, a line of the bill. The total is at the bill's foot (DAN-114), and on the last step under all it is made of (DAN-286). */}
+              <Collapse open={Boolean(fee)}>
+                {fee ? (
+                  <div className="flex items-baseline justify-between pt-3 text-ink-soft" data-testid="checkout-fee">
+                    <span>{t("deliveryFee")}</span>
+                    <span className="font-display tabular-nums">
+                      <Roll>{formatPence(fee)}</Roll>
+                    </span>
+                  </div>
+                ) : null}
+              </Collapse>
               <Collapse open={belowMinimum}>
                 {belowMinimum ? (
                   <div className="pt-3" data-testid="below-minimum">
                     <Notice tone="alert">
-                      {t("minimumOrder")} {formatPence(minimum)}
+                      {fill(t("minimumOrder"), { amount: formatPence(minimum) })}
                     </Notice>
                   </div>
                 ) : null}
               </Collapse>
-              <Hint className="mt-3">{figured || priceFailed ? t("totalNote") : t("priceWorking")}</Hint>
+              <Collapse open={!figured && !priceFailed}>{figured || priceFailed ? null : <Hint className="pt-3">{t("priceWorking")}</Hint>}</Collapse>
               <Collapse open={Boolean(priceFailed)}>
                 {priceFailed ? (
                   <div className="space-y-2 pt-3" data-testid="price-failed">
@@ -1614,7 +1626,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   )}
                 </Collapse>
                 <Collapse open={noteOpen} inert={!noteOpen || undefined}>
-                  {noteOpen ? <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} /> : null}
+                  {noteOpen ? (
+                    <>
+                      <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
+                      <DetailsUse className="pt-2" />
+                    </>
+                  ) : null}
                 </Collapse>
               </div>
 
@@ -1635,6 +1652,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             <>
               {/* The way chosen, said once in its own words. Stripe's form speaks for itself. */}
               {chosen && !(byStripe && payWith === "card") ? <p className="mt-1.5 text-ink-soft">{chosen.hint}</p> : null}
+              {/* All that placing the order means (DAN-286), first on the step: on the screen with the button as the step opens, and
+                  above the phone's wallet and the card form, which place the order too. */}
+              <OrderSummary shop={shop} rows={listed} total={dueNow} free={free} freshFood={constraintGroups.some((group) => group.id === ALLERGENS_GROUP && group.on)}>
+                {parts.includes("details") ? null : <DetailsUse />}
+              </OrderSummary>
               {parts.includes("address") ? (
                 <div data-testid="delivery-address" className={asPlaced} inert={settled || undefined}>
                   {refusedAt("address")}
@@ -1655,7 +1677,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                             <Hint>{t("wayUberHint")}</Hint>
                           )}
                           <Button type="button" variant="line" className="mt-2" disabled={quoting} onClick={() => void getQuote()} data-testid="get-quote">
-                            <Roll variant="fade">{quoting ? t("sending") : t("getQuote")}</Roll>
+                            <Roll variant="fade">{quoting ? t("feeWorking") : t("getQuote")}</Roll>
                           </Button>
                           <Collapse open={Boolean(quoteProblem)}>
                             {quoteProblem ? (
@@ -1686,11 +1708,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                     <div className="mt-3 space-y-stack">
                       <Field {...doneField} id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
                       {quoted ? null : phoneField}
+                      <DetailsUse />
                     </div>
                   </div>
                 ) : null}
               </Collapse>
-              {feeLine}
               <Collapse open={cardAgain && payWith === "card" && !stamp && !busy}>
                 {cardAgain && payWith === "card" && !stamp && !busy ? (
                   <div className="pt-4" data-testid="card-again">
@@ -1846,7 +1868,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       ) : null}
 
       {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): on to the next step, and on the last the button that sends the order. A demo's card, and one in Stripe's form (DAN-242) or Square's, is paid from this button, so it says so. Where the ways to pay are the buttons, there is no other. */}
-      <BillFoot total={<Figure value={!unpaid && partial ? "…" : unpaid || figured ? formatPence(due) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" inert={!billOpen || undefined}>
+      <BillFoot total={<Figure value={!unpaid && partial ? "…" : unpaid || figured ? formatPence(due) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" data-long={(paying && lastButton.startsWith("sendPay")) || undefined} inert={!billOpen || undefined}>
         {shown === "check" && !free ? <BoxesBelow scroller={scroller} /> : (
           <BillButton
             type="submit"
@@ -1863,8 +1885,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             }}
             data-testid={paying ? "send-order" : "checkout-next"}
           >
-            <Roll variant="fade">{!paying ? t("next") : sendWords ?? `${t("payNow")} ${whole ? formatPence(due) : ""}`.trim()}</Roll>
-            <ArrowIcon className="size-5" />
+            {paying ? (
+              <span className="min-w-0 break-keep wrap-anywhere text-balance">
+                <Figured words={dueNow === null ? withSum(t(lastButton), null) : t(lastButton)} mark="{amount}" figure={dueNow ?? ""} />
+              </span>
+            ) : (
+              <Roll variant="fade">{t("next")}</Roll>
+            )}
+            <ArrowIcon className="size-5 shrink-0" />
           </BillButton>
         )}
       </BillFoot>

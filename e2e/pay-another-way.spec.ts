@@ -529,7 +529,7 @@ test("a delivery priced by Uber keeps its address and has to be priced again (th
   await expect(page.getByTestId("quote-fee")).toHaveCount(0);
   await stripeSays(page, { decline: null });
   await cardButton(page).click();
-  await expect(page.getByTestId("delivery-quote")).toContainText("Get the delivery price first.");
+  await expect(page.getByTestId("delivery-quote")).toContainText("Get the delivery fee first.");
   expect(told.placed).toHaveLength(1);
   expect(priced).toBe(1);
   await page.getByTestId("get-quote").click();
