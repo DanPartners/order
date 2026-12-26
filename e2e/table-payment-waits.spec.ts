@@ -109,6 +109,12 @@ async function closedAndOpened(page: Page) {
 /** The waiting order's own code, as this phone keeps it where one order alone was kept before (the newest of its own). */
 const keptOrder = (page: Page) => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("dan.latest"))?.[1] ?? "");
 
+/** No line stands above the menu for an order the guest gave up, and nothing is kept of it (DAN-276). */
+async function noLine(page: Page, token: string) {
+  await expect.poll(() => page.evaluate((code) => Object.entries(localStorage).some(([key, value]) => /dan\.(latest|orders)/.test(key) && value.includes(code)), token)).toBe(false);
+  await expect(page.getByTestId("your-order").and(page.locator(`[href$="${token}"]`))).toHaveCount(0);
+}
+
 /** The phone forgets every order: the list, and the one key beside it (DAN-211, text 31). */
 const forgetOrders = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("dan.latest") || key.includes("dan.orders")).forEach((key) => localStorage.removeItem(key)));
@@ -176,6 +182,7 @@ for (const language of ["en", "zh"] as const) {
     await expect(page.getByTestId("checkout-step")).toBeVisible();
     await change(page).click();
     await expect(note(page)).toHaveCount(0);
+    await noLine(page, token);
     await toCheck(page);
     await expect(page.getByTestId("pay-card")).toBeEnabled();
   });
@@ -230,6 +237,10 @@ for (const language of ["en", "zh"] as const) {
         await expect(atBank(other.page)).toHaveCount(0, { timeout: 2_000 });
       }).toPass({ timeout: 30_000 });
       await expect(back.getByText(words.atBank)).toHaveCount(0);
+      // Given up from under the card form too.
+      await page.getByTestId("pay-back-to-bill").click();
+      await expect(back).toHaveCount(0);
+      await noLine(page, next);
     } finally {
       await stripeSays(request, "");
       await other.context.close();

@@ -192,6 +192,9 @@ test("an order whose time to pay ran out stays on the bill, which says so", asyn
   await expect(one.page.getByTestId("checkout-line")).toHaveCount(1);
   await expect(one.page).not.toHaveURL(/\/order\//);
   expect(await stamps(one.page)).toEqual([]);
+  // Given up, so the menu keeps no line that says it was not paid (DAN-276).
+  await expect.poll(() => one.page.evaluate((code) => Object.entries(localStorage).some(([key, value]) => /dan\.(latest|orders)/.test(key) && value.includes(code)), token)).toBe(false);
+  await expect(one.page.getByTestId("your-order")).toHaveCount(0);
   await one.context.close();
 });
 
