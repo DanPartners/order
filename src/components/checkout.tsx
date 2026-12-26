@@ -150,6 +150,22 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // Such a dish on the table's cart, still to be sent: nothing is sent until this phone can show it (DAN-261).
   const missing = shared !== null && !kept && partial;
   const unshown = missing && !locked;
+  // The lines of the table's cart that this page's menu cannot show as the shop has them: a dish it does not have, or calls
+  // sold out or not served. The menu is older than the cart, and is read again at once; the page stays where it is meanwhile,
+  // and nothing goes on from there (DAN-211, text 81).
+  const stale =
+    shared !== null && !kept && !locked
+      ? basket.filter((entry) => !order.some((line) => line.entry === entry && !line.item.soldOut && !line.item.notServed)).map((entry) => entry.id).join()
+      : "";
+  const [readFor, setReadFor] = useState("");
+  const reading = stale !== "" && readFor !== stale;
+  if (stale === "" && readFor !== "") setReadFor("");
+  const cartNow = useRef(basket);
+  useEffect(() => {
+    cartNow.current = basket;
+  }, [basket]);
+  // A dish that still cannot be drawn after that is said, to refresh the page.
+  const saidUnshown = unshown && !reading;
   // A line taken out stays a moment, closing, so the lines under it move up and do not jump.
   const rows = useLeaving(order, (line) => line.key);
   const allergens = allergensIn(order, menu.items);
@@ -289,6 +305,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [address, setAddress] = useAnswer("address");
   const [postcode, setPostcode] = useAnswer("postcode");
   const [ticked, setTicked] = useAnswer("ticked");
+  useEffect(() => {
+    if (!stale) return;
+    void reloadShop().then(() => {
+      // Such a dish still on the bill was not on it as the customer ticked: every tick comes off, to be read and given again.
+      // One the shop has taken off meanwhile leaves them: less than was read is on the order.
+      const behind = stale.split(",");
+      if (cartNow.current.some((entry) => behind.includes(String(entry.id)))) {
+        setTicked((before) => Object.fromEntries(Object.entries(before).map(([id, list]) => [id, list && null])));
+      }
+      setReadFor(stale);
+    });
+  }, [stale, setTicked]);
   const [quote, setQuote] = useAnswer("deliveryQuote");
   const [quoting, setQuoting] = useState(false);
   // What the customer has been told is missing, by pressing on with it missing. Each is said only while it is still so.
@@ -413,7 +441,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // A set meal short of a dish (DAN-261): the guest takes it off before going on.
   const shortSets = kept || locked ? [] : order.filter((line, at) => line.item.short && order.findIndex((other) => other.item.number === line.item.number) === at).map((line) => line.item);
   if (shortSets.length > 0) found.push("short");
-  if (unshown) found.push("unshown");
+  if (saidUnshown) found.push("unshown");
   if (belowMinimum) found.push("minimum");
   if (way === "delivery") {
     if (!address.trim()) found.push("address");
@@ -729,7 +757,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setRefused(null);
     sayPayFailed(null);
     setFillIn(false);
-    if (isStuck(pay) || !way || !pay || !figured) return false;
+    if (reading || isStuck(pay) || !way || !pay || !figured) return false;
     // At a table, the cart as this phone shows it (DAN-136), while nobody else is sending it.
     return !(shared && (!cart || locked));
   }
@@ -996,7 +1024,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const fillInHere = fillIn && onCardForm && !lapsedHere;
   const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
   const waitsForCard = (byStripe || bySquare) && payWith === "card" && !cardReady;
-  const held = unpaid ? !cardReady || lapsedHere : shown === "order" ? !known && !priceFailed : !figured || locked || (paying && (!payWith || waitsForCard));
+  const held = unpaid ? !cardReady || lapsedHere : reading || (shown === "order" ? !known && !priceFailed : !figured || locked || (paying && (!payWith || waitsForCard)));
   /** What the shop said when it refused the order, beside what puts it right. */
   // The shop refused a tick for what the order has come to carry, and the menu read again has taken that tick off: said under
   // the box itself, to read and tick again, and not a second time above it (DAN-211, text 81).
@@ -1137,10 +1165,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   </div>
                 ) : null}
               </Collapse>
-              <Collapse open={unshown}>
-                {unshown ? (
+              <Collapse open={saidUnshown}>
+                {saidUnshown ? (
                   <div className="pt-3" data-testid="unshown">
-                    <Notice tone="alert">{t("errChoice")}</Notice>
+                    <Notice tone="alert">{t("unshownDish")}</Notice>
                   </div>
                 ) : null}
               </Collapse>
@@ -1587,7 +1615,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               onWallets={setWalletName}
               onWallet={(event) => {
                 // A wallet's button sends the order too, so what is missing is asked for before its sheet opens.
-                if (busy || (unpaid ? lapsedHere : locked || !figured || isStuck("card"))) return event.reject();
+                if (busy || (unpaid ? lapsedHere : locked || reading || !figured || isStuck("card"))) return event.reject();
                 sheetTotal.current = due;
                 event.resolve();
               }}

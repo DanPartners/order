@@ -101,10 +101,11 @@ export function carriedOf(group: Pick<ConstraintGroup, "id">, refs: string[]): s
  * Whether a group's tick still stands (DAN-218). A tick is for what was listed
  * when it was given (`ticked`; none, not ticked). The order can still change
  * beside it, so something new on the list, an allergen that came with another
- * dish, asks for the tick again. With that dish off again, it stands.
+ * dish, asks for the tick again. With that dish off again, it stands. Null: the
+ * tick was taken off, and is asked for again whatever is listed (DAN-211, text 81).
  */
-export function stillTicked(ticked: string[] | undefined, listed: string[]): boolean {
-  return ticked !== undefined && listed.every((ref) => ticked.includes(ref));
+export function stillTicked(ticked: string[] | null | undefined, listed: string[]): boolean {
+  return Array.isArray(ticked) && listed.every((ref) => ticked.includes(ref));
 }
 
 /**
@@ -112,7 +113,7 @@ export function stillTicked(ticked: string[] | undefined, listed: string[]): boo
  * list, as the shop takes it beside the ticks (DAN-211, text 81). A tick stands for that list, so the shop does not take
  * it for anything the order has come to carry since. Empty where nothing was listed.
  */
-export function onScreen(asked: Pick<ConstraintGroup, "id">[], ticked: Record<string, string[] | undefined>): string[] {
+export function onScreen(asked: Pick<ConstraintGroup, "id">[], ticked: Record<string, string[] | null | undefined>): string[] {
   return asked.flatMap((group) => ticked[group.id] ?? []);
 }
 

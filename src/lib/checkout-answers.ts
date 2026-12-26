@@ -61,7 +61,7 @@ export type Answers = {
    * The groups ticked, by id, each with what was listed when it was ticked (`stillTicked`): the order can change beside the
    * tick now, so something new to read asks for it again. A tick stays if its group goes from the order and comes back.
    */
-  ticked: Record<ConstraintGroup["id"], string[] | undefined>;
+  ticked: Record<ConstraintGroup["id"], string[] | null | undefined>;
   payWith: PayWith | null;
   /** What the shop last said the bill comes to, and for which bill. `codeOn`: with no total this time, the promo code that was on the bill before, however many times it was asked since (DAN-211, text 44). */
   priced: { key: string; quote: Quote | null; code: string | null; refusal?: StockRefusal | null; codeOn?: string } | null;

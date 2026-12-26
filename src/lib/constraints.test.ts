@@ -124,3 +124,11 @@ describe("the list that was on the screen goes with the tick (DAN-211, text 81)"
     expect(onScreen([], {})).toEqual([]);
   });
 });
+
+describe("a tick taken off (DAN-211, text 81)", () => {
+  it("does not stand, whatever is listed, and sends no list", () => {
+    expect(stillTicked(null, [])).toBe(false);
+    expect(stillTicked(null, ["allergens/eggs"])).toBe(false);
+    expect(onScreen([{ id: "allergens" }], { allergens: null })).toEqual([]);
+  });
+});

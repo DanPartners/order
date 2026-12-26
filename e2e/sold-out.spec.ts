@@ -666,8 +666,8 @@ async function sentSince(request: APIRequestContext, before: { id: string }[]) {
 }
 
 const HIDDEN = {
-  en: { beef: "Crispy chilli beef", soya: "Soya", eggs: "Eggs", changed: "The menu has changed. Check your order and try again." },
-  zh: { beef: "乾炒脆牛", soya: "大豆", eggs: "蛋", changed: "餐牌已更改。請檢查訂單後再試。" },
+  en: { beef: "Crispy chilli beef", soya: "Soya", eggs: "Eggs", unshown: "There is a dish on your table's bill that this page cannot show. Refresh the page.", again: "Your order has changed. Please read this and tick it again." },
+  zh: { beef: "乾炒脆牛", soya: "大豆", eggs: "蛋", unshown: "同枱訂單有一個項目未能在此頁顯示，請重新整理頁面。", again: "你的訂單已更改，請查看後再次剔選。" },
 };
 
 // The cart is what is sent: a guest reads every dish of it, with its allergens, before they send it (DAN-261).
@@ -736,7 +736,7 @@ test("at a table, while a dish of the cart is not on this phone's menu nothing c
   const other = await friend(browser, seat);
   await addAtTable(other, 13);
   await expect(step(page)).toHaveAttribute("data-step", "order");
-  await expect(page.getByTestId("unshown")).toHaveText(HIDDEN.en.changed);
+  await expect(page.getByTestId("unshown")).toHaveText(HIDDEN.en.unshown);
   await expect(page.getByTestId("checkout-total")).toHaveText("…");
   await expect(page.getByTestId("send-order")).toHaveCount(0);
   await pictures(page, "table-unshown-en", page.getByTestId("unshown"));
@@ -770,7 +770,7 @@ test("at a table whose only dish is not on this phone's menu, the bill is not sa
   await expect(page.getByTestId("basket-bar")).toBeVisible();
   await expect(page.getByTestId("basket-total")).toHaveCount(0);
   await openBill(page);
-  await expect(page.getByTestId("unshown")).toHaveText(HIDDEN.zh.changed);
+  await expect(page.getByTestId("unshown")).toHaveText(HIDDEN.zh.unshown);
   await expect(page.getByTestId("bill-empty")).toHaveCount(0);
   await expect(page.getByTestId("checkout-total")).toHaveText("…");
   await pictures(page, "table-unshown-zh", page.getByTestId("unshown"));
@@ -778,6 +778,58 @@ test("at a table whose only dish is not on this phone's menu, the bill is not sa
   await page.getByTestId("checkout-next").click();
   await expect(lineRows(page)).toHaveCount(1);
   await expect(page.getByTestId("unshown")).toHaveCount(0);
+  await other.context().close();
+});
+
+// What a guest ticked was ticked without a dish their page could not show (DAN-211, text 81).
+for (const [was, language] of [["off the menu", "en"], ["off the menu", "zh"], ["sold out", "en"]] as const) {
+  test(`at a table, a dish that was ${was} when this phone read the menu appears by itself, and what was ticked comes off (${language})`, async ({ page, request, browser }) => {
+    await phone(page);
+    const seat = table();
+    if (was === "sold out") await soldOut(request, 13);
+    else await offMenu(request, 13);
+    await sit(page, seat, language);
+    await addAtTable(page, 81);
+    await openBill(page);
+    await toCheck(page);
+    await expect(page.getByTestId("allergen-confirm")).toBeChecked();
+    // Back since this phone read it, and a friend adds it. The soup lists no allergen: the list is as it was.
+    await patch(request, 13, { draft: false, soldOut: false });
+    const other = await friend(browser, seat, language);
+    await addAtTable(other, 13);
+    await expect(page.getByTestId("confirm-problem")).toHaveText(HIDDEN[language].again);
+    await expect(page.getByTestId("allergen-confirm")).not.toBeChecked();
+    await expect(step(page)).toHaveAttribute("data-step", "check");
+    await expect(page.getByTestId("unshown")).toHaveCount(0);
+    await page.getByTestId("allergen-confirm").check();
+    await expect(page.getByTestId("confirm-problem")).toHaveCount(0);
+    const before = await placed(request);
+    await page.getByTestId("pay-at_shop").click();
+    await details(page);
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    expect(await sentSince(request, before)).toEqual({ dishes: ["1 x 13", "1 x 81"], totalPence: 740 });
+    await other.context().close();
+  });
+}
+
+// Less is on the order than was read: the tick stays (DAN-211, text 81).
+test("at a table, a dish that sells out under an open bill comes off and what was ticked stays", async ({ page, request, browser }) => {
+  await phone(page);
+  const seat = table();
+  await sit(page, seat);
+  const other = await friend(browser, seat);
+  await addAtTable(page, 81);
+  await addAtTable(page, 13);
+  await openBill(page);
+  await toCheck(page);
+  await soldOut(request, 13);
+  // The friend's phone reads the table, and the shop takes the dish off the cart.
+  await other.reload();
+  await expect(note(page)).toContainText("13");
+  await expect(page.getByTestId("allergen-confirm")).toBeChecked();
+  await expect(page.getByTestId("confirm-problem")).toHaveCount(0);
+  await expect(step(page)).toHaveAttribute("data-step", "check");
   await other.context().close();
 });
 
