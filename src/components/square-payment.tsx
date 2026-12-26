@@ -57,6 +57,7 @@ export function SquarePayment({
   onState,
   onTyped,
   onFailed,
+  onGoing,
 }: {
   applicationId: string;
   locationId: string;
@@ -79,6 +80,8 @@ export function SquarePayment({
   onTyped?: () => void;
   /** Why a payment did not go through, or null as another is tried. Without it, said here. */
   onFailed?: (why: CopyKey | null) => void;
+  /** A payment has started, or is over: told also by a form that was taken off the page meanwhile, as on a turned tablet (DAN-211, text 05). */
+  onGoing?: (going: boolean) => void;
 }) {
   const { t } = useI18n();
   const cardMount = useRef<HTMLDivElement>(null);
@@ -216,6 +219,15 @@ export function SquarePayment({
     if (paying || (allowed && !allowed())) return;
     setPaying(true);
     sayFailed(null);
+    onGoing?.(true);
+    try {
+      await take(ask);
+    } finally {
+      onGoing?.(false);
+    }
+  }
+
+  async function take(ask: () => Promise<SquareToken>) {
     let source: string;
     try {
       const answer = await ask();

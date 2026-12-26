@@ -412,7 +412,7 @@ test("a payment whose time has run out puts the dishes back on the bill from the
   const channel = await liveChannel(page);
   await sitDown(page, await layTable(request));
   await refused(page);
-  const token = await keptOrder(page);
+  await keptOrder(page);
   await closedAndOpened(page);
   // Ended at the shop, as a payment whose time ran out is, without this page hearing of it.
   channel.quiet = true;
