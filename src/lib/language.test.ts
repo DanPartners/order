@@ -105,14 +105,16 @@ describe("the script that sets the page's language before it is painted (DAN-231
     }
   });
 
-  it("takes a booking link's language on that page at once, unless one was chosen at the shop (DAN-211, text 68)", () => {
-    const page = (search: string, pathname = "/lotus/booking/abc") => ({ host: shared, pathname, search });
+  it("takes the language of an email's link on a booking's page (DAN-211, text 68) and an order's (DAN-313) at once, unless one was chosen at the shop", () => {
     const record = (value: unknown) => ({ [`${LANGUAGE_KEYS.shop}:lotus`]: JSON.stringify(value) });
-    expect(boot({}, ["en-GB"], page("?lang=zh"))).toBe("zh-Hant");
-    expect(boot({}, ["zh-HK"], page("?lang=en"))).toBeUndefined();
-    expect(boot(record({ locale: "en", chosen: true }), ["en-GB"], page("?lang=zh"))).toBeUndefined();
-    expect(boot({}, ["en-GB"], page("?lang=zh", "/lotus"))).toBeUndefined();
-    expect(boot({}, ["zh-HK"], page("?lang=fr"))).toBe("zh-Hant");
+    for (const pathname of ["/lotus/booking/abc", "/lotus/order/abc"]) {
+      const page = (search: string) => ({ host: shared, pathname, search });
+      expect(boot({}, ["en-GB"], page("?lang=zh")), pathname).toBe("zh-Hant");
+      expect(boot({}, ["zh-HK"], page("?lang=en")), pathname).toBeUndefined();
+      expect(boot(record({ locale: "en", chosen: true }), ["en-GB"], page("?lang=zh")), pathname).toBeUndefined();
+      expect(boot({}, ["zh-HK"], page("?lang=fr")), pathname).toBe("zh-Hant");
+    }
+    for (const pathname of ["/lotus", "/lotus/checkout"]) expect(boot({}, ["en-GB"], { host: shared, pathname, search: "?lang=zh" }), pathname).toBeUndefined();
   });
 
   it("still follows the phone with no storage, or with a record that cannot be read", () => {

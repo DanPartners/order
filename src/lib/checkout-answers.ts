@@ -49,6 +49,8 @@ export type Answers = {
   promoPhone: string | null;
   name: string;
   phone: string;
+  /** Where to email a confirmation of the order (DAN-313). Empty: nowhere. */
+  email: string;
   notes: string;
   /**
    * The shop said this order needs the details after all (a code counted by phone, or a way to pay that needs them): they
@@ -91,6 +93,7 @@ const NOTHING: Answers = {
   promoPhone: null,
   name: "",
   phone: "",
+  email: "",
   notes: "",
   mustGiveDetails: false,
   address: "",
@@ -105,7 +108,7 @@ const NOTHING: Answers = {
 };
 
 /** What the customer chose or typed themselves: changed after an order was sent, it is for the next one. */
-const THEIRS: ReadonlySet<keyof Answers> = new Set(["way", "billTicked", "promo", "name", "phone", "notes", "address", "postcode"]);
+const THEIRS: ReadonlySet<keyof Answers> = new Set(["way", "billTicked", "promo", "name", "phone", "email", "notes", "address", "postcode"]);
 
 const KEY = "dan.way";
 let answers: Answers | null = null;

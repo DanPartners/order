@@ -21,6 +21,7 @@ function delivery() {
   answers.setAnswer("address", "5 Long Road");
   answers.setAnswer("name", "Ann");
   answers.setAnswer("phone", "07700 900556");
+  answers.setAnswer("email", "ann@example.com");
   answers.setAnswer("notes", "Blue door, no nuts");
   answers.setAnswer("promo", "LUNCH10");
   answers.setAnswer("billTicked", []);
@@ -28,15 +29,15 @@ function delivery() {
 
 describe("what the customer has told the checkout (DAN-211, text 28)", () => {
   it("starts with nothing chosen", () => {
-    expect(answers.readAnswers()).toMatchObject({ way: null, address: "", name: "", notes: "", promo: null, billTicked: null });
+    expect(answers.readAnswers()).toMatchObject({ way: null, address: "", name: "", email: "", notes: "", promo: null, billTicked: null });
   });
 
   it("keeps collection or delivery for this tab after a reload, and nothing personal", async () => {
     delivery();
     const stored = [...kept.values()].join();
-    for (const typed of ["Long Road", "Ann", "07700", "Blue door", "LUNCH10"]) expect(stored).not.toContain(typed);
+    for (const typed of ["Long Road", "Ann", "07700", "ann@example.com", "Blue door", "LUNCH10"]) expect(stored).not.toContain(typed);
     await load();
-    expect(answers.readAnswers()).toMatchObject({ way: "delivery", address: "", name: "", phone: "", notes: "", promo: null, billTicked: null });
+    expect(answers.readAnswers()).toMatchObject({ way: "delivery", address: "", name: "", phone: "", email: "", notes: "", promo: null, billTicked: null });
   });
 
   it("keeps a way the shop has stopped, so that it is asked again, and drops the shop's word of it on a page loaded again", async () => {
@@ -67,7 +68,7 @@ describe("what the customer has told the checkout (DAN-211, text 28)", () => {
     answers.orderWent("order-0");
     expect(answers.readAnswers().address).toBe("5 Long Road");
     answers.orderWent("order-1");
-    expect(answers.readAnswers()).toMatchObject({ way: null, address: "", notes: "", promo: null, billTicked: null });
+    expect(answers.readAnswers()).toMatchObject({ way: null, address: "", email: "", notes: "", promo: null, billTicked: null });
     expect(kept.size).toBe(0);
 
     // Paid on the bank's own page: the order's page hears of it, in a page that has started again.
@@ -101,6 +102,11 @@ describe("what the customer has told the checkout (DAN-211, text 28)", () => {
     // The one before is paid after all: this is no longer its note.
     answers.orderWent("order-1");
     expect(answers.readAnswers()).toMatchObject({ way: "delivery", notes: "Ring twice" });
+    // So too another address for the confirmation (DAN-313).
+    answers.sentAs("order-2");
+    answers.setAnswer("email", "ann@work.example");
+    answers.orderWent("order-2");
+    expect(answers.readAnswers().email).toBe("ann@work.example");
   });
 
   it("works where the browser keeps nothing", () => {

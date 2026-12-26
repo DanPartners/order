@@ -11,10 +11,12 @@ import { askAfterCollected } from "@/lib/after-collected";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, formatTime, gap, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
+import { linkLocale } from "@/lib/language";
 import type { LiveStatus } from "@/lib/live";
 import { askForWays, canPayAnotherWay } from "@/lib/give-up";
 import { offerFor, paidBeforeStart, readsShopAgain } from "@/lib/ordering";
 import { paymentStand } from "@/lib/payment-stand";
+import { followLink } from "@/lib/storage";
 import { useAskShopAboutBank, useBankWord } from "@/lib/use-bank-word";
 import { usePaymentIntent } from "@/lib/use-payment-intent";
 import { useFormWait } from "@/lib/stripe-wait";
@@ -139,6 +141,12 @@ function OrderStatus({ shop, menu, onStopped }: { shop: Shop; menu: Menu; onStop
 
   // The bill's copy of the order has been taken: a later visit starts from the shop's word alone.
   useEffect(() => dropHanded(), []);
+
+  // The link of a confirmation by email says the language the order was placed in (DAN-313).
+  useEffect(() => {
+    const said = linkLocale(window.location.search);
+    if (said) followLink(said);
+  }, []);
 
   useEffect(() => {
     if (!isToken(token)) return;

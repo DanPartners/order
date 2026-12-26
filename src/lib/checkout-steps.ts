@@ -10,7 +10,8 @@ import type { Way } from "./ordering";
  * 2. `check`: every group the customer confirms (allergens, an age limit), a
  *    note for the shop, and a button for each way to pay, which goes on.
  * 3. `pay`: the way chosen, and what it needs. Where a delivery goes, the name
- *    and phone where this order needs them (DAN-165), the card form, and the
+ *    and phone where this order needs them (DAN-165), where to email a
+ *    confirmation if the customer wants one (DAN-313), the card form, and the
  *    button that sends it. Back leads to the ways to pay, to choose again.
  *
  * There are always these three, whatever the shop and the basket, so "Step 1
@@ -48,11 +49,12 @@ export function stepBefore(step: Step): Step | null {
  * A part of a step: something it asks, and where what is wrong with it is said.
  *
  * - `items`: the order itself. `way`: collection or delivery. `checks`: what the customer confirms.
- * - `method`: how to pay. `address`: where a delivery goes. `details`: the name and phone. `send`: by the button.
+ * - `method`: how to pay. `address`: where a delivery goes. `details`: the name and phone. `email`: where to email a
+ *   confirmation, which may be left empty. `send`: by the button.
  */
-export type Part = "items" | "way" | "checks" | "method" | "address" | "details" | "send";
+export type Part = "items" | "way" | "checks" | "method" | "address" | "details" | "email" | "send";
 
-const STEP_OF: Record<Part, Step> = { items: "order", way: "order", checks: "check", method: "check", address: "pay", details: "pay", send: "pay" };
+const STEP_OF: Record<Part, Step> = { items: "order", way: "order", checks: "check", method: "check", address: "pay", details: "pay", email: "pay", send: "pay" };
 
 /** The step a part is on. */
 export function stepOf(part: Part): Step {
@@ -65,20 +67,22 @@ export function stepOf(part: Part): Step {
  * customer confirms for this basket (`applying`). `free`: there is nothing to
  * pay (DAN-67). `details`: whether the order needs a name and phone before it
  * is sent (`detailsOptional`); without them it is sent first and they come
- * after, on the order's own page.
+ * after, on the order's own page. `email`: whether a confirmation of it can be
+ * emailed (`asksForEmail`).
  *
  * How to get it is asked when there is a choice to make: a table's order, or a
  * shop with collection alone, has none. `askAgain`: the way chosen is no
  * longer offered, so it is asked with one way left too (DAN-211, text 28). How to pay comes before the details,
  * as the way to pay says whether they are needed (RK, 17 Dec 2026, DAN-165).
  */
-export function partsFor({ ways, way, askAgain = false, checks, free, details }: { ways: Way[]; way: Way | null; askAgain?: boolean; checks: number; free: boolean; details: boolean }): Part[] {
+export function partsFor({ ways, way, askAgain = false, checks, free, details, email = false }: { ways: Way[]; way: Way | null; askAgain?: boolean; checks: number; free: boolean; details: boolean; email?: boolean }): Part[] {
   const parts: Part[] = ["items"];
   if (ways.length > 1 || askAgain) parts.push("way");
   if (checks > 0) parts.push("checks");
   if (!free) parts.push("method");
   if (way === "delivery") parts.push("address");
   if (details) parts.push("details");
+  if (email) parts.push("email");
   parts.push("send");
   return parts;
 }
@@ -94,10 +98,11 @@ export function partsFor({ ways, way, askAgain = false, checks, free, details }:
  * - `method`: no way to pay chosen yet.
  * - `address`, `postcode`, `quote`: where a delivery goes, and Uber's price for it.
  * - `name`, `phone`: who is ordering.
+ * - `email`: what is typed for the confirmation is no email address (DAN-313). Empty is no problem.
  */
-export type Problem = "way" | "price" | "size" | "short" | "unshown" | "minimum" | "note" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
+export type Problem = "way" | "price" | "size" | "short" | "unshown" | "minimum" | "note" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | "email" | `confirm:${string}`;
 
-const ON_PAY: readonly Problem[] = ["address", "postcode", "quote", "name", "phone"];
+const ON_PAY: readonly Problem[] = ["address", "postcode", "quote", "name", "phone", "email"];
 
 /** The step where a problem is put right. */
 export function stepOfProblem(problem: Problem): Step {
@@ -135,6 +140,8 @@ const ABOUT: Partial<Record<Part, readonly string[]>> = {
   method: ["pay_in_person_off", "bank_transfer_off", "card_unavailable", "payment_unavailable"],
   // Needed for this way to pay (DAN-117), or for a promo code counted by phone number (DAN-67), or a phone a courier cannot call.
   details: ["details_needed", "promo_needs_phone", "phone"],
+  // An address the shop will not send a confirmation to.
+  email: ["email"],
 };
 
 /**

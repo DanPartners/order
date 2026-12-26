@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { allergenState, bringsSomething, canAddAllergens, choicesNow, firstChoices, notFilled, unitWithExtras, withParts, offSale, type Room } from "@/lib/basket";
-import { ALLERGENS_GROUP, carried, carriedBy, ownLabels } from "@/lib/constraints";
+import { allergenState, bringsSomething, canAddAllergens, choicesNow, firstChoices, notFilled, onLabels, unitWithExtras, withParts, offSale, type Room } from "@/lib/basket";
+import { carried, carriedBy, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, labelled, plusPence } from "@/lib/format";
 import { growFrom, shrinkInto } from "@/lib/grow";
 import { closed, opened as backCloses } from "@/lib/history-back";
@@ -11,7 +11,7 @@ import { allergenName, useI18n } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames } from "@/lib/menu-languages";
 import type { Addon, Menu, MenuItem, OptionChoice } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
-import { useConstraintGroups } from "@/lib/use-shop";
+import { useConstraintGroups, useSellsFood } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { Figure } from "./rolling";
 import { Button, CloseIcon, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
@@ -37,9 +37,6 @@ function leave(el: HTMLDialogElement | null, from: Element | null) {
   timer = window.setTimeout(done, 400);
 }
 
-/** Whether the shop asks about allergens. One that sells only goods does not, and nothing is then said of what is not filled in (DAN-309). */
-const useAsksAllergens = () => useConstraintGroups().some((group) => group.id === ALLERGENS_GROUP && group.on);
-
 /**
  * What a choice or an extra brings, under its name, before it is taken: it can bring an allergen the item does not have.
  * Money off is no food, and brings nothing (DAN-310).
@@ -47,7 +44,8 @@ const useAsksAllergens = () => useConstraintGroups().some((group) => group.id ==
 function Brings({ thing, name, testId }: { thing: OptionChoice | Addon; name: string; testId: "choice" | "addon" }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
-  const asksAllergens = useAsksAllergens();
+  // One that sells only goods does not ask about allergens, and nothing is then said of what is not filled in (DAN-309).
+  const asksAllergens = useSellsFood();
   if ("level" in thing && !bringsSomething(thing)) return null;
   const line = "mt-0.5 block text-[0.8125rem] leading-snug";
   return (
@@ -123,7 +121,7 @@ export function DishChooser({
   const { t, locale } = useI18n();
   const zh = locale === "zh-Hant";
   const constraintGroups = useConstraintGroups();
-  const asksAllergens = useAsksAllergens();
+  const asksAllergens = useSellsFood();
   const dialog = useRef<HTMLDialogElement>(null);
   // What was chosen, of what the menu still offers: the sheet follows the menu the page has (DAN-279).
   const [wanted, setOptions] = useState<string[]>(() => firstChoices(item));
@@ -321,6 +319,14 @@ export function DishChooser({
                 ))}
               </div>
             ) : null}
+
+            {/* What is sold ready packed: the words on its label, which a customer has a right to before ordering (DAN-311). In a set, each under its own name. */}
+            {onLabels(item, menu?.items ?? []).map(({ item: packed, text }) => (
+              <div key={packed.id} data-testid="chooser-label">
+                <p className="type-label text-ink-soft">{packed === item ? t("onLabel") : labelled(t("onLabel"), named(packed.nameEn, packed.nameZh, refs.item(packed.id)).primary, locale)}</p>
+                <p className="mt-1 whitespace-pre-line wrap-anywhere">{text}</p>
+              </div>
+            ))}
 
             {groups.map((group) => {
               const groupName = named(group.nameEn, group.nameZh, refs.option(item.id, group.id));

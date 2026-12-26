@@ -45,6 +45,24 @@ export const labelled = (what: string, said: string, locale: string) => `${what}
 /** Between two sentences, or two parts of one: a space in English, nothing in Chinese. */
 export const gap = (locale: string) => (locale === "zh-Hant" ? "" : " ");
 
+const HAN = /[\u3400-\u9fff]/;
+const LATIN = /[!-~]/;
+
+/**
+ * A sentence with what somebody typed put in it, a name or an address: in
+ * Chinese one in Latin letters stands clear of the characters beside it, and
+ * one that ends in a full stop of its own does not end the sentence twice.
+ */
+export function fillIn(words: string, parts: Record<string, string>): string {
+  return words.replace(/\{(\w+)\}/g, (mark: string, name: string, at: number) => {
+    if (parts[name] === undefined) return mark;
+    const before = words[at - 1] ?? "";
+    const after = words[at + mark.length] ?? "";
+    const typed = /[.。]/.test(after) ? parts[name].replace(/[.。]+$/, "") : parts[name];
+    return `${HAN.test(before) && LATIN.test(typed[0] ?? "") ? " " : ""}${typed}${HAN.test(after) && LATIN.test(typed[typed.length - 1] ?? "") ? " " : ""}`;
+  });
+}
+
 /** A day and time in London, as a bill shows it: "30 Nov 2026, 18:42". */
 export function formatDateTime(iso: string, locale: string): string {
   return new Intl.DateTimeFormat(locale === "zh-Hant" ? "zh-Hant-HK" : "en-GB", {

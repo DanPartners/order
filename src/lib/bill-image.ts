@@ -99,9 +99,10 @@ export function drawBill(model: BillModel, family: string): HTMLCanvasElement {
     y += 8;
     lines(model.advice, 13, INK);
   }
-  if (model.notProof) {
+  for (const said of [model.notProof, model.paidBy, model.noCancelling]) {
+    if (!said) continue;
     y += 4;
-    lines(model.notProof, 13, SOFT);
+    lines(said, 13, SOFT);
   }
   if (model.payment) {
     rule();
@@ -109,6 +110,10 @@ export function drawBill(model: BillModel, family: string): HTMLCanvasElement {
     lines(model.payment.method, 15, INK);
     pair(model.payment.amountLabel, model.payment.amount, 13, { amountSize: 18, color: SOFT });
     if (model.payment.refunded) lines(model.payment.refunded, 14, INK, { weight: 600 });
+  }
+  if (model.seller) {
+    rule();
+    lines(model.seller, 13, SOFT);
   }
   y += PAD;
 

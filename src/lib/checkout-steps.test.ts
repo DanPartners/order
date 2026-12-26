@@ -61,13 +61,19 @@ describe("what the steps ask", () => {
     expect(short).toEqual(["items", "method", "send"]);
     expect(partsFor({ ways: ["collection"], way: "collection", checks: 1, free: true, details: false })).toEqual(["items", "checks", "send"]);
   });
+
+  it("asks last where to email a confirmation, after the details or alone where there are none (DAN-313)", () => {
+    expect(partsFor({ ways: ["collection"], way: "collection", checks: 1, free: false, details: true, email: true })).toEqual(["items", "checks", "method", "details", "email", "send"]);
+    expect(partsFor({ ways: ["collection"], way: "collection", checks: 1, free: false, details: false, email: true })).toEqual(["items", "checks", "method", "email", "send"]);
+    expect(stepOf("email")).toBe("pay");
+  });
 });
 
 describe("where a problem is put right", () => {
   it("is the order for what is on it, the next step for what is confirmed and how to pay, and the last for the address and the details", () => {
     for (const problem of ["price", "size", "minimum"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("order");
     for (const problem of ["confirm:allergens", "confirm:g-legal", "method", "note"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("check");
-    for (const problem of ["address", "postcode", "quote", "name", "phone"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("pay");
+    for (const problem of ["address", "postcode", "quote", "name", "phone", "email"] as Problem[]) expect(stepOfProblem(problem), problem).toBe("pay");
   });
 
   it("is the first step that has one", () => {
@@ -131,6 +137,11 @@ describe("where a refusal from the shop is said", () => {
       expect(partForError(code, full), code).toBe("method");
       expect(partForError(code, short), code).toBe("method");
     }
+  });
+
+  it("is at the email address the shop will not send to, and by the button where none was asked for (DAN-313)", () => {
+    expect(partForError("email", partsFor({ ways: ["collection"], way: "collection", checks: 0, free: false, details: false, email: true }))).toBe("email");
+    expect(partForError("email", full)).toBe("send");
   });
 
   it("is at the details when they are needed after all, and for a phone a courier cannot call", () => {

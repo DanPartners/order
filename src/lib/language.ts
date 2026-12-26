@@ -1,9 +1,10 @@
 /**
  * Which language a shop's page starts in (DAN-231): the choice made by hand at
- * this shop, then the language of a booking email's link opened here (DAN-211,
- * text 68), then the choice made last at any shop in this browser, then the
- * phone's first language, then English. Plain code, used by what the browser
- * keeps (`storage.ts`) and by the script that runs before the page is painted.
+ * this shop, then the language of an email's link opened here (a booking's:
+ * DAN-211, text 68; an order's: DAN-313), then the choice made last at any shop
+ * in this browser, then the phone's first language, then English. Plain code,
+ * used by what the browser keeps (`storage.ts`) and by the script that runs
+ * before the page is painted.
  */
 import { MENU_LANGUAGES, readingOf, type MenuLanguage } from "./languages";
 import type { Locale } from "./storage";
@@ -39,8 +40,9 @@ export function shopChoice(record: unknown): Choice | null {
 }
 
 /**
- * The language a booking email's link says (`?lang=zh` or `en`), which the
- * cloud puts on it: the language its guest booked in (DAN-211, text 68).
+ * The language an email's link says (`?lang=zh` or `en`), which the cloud puts
+ * on it: the one its guest booked in (DAN-211, text 68), or its customer
+ * ordered in (DAN-313).
  */
 export function linkLocale(search: string): Locale | null {
   const lang = new URLSearchParams(search).get("lang");
@@ -71,12 +73,13 @@ export function startChoice(shop: unknown, last: unknown, device: string | undef
  * language chosen. It only sets that: the words come with React, after the
  * shop. The same rule as `startChoice`, written out again because it runs
  * before any of the site's code; a test holds the two together. On a booking's
- * page the link's own language counts at once, as the page will take it.
+ * page and an order's the link's own language counts at once, as the page will
+ * take it.
  */
 export function languageBootScript(configuredShop: string | undefined, shared: string | undefined): string {
   return `(function(){try{${shopInScript(configuredShop, shared)}var g=function(k){try{var v=JSON.parse(localStorage.getItem(k)||"null");return v&&typeof v==="object"?v:null}catch(e){return null}},r=g(${JSON.stringify(
     LANGUAGE_KEYS.shop + ":",
-  )}+s),l=g(${JSON.stringify(LANGUAGE_KEYS.last)}),n=navigator,z,q=/\\/booking\\//.test(location.pathname)&&/[?&]lang=(zh|en)(&|$)/.exec(location.search||"");if(r&&r.chosen!==false&&(r.chosen===true||r.locale==="zh-Hant"||${JSON.stringify(
+  )}+s),l=g(${JSON.stringify(LANGUAGE_KEYS.last)}),n=navigator,z,q=/\\/(booking|order)\\//.test(location.pathname)&&/[?&]lang=(zh|en)(&|$)/.exec(location.search||"");if(r&&r.chosen!==false&&(r.chosen===true||r.locale==="zh-Hant"||${JSON.stringify(
     MENU_LANGUAGES,
   )}.indexOf(r.reading)>=0))z=r.locale==="zh-Hant";else if(q)z=q[1]==="zh";else if(r&&(r.linked==="en"||r.linked==="zh-Hant"))z=r.linked==="zh-Hant";else if(l&&(l.locale==="en"||l.locale==="zh-Hant"))z=l.locale==="zh-Hant";else z=${CHINESE.toString()}.test((n.languages&&n.languages[0])||n.language||"");if(z)document.documentElement.lang="zh-Hant"}catch(e){}})()`;
 }

@@ -1047,7 +1047,97 @@ describe("a shop Dan has stopped (DAN-211, text 64)", () => {
     expect(asked).toHaveLength(2);
     expect(asked[1]).not.toContain("shopStopped");
     expect(asked[1]).toContain("wait { readyBy ahead }");
-    expect(fresh.knowsRecent()).toBe(false);
+    expect(fresh.knowsRecent()).toBe(0);
+  });
+});
+
+/** A cloud that refuses a query with any of these fields, by the first of them, and answers any other. */
+function without(fields: [name: string, type: string][], data: unknown) {
+  const asked: string[] = [];
+  const fetchImpl = (_input: RequestInfo | URL, init?: RequestInit) => {
+    const query = String(JSON.parse(String(init?.body)).query);
+    asked.push(query);
+    const unknown = fields.find(([name]) => new RegExp(`\\b${name}\\b`).test(query));
+    return Promise.resolve(new Response(JSON.stringify(unknown ? { errors: [{ message: `Unknown field "${unknown[0]}" on type "${unknown[1]}"` }] } : { data })));
+  };
+  return { fetchImpl, asked };
+}
+
+describe("who runs the shop, and the words on a label (DAN-312, DAN-311)", () => {
+  const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+  const SELLER = "seller { legalName companyNumber registeredIn registeredOffice businessAddress email phone vatNumber }";
+  const data = (shop: object = {}) => ({ shop: { name: "Golden Dragon", ordering: {}, theme: null, ...shop }, catalog: { categories: [], items: [] } });
+
+  it("are asked of the shop, and the seller is given as the cloud says it", async () => {
+    const seller = { legalName: "Mei Chan", companyNumber: null, registeredIn: null, registeredOffice: null, businessAddress: "1 High St, Leeds", email: "hello@dragon.example", phone: null, vatNumber: null };
+    const said = without([], data({ seller }));
+    expect((await loadShop({ fetchImpl: said.fetchImpl, ...where })).shop.seller).toEqual(seller);
+    expect(said.asked).toHaveLength(1);
+    expect(said.asked[0]).toContain(SELLER);
+    expect(said.asked[0]).toMatch(/items \{[^{}]*\{[^{}]*\}[^{}]* readyPacked labelText /);
+  });
+
+  it("are left out together for a cloud from before, with everything else still asked, and who sells is then not known", async () => {
+    const older = without([["seller", "PublicShop"], ["readyPacked", "Item"], ["labelText", "Item"]], data());
+    expect((await loadShop({ fetchImpl: older.fetchImpl, ...where })).shop.seller).toBeUndefined();
+    expect(older.asked).toHaveLength(2);
+    expect(older.asked[1]).not.toMatch(/seller|readyPacked|labelText/);
+    expect(older.asked[1]).toContain("deliveryAreaEn");
+    expect(older.asked[1]).toContain("shortSets");
+  });
+});
+
+describe("the confirmation of an order by email (DAN-313)", () => {
+  const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+  const order = { customerName: "Sam", phone: "07700900123", notes: "", lines: [{ number: 81, qty: 1 }], payWith: "card" as const, allergensConfirmed: true, table: null, sendKey: "one-key-of-this-order", email: "sam@example.com", locale: "zh-Hant" };
+
+  it("is asked for with the order, in the page's language", async () => {
+    const { fetchImpl, seen } = fake({ data: { placeOrder: { token: "t", order: {} } } });
+    await placeOrder(order, { fetchImpl, ...where });
+    expect(seen).toHaveLength(1);
+    expect(JSON.parse(String(seen[0].init.body)).variables.input).toMatchObject({ email: "sam@example.com", locale: "zh-Hant", sendKey: order.sendKey });
+  });
+
+  it("is given up by a cloud from before it: the same order goes once more without the address, with the same key", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const { input } = JSON.parse(String(init?.body)).variables as { input: Record<string, unknown> };
+      seen.push(input);
+      const refused = "email" in input ? "email" : "locale" in input ? "locale" : null;
+      const answer = refused ? { data: null, errors: [{ message: `Invalid value for argument "input", unknown field "${refused}" of type "PlaceOrderInput"` }] } : { data: { placeOrder: { token: "t", order: {} } } };
+      return Promise.resolve(new Response(JSON.stringify(answer)));
+    };
+    await expect(placeOrder(order, { fetchImpl: older, ...where })).resolves.toMatchObject({ token: "t" });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual({ customerName: "Sam", phone: "07700900123", notes: "", lines: [{ number: 81, qty: 1 }], payWith: "card", allergensConfirmed: true, table: null, sendKey: "one-key-of-this-order" });
+    // What the caller handed over is as it was.
+    expect(order.email).toBe("sam@example.com");
+  });
+
+  it("an address the shop refuses is for the customer to put right: the order does not go without it", async () => {
+    const { fetchImpl, seen } = fake({ errors: [{ message: "Type one email address, such as name@example.com.", extensions: { code: "email" } }] });
+    await expect(placeOrder(order, { fetchImpl, ...where })).rejects.toMatchObject({ code: "email" });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("whether one goes is asked of an order that is read, never of one being placed, and given up alone for a cloud from before", async () => {
+    vi.resetModules();
+    const fresh = await import("./api");
+    expect(fresh.orderFields(false)).not.toContain("confirmationEmail");
+    const older = without([["confirmationEmail", "PublicOrder"]], { order: { number: 3 } });
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older.fetchImpl, ...where })).number).toBe(3);
+    expect(older.asked).toHaveLength(2);
+    expect(older.asked[0]).toContain("confirmationEmail");
+    // The rest of what is new is still asked for: whether Dan has stopped the shop, and when its bank details changed.
+    expect(older.asked[1]).toContain("shopStopped");
+    expect(older.asked[1]).toContain("changedAt }");
+    expect(fresh.knowsRecent()).toBe(1);
+    // And a cloud from before those two as well.
+    const oldest = without([["shopStopped", "PublicOrder"], ["changedAt", "BankTransferDetails"]], { order: { number: 4 } });
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: oldest.fetchImpl, ...where })).number).toBe(4);
+    expect(oldest.asked).toHaveLength(2);
+    expect(oldest.asked[1]).toContain("wait { readyBy ahead }");
+    expect(fresh.knowsRecent()).toBe(0);
   });
 });
 

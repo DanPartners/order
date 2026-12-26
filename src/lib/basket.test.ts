@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergenRows, canAddAllergens, allergensOf, allergenState, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lineAllergens, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, roomFor, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergenRows, canAddAllergens, allergensOf, allergenState, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lineAllergens, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, onLabels, orderLines, parse, plain, plainLineOf, roomFor, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -479,6 +479,29 @@ describe("none of the 14, or not filled in (DAN-211, text 55)", () => {
       ]);
       expect(allergenRows(lines([entry(2, 1, [], ["cheese"])], menu, extras), menu)[0].taken.map((each) => each.nameEn)).toEqual(["cheese"]);
     });
+  });
+});
+
+describe("the words on the label of what is sold ready packed (DAN-311)", () => {
+  const cola = dish(42, 150, { nameEn: "Cola", readyPacked: true, labelText: "330 ml\nCarbonated water, sugar" });
+  const crisps = dish(43, 120, { nameEn: "Crisps", readyPacked: true, labelText: "Potatoes, oil, salt" });
+
+  it("are the item's own, as the shop typed them", () => {
+    expect(onLabels(cola, [cola])).toEqual([{ item: cola, text: "330 ml\nCarbonated water, sugar" }]);
+  });
+
+  it("are none for food the shop makes, for one with no words yet, and on a cloud from before", () => {
+    for (const item of [dish(81, 390), dish(81, 390, { readyPacked: false, labelText: "" }), dish(44, 100, { readyPacked: true, labelText: "" }), dish(44, 100, { readyPacked: true, labelText: "  " })]) {
+      expect(onLabels(item, [item])).toEqual([]);
+    }
+  });
+
+  it("are each of its items' for a set, and the set's own first", () => {
+    const meal = dish(301, 900, { kind: "set", includes: [{ number: 43, qty: 1 }, { number: 81, qty: 1 }, { number: 42, qty: 2 }] });
+    const items = [menu[0], cola, crisps, meal];
+    expect(onLabels(meal, items).map(({ item }) => item.number)).toEqual([42, 43]);
+    const hamper = { ...meal, readyPacked: true, labelText: "Packed for you by Golden Dragon" };
+    expect(onLabels(hamper, items).map(({ item }) => item.number)).toEqual([301, 42, 43]);
   });
 });
 

@@ -445,6 +445,14 @@ test("a payment whose time has run out puts the dishes back on the bill from the
   await sitDown(page, await layTable(request));
   await refused(page);
   await keptOrder(page);
+  // Opened, the bill reads the shop again and the table's cart with it. That answer would tell the page by itself, so it
+  // does not come before the button is pressed.
+  let pressed = false;
+  await page.route(`${cloud}/graphql**`, (route) => {
+    const asks = route.request().postData() ?? "";
+    pressed ||= asks.includes("mutation Back(");
+    return !pressed && asks.includes("query Table(") ? route.abort() : route.fallback();
+  });
   await closedAndOpened(page);
   // Ended at the shop, as a payment whose time ran out is, without this page hearing of it.
   channel.quiet = true;

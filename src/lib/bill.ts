@@ -1,6 +1,7 @@
 import { formatDateTime, formatPence, gap, labelled, lawName, orderLabel, primaryName, signedPence } from "./format";
 import type { CopyKey } from "./i18n";
 import { promoRate } from "./promo";
+import { sellerWords } from "./seller";
 import type { KeptAllergens, OnlineWay, PricedLine, PublicOrder, Shop } from "./types";
 
 /**
@@ -16,6 +17,12 @@ import type { KeptAllergens, OnlineWay, PricedLine, PublicOrder, Shop } from "./
  * It gives the allergens again (DAN-308), as the law asks where food is
  * ordered at a distance: under each item what the shop kept with the order,
  * and once under the total whom to ask.
+ *
+ * Saved, it is the copy a customer can keep (DAN-313), so it says what the
+ * email that confirms an order says: how it is paid, who sells (DAN-312), and
+ * that fresh food cannot be cancelled once the shop has accepted it. The way
+ * back to the order's page is left out: a picture is easily passed on, and
+ * whoever has that link sees the customer's details.
  */
 export type BillRow = {
   label: string;
@@ -41,8 +48,14 @@ export type BillModel = {
   total: string;
   /** Whom to ask, where the shop has not given some allergens, or has none to declare for an item. */
   advice: string | null;
-  /** Said only while the order is unpaid. Null once it is paid. */
+  /** Said only while the order is unpaid: how it is to be paid, where the shop or its driver takes the money. Null once it is paid. */
   notProof: string | null;
+  /** Paid by bank transfer, which has no payment part. */
+  paidBy: string | null;
+  /** That fresh food cannot be cancelled once it is accepted, while the order stands. Null for a shop of goods, and a demo. */
+  noCancelling: string | null;
+  /** Who sells. Null until the owner has said, and for a demo. */
+  seller: string | null;
   payment: { title: string; method: string; amountLabel: string; amount: string; refunded: string | null } | null;
 };
 
@@ -110,6 +123,16 @@ export function toPayAtCounter(order: Pick<PublicOrder, "payment" | "status" | "
 
 type Words = (key: CopyKey) => string;
 
+/** What an unpaid order's bill says of paying. A table pays as its shop has it, so its bill names no place. */
+function unpaidKey(order: PublicOrder): CopyKey {
+  if (toPayAtCounter(order)) return order.fulfilment === "eat_in" ? "billNotPaid" : "billPayCounter";
+  const open = order.status === "new" || order.status === "preparing" || order.status === "ready";
+  return open && order.fulfilment === "delivery" && order.payment.method === "at_shop" ? "billPayDriver" : "billNotProof";
+}
+
+/** Called off, or never made: nothing is left of it to cancel. */
+const isOff = (order: PublicOrder) => order.status === "cancelled" || order.status === "rejected" || order.status === "expired";
+
 /**
  * What is said of an item's allergens, in the words of the bill Dan emails: those listed, then what is not given, by name.
  * An item with nothing at all filled in does not repeat its own.
@@ -161,7 +184,8 @@ export function billRows(billed: Pick<PublicOrder, "lines" | "addons" | "promo" 
   return rows;
 }
 
-export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city" | "phone">, order: PublicOrder, locale: string, t: Words): BillModel {
+/** `food`: the shop sells food (`useSellsFood`). */
+export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city" | "phone" | "seller" | "demo">, order: PublicOrder, locale: string, t: Words, food = false): BillModel {
   const name = (en: string, zh: string) => primaryName(en, zh, locale);
   const how =
     order.fulfilment === "delivery"
@@ -183,8 +207,11 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     totalLabel: t("total"),
     total: formatPence(order.totalPence),
     advice: adviceOnBill(order.lines.flatMap((line) => line.allergens ?? []), shop.phone, order.fulfilment === "eat_in", locale, t),
-    // Only while unpaid: once paid, the slip does not say it is not proof of payment. The words of the bill Dan emails (DAN-293).
-    notProof: order.payment.status === "paid" ? null : t(toPayAtCounter(order) ? "billNotPaid" : "billNotProof"),
+    // Only while unpaid: once paid, the slip does not say it is not proof of payment (DAN-293).
+    notProof: order.payment.status === "paid" ? null : t(unpaidKey(order)),
+    paidBy: order.payment.method === "bank_transfer" && order.payment.status === "paid" ? t("billPaidTransfer") : null,
+    noCancelling: food && !shop.demo && !isOff(order) ? t("freshFood") : null,
+    seller: shop.seller ? sellerWords(shop.seller, shop, locale, t) : null,
     payment: order.payment.free && !((order.paidPence ?? 0) > 0)
       ? // A code took it to £0 (DAN-67): nothing was paid, and the bill says it was free. Money held for one since is
         // money the shop took by hand (DAN-273), so it reads as paid at the shop.

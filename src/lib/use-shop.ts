@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
-import type { ConstraintGroup } from "./constraints";
+import { ALLERGENS_GROUP, type ConstraintGroup } from "./constraints";
 import { onlyStripeFrames } from "./frames";
 import { followed, named } from "./basket";
 import { leftOut, readAgainIn } from "./serving";
@@ -204,6 +204,9 @@ export function useConstraintGroups(): ConstraintGroup[] {
   const current = useShopState();
   return current.status === "ready" ? current.groups : NO_GROUPS;
 }
+
+/** Whether the shop sells food: it asks about allergens then, and one that sells only goods does not (DAN-309). */
+export const useSellsFood = () => useConstraintGroups().some((group) => group.id === ALLERGENS_GROUP && group.on);
 
 export function useShop(): State {
   const current = useShopState();

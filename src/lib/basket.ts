@@ -269,6 +269,15 @@ export function withParts(item: MenuItem, items: MenuItem[]): MenuItem[] {
   return [item, ...items.filter((entry) => item.includes.some((include) => include.number === entry.number))];
 }
 
+/**
+ * The words on the label of what is sold ready packed (DAN-311), as the shop
+ * typed them: the item's, and those of the items a set includes. One the shop
+ * has not typed any for says nothing here; its owner is told.
+ */
+export function onLabels(item: MenuItem, items: MenuItem[]): { item: MenuItem; text: string }[] {
+  return withParts(item, items).flatMap((each) => (each.readyPacked && each.labelText?.trim() ? [{ item: each, text: each.labelText }] : []));
+}
+
 /** A dish's allergens, its own and those of the dishes it includes, in the shop's order. A dish alone keeps its own as they come. */
 export function allergensOf(item: MenuItem, items: MenuItem[]): Allergen[] {
   if (item.includes.length === 0) return item.allergens;

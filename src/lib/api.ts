@@ -181,16 +181,20 @@ export const noWaits = () => {
 };
 
 /**
- * Whether the cloud says that Dan has stopped a shop (DAN-211, text 64) and when a shop's bank details changed (text
- * 46). Asked of an order that is read, never of one that is being placed. A cloud from before refuses a field by name,
- * and neither is asked for again.
+ * How much of what is newest the cloud says of an order. 2: whether a confirmation of it goes by email (DAN-313). 1: that
+ * Dan has stopped a shop (DAN-211, text 64) and when a shop's bank details changed (text 46). 0: none of them. Asked of
+ * an order that is read, never of one that is being placed. A cloud from before refuses a field by name, and what came
+ * with it is not asked for again.
  */
-let recent = true;
+type Recent = 0 | 1 | 2;
+let recent: Recent = 2;
 export const knowsRecent = () => recent;
 /** Whether a refusal is of a field that new: then it is asked for no more. */
 export function refusedRecent(message: string | undefined): boolean {
-  if (!/^Unknown field "(shopStopped|changedAt)"/.test(message ?? "")) return false;
-  recent = false;
+  const field = /^Unknown field "(\w+)"/.exec(message ?? "")?.[1];
+  if (field === "confirmationEmail") recent = recent === 0 ? 0 : 1;
+  else if (field === "shopStopped" || field === "changedAt") recent = 0;
+  else return false;
   return true;
 }
 const STOPPED = "shopStopped { name nameZh phone address city }";
@@ -215,8 +219,8 @@ const KEPT_ALLERGENS = "lines { allergens { listed { id nameEn nameZh } notGiven
  * allergens as they were ordered (DAN-308). A cloud that refuses any is asked
  * again without them.
  */
-export const orderFields = (withWait = waits, withRecent = false) =>
-  `${withRecent ? ORDER.replace("reference amountPence }", "reference amountPence changedAt }") : ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank ${KEPT_ALLERGENS}` : ""}${withRecent ? ` ${STOPPED}` : ""}`;
+export const orderFields = (withWait = waits, withRecent: Recent = 0) =>
+  `${withRecent ? ORDER.replace("reference amountPence }", "reference amountPence changedAt }") : ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank ${KEPT_ALLERGENS}` : ""}${withRecent ? ` ${STOPPED}` : ""}${withRecent === 2 ? " confirmationEmail" : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
@@ -226,6 +230,9 @@ const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments 
 /** With each way of ordering's own payments (DAN-63), for a cloud that knows them. */
 const SHOP_FIELDS_BY_WAY = `${SHOP_FIELDS.replace("deliveryFreeOverPence }", `deliveryFreeOverPence payments { table { ${WAY_PAY} } collection { ${WAY_PAY} } delivery { ${WAY_PAY} } } }`)} emailBills`;
 const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence allergens soldOut kind includes { number qty } photo";
+/** Who runs the shop (DAN-312), and the words on the label of what is sold ready packed (DAN-311). They came together. */
+const SELLER = " seller { legalName companyNumber registeredIn registeredOffice businessAddress email phone vatNumber }";
+const LABEL = " readyPacked labelText";
 
 /**
  * The shop, its menu with each item's options and the shop's add-ons, and its
@@ -245,15 +252,16 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
   // (DAN-310), which came after.
   let withNone = true;
   let withExtras = true;
-  // And how far the shop delivers (DAN-211, text 33), left out the same way.
+  // And how far the shop delivers (DAN-211, text 33), left out the same way; and who runs it, with the words on labels.
   let withArea = true;
+  let withSeller = true;
   const askOnce = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false, withPaysAtEnd = false, withShort = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}${withServing ? `\n      serving { ${SERVING_FIELDS} }` : ""}
-      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace(withArea ? "" : AREA, "").replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}${withPaysAtEnd ? " tablePaysAtEnd" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace(withArea ? "" : AREA, "").replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}${withPaysAtEnd ? " tablePaysAtEnd" : ""}`)}${withSeller ? SELLER : ""}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
       catalog {${withShort ? "\n        shortSets { number short reason }" : ""}
         categories { id nameEn nameZh sort }
-        items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} } } }
+        items { ${ITEM_PLAIN}${withSeller ? LABEL : ""}${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} } } }
       }
       addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required${withExtras ? ` allergens noAllergens${withGroups ? " constraints" : ""}` : ""} }
     }`,
@@ -270,6 +278,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
       if (withExtras && /^Unknown field "(allergens|noAllergens|constraints)" on type "Addon"/.test(said)) withExtras = false;
       else if (withNone && said.includes('"noAllergens"')) withNone = withExtras = false;
       else if (withArea && said.includes('"deliveryArea')) withArea = false;
+      else if (withSeller && /"(seller|readyPacked|labelText)"/.test(said)) withSeller = false;
       else throw error;
       return ask(...rungs);
     }
@@ -430,14 +439,24 @@ export async function quote(input: QuoteInput, options?: Options): Promise<Quote
 /** The shop reads a postcode in ordinary letters only (DAN-211, text 27). The address and the rest go as typed. */
 const withOrdinaryPostcode = <T extends { postcode?: string }>(input: T): T => (input.postcode ? { ...input, postcode: ordinary(input.postcode) } : input);
 
-export async function placeOrder(input: PlaceOrderInput, options?: Options) {
-  const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
-    // Without the wait: the order's own page asks for it. With a code, what it took off and whether the order was free.
-    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)}${input.promoCode || input.expectedTotalPence !== undefined ? ` ${PROMO}` : ""} } } }`,
-    { input: withOrdinaryPostcode(input) },
-    options,
-  );
-  return data.placeOrder;
+/** Where the confirmation of an order goes, and in which language (DAN-313). */
+const CONFIRMING = new Set(["email", "locale"]);
+
+export async function placeOrder(input: PlaceOrderInput, options?: Options): Promise<{ token: string; order: PublicOrder }> {
+  try {
+    const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
+      // Without the wait: the order's own page asks for it. With a code, what it took off and whether the order was free.
+      `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)}${input.promoCode || input.expectedTotalPence !== undefined ? ` ${PROMO}` : ""} } } }`,
+      { input: withOrdinaryPostcode(input) },
+      options,
+    );
+    return data.placeOrder;
+  } catch (error) {
+    // Refused before anything was done, by a cloud from before confirmations by email: the same order goes without one,
+    // and its page says of none. Not left out of what is sent after it, as other requests have an address of their own.
+    if (!CONFIRMING.has(unknownInput(error) ?? "") || !("email" in input)) throw error;
+    return placeOrder(without(input, CONFIRMING) as PlaceOrderInput, options);
+  }
 }
 
 /** What an Uber courier to this address costs now. Held for 20 minutes; pass its token with the order. */

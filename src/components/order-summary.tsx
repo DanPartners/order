@@ -1,8 +1,9 @@
 "use client";
 
-import { primaryName } from "@/lib/format";
+import { gap } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { BillRow } from "@/lib/bill";
+import { buyingWords } from "@/lib/seller";
 import type { Shop } from "@/lib/types";
 import { Figure } from "./rolling";
 
@@ -12,9 +13,10 @@ export type SummaryRow = Omit<BillRow, "amount"> & { amount: string | null };
 /**
  * What the customer is about to agree to (DAN-286), on the step that places
  * the order and above everything that does it, a phone wallet's button too:
- * each item and charge, the total, who sells it, and that placing the order
- * means paying. `total`: null while it is not known. `freshFood`: the shop
- * sells food, which cannot be cancelled once it is accepted.
+ * each item and charge, the total, who sells it by its legal name (DAN-312),
+ * and that placing the order means paying. `total`: null while it is not
+ * known. `freshFood`: the shop sells food, which cannot be cancelled once it
+ * is accepted.
  */
 export function OrderSummary({ shop, rows, total, free, freshFood, children }: { shop: Shop; rows: SummaryRow[]; total: string | null; free: boolean; freshFood: boolean; children?: React.ReactNode }) {
   const { t, locale } = useI18n();
@@ -47,8 +49,8 @@ export function OrderSummary({ shop, rows, total, free, freshFood, children }: {
           <p data-testid="summary-seller">{t("demoNoSale")}</p>
         ) : (
           <>
-            <p data-testid="summary-seller">
-              {[t("buyingFrom").replace("{shop}", primaryName(shop.name, shop.nameZh, locale)), ...(total !== null && !free ? [t("agreeToPay").replace("{amount}", total)] : [])].join(locale === "en" ? " " : "")}
+            <p className="wrap-anywhere" data-testid="summary-seller">
+              {[buyingWords(shop.seller ?? null, shop, locale, t), ...(total !== null && !free ? [t("agreeToPay").replace("{amount}", total)] : [])].join(gap(locale))}
             </p>
             {freshFood ? <p data-testid="summary-fresh">{t("freshFood")}</p> : null}
           </>

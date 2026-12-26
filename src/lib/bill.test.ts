@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { billFileName, billModel, billNext, numberOnBill, paidAtShop, paidOnline, toPayAtCounter, type BillNext } from "./bill";
 import { wrap } from "./bill-image";
 import { copyFor } from "./i18n";
-import type { KeptAllergens, PublicOrder } from "./types";
+import type { KeptAllergens, PublicOrder, Seller, Shop } from "./types";
 
 const shop = { name: "Golden Dragon", nameZh: "金龍", address: "1 High St", city: "Leeds", phone: "0113 496 0000" };
 const t = (key: string) => `[${key}]`;
@@ -51,7 +51,7 @@ describe("a customer's bill", () => {
       { label: "Service", notes: [], amount: "£1.10" },
     ]);
     expect(bill.total).toBe("£12.10");
-    expect(bill.notProof).toBe("[billNotPaid]");
+    expect(bill.notProof).toBe("[billPayCounter]");
     // Unpaid: no payment receipt.
     expect(bill.payment).toBeNull();
   });
@@ -74,11 +74,18 @@ describe("a customer's bill", () => {
       // Paid another way: no not-proof line, and no Dan payment receipt.
       expect(bill.notProof, JSON.stringify(payment)).toBeNull();
       expect(bill.payment, JSON.stringify(payment)).toBeNull();
+      // How it was paid is said all the same: the customer's copy has it, as the email that confirms an order does (DAN-313).
+      expect(bill.paidBy, JSON.stringify(payment)).toBe("[billPaidTransfer]");
     }
-    // Still to pay: no payment receipt. At the counter it is not paid yet; any other, and one that is over, is not proof of payment.
+    for (const said of [paidBill, billModel(shop, counter, "en", t), billModel(shop, order({ payment: { method: "bank_transfer", status: "due" } }), "en", t)]) expect(said.paidBy).toBeNull();
+    // Still to pay: no payment receipt. At the counter, or to the driver, it is not paid yet; any other, and one that is over, is not proof of payment.
     for (const [patch, said] of [
-      [{ payment: { method: "at_shop", status: "due" } }, "[billNotPaid]"],
+      [{ payment: { method: "at_shop", status: "due" } }, "[billPayCounter]"],
+      [{ payment: { method: "at_shop", status: "due" }, status: "ready" }, "[billPayCounter]"],
+      [{ payment: { method: "at_shop", status: "due" }, fulfilment: "eat_in" }, "[billNotPaid]"],
       [{ payment: { method: "at_shop", status: "due" }, status: "completed", fulfilment: "eat_in" }, "[billNotPaid]"],
+      [{ payment: { method: "at_shop", status: "due" }, fulfilment: "delivery" }, "[billPayDriver]"],
+      [{ payment: { method: "at_shop", status: "due" }, status: "completed", fulfilment: "delivery" }, "[billNotProof]"],
       [{ payment: { method: "at_shop", status: "due" }, status: "cancelled" }, "[billNotProof]"],
       [{ payment: { method: "bank_transfer", status: "due" } }, "[billNotProof]"],
       [{ payment: { method: "card", status: "due" } }, "[billNotProof]"],
@@ -225,6 +232,37 @@ describe("a customer's bill", () => {
       expect(bill([none], { phone: "" }).advice).toBe("If you have an allergy, ask the shop about traces.");
       expect(bill([blank], { phone: "", locale: "zh-Hant" }).advice).toBe("部分致敏原資料未有提供，食用前請先向店舖查詢。");
       expect(bill([none], { phone: "", locale: "zh-Hant" }).advice).toBe("如有過敏，請向店舖查詢微量致敏原。");
+    });
+  });
+
+  describe("is a copy of the order to keep, with what the law asks of one (DAN-312, DAN-313)", () => {
+    const seller: Seller = { legalName: "Mei Chan", companyNumber: null, registeredIn: null, registeredOffice: null, businessAddress: "1 High St, Leeds", email: "hello@dragon.example", phone: null, vatNumber: null };
+    const bill = (patch: Partial<PublicOrder> = {}, { food = true, locale = "en" as "en" | "zh-Hant", of = {} as Partial<Shop> } = {}) => billModel({ ...shop, seller, ...of }, order(patch), locale, (key) => copyFor(locale, false)[key], food);
+
+    it("who sells", () => {
+      expect(bill().seller).toBe("Sold by Mei Chan, trading as Golden Dragon. Business address: 1 High St, Leeds. hello@dragon.example");
+      expect(bill({}, { locale: "zh-Hant" }).seller).toBe("由 Mei Chan（以金龍名義營業）銷售。營業地址：1 High St, Leeds。hello@dragon.example");
+      // A demo, an owner who has not said yet, and an older cloud.
+      expect(bill({}, { of: { seller: null } }).seller).toBeNull();
+      expect(bill({}, { of: { seller: undefined } }).seller).toBeNull();
+    });
+
+    it("that fresh food cannot be cancelled once the shop has accepted it, while the order stands", () => {
+      const said = "Freshly made food and drink, and other food that spoils quickly, cannot be cancelled once the shop has accepted the order.";
+      for (const status of ["awaiting_payment", "new", "preparing", "ready", "completed"] as const) expect(bill({ status }).noCancelling, status).toBe(said);
+      for (const status of ["cancelled", "rejected", "expired"] as const) expect(bill({ status }).noCancelling, status).toBeNull();
+      // A shop that sells goods, and a demo, which sells nothing.
+      expect(bill({}, { food: false }).noCancelling).toBeNull();
+      expect(bill({}, { of: { seller: null, demo: true } }).noCancelling).toBeNull();
+    });
+
+    it("and how it is paid, in the words of the email that confirms an order", () => {
+      expect(bill().notProof).toBe("Not paid yet. Pay at the counter.");
+      expect(bill({ fulfilment: "delivery" }).notProof).toBe("Not paid yet. Pay the driver in cash when it arrives.");
+      expect(bill({ payment: { method: "bank_transfer", status: "paid" } }).paidBy).toBe("Paid by bank transfer.");
+      expect(bill({}, { locale: "zh-Hant" }).notProof).toBe("尚未付款。請到櫃檯付款。");
+      expect(bill({ fulfilment: "delivery" }, { locale: "zh-Hant" }).notProof).toBe("尚未付款。送到時付現金給司機。");
+      expect(bill({ payment: { method: "bank_transfer", status: "paid" } }, { locale: "zh-Hant" }).paidBy).toBe("已用銀行轉賬付款。");
     });
   });
 

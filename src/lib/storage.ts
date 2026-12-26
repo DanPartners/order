@@ -122,8 +122,9 @@ export function chooseLocal(locale: Locale, reading: MenuLanguage | null) {
 }
 
 /**
- * A booking email's link says the language its guest booked in (DAN-211, text 68): this page and the shop's others open
- * in it, unless one was chosen here by hand. It is no choice by hand, and the next shop does not start in it.
+ * The link of a booking's email says the language its guest booked in (DAN-211, text 68), and that of an order's
+ * confirmation the one it was placed in (DAN-313): this page and the shop's others open in it, unless one was chosen
+ * here by hand. It is no choice by hand, and the next shop does not start in it.
  */
 export function followLink(locale: Locale) {
   const now = snapshot();

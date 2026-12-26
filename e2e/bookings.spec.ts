@@ -490,14 +490,14 @@ test("a booking page left open shows what staff did when the guest comes back to
   await comeBack(page);
   await expect(status).toContainText("The shop cancelled this booking.");
 
-  // Moved to another time, then an ended link. This cloud sends no email, so the old link lasts: its end is stood in.
+  // Moved to another time, then an ended link. The shop changes it with no email on it, so nothing goes out and the old link lasts: its end is stood in.
   const other = await context.newPage();
   await other.goto(`/${shop.address}/booking/${second.token}`);
   const theirs = other.getByTestId("booking-status");
   await expect(theirs).toContainText(tomorrowAt("19:00"));
   await owner(request, shop.token, "mutation($id: ID!, $i: BookingInput!) { changeBooking(id: $id, input: $i) { id } }", {
     id: second.id,
-    i: { name: "Bo Chan", phone: "07700 900456", email: "guest@e2e.example", party: 2, start: londonInstant(tomorrow(), "12:30") },
+    i: { name: "Bo Chan", phone: "07700 900456", party: 2, start: londonInstant(tomorrow(), "12:30") },
   });
   await backOnline(other);
   await expect(theirs).toContainText(tomorrowAt("12:30"));

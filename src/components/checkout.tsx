@@ -15,6 +15,7 @@ import { fill } from "@/lib/money";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { goneItself, readRefusal, refusalText, STOCK_CODES, stillSaid, usesShort, type StockRefusal } from "@/lib/refusal";
 import { readLocal, writeLocal } from "@/lib/storage";
+import { emailLooksRight } from "@/lib/bookings";
 import { underCardMinimum } from "@/lib/card-minimum";
 import { orderRefusalKey } from "@/lib/card-refusal";
 import { doneField } from "@/lib/done-key";
@@ -29,9 +30,9 @@ import { askForCart, noAnswer, notHeard, useLostSend, useSentOrder } from "@/lib
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED, type PromoRefusal } from "@/lib/promo";
 import { orderButton, withSum } from "@/lib/order-button";
-import { addressTooLong, MAX_NOTE, noteLength, detailProblems as detailProblemsOf, detailsOptional, deliveryAreaLine, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
+import { addressTooLong, asksForEmail, MAX_NOTE, noteLength, detailProblems as detailProblemsOf, detailsOptional, deliveryAreaLine, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
-import { readShopSoon, reloadShop, useConstraintGroups } from "@/lib/use-shop";
+import { readShopSoon, reloadShop, useConstraintGroups, useSellsFood } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
 import { onceArrived } from "@/lib/history-back";
 import { forgetLatest, isOver, latestOrder, notePlaced } from "@/lib/placed";
@@ -160,6 +161,7 @@ function useWaitingOrder(waits: boolean, table: string | null): string | null {
 export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billSeen, scroller, onPlaced, placed: unpaid, stamp, lapsed, taken, unheard, onTaken, onBack, onPaidAfterAll, wayBack, onSaying, goingThrough, onGoingThrough } }: { shop: Shop; menu: Menu; bill: BillHost }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
+  const sellsFood = useSellsFood();
   // At a table, the table's shared cart (DAN-136): anyone there changes any line, and whoever sends it sends it all.
   const now = useOrderBasket();
   const { change } = now;
@@ -287,6 +289,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [wallet, setWallet] = useState(false);
   const [name, setName] = useAnswer("name");
   const [phone, setPhone] = useAnswer("phone");
+  const [email, setEmail] = useAnswer("email");
   const [notes, setNotes] = useAnswer("notes");
   // The note's field is open: the customer asked to write one (DAN-218).
   const [noting, setNoting] = useState(false);
@@ -600,7 +603,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const tooLarge = figured && sum > MAX_ORDER_PENCE;
 
   // What the steps ask on this visit (DAN-218).
-  const parts = partsFor({ ways: asksWay ? offer.ways : [], way, askAgain: asksWay, checks: asked.length, free, details: !optional });
+  const asksEmail = asksForEmail(shop, way);
+  const parts = partsFor({ ways: asksWay ? offer.ways : [], way, askAgain: asksWay, checks: asked.length, free, details: !optional, email: asksEmail });
   const unticked = asked.filter((group) => !stillTicked(ticked[group.id], toRead(group, carriedNow, allergens))).map((group) => group.id);
   // Everything that stops the order going further now, said or not. First what stops it however it is paid.
   const found: Problem[] = [];
@@ -627,6 +631,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   if (noteLength(notes) > MAX_NOTE) found.push("note");
   // Who is ordering: needed where the order cannot go without it (DAN-117, DAN-165).
   const detailProblems: Problem[] = detailProblemsOf(name, phone);
+  // Where to email a confirmation (DAN-313): it may be left empty, and what is typed there must be an address.
+  if (asksEmail && email.trim() && !emailLooksRight(email)) found.push("email");
   const foundFor = (pay: PayWith | null): Problem[] => [...found, ...(pay || free ? [] : (["method"] as const)), ...(optionalFor(pay) ? [] : detailProblems)];
   const problems = foundFor(payWith);
   // The page shown: the one the address names, unless the order still has something to do. An address that
@@ -1083,6 +1089,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       // (for pay at the counter, before another way was chosen after all). The customer adds them on the order page.
       customerName: bare ? "" : name.trim(),
       phone: bare ? "" : phone.trim(),
+      // For the confirmation alone, in this page's language (DAN-313).
+      ...(asksEmail && email.trim() ? { email: email.trim(), locale } : {}),
       notes: notes.trim(),
       // The table's cart is the order: the cloud takes its lines as they are now (DAN-136).
       lines: shared ? [] : wanted,
@@ -2179,7 +2187,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               {chosen && !(byStripe && payWith === "card") ? <p className="mt-1.5 text-ink-soft">{chosen.hint}</p> : null}
               {/* All that placing the order means (DAN-286), first on the step: on the screen with the button as the step opens, and
                   above the phone's wallet and the card form, which place the order too. */}
-              <OrderSummary shop={shop} rows={listed} total={dueNow} free={free} freshFood={constraintGroups.some((group) => group.id === ALLERGENS_GROUP && group.on)}>
+              <OrderSummary shop={shop} rows={listed} total={dueNow} free={free} freshFood={sellsFood}>
                 {parts.includes("details") ? null : <DetailsUse />}
               </OrderSummary>
               {parts.includes("address") ? (
@@ -2240,6 +2248,29 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                       {quoted ? null : phoneField}
                       <DetailsUse />
                     </div>
+                  </div>
+                ) : null}
+              </Collapse>
+              {/* Where to email a confirmation, if the customer wants one (DAN-313): after the name and phone, or alone where the order goes without them. */}
+              <Collapse open={asksEmail} inert={!asksEmail || undefined}>
+                {asksEmail ? (
+                  <div className={`${parts.includes("details") ? "pt-stack" : "pt-6"} ${asPlaced}`} inert={settled || undefined} data-testid="checkout-email">
+                    <Field
+                      {...doneField}
+                      id="confirm-email"
+                      label={t("confirmEmail")}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      maxLength={200}
+                      hint={t("confirmEmailHint")}
+                      error={told("email", "confirmEmailWrong")}
+                    />
+                    {refusedAt("email")}
                   </div>
                 ) : null}
               </Collapse>

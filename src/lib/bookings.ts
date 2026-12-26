@@ -233,7 +233,7 @@ export function bookingProblems(details: { start: string | null; name: string; p
 }
 
 /** The cloud's check for an email it sends to (`auth::valid_email` and the bill email's refused characters). */
-function emailLooksRight(value: string): boolean {
+export function emailLooksRight(value: string): boolean {
   const email = value.trim();
   const at = email.indexOf("@");
   if (at < 1 || email.length > 200) return false;

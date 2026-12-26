@@ -7,6 +7,7 @@ import { saveBillImage } from "@/lib/bill-image";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { showProblem } from "@/lib/show-problem";
 import type { PublicOrder, Shop } from "@/lib/types";
+import { useSellsFood } from "@/lib/use-shop";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Button, Field, Notice } from "./ui";
 
@@ -24,13 +25,13 @@ const SEND_ERRORS: Record<string, CopyKey> = {
  * always: a slip of what was ordered. Unpaid, it says it is not proof of
  * payment, and has no payment details. Paid online through Dan, the
  * payment details sit under it, with the way it was paid (DAN-244). Each item gives its allergens again, as the shop
- * kept them (DAN-308). Under them, two ways to keep it: saved as a
- * receipt drawn on this phone, or emailed from the shop's name (the address
- * typed is used once and not kept).
+ * kept them (DAN-308), and at its end stands who sells (DAN-312). Under them,
+ * two ways to keep it: saved as a picture drawn on this phone, or emailed from
+ * the shop's name (the address typed is used once and not kept).
  */
 export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; token: string }) {
   const { t, locale } = useI18n();
-  const model = billModel(shop, order, locale, t);
+  const model = billModel(shop, order, locale, t, useSellsFood());
   return (
     <section aria-labelledby="bill-title" className="space-y-stack" data-testid="bill">
       <div className="torn-wrap">
@@ -87,6 +88,21 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
               {model.notProof}
             </p>
           ) : null}
+          {model.paidBy ? (
+            <p className="mt-1 type-hint text-ink-soft" data-testid="bill-paid-by">
+              {model.paidBy}
+            </p>
+          ) : null}
+          {model.noCancelling ? (
+            <p className="mt-1 type-hint text-ink-soft" data-testid="bill-no-cancelling">
+              {model.noCancelling}
+            </p>
+          ) : null}
+          {model.seller ? (
+            <p className="mt-3.5 bill-rule pt-3 type-hint text-ink-soft wrap-anywhere" data-testid="bill-seller">
+              {model.seller}
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -115,6 +131,7 @@ const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 
 function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; token: string }) {
   const { t, locale } = useI18n();
+  const food = useSellsFood();
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -129,7 +146,7 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
     setSaveFailed(false);
     try {
       // Drawn from the order as it is now, in the page's language.
-      const model = billModel(shop, order, locale, t);
+      const model = billModel(shop, order, locale, t, food);
       await saveBillImage(model, billFileName(shop.name, order.number));
     } catch {
       setSaveFailed(true);
@@ -165,6 +182,12 @@ function BillActions({ shop, order, token }: { shop: Shop; order: PublicOrder; t
 
   return (
     <div ref={actions} data-testid="bill-actions">
+      {/* The confirmation goes to the address given with the order (DAN-313). Without one, the bill is the copy to keep. */}
+      {order.confirmationEmail ? (
+        <p className="mb-3 px-5 type-hint text-ink-soft" data-testid="confirmation-emailed">
+          {t("confirmEmailed")}
+        </p>
+      ) : null}
       <div className={`grid gap-2 ${shop.emailBills ? "grid-cols-2" : "grid-cols-1"}`}>
         <Button type="button" variant="line" busy={saving} working={t("billSaving")} onClick={() => void save()} data-testid="bill-save">
           {t("billSave")}

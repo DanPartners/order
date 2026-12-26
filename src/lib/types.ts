@@ -53,6 +53,25 @@ export type Shop = {
   demo?: boolean;
   /** Book a table (DAN-157): offered or not, and its choices. Missing from an older cloud: not offered. */
   bookings?: { offered: boolean; largestParty: number; daysAhead: number };
+  /**
+   * Who sells, as the owner said it (DAN-312). Null for a demo, which sells
+   * nothing, and until the owner has said. Missing from an older cloud, which
+   * takes no address for a confirmation either (DAN-313).
+   */
+  seller?: Seller | null;
+};
+
+/** The business a customer buys from (DAN-312). A part the owner has not filled in is null. */
+export type Seller = {
+  legalName: string;
+  companyNumber: string | null;
+  registeredIn: "england_and_wales" | "scotland" | "northern_ireland" | null;
+  registeredOffice: string | null;
+  businessAddress: string;
+  /** For customers to write to: never the owner's own sign-in address. */
+  email: string;
+  phone: string | null;
+  vatNumber: string | null;
 };
 
 /** What the owner switched on, and could work. */
@@ -221,6 +240,13 @@ export type MenuItem = {
   /** Everything it carries from the shop's groups of constraints (DAN-69), as `group/entry`: its allergens too. Missing from a cloud from before them. */
   constraints?: string[];
   soldOut: boolean;
+  /**
+   * Sold ready packed, such as a can or a bottle, and the words on its label
+   * as the shop typed them, line breaks and all (DAN-311). Empty while the
+   * shop has not typed them. Missing from an older cloud.
+   */
+  readyPacked?: boolean;
+  labelText?: string;
   kind: "item" | "set";
   includes: { number: number; qty: number }[];
   /** The dish's photo, `images/<hash>`, served at the shop's address. None without one. */
@@ -291,6 +317,8 @@ export type StoppedShop = { name: string; nameZh: string; phone: string; address
 export type PublicOrder = {
   /** Set while Dan has stopped the shop (DAN-211, text 64): the order can be read, and nothing more. Missing from an older cloud. */
   shopStopped?: StoppedShop | null;
+  /** A confirmation goes, or went, to the email address given with the order (DAN-313): for one that waits for its payment, once it is paid. Missing from an older cloud. */
+  confirmationEmail?: boolean;
   number: number | null;
   status: OrderStatus;
   createdAt: string;
@@ -430,6 +458,12 @@ export type PlaceOrderInput = {
   deliveryQuote?: string;
   /** A promo code (DAN-67), checked again as the order is sent. A bill it takes to £0 is a free order, whichever way to pay was chosen. */
   promoCode?: string;
+  /**
+   * Where to email a confirmation of the order (DAN-313), and in which language. For that one email: it is not kept with
+   * the order. Left out where none was typed. Refused with `email`.
+   */
+  email?: string;
+  locale?: string;
 };
 
 /** A phone at a table (DAN-136): Guest 1 for the first to join, and so on, with the first name it gave, or none. */

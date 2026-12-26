@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { payingWith, toCheck, toPay } from "./checkout";
-import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { buyingFrom, cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * What a customer is told before they pay, and beside every field that asks
@@ -171,7 +171,7 @@ test("above the button and the phone's wallet stand the items, the delivery, the
   // (A figure that rolls has a copy of itself in it, for its width.)
   await expect(summary.getByTestId("summary-row")).toHaveText([/^2\s×\sEgg fried rice£7\.80/, /^Delivery£2\.50/]);
   await expect(summary.getByTestId("summary-total")).toHaveText(/^Total£10\.30/);
-  await expect(summary.getByTestId("summary-seller")).toHaveText(`You are buying from ${shop.name}. Placing this order means you agree to pay £10.30.`);
+  await expect(summary.getByTestId("summary-seller")).toHaveText(`${buyingFrom(shop)} Placing this order means you agree to pay £10.30.`);
   await expect(summary.getByTestId("summary-fresh")).toHaveText("Freshly made food and drink, and other food that spoils quickly, cannot be cancelled once the shop has accepted the order.");
   // The wallet's button places the order as well, so it is under all of this too.
   const wallet = page.getByTestId("wallet-buttons").getByRole("button");

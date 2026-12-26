@@ -98,6 +98,13 @@ describe("the key an order is sent with", () => {
     expect(orderKey(order, NOW)).toBe(first);
   });
 
+  it("is the same whatever address the confirmation goes to (DAN-313): pressed again with it put right, it is the same order", async () => {
+    const { orderKey } = await page(new Map());
+    const first = orderKey(order, NOW);
+    expect(orderKey({ ...order, email: "alex@example.com", locale: "en" }, NOW)).toBe(first);
+    expect(orderKey({ ...order, email: "alex@work.example", locale: "zh-Hant" }, NOW)).toBe(first);
+  });
+
   it("is the same however wide the postcode was typed, and as before for an ordinary one (DAN-211, text 27)", async () => {
     const { orderKey } = await page(new Map());
     const home: PlaceOrderInput = { ...order, fulfilment: "delivery", address: "2 Mill Lane", postcode: "LS1 1AA" };

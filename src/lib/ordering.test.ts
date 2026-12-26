@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressTooLong, noteLength, deliveryAreaLine, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, heldAfterClose, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import { addressTooLong, asksForEmail, noteLength, deliveryAreaLine, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, heldAfterClose, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
 import { formatPence } from "./format";
 import { COPY, type CopyKey } from "./i18n";
 import type { Ordering, PublicOrder } from "./types";
@@ -153,6 +153,25 @@ describe("the customer's name and phone, checked before they go (DAN-165)", () =
     expect(detailProblems("Sam", "123456")).toEqual(["phone"]);
     expect(detailProblems("Sam", "1234567890123456")).toEqual(["phone"]);
     expect(detailProblems("Sam", "1234567")).toEqual([]);
+  });
+});
+
+describe("whether the checkout asks where to email a confirmation (DAN-313)", () => {
+  const shop = { emailBills: true, demo: false, seller: null };
+
+  it("does for a collection and a delivery, at a shop that can email, also before the owner has said who runs it", () => {
+    for (const way of ["collection", "delivery"] as const) expect(asksForEmail(shop, way), way).toBe(true);
+  });
+
+  it("does not at a table, nor before the customer has said how to have the order", () => {
+    for (const way of ["eat_in", null] as const) expect(asksForEmail(shop, way), String(way)).toBe(false);
+  });
+
+  it("does not where nothing can be sent: a cloud with no email service, one from before confirmations, or a demo", () => {
+    expect(asksForEmail({ ...shop, emailBills: false }, "collection")).toBe(false);
+    expect(asksForEmail({ ...shop, emailBills: undefined }, "collection")).toBe(false);
+    expect(asksForEmail({ ...shop, seller: undefined }, "collection")).toBe(false);
+    expect(asksForEmail({ ...shop, demo: true }, "collection")).toBe(false);
   });
 });
 

@@ -230,7 +230,9 @@ test("a pay-at-the-counter order waits to be paid, then is followed live until i
   const card = page.getByRole("region", { name: "Order", exact: true });
   await expect(card.getByTestId("pay-at-counter")).toHaveText(/^Pay at the counter\s*£\d+\.\d{2}$/);
   await expect(card.getByTestId("order-message")).toHaveText("Sent. The shop starts it once you have paid.");
-  await expect(status.getByText("Pay at the counter")).toHaveCount(1);
+  await expect(card.getByText("Pay at the counter")).toHaveCount(1);
+  // The bill under it is a copy to keep, so it says on its own that nothing is paid yet, and where to pay (DAN-313).
+  await expect(status.getByTestId("bill-not-proof")).toHaveText("Not paid yet. Pay at the counter.");
   await expect(page.getByTestId("bill-payment")).toHaveCount(0);
   await expect(page.getByTestId("order-payment")).toHaveCount(0);
   // The cloud numbers an order as it is placed (DAN-94).

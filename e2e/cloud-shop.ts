@@ -32,6 +32,9 @@ export const webhookSecret = process.env.DAN_E2E_STRIPE_WEBHOOK_SECRET ?? "";
 /** The stand-in Square (e2e/fake-square.mjs), where the test cloud has one: only e2e/square.spec.ts needs it. */
 export const fakeSquare = process.env.DAN_E2E_FAKE_SQUARE ?? "";
 export const squareSkip = "Needs a local Dan cloud with the stand-in Square too: see the README, Tests.";
+/** The stand-in Resend (e2e/fake-resend.mjs), where the test cloud has one: only e2e/confirmation-email.spec.ts needs it. */
+export const fakeResend = process.env.DAN_E2E_FAKE_RESEND ?? "";
+export const resendSkip = "Needs a local Dan cloud with the stand-in Resend too: see the README, Tests.";
 export const cloudShopOn = Boolean(cloud && cloudBin && fakeStripe && webhookSecret);
 export const cloudShopSkip = "Needs a local Dan cloud with the stand-in Stripe: see e2e/cloud-shop.ts.";
 
@@ -109,8 +112,17 @@ export const serving = (service: "collection" | "table") => ({
   payments: { table: way(true, true), collection: way(true, true), delivery: way(false, true) },
 });
 
-/** A new shop in the test cloud: its items, collection paid in person or by card, Stripe on through the stand-in. */
-export async function makeCloudShop(request: APIRequestContext, label: string): Promise<CloudShop> {
+/** Who runs a shop of these specs (DAN-312). A shop today has not always said. */
+export const SOLE_TRADER = { kind: "sole_trader", legalName: "Mei Chan", businessAddress: "12 High Street, Reading, RG1 2AB", email: "hello@mei.example", allowed: true };
+
+/** What a customer reads beside the button that places the order at a shop run by `SOLE_TRADER`. */
+export const buyingFrom = (shop: CloudShop) => `You are buying from ${SOLE_TRADER.legalName}, trading as ${shop.name}.`;
+
+/**
+ * A new shop in the test cloud: its items, who runs it (nobody has said where `business` is null), collection paid in
+ * person or by card, Stripe on through the stand-in.
+ */
+export async function makeCloudShop(request: APIRequestContext, label: string, business: Record<string, unknown> | null = SOLE_TRADER): Promise<CloudShop> {
   const termsVersion = ensureTerms();
   const stamp = `${Date.now().toString(36)}${crypto.randomBytes(2).toString("hex")}`;
   const email = `${label}-${stamp}@e2e.example`;
@@ -121,6 +133,7 @@ export async function makeCloudShop(request: APIRequestContext, label: string): 
     i: { invite, ownerName: "Mei Chan", password: "three small words", shopName: name, addressName: address, termsVersion },
   });
   const token = join.token;
+  if (business) await owner(request, token, "mutation($b: BusinessInput!) { saveBusiness(input: $b) { __typename } }", { b: business });
   await owner(request, token, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("collection") });
   const categories: Record<string, string> = {};
   for (const [nameEn, nameZh] of Object.entries(CATEGORIES)) {
@@ -152,6 +165,16 @@ export async function makeGoodsShop(request: APIRequestContext, label: string): 
     i: { number: 201, nameEn: "Linen apron", nameZh: "亞麻圍裙", pricePence: 2400, allergens: [], categoryId: createCategory.id },
   });
   return shop;
+}
+
+/** The emails that went to an address (the stand-in Resend), once there are this many: the cloud posts them in the background. */
+export async function emailsTo(request: APIRequestContext, address: string, count = 1): Promise<{ from: string; to: string[]; subject: string; html: string; text: string }[]> {
+  let emails: { from: string; to: string[]; subject: string; html: string; text: string }[] = [];
+  await expect(async () => {
+    emails = await (await request.get(`${fakeResend}/__emails?to=${encodeURIComponent(address)}`)).json();
+    expect(emails.length, `emails to ${address}`).toBe(count);
+  }).toPass({ timeout: 30_000 });
+  return emails;
 }
 
 /** An item's id, by its number. */

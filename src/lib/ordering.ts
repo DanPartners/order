@@ -96,6 +96,18 @@ export function detailsOptional(way: Way | null, payWith: PayWay | null): boolea
 }
 
 /**
+ * Whether the checkout asks where to email a confirmation of the order, which
+ * the customer may leave empty (DAN-313): for a collection or a delivery, at a
+ * shop that can email. Not at a table, where the guest sits with the shop and
+ * the order's own page can email the bill; nor in a demo, which sends nothing.
+ * A cloud from before confirmations is known by not saying who sells, which
+ * came with them (DAN-312).
+ */
+export function asksForEmail(shop: Pick<Shop, "demo" | "emailBills" | "seller">, way: Way | null): boolean {
+  return way !== null && way !== "eat_in" && Boolean(shop.emailBills) && !shop.demo && shop.seller !== undefined;
+}
+
+/**
  * What is wrong with a name and phone before they are sent: none, or `name`
  * (empty) and `phone` (not 7 to 15 digits), as the cloud checks them. Used at
  * checkout and on the order page, where they are added after (DAN-165).
