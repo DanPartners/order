@@ -127,6 +127,12 @@ describe("the bill says what is missing, and what is too much (DAN-211, text 29)
     says("addressLong", "Up to 120 letters. Go back one step to put directions in the note for the shop.", "最多 120 個字。指示請返回上一步，寫在給店舖的備註。");
   });
 
+  it("that the note is full, and names nobody to call where there is no number", () => {
+    says("noteFull", "The note is full (200 letters). For anything more, call the shop.", "備註已滿（最多 200 字）。如需補充，請致電店舖。");
+    expect(copyFor("en", true).noteFull).toBe("The note is full (200 letters).");
+    expect(copyFor("zh-Hant", true).noteFull).toBe("備註已滿（最多 200 字）。");
+  });
+
   it("how much more food a delivery needs", () => {
     says("deliveryShort", "Add {short} more food for delivery. The {minimum} minimum is without the delivery charge.", "外送最低消費為 {minimum}（不包括運費），還差 {short}。");
   });

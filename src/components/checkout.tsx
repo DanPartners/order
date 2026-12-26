@@ -24,7 +24,7 @@ import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, s
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED } from "@/lib/promo";
-import { addressTooLong, detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
+import { addressTooLong, MAX_NOTE, noteLength, detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
@@ -56,7 +56,7 @@ import { StripeMethods } from "./stripe-methods";
 import { TableGuestName } from "./table-cart";
 import { TablePaymentBack, useStopping } from "./table-payment-back";
 import { TakenOffNote, useGone } from "./taken-off-note";
-import { ArrowIcon, Button, Field, Hint, Label, LinkButton, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
+import { ArrowIcon, Button, Field, Hint, Label, LinesField, LinkButton, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
 
 /** Square's form, loaded only where a card is paid on Square. */
 const SquarePayment = lazy(() => import("./square-payment").then((module) => ({ default: module.SquarePayment })));
@@ -85,7 +85,7 @@ function showProblem(form: HTMLElement | null) {
  * which would hide the button and what is said by it.
  */
 function showCardForm(form: HTMLElement | null) {
-  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+  if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
   const show = () => form?.querySelector("[data-testid='stripe-methods']")?.scrollIntoView({ block: "start", behavior: prefersStill() ? "auto" : "smooth" });
   window.setTimeout(show, 60);
   // Once more when the line by the button has opened, and left the page less room.
@@ -515,6 +515,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (quoted && !currentQuote) found.push("quote");
   }
   for (const id of unticked) found.push(`confirm:${id}`);
+  // A note the shop would refuse as too long holds the order on its step until it fits (DAN-211, text 29).
+  if (noteLength(notes) > MAX_NOTE) found.push("note");
   // Who is ordering: needed where the order cannot go without it (DAN-117, DAN-165).
   const detailProblems: Problem[] = detailProblemsOf(name, phone);
   const foundFor = (pay: PayWith | null): Problem[] => [...found, ...(pay || free ? [] : (["method"] as const)), ...(optionalFor(pay) ? [] : detailProblems)];
@@ -777,7 +779,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   function openNote() {
     // Drawn before the tap is over, so that a phone brings its keyboard up.
     flushSync(() => setNoting(true));
-    const field = form.current?.querySelector<HTMLInputElement>("#notes");
+    const field = form.current?.querySelector<HTMLTextAreaElement>("#notes");
     field?.focus({ preventScroll: true });
     // Once it has its height, all of it is over the bill's foot.
     window.setTimeout(() => field?.closest("[data-testid='note']")?.scrollIntoView({ block: "nearest", behavior: prefersStill() ? "auto" : "smooth" }), 480);
@@ -1581,7 +1583,20 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   )}
                 </Collapse>
                 <Collapse open={noteOpen} inert={!noteOpen || undefined}>
-                  {noteOpen ? <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} /> : null}
+                  {noteOpen ? (
+                    // Nothing is cut: what is pasted or dictated stays whole, and is said to be too much. It goes to the shop
+                    // as one line, so return puts the keyboard away.
+                    <LinesField
+                      {...doneField}
+                      id="notes"
+                      label={t("notes")}
+                      rows={3}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value.replace(/[\r\n]+/g, " "))}
+                      hint={noteLength(notes) === MAX_NOTE ? t("noteFull") : null}
+                      error={noteLength(notes) > MAX_NOTE ? t("noteFull") : null}
+                    />
+                  ) : null}
                 </Collapse>
               </div>
 

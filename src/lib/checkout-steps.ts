@@ -90,18 +90,19 @@ export function partsFor({ ways, way, askAgain = false, checks, free, details }:
  * - `price`: the shop has not said what the order comes to; `size`: it is over what the site takes.
  * - `minimum`: under the shop's minimum for delivery.
  * - `confirm:<group>`: a group not ticked.
+ * - `note`: the note is longer than the shop takes (DAN-211, text 29).
  * - `method`: no way to pay chosen yet.
  * - `address`, `postcode`, `quote`: where a delivery goes, and Uber's price for it.
  * - `name`, `phone`: who is ordering.
  */
-export type Problem = "way" | "price" | "size" | "short" | "minimum" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
+export type Problem = "way" | "price" | "size" | "short" | "minimum" | "note" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
 
 const ON_PAY: readonly Problem[] = ["address", "postcode", "quote", "name", "phone"];
 
 /** The step where a problem is put right. */
 export function stepOfProblem(problem: Problem): Step {
   if (ON_PAY.includes(problem)) return "pay";
-  return problem === "method" || problem.startsWith("confirm:") ? "check" : "order";
+  return problem === "method" || problem === "note" || problem.startsWith("confirm:") ? "check" : "order";
 }
 
 /** The first step with a problem, or null when nothing is wrong. */

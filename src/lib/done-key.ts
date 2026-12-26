@@ -7,7 +7,7 @@ import type { KeyboardEvent } from "react";
  */
 export const doneField = {
   enterKeyHint: "done" as const,
-  onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  onKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     // The form would send otherwise.
     event.preventDefault();

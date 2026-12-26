@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressTooLong, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import { addressTooLong, noteLength, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
 import { formatPence } from "./format";
 import { COPY, type CopyKey } from "./i18n";
 import type { Ordering, PublicOrder } from "./types";
@@ -240,5 +240,13 @@ describe("a delivery address longer than the shop takes (DAN-211, text 29)", () 
     expect(addressTooLong("𠮷".repeat(120))).toBe(false);
     expect(addressTooLong("𠮷".repeat(121))).toBe(true);
     expect(addressTooLong("")).toBe(false);
+  });
+});
+
+describe("how long the note is (DAN-211, text 29)", () => {
+  it("is counted as the shop counts it: its characters, without the spaces around it", () => {
+    expect(noteLength("")).toBe(0);
+    expect(noteLength(`  ${"a".repeat(200)}  `)).toBe(200);
+    expect(noteLength("𠮷".repeat(200))).toBe(200);
   });
 });

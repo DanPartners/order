@@ -51,6 +51,7 @@ const en = {
   phone: "Phone number",
   phoneHint: "The shop calls this number if there is a problem with the order.",
   notes: "Note for the shop",
+  noteFull: "The note is full (200 letters). For anything more, call the shop.",
   addNote: "Add a note for the shop",
   beforeYouPay: "Before you pay",
   payWith: "Select a payment method",
@@ -606,6 +607,7 @@ const zhHant: { [K in CopyKey]: string } = {
   phone: "電話號碼",
   phoneHint: "訂單有問題時，店舖會致電這個號碼。",
   notes: "給店舖的備註",
+  noteFull: "備註已滿（最多 200 字）。如需補充，請致電店舖。",
   addNote: "加入給店舖的備註",
   beforeYouPay: "付款之前",
   payWith: "選擇付款方式",
@@ -1195,6 +1197,7 @@ export const COPY: Record<Locale, { [K in CopyKey]: string }> = { en, "zh-Hant":
  */
 export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
   en: {
+    noteFull: "The note is full (200 letters).",
     unreachable: "The shop could not be reached. Check your connection, or ask at the shop.",
     allergenCheckNone: "None of these items list an allergen. If you have an allergy, ask at the shop before ordering.",
     allergenConfirm: "I have checked the allergens. If I have an allergy, I will ask at the shop before ordering.",
@@ -1224,6 +1227,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     errCardTryAgain: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or ask at the shop.",
   },
   "zh-Hant": {
+    noteFull: "備註已滿（最多 200 字）。",
     unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
     allergenCheckNone: "這些項目沒有列出致敏原。如有過敏，請在點餐前到店舖查詢。",
     allergenConfirm: "我已查看致敏原。如有過敏，我會在點餐前到店舖查詢。",

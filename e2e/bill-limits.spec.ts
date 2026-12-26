@@ -153,3 +153,38 @@ for (const language of ["en", "zh"] as const) {
     expect(sent.orders).toBe(1);
   });
 }
+
+for (const language of ["en", "zh"] as const) {
+  test(`the note is three lines high, says that it is full, keeps what is pasted, and holds the order until it fits (${language}) (DAN-211, text 29)`, async ({ page }) => {
+    await network(page);
+    await menu(page, language);
+    await add(page, 1);
+    await openBill(page);
+    await page.getByTestId("way-collection").check();
+    await page.getByTestId("checkout-next").click();
+    await page.getByTestId("allergen-confirm").check();
+    await page.getByTestId("add-note").click();
+    const note = page.locator("textarea#notes");
+    await expect(note).toHaveAttribute("rows", "3");
+    const full = language === "en" ? "The note is full (200 letters). For anything more, call the shop." : "備註已滿（最多 200 字）。如需補充，請致電店舖。";
+    await note.fill("a".repeat(199));
+    await expect(page.getByTestId("note")).not.toContainText(full);
+    await note.fill("a".repeat(200));
+    await expect(page.getByTestId("note")).toContainText(full);
+    const pasted = `${"b".repeat(220)} MY DAUGHTER IS ALLERGIC TO SESAME`;
+    await note.fill(pasted);
+    await expect(note).toHaveValue(pasted);
+    await expect(page.getByTestId("note")).toContainText(full);
+    await picture(page, `note-${language}`, note);
+    await page.getByTestId("pay-at_shop").click();
+    await expect(step(page)).toHaveAttribute("data-step", "check");
+    await expect(page.locator("#notes-error")).toBeInViewport({ ratio: 1 });
+    await note.fill("No sesame,\nplease");
+    await expect(note).toHaveValue("No sesame, please");
+    await note.press("Enter");
+    await expect(note).not.toBeFocused();
+    await expect(step(page)).toHaveAttribute("data-step", "check");
+    await page.getByTestId("pay-at_shop").click();
+    await expect(step(page)).toHaveAttribute("data-step", "pay");
+  });
+}

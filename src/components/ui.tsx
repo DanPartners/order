@@ -217,6 +217,35 @@ export function Field({
   );
 }
 
+/** A field for a few lines, as `Field` is for one (DAN-211, text 29). */
+export function LinesField({
+  label,
+  hint,
+  error,
+  id,
+  ...props
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: string | null; error?: string | null; id: string }) {
+  const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+  return (
+    <div>
+      <Label htmlFor={id}>{label}</Label>
+      <textarea id={id} aria-describedby={describedBy} aria-invalid={error ? true : undefined} {...props} className="mt-1.5 block field resize-none py-2.5 text-lg leading-snug outline-none" />
+      <Collapse open={Boolean(error)}>
+        {error ? (
+          <p id={`${id}-error`} className="pt-1.5 type-hint font-medium text-bad-ink" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </Collapse>
+      {hint ? (
+        <Hint id={`${id}-hint`} className="mt-1.5">
+          {hint}
+        </Hint>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * The icons: one set (lucide), one stroke, sized by the class (16 to 20px).
  * None is drawn by hand (DAN-114).
