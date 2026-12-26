@@ -45,6 +45,7 @@ describe("a table's shared cart (DAN-136)", () => {
       sending: ana,
       paying: false,
       paymentAtBank: false,
+      refused: [],
       lastSent: { by: ben, number: 12, at: "2026-12-09T12:00:00Z" },
       takenOff: [
         { number: 12, nameEn: "Full English", nameZh: "全英式早餐" },
@@ -494,5 +495,118 @@ describe("+ and - on the bill, tapped faster than the shop answers (DAN-211, tex
     call.mockResolvedValueOnce(set(4, 0));
     await Promise.all([tapTableCartLine("tok", "l1", -1, 1, 20), tapTableCartLine("tok", "l1", -1, 1, 20), tapTableCartLine("tok", "l1", 1, 1, 20)]);
     expect(sent()).toEqual([0]);
+  });
+});
+
+describe("the code and the charges of a table's bill are the table's (DAN-211, text 83)", () => {
+  const extras = { promoCode: { code: "LUNCH10", by: ana }, addons: ["box"], addonsSet: [{ id: "service", ticked: false, by: ben }], promoTakenOff: null };
+  const withExtras = (version: number, more: Record<string, unknown> = {}, cartLines = [line("l1", 81, 1)]) => ({ you: ana, cart: { ...answer(version, cartLines).cart, ...extras, ...more } });
+
+  it("reads what the shop keeps on the cart, and nothing from a cloud that keeps none", async () => {
+    const { cartFields, readCart } = await cartModule();
+    expect(cartFields()).toContain("promoCode { code by { number name } } addons addonsSet { id ticked by { number name } } promoTakenOff { code reason }");
+    expect(readCart("tok", withExtras(1))!.extras).toEqual({ code: { code: "LUNCH10", by: ana }, ticked: ["box"], set: [{ id: "service", ticked: false, by: ben }], promoOff: null });
+    expect(readCart("tok", withExtras(2, { promoCode: null, promoTakenOff: { code: "LUNCH10", reason: "promo_ended" } }))!.extras).toMatchObject({ code: null, promoOff: { code: "LUNCH10", reason: "promo_ended" } });
+    expect(readCart("tok", answer(1))!.extras).toBeUndefined();
+  });
+
+  it("asks a cloud that keeps none again without them, and keeps asking why a dish came off", async () => {
+    const { cartFields, reloadTableCart } = await cartModule();
+    call.mockRejectedValueOnce(new ApiError("error", 'Unknown field "promoCode" on type "TableCart".'));
+    call.mockResolvedValue({ table: answer(2) });
+    await reloadTableCart("tok");
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(cartFields()).not.toContain("addonsSet");
+    expect(cartFields()).toContain("reason");
+  });
+
+  it("sends only what was changed, at the version this phone saw", async () => {
+    const { setTableCart, setTableCartExtras } = await cartModule();
+    setTableCart("tok", withExtras(3));
+    call.mockResolvedValue({ setTableCartExtras: withExtras(4) });
+    await setTableCartExtras("tok", { promoCode: "" });
+    expect(call.mock.calls[0][0]).toContain("setTableCartExtras(token: $token, version: $version, addons: $addons, promoCode: $promoCode)");
+    expect(call.mock.calls[0][1]).toEqual({ token: "tok", version: 3, promoCode: "" });
+  });
+
+  it("reads the bill again when somebody else changed it first", async () => {
+    const { setTableCart, setTableCartExtras } = await cartModule();
+    setTableCart("tok", withExtras(3));
+    call.mockRejectedValueOnce(new ApiError("cart_changed", "changed"));
+    call.mockResolvedValue({ table: withExtras(5) });
+    await expect(setTableCartExtras("tok", { addons: [] })).rejects.toMatchObject({ code: "cart_changed" });
+    expect(call.mock.calls[1][0]).toContain("query Table");
+  });
+
+  it("counts another guest's code or tick as a change to the order, and not a code the shop took off", async () => {
+    const { cartSays, othersDid, readCart, setTableCart } = await cartModule();
+    const says = (more: Record<string, unknown>) => cartSays(readCart("tok", withExtras(1, more))!);
+    expect(says({ promoCode: null })).not.toBe(says({}));
+    expect(says({ addons: [] })).not.toBe(says({}));
+    setTableCart("tok", withExtras(1));
+    setTableCart("tok", withExtras(2, { addons: [] }));
+    expect(othersDid("tok").changes).toBe(1);
+    setTableCart("tok", withExtras(3, { addons: [], promoCode: null, promoTakenOff: { code: "LUNCH10", reason: "promo_ended" } }));
+    expect(othersDid("tok").changes).toBe(1);
+  });
+
+  it("does not say a dish was taken off a cart that had none", async () => {
+    const { othersDid, setTableCart } = await cartModule();
+    setTableCart("tok", withExtras(1, {}, []));
+    setTableCart("tok", withExtras(2, { promoCode: null }, []));
+    expect(othersDid("tok").emptied).toBe(false);
+  });
+});
+
+describe("an order of this sitting that the shop turned down or cancelled (DAN-276)", () => {
+  const sent = { by: ben, number: 2, at: "2026-12-26T12:00:00Z" };
+  const table = (cart: object) => ({ you: ana, cart: { version: 3, lines: [], sending: null, ...cart } });
+
+  it("is read off the cart, and an answer without the list is an empty one", async () => {
+    const { cartFields, readCart } = await cartModule();
+    expect(cartFields()).toContain(" refused ");
+    expect(readCart("tok", table({ refused: [1, 4] }))?.refused).toEqual([1, 4]);
+    expect(readCart("tok", table({}))?.refused).toEqual([]);
+    expect(readCart("tok", table({ refused: ["1", 0, -2, 1.5, null, 3] }))?.refused).toEqual([3]);
+  });
+
+  it("is said until this phone closes it, and a new number is said again", async () => {
+    const { closeRefused, readCart, refusedRead, refusedToTell } = await cartModule();
+    const one = readCart("tok", table({ refused: [1] }));
+    expect(refusedToTell(one, refusedRead("tok"))).toEqual([1]);
+    closeRefused("tok", [1]);
+    expect(refusedToTell(one, refusedRead("tok"))).toEqual([]);
+    expect(refusedToTell(readCart("tok", table({ refused: [1, 2] })), refusedRead("tok"))).toEqual([2]);
+    closeRefused("tok", [2]);
+    expect(refusedRead("tok")).toEqual([1, 2]);
+    // Another sitting of this phone's numbers nothing as read.
+    expect(refusedRead("other")).toEqual([]);
+    expect(refusedToTell(null, [])).toEqual([]);
+  });
+
+  it("stays closed after the page is loaded again", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("window", { location: { host: "order.dan.partners", pathname: "/goldendragon" }, sessionStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) } });
+    try {
+      vi.resetModules();
+      (await cartModule()).closeRefused("tok", [1]);
+      vi.resetModules();
+      expect((await cartModule()).refusedRead("tok")).toEqual([1]);
+      kept.set([...kept.keys()][0]!, "rubbish");
+      vi.resetModules();
+      expect((await cartModule()).refusedRead("tok")).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("takes the place of the note that the order was sent", async () => {
+    const { readCart, sentToSay } = await cartModule();
+    expect(sentToSay(readCart("tok", table({ lastSent: sent, refused: [] }))!)).toEqual(sent);
+    expect(sentToSay(readCart("tok", table({ lastSent: sent, refused: [2] }))!)).toBeNull();
+    // Another order refused, sent before this one: this one was still sent. So was one that has no number yet.
+    expect(sentToSay(readCart("tok", table({ lastSent: sent, refused: [1] }))!)).toEqual(sent);
+    expect(sentToSay(readCart("tok", table({ lastSent: { ...sent, number: null }, refused: [1] }))!)).toEqual({ ...sent, number: null });
   });
 });

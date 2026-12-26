@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { isToken, photoUrl } from "@/lib/api";
 import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
+import { askAfterCollected } from "@/lib/after-collected";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, formatTime, gap, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -22,7 +23,7 @@ import { useGiveUpOnPage } from "@/lib/use-give-up";
 import { useShopReadAgain } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
-import { dropHanded, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY, placedHere } from "@/lib/placed";
+import { AFTER_COLLECTED_MS, dropHanded, finishOrder, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY, placedHere } from "@/lib/placed";
 import { ORDER_PAGE } from "@/lib/slip";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
@@ -30,8 +31,9 @@ import { States } from "@/stageshow/kit/motion/States";
 import { Bill } from "./bill";
 import { buttonClass } from "./button-style";
 import { DemoNote } from "./demo";
+import { MissedNote } from "./missed-note";
 import { MyDetails } from "./my-details";
-import { CallShop, NoAnswer } from "./no-answer";
+import { callHref, CallShop, NoAnswer } from "./no-answer";
 import { GiveBack, OrderChanges } from "./order-money";
 import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
@@ -124,6 +126,10 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Whether the bank has the payment, as the shop last said (DAN-262).
   const bankSays = useBankWord();
   const { hear, fromFollower, doubt } = bankSays;
+  // Collected (DAN-211, text 31): the live line has ended, so until then the shop is asked whether the order was put
+  // back. Followed afresh when it was (`round`).
+  const [askUntil, setAskUntil] = useState<number | null>(null);
+  const [round, setRound] = useState(0);
 
   // The bill's copy of the order has been taken: a later visit starts from the shop's word alone.
   useEffect(() => dropHanded(), []);
@@ -143,9 +149,18 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         const reached = next.status === "new" || next.status === "preparing";
         // Without tab storage there is no way to know it was placed here: no celebration.
         const mine = placedHere(token);
-        // The menu leads back to an order still on its way, whoever's link this is (DAN-89).
-        if (isOver(next.status)) forgetLatest(token);
-        else noteLatest(token);
+        // The menu leads back to an order still on its way, whoever's link this is (DAN-89). Over without the food,
+        // opening it is what takes its line away. Collected, it is kept out of sight for half an hour.
+        if (next.status === "completed") {
+          // Since when: as this phone knows it, or from now when it was seen to happen. An order found collected that
+          // the phone keeps nothing of is not asked about.
+          const since = finishOrder(token) ?? (was !== null && was !== "completed" ? Date.now() : null);
+          setAskUntil((known) => known ?? (since === null ? null : since + AFTER_COLLECTED_MS));
+        } else {
+          setAskUntil(null);
+          if (isOver(next.status)) forgetLatest(token);
+          else noteLatest(token, Date.parse(next.createdAt));
+        }
         // Ready while the page is open: a longer buzz, said in the tab's title too, for a phone in a pocket or another tab.
         if (next.status === "ready" && was !== null && was !== "ready") {
           navigator.vibrate?.([200, 100, 200]);
@@ -171,7 +186,14 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       onNoAnswer: setNoAnswer,
       onRefused: (code) => setProblem(code),
     });
-  }, [token, fromFollower]);
+  }, [token, round, fromFollower]);
+
+  // Collected and still to be paid at the shop is followed live to the end, so there is nothing to ask beside it.
+  const gone = live?.status === "completed" && !(live.payment.method === "at_shop" && live.payment.status === "due");
+  useEffect(() => {
+    if (!gone || askUntil === null) return;
+    return askAfterCollected(token, askUntil, { found: () => setRound((n) => n + 1) });
+  }, [gone, askUntil, token]);
 
   // "Pay another way" (DAN-211, text 05): the order given up, its dishes on the bill, and the bill on the ways to pay.
   const router = useRouter();
@@ -308,6 +330,9 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const unmade = transferNotMade(order);
   // Turned down, cancelled, or a transfer the shop never saw: the one thing left to do is ask the shop (RK, 21 Dec 2026).
   const callable = (order.status === "cancelled" || order.status === "rejected" || unmade) && Boolean(shop.phone);
+  // Late, or a wish to change it (DAN-211, text 31): whom to ask, while it is on its way. At a table, the staff; a shop
+  // with no number has nobody to call.
+  const whomToAsk = over || order.status === "awaiting_payment" ? null : atTable ? "table" : shop.phone ? "call" : null;
   // "Pay another way" (DAN-211, text 05), and why the order was not given up where that was tried.
   const another = !tookIt && canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
   // A second round from where the guest sits (DAN-211, text 60): from the moment the order is sent, while the phone is at a
@@ -329,6 +354,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const photo = order.lines.map((line) => photoUrl(menu.items.find((item) => item.number === line.number)?.photo, "thumb")).find(Boolean) ?? null;
   return (
     <div className="mx-auto max-w-read pb-10" data-testid="order-status" data-status={order.status} data-payment={order.payment.status} {...HERE}>
+      <MissedNote token={token} order={order} />
+
       {/* The shop cannot be asked: what is under this is what it said last (DAN-259). */}
       <Collapse open={noAnswer && !over} className="grid-cols-1">
         {noAnswer && !over ? (
@@ -556,6 +583,26 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           </div>
         ) : null}
       </section>
+
+      <Collapse open={whomToAsk !== null} className="grid-cols-1">
+        {whomToAsk === null ? null : (
+          // Chinese breaks at its punctuation here, so the words that ask to call stay together.
+          <p className="px-5 pt-3 text-center type-hint break-keep text-ink-soft [overflow-wrap:anywhere]" data-testid="order-late">
+            {whomToAsk === "table" ? (
+              t("orderLateTable")
+            ) : (
+              <>
+                {t("orderLate")}
+                {/* The Chinese colon has its own room. */}
+                {locale === "en" ? " " : null}
+                <a className="inline-flex min-h-control items-center font-medium whitespace-nowrap text-ink tabular-nums underline underline-offset-4" href={callHref(shop.phone)}>
+                  {shop.phone}
+                </a>
+              </>
+            )}
+          </p>
+        )}
+      </Collapse>
 
       {/* Sent, and still on its way: the page asks whether to tell the phone when it is ready (DAN-187). */}
       <NotifyMe token={token} waiting={waiting} over={over} />

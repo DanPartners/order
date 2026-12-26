@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 import { allow, forget, isOn, keptAt, keyBytes, KEPT, supported, WORKER, type Browser } from "./notify";
 
@@ -47,6 +47,7 @@ function fakeBrowser(answer: NotificationPermission, options: { refuseFirst?: bo
     },
     keep: async (name, address) => void kept.set(name, address),
     drop: async (name) => void kept.delete(name),
+    close: async () => undefined,
     href: () => `https://order.dan.partners/golden/order/${TOKEN}`,
     storage: {
       getItem: (name) => stored.get(name) ?? null,
@@ -171,5 +172,56 @@ describe("the notification when an order is ready (DAN-187)", () => {
     expect(await allow(TOKEN, KEY, "en", { browser: bare, send })).toBe("on");
     expect(sent).toHaveLength(1);
     expect(isOn(TOKEN, bare)).toBe(false);
+  });
+});
+
+/**
+ * The phone as `thisBrowser` finds it, with the service worker's registration stood in for: `shown` are the
+ * notifications on the screen, by their tag, and closing one takes it off.
+ */
+function phoneShowing(tags: string[], registration: "there" | "none" | "cannot list" = "there") {
+  const shown = tags.map((tag, at) => ({ tag, at }));
+  const stored = new Map<string, string>([["dan.notify", JSON.stringify({ [TOKEN]: TAG })]]);
+  const kept = new Map<string, string>([[keptAt(TAG), "https://order.dan.partners/golden/order/x"]]);
+  const getNotifications = async ({ tag }: { tag?: string } = {}) =>
+    shown.filter((note) => !tag || note.tag === tag).map((note) => ({ ...note, close: () => void shown.splice(shown.indexOf(note), 1) }));
+  const serviceWorker = { getRegistration: async () => (registration === "none" ? undefined : registration === "there" ? { getNotifications } : {}) };
+  const caches = { open: async () => ({ delete: async (name: string) => kept.delete(name), put: async () => undefined }) };
+  const localStorage = {
+    getItem: (name: string) => stored.get(name) ?? null,
+    setItem: (name: string, value: string) => void stored.set(name, value),
+    removeItem: (name: string) => void stored.delete(name),
+  };
+  vi.stubGlobal("navigator", { serviceWorker });
+  vi.stubGlobal("window", { navigator: { serviceWorker }, PushManager: function () {}, Notification: function () {}, caches, localStorage });
+  return { shown: () => shown.map((note) => note.tag), kept, stored };
+}
+
+describe("an order that is over takes its notification off the phone (DAN-276)", () => {
+  const OTHER = "f".repeat(32);
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("closes every notification shown under the order's name, and leaves the others", async () => {
+    const phone = phoneShowing([TAG, OTHER, TAG, "dan-order"]);
+    await forget(TOKEN);
+    expect(phone.shown()).toEqual([OTHER, "dan-order"]);
+    expect(phone.kept.size).toBe(0);
+    expect(phone.stored.has("dan.notify")).toBe(false);
+  });
+
+  for (const registration of ["none", "cannot list"] as const) {
+    it(`breaks nothing where the service worker is ${registration === "none" ? "not there" : "one that cannot list its notifications"}`, async () => {
+      const phone = phoneShowing([TAG], registration);
+      await expect(forget(TOKEN)).resolves.toBeUndefined();
+      expect(phone.kept.size).toBe(0);
+      expect(phone.stored.has("dan.notify")).toBe(false);
+    });
+  }
+
+  it("closes nothing for an order this phone did not ask about", async () => {
+    const phone = phoneShowing([TAG]);
+    await forget("b".repeat(64));
+    expect(phone.shown()).toEqual([TAG]);
+    expect(phone.kept.size).toBe(1);
   });
 });

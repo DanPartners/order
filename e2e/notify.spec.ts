@@ -184,6 +184,8 @@ test("a sent order asks; allowed, the cloud is given this phone for this order, 
   await move(request, order.id, "completed");
   await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "completed", { timeout: 15_000 });
   await expect.poll(() => page.evaluate(async (tag) => Boolean(await (await caches.open("dan-notify")).match(`/__notify/${tag}`)), TAG)).toBe(false);
+  // And the notification leaves with it: tapped now, it would have no page to open (DAN-276).
+  await expect.poll(shown).toEqual([]);
 });
 
 test("the cloud is told the customer's language", async ({ page, context, request }) => {

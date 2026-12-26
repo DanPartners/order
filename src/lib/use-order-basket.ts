@@ -6,7 +6,8 @@ import { add, MAX_QTY, type Basket, type BasketEntry } from "./basket";
 import { useLocal, writeLocal } from "./storage";
 import { heldAfterClose } from "./ordering";
 import { seatClosed, setSeat, useSeat, useTableClosed } from "./table";
-import { addToTableCart, basketOf, sayCartProblem, tapTableCartLine, useTableCart, type TableCart } from "./table-cart";
+import { isPromoRefusal } from "./promo";
+import { addToTableCart, basketOf, sayCartProblem, setTableCartExtras, tapTableCartLine, useTableCart, type TableCart } from "./table-cart";
 import { reloadShop, useShop } from "./use-shop";
 
 type Taken = Pick<BasketEntry, "number" | "options" | "addons">;
@@ -25,6 +26,11 @@ export type OrderBasket = {
   add: (taken: Taken, qty: number) => void;
   /** Adds to a line of the bill, or takes from it with a minus; a line at nothing goes. */
   change: (entry: BasketEntry, by: number) => void;
+  /**
+   * Sets the code or the ticked charges of the table's bill (DAN-211, text 83). Rejects only for a code the shop
+   * refuses, to be said by its field; every other refusal is said as for a dish. Away from a table it does nothing.
+   */
+  setExtras: (change: { addons?: string[]; promoCode?: string }) => Promise<void>;
 };
 
 const NONE: Basket = [];
@@ -54,7 +60,7 @@ export function useOrderBasket(): OrderBasket {
   const shared = useMemo(() => (cart ? basketOf(cart) : NONE), [cart]);
 
   // Held: the bill is put away, and the phone's own basket waits as it is for the guest to ask for collection.
-  if (held) return { basket: NONE, table: null, add: () => undefined, change: () => undefined };
+  if (held) return { basket: NONE, table: null, add: () => undefined, change: () => undefined, setExtras: async () => {} };
 
   if (!token || !seat) {
     return {
@@ -62,6 +68,7 @@ export function useOrderBasket(): OrderBasket {
       table: null,
       add: (taken, qty) => writeLocal({ basket: add(own, taken, qty) }),
       change: (entry, by) => writeLocal({ basket: add(own, entry, by) }),
+      setExtras: async () => {},
     };
   }
 
@@ -84,6 +91,15 @@ export function useOrderBasket(): OrderBasket {
       if (!entry.id) return;
       sayCartProblem(null);
       tapTableCartLine(token, entry.id, by, entry.qty, MAX_QTY).catch(refused);
+    },
+    setExtras: (change) => {
+      sayCartProblem(null);
+      return setTableCartExtras(token, change).catch((error: unknown) => {
+        const code = error instanceof ApiError ? error.code : "error";
+        // A code in the call: too many tries are wrong codes, nearly always.
+        if (change.promoCode && (isPromoRefusal(code) || code === "rate_limited")) throw error;
+        refused(error);
+      });
     },
   };
 }

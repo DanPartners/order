@@ -6,7 +6,7 @@ import type { Shop } from "@/lib/types";
 import { buttonClass } from "./button-style";
 import { Notice } from "./ui";
 
-const callHref = (phone: string) => `tel:${phone.replace(/\s/g, "")}`;
+export const callHref = (phone: string) => `tel:${phone.replace(/\s/g, "")}`;
 
 /**
  * Neither the live channel nor the ordinary way has said for ten seconds how

@@ -31,7 +31,7 @@ import { CallStaff } from "./call-staff";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
-import { TableSentNote } from "./table-cart";
+import { TableRefusedNote, TableSentNote } from "./table-cart";
 import { TakenOffNote } from "./taken-off-note";
 import { CloseIcon, IconButton, MinusIcon, PlusIcon, QtyButton, TickIcon } from "./ui";
 import { YourOrder } from "./your-order";
@@ -120,6 +120,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
         <div className="mt-1">
           <YourOrder shop={shop} />
         </div>
+        <TableRefusedNote className="mt-4" />
         {/* What was on the order when the hours ended came off it. */}
         <TakenOffNote className="mt-4" />
         <NothingServed next={menu.serving?.next ?? null} />
@@ -188,8 +189,14 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
       {atTable && seat?.token && !wide ? <CallStaff token={seat.token} dock /> : null}
       {/* Once another guest at the table has sent its order, where the bill was. */}
       <TableSentNote />
-      {/* What came off the order when its hours ended (DAN-166). The bill says it while it is up, and beside the menu on a wide screen. */}
-      {wide || checkingOut ? null : <TakenOffNote float />}
+      {/* What the shop would not take from this table (DAN-276), and what came off the order when its hours ended (DAN-166).
+          The bill says both while it is up, and beside the menu on a wide screen. */}
+      {wide || checkingOut ? null : (
+        <div className="fixed inset-x-4 top-[calc(var(--site-bar,4.5rem)+0.75rem)] z-20 mx-auto max-w-md space-y-2">
+          <TableRefusedNote float />
+          <TakenOffNote float />
+        </div>
+      )}
 
       {choosing ? (
         <DishChooser

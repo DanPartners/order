@@ -25,6 +25,11 @@ const settings = () => {
   return { ...base, bankTransfer: true, payments: { ...base.payments, collection: { inPerson: true, card: false, bankTransfer: true } } };
 };
 
+const UNANSWERED = [
+  "We could not hear back from the shop. Your order may have arrived. Press the button again to check: the same order is never sent twice.",
+  "未能收到店舖回覆，訂單可能已送達。請再按一次按鈕查看，同一張單不會重複送出。",
+];
+
 let shop: CloudShop;
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
@@ -69,7 +74,6 @@ const WORDS = {
     tooLarge: ["For an order this size, please call the shop.", "這麼大的訂單，請致電店舖。"],
     busy: ["The shop has a lot of orders waiting. Try again in a few minutes, or call the shop.", "店舖現在很多訂單。請幾分鐘後再試，或致電店舖。"],
     generic: ["That did not work. Try again, or call the shop.", "未能完成。請再試，或致電店舖。"],
-    unreachable: ["The shop could not be reached. Check your connection, or call the shop.", "未能連接店舖。請檢查網絡，或致電店舖。"],
     closed: ["This shop is not taking online orders right now. Call the shop to order.", "這間店舖現在不接受網上訂單。請致電店舖落單。"],
     fixed: ["The details on this order are needed for it. Call the shop to change them.", "這張訂單需要這些資料。如要更改，請致電店舖。"],
     noAnswer: ["We cannot show your order just now. Your order is not lost. Try another connection, or call the shop.", "暫時未能顯示你的訂單。訂單並沒有遺失。請轉用其他網絡，或致電店舖。"],
@@ -82,7 +86,6 @@ const WORDS = {
     tooLarge: ["For an order this size, please ask at the shop.", "這麼大的訂單，請到店舖查詢。"],
     busy: ["The shop has a lot of orders waiting. Try again in a few minutes, or ask at the shop.", "店舖現在很多訂單。請幾分鐘後再試，或到店舖查詢。"],
     generic: ["That did not work. Try again, or ask at the shop.", "未能完成。請再試，或到店舖查詢。"],
-    unreachable: ["The shop could not be reached. Check your connection, or ask at the shop.", "未能連接店舖。請檢查網絡，或到店舖查詢。"],
     closed: ["This shop is not taking online orders right now. Ask at the shop to order.", "這間店舖現在不接受網上訂單。請到店舖落單。"],
     fixed: ["The details on this order are needed for it. Ask at the shop to change them.", "這張訂單需要這些資料。如要更改，請到店舖查詢。"],
     noAnswer: ["We cannot show your order just now. Your order is not lost. Try another connection, or ask at the shop.", "暫時未能顯示你的訂單。訂單並沒有遺失。請轉用其他網絡，或到店舖查詢。"],
@@ -174,7 +177,8 @@ for (const [name, phone, words] of [
 
     for (const [code, expected] of [
       ["something_else", words.generic],
-      ["unreachable", words.unreachable],
+      // No answer to an order says it may have arrived, with a number or without (DAN-211, text 76).
+      ["unreachable", UNANSWERED],
     ] as const) {
       await add(page, 90);
       await refuse(page, "placeOrder", code);
