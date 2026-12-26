@@ -6,7 +6,7 @@ import { ApiError, unknownField } from "./api-error";
 import { entryNow } from "./history-back";
 import { loadErrorKey, type CopyKey } from "./i18n";
 import { live } from "./live";
-import { shopKey } from "./site";
+import { shopKey, sitePath } from "./site";
 import { clearSitting } from "./sitting";
 import { askWithoutReason, cartFields } from "./table-cart";
 
@@ -112,7 +112,7 @@ function keepNotice(value: TableNotice | null, code: string | null) {
 }
 
 const KEPT_KEY = "dan.customer.seat-kept";
-/** The tables this tab's phone left. An older link to one does not sit it there again: a scan does. */
+/** The tables this tab's phone left, or was moved from. An older link to one does not sit it there again: a scan does. */
 const GONE_KEY = "dan.customer.tables-left";
 
 const tableIds = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)).slice(-10) : []);
@@ -141,10 +141,11 @@ export const KEPT_MS = 12 * 60 * 60 * 1000;
 
 /**
  * What the browser keeps of a seat: the phone's token there, the table, and
- * the code of the card it sits by. Not the table's key: the shop gives that
- * again to the token while the table is open.
+ * the code of the card it sits by, and the tables its party was moved from.
+ * Not the table's key: the shop gives that again to the token while the table
+ * is open.
  */
-export type KeptSeat = { token: string; tableId: string; name: string; code: string | null; at: number };
+export type KeptSeat = { token: string; tableId: string; name: string; code: string | null; left: string[]; at: number };
 
 /** A kept seat, or null if it is not one or is too old. */
 export function keptFrom(value: unknown, now: number): KeptSeat | null {
@@ -152,7 +153,7 @@ export function keptFrom(value: unknown, now: number): KeptSeat | null {
   const raw = value as Record<string, unknown>;
   const seat = seatFrom({ token: raw.token, tableId: raw.tableId, name: raw.name, key: "", status: "open" });
   if (!seat || typeof raw.at !== "number" || !(now - raw.at < KEPT_MS)) return null;
-  return { token: seat.token, tableId: seat.tableId, name: seat.name, code: typeof raw.code === "string" ? tableCode(raw.code) : null, at: raw.at };
+  return { token: seat.token, tableId: seat.tableId, name: seat.name, code: typeof raw.code === "string" ? tableCode(raw.code) : null, left: tableIds(raw.left), at: raw.at };
 }
 
 function writeKept(kept: KeptSeat | null) {
@@ -180,14 +181,17 @@ function keepSeat(seat: Seat) {
   if (!seat.key) return;
   const was = keptSeat();
   const same = was?.token === seat.token ? was : null;
-  writeKept({ token: seat.token, tableId: seat.tableId, name: seat.name, code: same?.code ?? null, at: same?.at ?? Date.now() });
+  const left = (same?.left ?? []).filter((id) => id !== seat.tableId);
+  writeKept({ token: seat.token, tableId: seat.tableId, name: seat.name, code: same?.code ?? null, left, at: same?.at ?? Date.now() });
 }
 
 /** What the shop says of the kept seat now. Never brings back one that was given up. */
 function updateKept(token: string, patch: { tableId?: string; name?: string; code?: string | null }) {
   const kept = keptSeat();
   if (kept?.token !== token) return;
-  writeKept({ ...kept, tableId: patch.tableId ?? kept.tableId, name: patch.name ?? kept.name, code: patch.code ?? kept.code });
+  const tableId = patch.tableId ?? kept.tableId;
+  const left = tableId === kept.tableId ? kept.left : [...kept.left, kept.tableId].filter((id) => id !== tableId);
+  writeKept({ ...kept, tableId, name: patch.name ?? kept.name, code: patch.code ?? kept.code, left });
 }
 
 /** Forgets the kept seat: the one with this token, or whichever it is. */
@@ -358,7 +362,7 @@ export function withoutOldTable(search: string): string {
   return rest ? `?${rest}` : "";
 }
 
-/** Fields of a table that are newer than the rest: where it is, and its key and card code now. */
+/** Fields of a table that are newer than the rest (DAN-211, text 52): where it is, and its key and card code now. */
 let asksWhere = true;
 const whereFields = () => (asksWhere ? " tableId key code" : "");
 
@@ -409,7 +413,13 @@ export async function seatAtCard(code: string): Promise<Seat> {
     }
     if ((now.code !== undefined ? now.code : was.code) !== code) continue;
     const seat = seatWith(was, now);
-    if (seat) return seat;
+    if (!seat) continue;
+    // Moved there, and this is the first the phone hears of it.
+    if (seat.tableId !== was.tableId) {
+      noteGone(was.tableId);
+      updateKept(was.token, { tableId: seat.tableId, name: seat.name, code });
+    }
+    return seat;
   }
   return joinTable({ code });
 }
@@ -433,7 +443,13 @@ export async function restoreSeat(): Promise<void> {
   if (now === "gone") return forgetKept(kept.token);
   const seat = seatWith(kept, now ?? { name: kept.name, status: "open" });
   if (!seat) return;
+  const moved = seat.tableId !== kept.tableId;
+  if (moved) {
+    noteGone(kept.tableId);
+    updateKept(kept.token, { tableId: seat.tableId, name: seat.name, code: now?.code });
+  }
   setSeat(seat);
+  if (moved) sayMoved(seat.name);
 }
 
 /** Takes the table out of the page's address, with only what the site keeps in the history's entry, so that the framework hears of the new one. */
@@ -452,6 +468,17 @@ function setTableInAddress(seat: Pick<Seat, "tableId" | "key"> | null) {
 }
 
 /**
+ * Back at an older entry of the history, whose address is of a table the phone
+ * was moved from: the address takes the table it is at (DAN-211, text 52).
+ */
+export function mendAddress() {
+  const found = tableInAddress(window.location.search);
+  const seat = read();
+  if (found?.kind !== "link" || !seat?.key || found.table === seat.tableId) return;
+  if (goneHere().includes(found.table) || keptSeat()?.left.includes(found.table)) setTableInAddress(seat);
+}
+
+/**
  * "Not at a table? Order for collection": the phone leaves its seat for good,
  * and the table leaves the address, so that a reload stays with collection
  * (DAN-211, text 60).
@@ -462,6 +489,18 @@ export function leaveSeat() {
   forgetKept();
   if (typeof window !== "undefined" && tableInAddress(window.location.search)?.kind === "link") setTableInAddress(null);
   setSeat(null);
+}
+
+let movedTo: string | null = null;
+
+/** The party was moved to the table named so (DAN-211, text 52), or, with null, the guest has read that. */
+export function sayMoved(name: string | null) {
+  movedTo = name;
+  tell();
+}
+
+export function useMovedTo(): string | null {
+  return useSyncExternalStore(subscribe, () => movedTo, () => null);
 }
 
 /**
@@ -482,10 +521,10 @@ export async function adoptTableFromAddress(search: string): Promise<void> {
   }
   const seat = read();
   if (seat && seat.tableId === found.table && (seat.key === found.key || !seat.key)) return;
-  // A link of the table this browser has a seat at, or of one it left (an older entry of the history, say): the
-  // seat it has, and never a new guest at the table behind it (DAN-211, text 60).
+  // A link of the table this browser has a seat at, or of one it left or was moved from (an older entry of the
+  // history, say): the seat it has, and never a new guest at the table behind it (DAN-211, texts 60 and 52).
   const kept = keptSeat();
-  const gone = goneHere().includes(found.table);
+  const gone = goneHere().includes(found.table) || Boolean(kept?.left.includes(found.table));
   if (gone || (!seat && kept?.tableId === found.table)) {
     await restoreSeat();
     const at = read();
@@ -505,7 +544,7 @@ export async function adoptTableFromAddress(search: string): Promise<void> {
  * what it can call staff for (DAN-132, see `calls.ts`), who the phone is
  * there and the table's shared cart (DAN-136, see `table-cart.ts`).
  */
-export type PublicTable = { name: string; status: TableStatus; callable?: unknown; calls?: unknown; you?: unknown; cart?: unknown };
+export type PublicTable = { name: string; status: TableStatus; tableId?: string; key?: string | null; code?: string | null; callable?: unknown; calls?: unknown; you?: unknown; cart?: unknown };
 
 /**
  * Follows the phone's table over the shop's live channel: its name, whether
@@ -527,10 +566,11 @@ export function followTable(token: string, handlers: { onData: (table: PublicTab
   let stop = () => {};
   const subscribe = () => {
     const fields = cartFields();
+    const where = whereFields();
     stop = live<{ table: PublicTable }>({
       base,
       params: { shop },
-      query: `subscription Table($token: String!) { table(token: $token) { name status callable calls { kind at seenAt } ${fields} } }`,
+      query: `subscription Table($token: String!) { table(token: $token) { name status${where} callable calls { kind at seenAt } ${fields} } }`,
       variables: { token },
       onData: ({ table }) => {
         if (table.status === "closed") close();
@@ -539,6 +579,11 @@ export function followTable(token: string, handlers: { onData: (table: PublicTab
       onDone: close,
       onRefused: (code) => {
         if (code === "table_closed") close();
+        // A cloud from before a party could be moved (DAN-211, text 52) refuses the whole channel: asked once more without where the table is.
+        else if (code === "error" && where) {
+          asksWhere = false;
+          subscribe();
+        }
         // A cloud from before the reason a dish came off (DAN-261) refuses the whole channel: asked once more without it.
         else if (code === "error" && fields.includes(" reason }")) {
           askWithoutReason();
@@ -551,12 +596,30 @@ export function followTable(token: string, handlers: { onData: (table: PublicTab
   return () => stop();
 }
 
-/** The table as the shop says it is now, for the phone at it with `token`. */
+/**
+ * The table as the shop says it is now, for the phone at it with `token`. A
+ * table id that is not the seat's means the shop has moved the party (DAN-211,
+ * text 52): the seat and the address take the new table, and the guest is told.
+ * This is the shop's answer to the phone's own token, and nothing else moves it.
+ */
 export function seatNow(token: string, table: PublicTable) {
   const seat = read();
   if (!seat || seat.token !== token) return;
   if (table.status === "closed") return seatClosed();
-  if (seat.name !== table.name || seat.status !== table.status) setSeat({ ...seat, name: table.name, status: table.status });
+  const tableId = table.tableId ?? seat.tableId;
+  const moved = tableId !== seat.tableId;
+  // The old table's key is nothing at the new one.
+  const key = table.key ?? (moved ? "" : seat.key);
+  if (moved || seat.key !== key || seat.name !== table.name || seat.status !== table.status) writeSeat(seatFrom({ token, tableId, key, name: table.name, status: table.status }) ?? seat);
+  updateKept(token, { tableId, name: table.name, code: table.code });
+  if (!moved) return;
+  noteGone(seat.tableId);
+  keepGone(goneHere().filter((id) => id !== tableId));
+  sayMoved(table.name);
+  if (typeof window === "undefined" || !key) return;
+  // In the address, so that a reload stays here: on the menu, or wherever the old table stands in it.
+  const home = window.location.pathname.replace(/\/$/, "") === sitePath("/").replace(/\/$/, "");
+  if (home || tableInAddress(window.location.search)?.kind === "link") setTableInAddress({ tableId, key });
 }
 
 /** The table closed under the phone: it is no longer at it, and is told why. The sitting's dishes go with it. */
@@ -564,6 +627,7 @@ export function seatClosed() {
   const token = read()?.token ?? null;
   clearSitting(token);
   if (token) forgetKept(token);
+  movedTo = null;
   setSeat(null);
   setTableNotice("closed");
 }

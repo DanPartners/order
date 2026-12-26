@@ -3,8 +3,8 @@ import { toPay } from "./checkout";
 import { cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
- * A guest's seat at a table (DAN-211, text 60): a second round from the order's page, + and - that count, a
- * phone that keeps its seat, and a card scanned while the guest cannot be seated.
+ * A guest's seat at a table (DAN-211, texts 60 and 52): a second round from the order's page, + and - that count, a
+ * phone that keeps its seat, a card scanned while the guest cannot be seated, and a party moved to another table.
  * Against the real cloud; only the phone's own line is made slow or cut.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
@@ -19,7 +19,7 @@ test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
   shop = await makeCloudShop(request, "seat");
   await owner(request, shop.token, SAVE, { s: { ...serving("table"), collection: true } });
-  const tables = [1, 2, 3, 4].map((n) => ({ id: `tseat${Date.now()}${n}`, name: String(n), areaId: null }));
+  const tables = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `tseat${Date.now()}${n}`, name: String(n), areaId: null }));
   await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables } });
   const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
   cards = tables.map((table) => tableCodes.find((entry) => entry.tableId === table.id)!.code);
@@ -143,4 +143,29 @@ test("a card scanned as the line drops, or before the shop opens, keeps the tabl
   } finally {
     await open(true);
   }
+});
+
+test("a party moved to another table goes on where it was, and is told", async ({ page, context, request }) => {
+  const net = await phone(page);
+  await page.goto(at(5));
+  await expect(page.getByTestId("ordering-for")).toContainText("5");
+  await add(page, 81);
+  await page.getByTestId("basket-bar").click();
+  await expect(page.getByTestId("checkout-line")).toHaveCount(1);
+  await owner(request, shop.token, 'mutation { moveParty(from: "5", to: "6") { to } }');
+  // Over the open bill.
+  const told = page.getByTestId("party-moved");
+  await expect(told).toContainText("Your party has moved to table 6.", { timeout: 10_000 });
+  await shots(page, "moved");
+  await page.getByTestId("party-moved-close").click();
+  await expect(told).toHaveCount(0);
+  await expect(page.getByTestId("checkout-line")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByTestId("table-name")).toContainText("6");
+  await expect(page).toHaveURL(/\?t=tseat\d+6&k=/);
+  // The new table's card is this guest's own seat.
+  const again = await context.newPage();
+  await again.goto(at(6));
+  await expect(again.getByTestId("table-name")).toContainText("6");
+  expect(net.joins).toBe(1);
 });

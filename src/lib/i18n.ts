@@ -184,6 +184,8 @@ const en = {
   tableScanWhenOpen: "When the shop opens, scan the code on your table again to order from your table.",
   seeMenu: "See the menu",
   orderMore: "Order more",
+  // A party moved to another table (DAN-211, text 52).
+  partyMoved: "Your party has moved to table {name}.",
   tableClosed: "This table is closed. Scan the code on your table to order again.",
   tableOldLink: "This link no longer takes orders from tables. Scan the new code on your table.",
   // The card's table is no longer on the shop's floor plan: scanning it again cannot help (DAN-211, text 32).
@@ -743,6 +745,7 @@ const zhHant: { [K in CopyKey]: string } = {
   tableScanWhenOpen: "店舖恢復接單後，請再掃描枱上的二維碼，以便在座位點餐。",
   seeMenu: "查看餐牌",
   orderMore: "加單",
+  partyMoved: "你們已搬到枱號 {name}。",
   tableClosed: "這張枱已關。請再掃描枱上的二維碼點餐。",
   tableOldLink: "這個連結已不能在枱上點餐。請掃描枱上的新二維碼。",
   tableGone: "這張卡已失效，請問店員。",

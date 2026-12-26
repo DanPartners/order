@@ -150,6 +150,67 @@ describe("a phone keeps its seat (DAN-211, text 60)", () => {
   });
 });
 
+describe("a party moved to another table (DAN-211, text 52)", () => {
+  const moved = { name: "6", status: "open" as const, tableId: "t6", key: "n".repeat(32), code: "zzzz2345" };
+
+  it("takes the new table into the seat, the address and what the browser keeps", async () => {
+    const table = await page(`?t=t1&k=${KEY}`);
+    table.setSeat(seat);
+    table.seatNow("tok", moved);
+    expect(table.heldSeat()).toEqual({ token: "tok", tableId: "t6", key: moved.key, name: "6", status: "open" });
+    expect(replaced).toEqual([`/?t=t6&k=${moved.key}`]);
+    expect(browser.all()).toContain("zzzz2345");
+    // So the new table's card is this phone's own.
+    const next = await page("", true);
+    call.mockResolvedValueOnce(now(moved));
+    expect((await next.seatAtCard("zzzz2345")).token).toBe("tok");
+    expect(joins()).toBe(0);
+  });
+
+  it("is not sat at the old table again by an older link, in this tab or a new one", async () => {
+    const table = await seated();
+    table.seatNow("tok", moved);
+    const back = await page(`?t=t1&k=${KEY}`, true);
+    await back.adoptTableFromAddress(`?t=t1&k=${KEY}`);
+    expect(replaced.at(-1)).toBe(`/?t=t6&k=${moved.key}`);
+    const later = await page(`?t=t1&k=${KEY}`);
+    call.mockResolvedValueOnce(now(moved));
+    await later.adoptTableFromAddress(`?t=t1&k=${KEY}`);
+    expect(later.heldSeat()?.tableId).toBe("t6");
+    expect(joins()).toBe(0);
+  });
+
+  it("is told on a page opened later, which never heard of the move", async () => {
+    await seated();
+    const later = await page();
+    call.mockResolvedValueOnce(now(moved));
+    await later.adoptTableFromAddress("");
+    expect(later.heldSeat()).toEqual({ token: "tok", tableId: "t6", key: moved.key, name: "6", status: "open" });
+    expect(browser.all()).toContain('"left":["t1"]');
+  });
+
+  it("is followed by a scan of the new table's card, after which the old link sits no one", async () => {
+    await seated();
+    const later = await page();
+    call.mockResolvedValueOnce(now(moved));
+    later.setSeat(await later.seatAtCard(moved.code));
+    expect(later.heldSeat()?.tableId).toBe("t6");
+    const old = await page(`?t=t1&k=${KEY}`);
+    call.mockResolvedValueOnce(now(moved));
+    await old.adoptTableFromAddress(`?t=t1&k=${KEY}`);
+    expect(old.heldSeat()?.tableId).toBe("t6");
+    expect(joins()).toBe(0);
+  });
+
+  it("moves nothing for another token, and nothing on an older cloud's answer", async () => {
+    const table = await seated();
+    table.seatNow("other", moved);
+    table.seatNow("tok", { name: "1", status: "open" });
+    expect(table.heldSeat()).toEqual(seat);
+    expect(replaced).toEqual([]);
+  });
+});
+
 describe("when the page a card opened asks again (DAN-211, text 60)", () => {
   it("after 5 seconds, 15 more, then every 30 where the shop cannot be reached; once a minute where too many ask", async () => {
     const { nextSeatTry } = await page();

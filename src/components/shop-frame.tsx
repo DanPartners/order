@@ -10,7 +10,7 @@ import { readLocal, type Locale } from "@/lib/storage";
 import { loadErrorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { DAN_SITE, sitePath } from "@/lib/site";
-import { adoptTableFromAddress, followTable, leaveSeat, seatClosed, seatNow, setTableNotice, tableNoticeCopy, tableToTry, useSeat, useTableNotice } from "@/lib/table";
+import { adoptTableFromAddress, followTable, leaveSeat, mendAddress, sayMoved, seatClosed, seatNow, setTableNotice, tableNoticeCopy, tableToTry, useMovedTo, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
@@ -28,9 +28,9 @@ import { DemoRibbon, DemoTable } from "./demo";
 import { buttonClass } from "./button-style";
 import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
-import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
+import { Button, IconButton, LinkButton, Notice, Segment, Segmented } from "./ui";
 
 /** Gives the frame a screen's own words for the browser's tab, or takes them back. */
 const OwnTitle = createContext<(title: string | null) => void>(() => undefined);
@@ -77,6 +77,7 @@ export function ShopFrame({
   const seat = useSeat();
   const table = seat?.name ?? null;
   const tableNotice = useTableNotice();
+  const movedTo = useMovedTo();
   const toTry = tableNotice && typeof window !== "undefined" ? tableToTry(tableNotice, window.location.search) : null;
   const offer = state.status === "ready" ? offerFor(state.shop.ordering, table, seat?.status === "paying") : null;
   // Menus by time of day (DAN-166): open, with nothing served at this time. The menu says when ordering starts again.
@@ -112,6 +113,13 @@ export function ShopFrame({
     // The page a card opens decides about the phone's seat itself (DAN-211, text 60).
     if (!joining) void adoptTableFromAddress(window.location.search);
   }, [joining]);
+
+  // Back can bring up the address of a table the party was moved from (DAN-211, text 52).
+  useEffect(() => {
+    const arrived = () => window.setTimeout(mendAddress);
+    window.addEventListener("popstate", arrived);
+    return () => window.removeEventListener("popstate", arrived);
+  }, []);
 
   // The table is followed live: paid or closed, the phone goes back to the first screen (its order's own page stays). Its calls to
   // staff come with it (DAN-132), and its shared cart (DAN-136).
@@ -238,6 +246,19 @@ export function ShopFrame({
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2 focus:shadow-float">
         {t("skip")}
       </a>
+      {/* The party was moved (DAN-211, text 52): said over whatever the guest is at, the bill and a payment too, until read. */}
+      {movedTo && seat ? (
+        <div className="fixed inset-x-0 top-0 z-[70] px-clear-4 pt-[max(0.5rem,env(safe-area-inset-top))]" data-testid="party-moved">
+          <div className="mx-auto flex max-w-form items-center gap-3 rounded-field bg-ink py-2 pr-2 pl-4 text-paper shadow-float">
+            <p className="min-w-0 flex-1 font-semibold" role="alert">
+              {t("partyMoved").replace("{name}", movedTo)}
+            </p>
+            <IconButton label={t("close")} onClick={() => sayMoved(null)} className="border border-paper/40" data-testid="party-moved-close">
+              <X aria-hidden className="size-5" strokeWidth={2.25} />
+            </IconButton>
+          </div>
+        </div>
+      ) : null}
       {/* Whether it is a demo is known once the shop has loaded: the strip opens its own space then, and the page moves down with it. */}
       <Collapse open={demo} solid className="grid-cols-1">
         {demo ? <DemoRibbon /> : null}
