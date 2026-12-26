@@ -271,3 +271,44 @@ test("a shop with no phone number is not to be called about a full note or 20 of
   await expect(page.getByTestId("note")).not.toContainText("call the shop");
   await owner(request, shop.token, SHOP, { p: { phone: PHONE_NUMBER } });
 });
+
+for (const language of ["en", "zh"] as const) {
+  test(`at a table the bill's peeking bar says all of a long refusal, on as many lines as it takes (${language}) (DAN-211, text 29)`, async ({ page, request, browser }) => {
+    await owner(request, shop.token, SAVE, { s: { ...settings(250, 1500), table: true } });
+    const table = `tlimit${Date.now()}${language}`;
+    await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables: [{ id: table, name: "1", areaId: null }] } });
+    const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
+    const card = `/${shop.address}/t/${tableCodes.find((entry) => entry.tableId === table)!.code}`;
+    // This phone stops hearing from the table, so its bill is behind when its guest presses.
+    let deaf = false;
+    await page.routeWebSocket(/\/graphql/, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (!deaf) socket.send(message);
+      });
+    });
+    await network(page);
+    await page.goto(card);
+    await expect(page.getByTestId("dish-81")).toBeAttached();
+    if (language === "zh") await page.getByRole("button", { name: "中文", exact: true }).first().click();
+    await add(page, 81);
+    await expect(page.getByTestId("qty-81")).toHaveText("1");
+    deaf = true;
+    const friend = await (await browser.newContext()).newPage();
+    await network(friend);
+    await friend.goto(card);
+    await expect(friend.getByTestId("in-order-81")).toBeAttached();
+    for (let number = 200; number < 229; number += 1) {
+      await add(friend, number);
+      await expect(friend.getByTestId(`qty-${number}`)).toHaveText("1");
+    }
+    await add(page, 229);
+    const said = page.getByTestId("cart-problem");
+    await expect(said).toContainText(language === "en" ? "the most it takes. Send it, then add more." : "已達上限。請先送出，再加入其他項目。");
+    // None of it is cut off, sideways or under the screen's edge.
+    await expect(said).toBeInViewport({ ratio: 1 });
+    expect(await said.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await picture(page, `told-${language}`, said);
+    await friend.context().close();
+  });
+}

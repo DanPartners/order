@@ -1218,6 +1218,11 @@ dialog:not(.sheet)[open]::backdrop {
     visibility 0s linear 0.32s;
 }
 
+/* While a refusal stands in it on more lines than one, the peek is as tall as what it holds. */
+.bill-sheet[data-state="peek"]:has([data-whole]) {
+  --peek: calc(max(4.85rem, var(--bill-peek, 0px)) + env(safe-area-inset-bottom));
+}
+
 .bill-sheet[data-state="peek"] {
   transform: translateY(calc(100% - var(--peek)));
   visibility: visible;

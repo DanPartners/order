@@ -370,6 +370,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     setTold(problem.id);
     setTicker({ text: t(problem.code === "cart_changed" ? "cartChangedRetry" : errorKey(problem.code)), id: (ticker?.id ?? 0) + 1, on: true, alert: true });
   }
+  // What did not take is said whole, on as many lines as it takes, and the bar is as tall as that while it is said (DAN-211, text 29).
+  const whole = Boolean(ticker?.on && ticker.alert);
   const tick = ticker?.on ? ticker.id : null;
   useEffect(() => {
     if (tick === null) return;
@@ -521,7 +523,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
             </>
           ) : null}
         </span>
-        <span className={`block type-hint text-ink-soft ${total ? "h-4" : "mt-0.5 h-5"}`}>
+        <span className={`block type-hint text-ink-soft ${total ? (whole ? "min-h-4" : "h-4") : whole ? "mt-0.5 min-h-5" : "mt-0.5 h-5"}`}>
           <States
             className="fill"
             align="start"
@@ -535,7 +537,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                 total ? <span className="block truncate">{peekHint}</span> : about
               ),
               added: (
-                <span key={ticker?.id} className={`ticker block truncate font-medium ${ticker?.alert ? "text-bad-ink" : "text-accent-ink"}`} role={ticker?.alert ? "alert" : undefined} data-testid={ticker?.alert ? "cart-problem" : "bill-ticker"}>
+                <span key={ticker?.id} className={`ticker block font-medium ${whole ? "" : "truncate"} ${ticker?.alert ? "text-bad-ink" : "text-accent-ink"}`} data-whole={whole || undefined} role={ticker?.alert ? "alert" : undefined} data-testid={ticker?.alert ? "cart-problem" : "bill-ticker"}>
                   {ticker?.text}
                 </span>
               ),
