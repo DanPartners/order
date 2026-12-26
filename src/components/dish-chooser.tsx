@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { allergensOf, firstChoices, MAX_QTY, unitWithExtras, withParts, offSale } from "@/lib/basket";
 import { carried, carriedBy, ownLabels } from "@/lib/constraints";
-import { amountLabel, formatPence, plusPence } from "@/lib/format";
+import { amountLabel, formatPence, labelled, plusPence } from "@/lib/format";
+import { growFrom, shrinkInto } from "@/lib/grow";
 import { closed, opened as backCloses } from "@/lib/history-back";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames } from "@/lib/menu-languages";
@@ -12,10 +13,11 @@ import type { Addon, Menu, MenuItem } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
+import { Figure } from "./rolling";
 import { Button, CloseIcon, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
 
-/** Closes the sheet the way it came: it slides away, and then the dialog closes, which tells the menu. */
-function leave(el: HTMLDialogElement | null) {
+/** Closes the sheet the way it came: it slides away, or back into the card it opened from, and then the dialog closes, which tells the menu. */
+function leave(el: HTMLDialogElement | null, from: Element | null) {
   if (!el || !el.open || el.dataset.closing) return;
   if (prefersStill()) return el.close();
   el.dataset.closing = "true";
@@ -28,7 +30,9 @@ function leave(el: HTMLDialogElement | null) {
   const ended = (event: AnimationEvent) => {
     if (event.target === el) done();
   };
-  el.addEventListener("animationend", ended);
+  const shrinking = shrinkInto(el, el.firstElementChild as HTMLElement, from);
+  if (shrinking) shrinking.addEventListener("finish", done);
+  else el.addEventListener("animationend", ended);
   // Should the animation not run, it still closes.
   timer = window.setTimeout(done, 400);
 }
@@ -47,7 +51,7 @@ function leave(el: HTMLDialogElement | null) {
  * together. An item with no photo has its number where the picture would be.
  *
  * It rises from the bottom on a phone and sits in the middle on a wider
- * screen, and leaves the way it came (DAN-114). The price is said once, on
+ * screen, opened out of its card there (DAN-303), and leaves the way it came (DAN-114). The price is said once, on
  * the button: the item with its choices and its extras, ticked and included,
  * times how many (DAN-211, text 30). With an extra that is a percentage the
  * button gives no price: what that comes to is the shop's to work out. The
@@ -58,6 +62,7 @@ export function DishChooser({
   menu,
   dishAddons,
   canAdd = true,
+  from = null,
   onAdd,
   onClose,
 }: {
@@ -67,6 +72,8 @@ export function DishChooser({
   dishAddons: Addon[];
   /** False for an item sold out, or a shop not taking orders now: it can be looked at, not added. */
   canAdd?: boolean;
+  /** What was pressed: on a wide screen the sheet opens out of its card and closes back into it, and it has the keyboard again after. */
+  from?: HTMLElement | null;
   onAdd: (choice: { options: string[]; addons: string[]; qty: number }) => void;
   onClose: () => void;
 }) {
@@ -84,17 +91,28 @@ export function DishChooser({
   // price would be drawn 0 wide until it changed (seen in production, where effects run once).
   const [opened, setOpened] = useState(false);
   const groups = item.options ?? [];
+  const card = from?.closest("article") ?? from;
+  const shut = () => leave(dialog.current, card);
+  const back = useRef(shut);
+  useEffect(() => {
+    back.current = shut;
+  });
 
   useEffect(() => {
     const el = dialog.current;
-    if (el && !el.open) el.showModal();
+    if (el && !el.open) {
+      el.showModal();
+      growFrom(el, el.firstElementChild as HTMLElement, card);
+    }
     const frame = window.requestAnimationFrame(() => setOpened(true));
     return () => window.cancelAnimationFrame(frame);
+    // Once: it opens where the card was then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // The phone's Back closes it, as its button does (DAN-211, text 30).
   useEffect(() => {
     const el = dialog.current;
-    const forget = backCloses("dish", () => leave(el));
+    const forget = backCloses("dish", () => back.current());
     // Gone while still open: the page is being left. Gone once shut, a newer sheet may have taken its place before the
     // close was heard of: its entry of the history is gone back over here (DAN-211).
     return () => (el?.open ? forget() : closed("dish"));
@@ -140,15 +158,17 @@ export function DishChooser({
       aria-label={`${item.number} ${name}`}
       onClose={() => {
         closed("dish");
+        // The browser gives it back by itself, but in Safari, where a pressed button never had it.
+        from?.focus({ preventScroll: true });
         onClose();
       }}
       onCancel={(event) => {
         // Escape, or the phone's back gesture: the same way out as the close button.
         event.preventDefault();
-        leave(dialog.current);
+        shut();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) leave(dialog.current);
+        if (event.target === event.currentTarget) shut();
       }}
       data-testid="dish-chooser"
     >
@@ -157,9 +177,9 @@ export function DishChooser({
         className="relative flex max-h-[calc(100dvh-2.5rem)] flex-col"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canAdd) return leave(dialog.current);
+          if (!canAdd) return shut();
           onAdd({ options, addons, qty });
-          leave(dialog.current);
+          shut();
         }}
       >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -178,7 +198,7 @@ export function DishChooser({
             type="button"
             aria-label={t("close")}
             className={`press absolute top-5 right-5 z-10 grid size-control cursor-pointer place-items-center rounded-full ${photo ? "bg-card text-ink shadow-knob" : "bg-ink text-paper hover:bg-ink-deep"}`}
-            onClick={() => leave(dialog.current)}
+            onClick={shut}
           >
             <CloseIcon />
           </button>
@@ -226,7 +246,7 @@ export function DishChooser({
                 ) : null}
                 {labels.map((group) => (
                   <p key={group.id} className="mt-2 type-hint font-medium text-accent-ink">
-                    {group.name}: {group.names.join(" · ")}
+                    {labelled(group.name, group.names.join(" · "), locale)}
                   </p>
                 ))}
               </div>
@@ -257,16 +277,16 @@ export function DishChooser({
                         {/* Said before it is chosen: a choice can bring an allergen the item does not have. */}
                         {option.allergens.length > 0 ? (
                           <span className="mt-0.5 block text-[0.8125rem] leading-snug text-ink-soft" data-testid={`choice-allergens-${option.id}`}>
-                            {t("allergens")}: {option.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}
+                            {labelled(t("allergens"), option.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · "), locale)}
                           </span>
                         ) : null}
                         {ownLabels(carried(option), constraintGroups, locale).map((carriedGroup) => (
                           <span key={carriedGroup.id} className="mt-0.5 block text-[0.8125rem] leading-snug font-medium text-accent-ink" data-testid={`choice-constraints-${option.id}`}>
-                            {carriedGroup.name}: {carriedGroup.names.join(" · ")}
+                            {labelled(carriedGroup.name, carriedGroup.names.join(" · "), locale)}
                           </span>
                         ))}
                         {/* What it adds, under its name, so two side by side never squeeze it. */}
-                        {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-[0.9375rem]">{plusPence(option.pricePence)}</span> : null}
+                        {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-[0.9375rem] tabular-nums">{plusPence(option.pricePence)}</span> : null}
                       </span>
                       <input
                         type={group.kind === "one" ? "radio" : "checkbox"}
@@ -299,7 +319,7 @@ export function DishChooser({
                         {addonName.secondary ? <span className={`block ${secondaryZh(addonName)} type-hint text-ink-soft`}>{addonName.secondary}</span> : null}
                         {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
                       </span>
-                      <span className="shrink-0 font-display text-[0.9375rem]">{amountLabel(addon)}</span>
+                      <span className="shrink-0 font-display text-[0.9375rem] tabular-nums">{amountLabel(addon)}</span>
                       <input
                         type="checkbox"
                         checked={addon.required || addons.includes(addon.id)}
@@ -323,9 +343,8 @@ export function DishChooser({
                 <QtyButton label={t("remove")} disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
                   <MinusIcon />
                 </QtyButton>
-                <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
-                  {qty}
-                </span>
+                {/* As the price: it rolls once the sheet is open and there is a figure to measure (DAN-303). */}
+                <span className="w-8 text-center font-display text-xl tabular-nums">{opened ? <Figure value={String(qty)} live testId="chooser-qty" /> : qty}</span>
                 <QtyButton label={t("add")} tone="accent" disabled={qty >= MAX_QTY} onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
                   <PlusIcon />
                 </QtyButton>
@@ -344,7 +363,7 @@ export function DishChooser({
           ) : (
             <div className="flex items-center gap-3">
               <Notice className="flex-1">{off ? t("soldOut") : t("orderingClosed")}</Notice>
-              <Button type="button" variant="line" onClick={() => leave(dialog.current)}>
+              <Button type="button" variant="line" onClick={shut}>
                 {t("close")}
               </Button>
             </div>

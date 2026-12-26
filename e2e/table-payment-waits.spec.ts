@@ -20,7 +20,7 @@ const WORDS = {
     button: "EN",
     waiting: "Your payment for this order is still waiting.",
     carryOn: "Carry on paying",
-    change: "Change the order",
+    change: "Change order",
     back: "Back to the bill",
     atBank: "Your bank is still working on this payment. It may still go through: wait a moment before you pay again.",
     notStopped: "We could not stop the payment just now. Try again in a moment.",
@@ -31,7 +31,7 @@ const WORDS = {
     waiting: "這張單正等待你付款。",
     carryOn: "繼續付款",
     change: "修改訂單",
-    back: "返回帳單",
+    back: "返回賬單",
     atBank: "銀行仍在處理這筆付款，可能仍會成功，請稍候，不要重複付款。",
     notStopped: "暫時未能停止這筆付款，請稍後再試。",
     wentThrough: "你已付款，訂單已送到店舖。",
@@ -146,7 +146,7 @@ async function look(page: Page, name: string, shown: string) {
 for (const language of ["en", "zh"] as const) {
   const words = WORDS[language];
 
-  test(`after a refused card the bill says the payment waits, with Carry on paying first and Change the order second (${language})`, async ({ page, request }) => {
+  test(`after a refused card the bill says the payment waits, with Carry on paying first and Change order second (${language})`, async ({ page, request }) => {
     await sitDown(page, await layTable(request), language);
     await refused(page);
     await closedAndOpened(page);
@@ -167,7 +167,7 @@ for (const language of ["en", "zh"] as const) {
     await expect(page).toHaveURL(new RegExp(`/order/${token}$`));
     await expect(page.getByTestId("stub-card-form")).toBeVisible({ timeout: 15_000 });
 
-    // Change the order: the payment is given up, and the ways to pay work again.
+    // Change order: the payment is given up, and the ways to pay work again.
     await page.goBack();
     await expect(page.getByTestId("checkout-step")).toBeVisible();
     await change(page).click();
@@ -187,7 +187,7 @@ for (const language of ["en", "zh"] as const) {
       await openBill(other.page);
       await expect(atBank(other.page)).toHaveCount(0);
 
-      // Change the order.
+      // Change order.
       await stripeSays(request, "processing");
       await change(page).click();
       await expect(atBank(page)).toHaveText(words.atBank);
@@ -254,7 +254,7 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
-/** The bill opened from the menu once the page has had the shop's answer about the order it keeps: only "Change the order". */
+/** The bill opened from the menu once the page has had the shop's answer about the order it keeps: only "Change order". */
 async function onlyChange(page: Page, menu: string, keeps: string) {
   const answered = page.waitForResponse((response) => (response.request().postData() ?? "").includes(keeps));
   await page.goto(menu);
@@ -266,7 +266,7 @@ async function onlyChange(page: Page, menu: string, keeps: string) {
   await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
 }
 
-test("a phone that no longer knows the waiting order, or has opened another since, shows only Change the order", async ({ page, request, browser }) => {
+test("a phone that no longer knows the waiting order, or has opened another since, shows only Change order", async ({ page, request, browser }) => {
   const path = await layTable(request);
   await sitDown(page, path);
   // The menu's own address: the card's link would take the phone to the table again, as another guest.
@@ -312,7 +312,7 @@ test("a phone that no longer knows the waiting order, or has opened another sinc
   await expect(note(page)).toHaveCount(0);
 });
 
-test("a payment that goes through as the guest presses Change the order opens the order", async ({ page, request }) => {
+test("a payment that goes through as the guest presses Change order opens the order", async ({ page, request }) => {
   await sitDown(page, await layTable(request));
   await refused(page);
   const token = await keptOrder(page);

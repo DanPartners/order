@@ -529,7 +529,7 @@ test("a delivery priced by Uber keeps its address and has to be priced again (th
   await expect(page.getByTestId("quote-fee")).toHaveCount(0);
   await stripeSays(page, { decline: null });
   await cardButton(page).click();
-  await expect(page.getByTestId("delivery-quote")).toContainText("Get the delivery price first.");
+  await expect(page.getByTestId("delivery-quote")).toContainText("Get the delivery fee first.");
   expect(told.placed).toHaveLength(1);
   expect(priced).toBe(1);
   await page.getByTestId("get-quote").click();
@@ -618,6 +618,23 @@ for (const [how, put] of [
     await expect(page).not.toHaveURL(/#/);
   });
 }
+
+test("the last portions that the waiting order holds, taken off by hand: the refusal is over, and no empty bill stays up for it", async ({ page, request }) => {
+  await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 3 });
+  await phone(page);
+  await billOf(page, pro, [2]);
+  await refused(page);
+  // The menu on this phone was read before the order took one of the three.
+  await againAfterClosing(page, [2, 2, 2]);
+  await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
+  await page.getByTestId("send-order").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(holds(page)).toHaveText(HOLDS);
+  const less = page.getByTestId("bill").getByRole("button", { name: "Remove one: 2", exact: true });
+  for (let left = 0; left < 3; left++) await less.click();
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
+  await expect(page.getByTestId("your-order")).toBeVisible();
+});
 
 test("on a phone that knows no earlier order, the bill whose only dish sold out goes down as before", async ({ page, browser, request }) => {
   await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });

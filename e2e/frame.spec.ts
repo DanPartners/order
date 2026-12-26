@@ -61,7 +61,7 @@ test("each page's tab says which page it is, in the reader's language", async ({
   await page.getByRole("button", { name: "中文" }).click();
   await expect(page).toHaveTitle("The Oak Room · 訂座");
   await page.goto("/the-oak-room/no-such-page");
-  await expect(page).toHaveTitle("The Oak Room · 餐牌上沒有這一頁");
+  await expect(page).toHaveTitle("The Oak Room · 找不到這一頁");
 });
 
 test("an address with no shop says so, in the tab too, and has a way on", async ({ page }) => {

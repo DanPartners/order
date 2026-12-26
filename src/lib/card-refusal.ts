@@ -4,8 +4,8 @@ import { placeRefusalKey } from "./promo";
 
 /**
  * What a refused order says (DAN-263). Card payment out of reach says "Choose
- * to pay at the shop.", which cannot be followed where the counter is not
- * among the ways on the page: there the customer is told to try again or call.
+ * another way to pay.", and where the counter is not among the ways on the
+ * page there may be none that works: there the customer is told to try again or call.
  * Only for an order that was refused, so nothing was placed or charged: not
  * for a call made while a payment may be on its way.
  */

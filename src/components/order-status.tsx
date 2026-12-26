@@ -8,7 +8,7 @@ import { isToken, photoUrl } from "@/lib/api";
 import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
 import { askUntilPaid, followOrder } from "@/lib/follow";
-import { formatPence, formatTime, orderLabel } from "@/lib/format";
+import { formatPence, formatTime, gap, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
 import { askForWays, canPayAnotherWay } from "@/lib/give-up";
@@ -35,8 +35,10 @@ import { GiveBack, OrderChanges } from "./order-money";
 import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
+import { Figured } from "./rolling";
 import { ShopFrame, useOwnTitle } from "./shop-frame";
 import { FormFailed } from "./stripe-methods";
+import { CallNumber, Filled } from "./text-link";
 import { ArrowIcon, Button, Hint, IconButton, LinkButton, Notice } from "./ui";
 import { Words } from "./words";
 
@@ -46,6 +48,9 @@ const STEPS: { status: PublicOrder["status"]; label: CopyKey }[] = [
   { status: "ready", label: "stepReady" },
   { status: "completed", label: "stepCollected" },
 ];
+
+/** How long a paid order may wait for the shop's yes before its page says what to do (DAN-286). */
+const ACCEPTED_WITHIN_MINUTES = 15;
 
 /** An eat-in order is brought to the table, so its last two steps read differently. */
 const TABLE_LABELS: Partial<Record<CopyKey, CopyKey>> = {
@@ -276,6 +281,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const ready = order.status === "ready";
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
   const waiting = order.status === "new" || order.status === "preparing";
+  // The money has gone and the shop has not said yes (DAN-286): what to do if it goes on, and that the order can still be taken back.
+  const unaccepted = order.status === "new" && order.payment.status === "paid" && order.payment.method !== "at_shop" && !order.payment.free && !shop.demo;
   const bank = order.status === "awaiting_payment" ? order.bankTransfer : null;
   // A transfer that ran out or was marked not received (DAN-272): the customer may have paid. The page keeps the reference
   // to read out on the phone, and goes on listening for a late Paid.
@@ -498,6 +505,13 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
             </div>
           ) : null}
         </Collapse>
+        <Collapse open={unaccepted} className="grid-cols-1">
+          {unaccepted ? (
+            <p className="pt-4 pb-3 type-hint text-ink-soft" data-testid="not-accepted">
+              <Filled words={t("notAccepted")} parts={{ n: ACCEPTED_WITHIN_MINUTES, phone: <CallNumber phone={shop.phone} /> }} />
+            </p>
+          ) : null}
+        </Collapse>
         {delivering ? (
           <div className={`-mx-3 tile px-3.5 py-3 ${waiting && order.wait ? "mt-2" : "mt-4"}`} data-testid="order-delivery">
             <p>
@@ -709,24 +723,6 @@ function Wait({ wait, locale }: { wait: OrderWait & { readyBy: string }; locale:
 }
 
 /**
- * A sentence with one figure in it: a count, a time. The words wrap as any
- * sentence does, so on a narrow phone they take a second line and never run
- * out of their card (RK, 21 Dec 2026). Only the figure, a few characters that
- * never need to wrap, changes on itself.
- */
-function Figured({ words, mark, figure }: { words: string; mark: string; figure: string }) {
-  const at = words.indexOf(mark);
-  if (at < 0) return <>{words}</>;
-  return (
-    <>
-      {words.slice(0, at)}
-      <Roll variant="fade">{figure}</Roll>
-      {words.slice(at + mark.length)}
-    </>
-  );
-}
-
-/**
  * How many orders are before this one, as a sentence. Its forms (several, one
  * and, in the queue, none) are stacked in one place and hand over to each
  * other; the box holds the tallest, so nothing under it moves.
@@ -872,7 +868,7 @@ function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["ba
               ) : null}
               <dd className={`col-start-2 row-start-1 self-center ${reference ? "row-span-3" : "row-span-2"}`}>
                 <IconButton label={t(copyLabel)} onClick={() => void copy(field, id)} className={done ? "bg-ok! text-white!" : ""} data-testid={`${id}-copy`} data-copied={done ? "true" : undefined}>
-                  {done ? <Check aria-hidden className="size-5" strokeWidth={2.25} /> : <Copy aria-hidden className="size-5" strokeWidth={2.25} />}
+                  <States value={done ? "done" : "copy"} states={{ copy: <Copy aria-hidden className="size-5" strokeWidth={2.25} />, done: <Check aria-hidden className="size-5" strokeWidth={2.25} /> }} />
                 </IconButton>
               </dd>
             </div>
@@ -903,12 +899,29 @@ function Courier({ courier }: { courier: PublicOrder["courier"] }) {
   const say = courier ? COURIER_COPY[courier.status] : undefined;
   if (!courier || !say) return null;
   const moving = courier.status !== "delivered";
+  const arrives = moving && courier.dropoffEta ? formatTime(courier.dropoffEta, locale) : null;
+  // Each of its sentences, as they take each other's place (DAN-303). Only the time in one changes by itself.
+  const said = (key: CopyKey) => (
+    <>
+      {t(key)}
+      {key !== "courierDelivered" && arrives ? (
+        <>
+          {gap(locale)}
+          <Figured words={t("courierArrives")} mark="{time}" figure={arrives} />
+        </>
+      ) : null}
+    </>
+  );
   return (
     <section className="card p-5" data-testid="order-courier">
       <h2 className="type-section">{t("courierTitle")}</h2>
       <p className="mt-1" data-testid="courier-status">
-        {t(say)}
-        {moving && courier.dropoffEta ? ` ${t("courierArrives")} ${formatTime(courier.dropoffEta, locale)}.` : null}
+        <States
+          className="words"
+          align="start"
+          value={say}
+          states={Object.fromEntries(Object.values(COURIER_COPY).map((key) => [key!, said(key!)])) as Record<CopyKey, React.ReactNode>}
+        />
       </p>
       {moving && courier.trackingUrl.startsWith("https://") ? (
         <a href={courier.trackingUrl} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex min-h-control items-center font-medium text-ink underline underline-offset-4" data-testid="courier-track">

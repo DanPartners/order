@@ -150,8 +150,8 @@ async function looked(page: Page, request: APIRequestContext, state: string) {
 
 const due = (page: Page) => page.getByTestId("order-changes-due");
 const amountPaid = (page: Page) => page.getByTestId("bill-payment");
-const DUE_BACK = (sum: string) => `The shop changed your order. ${sum} is due back to you: ask the shop. If this is settled already, you need do nothing.`;
-const TO_PAY = (sum: string) => `The shop changed your order. ${sum} is still to pay at the shop. If this is settled already, you need do nothing.`;
+const DUE_BACK = (sum: string) => `The shop changed your order. ${sum} is due back to you: ask the shop. If this is settled already, there is nothing more to do.`;
+const TO_PAY = (sum: string) => `The shop changed your order. ${sum} is still to pay at the shop. If this is settled already, there is nothing more to do.`;
 
 test("a paid card order changed down, then up: each sentence comes by itself and is read out once, and Settled takes the sum's line away", async ({ page, request }) => {
   const order = await paidByCard(page, request, [{ number: RICE, qty: 2 }]);
@@ -231,7 +231,7 @@ test("on a page left open past midnight, yesterday's change gets its date: as th
   const lead = page.getByTestId("order-change").first();
   const timeAlone = /changed this order at \d\d:\d\d:/;
   // British English writes "Sept": four letters.
-  const dated = /changed this order at \d{1,2} \w{3,4} \d{4}, \d\d:\d\d:/;
+  const dated = /changed this order at \d{1,2}\s\w{3,4} \d{4}, \d\d:\d\d:/;
   await expect(lead).toContainText(timeAlone, { timeout: 15_000 });
   // It can fail in two small windows: London's midnight falling between the change and the checks of the time alone,
   // and the first hour of October's 25-hour day, when 24 hours on is still the same day.

@@ -37,20 +37,20 @@ function order(patch: Partial<PublicOrder> = {}): PublicOrder {
 }
 
 describe("a customer's bill", () => {
-  it("says what was ordered, and unpaid says it is not proof of payment", () => {
+  it("says what was ordered, and one still to pay at the counter says it is not paid yet", () => {
     const bill = billModel(shop, order(), "en", t);
     expect(bill.shopName).toBe("Golden Dragon");
     expect(bill.shopLines).toEqual(["1 High St", "Leeds", "0113 496 0000"]);
     expect(bill.order).toBe("[billOrder] #0012");
     // London time.
-    expect(bill.when).toBe("30 Nov 2026, 18:42");
+    expect(bill.when).toBe("30\u00a0Nov 2026, 18:42");
     expect(bill.how).toBe("[wayCollection]");
     expect(bill.rows).toEqual([
-      { label: "2 × Egg fried rice", notes: ["Large"], amount: "£11.00" },
+      { label: "2\u00a0×\u00a0Egg fried rice", notes: ["Large"], amount: "£11.00" },
       { label: "Service", notes: [], amount: "£1.10" },
     ]);
     expect(bill.total).toBe("£12.10");
-    expect(bill.notProof).toBe("[billNotProof]");
+    expect(bill.notProof).toBe("[billNotPaid]");
     // Unpaid: no payment receipt.
     expect(bill.payment).toBeNull();
   });
@@ -74,14 +74,17 @@ describe("a customer's bill", () => {
       expect(bill.notProof, JSON.stringify(payment)).toBeNull();
       expect(bill.payment, JSON.stringify(payment)).toBeNull();
     }
-    for (const payment of [
-      { method: "at_shop", status: "due" },
-      { method: "card", status: "due" },
+    // Still to pay: no payment receipt. At the counter it is not paid yet; any other, and one that is over, is not proof of payment.
+    for (const [patch, said] of [
+      [{ payment: { method: "at_shop", status: "due" } }, "[billNotPaid]"],
+      [{ payment: { method: "at_shop", status: "due" }, status: "completed", fulfilment: "eat_in" }, "[billNotPaid]"],
+      [{ payment: { method: "at_shop", status: "due" }, status: "cancelled" }, "[billNotProof]"],
+      [{ payment: { method: "bank_transfer", status: "due" } }, "[billNotProof]"],
+      [{ payment: { method: "card", status: "due" } }, "[billNotProof]"],
     ] as const) {
-      const bill = billModel(shop, order({ payment }), "en", t);
-      // Still to pay: the not-proof line, and no payment receipt.
-      expect(bill.notProof, JSON.stringify(payment)).toBe("[billNotProof]");
-      expect(bill.payment, JSON.stringify(payment)).toBeNull();
+      const bill = billModel(shop, order(patch), "en", t);
+      expect(bill.notProof, JSON.stringify(patch)).toBe(said);
+      expect(bill.payment, JSON.stringify(patch)).toBeNull();
     }
     const due = billModel(shop, order({ payment: { method: "card", status: "due" } }), "en", t);
     expect(due.notProof).toBe("[billNotProof]");
@@ -120,10 +123,10 @@ describe("a customer's bill", () => {
     const coded = order({ promo: { code: "LUNCH10", kind: "percent", value: 1000, amountPence: -121 }, totalPence: 1089 });
     expect(billModel(shop, coded, "en", t).rows.slice(1)).toEqual([
       { label: "Service", notes: [], amount: "£1.10" },
-      { label: "[promoLine] 10%", notes: [], amount: "-£1.21" },
+      { label: "[promoLine] 10%", notes: [], amount: "−£1.21" },
     ]);
     const words = (key: string) => (key === "promoLine" ? "Code {code}" : `[${key}]`);
-    expect(billModel(shop, order({ promo: { code: "FIVEOFF", kind: "fixed", value: 500, amountPence: -500 } }), "en", words).rows.at(-1)).toEqual({ label: "Code FIVEOFF", notes: [], amount: "-£5.00" });
+    expect(billModel(shop, order({ promo: { code: "FIVEOFF", kind: "fixed", value: 500, amountPence: -500 } }), "en", words).rows.at(-1)).toEqual({ label: "Code FIVEOFF", notes: [], amount: "−£5.00" });
     // Taken to £0: nothing was paid, and the bill says it was a free order, not paid at the shop.
     const free = order({ promo: { code: "FREE", kind: "fixed", value: 5000, amountPence: -1210 }, totalPence: 0, payment: { method: "at_shop", status: "paid", free: true } });
     expect(billModel(shop, free, "en", t).payment).toEqual({ title: "[billPayment]", method: "[freeOrder]", amountLabel: "[billAmountPaid]", amount: "£0.00", refunded: null });
@@ -156,7 +159,7 @@ describe("a customer's bill", () => {
   it("is in the page's language, and says where it goes", () => {
     const zh = billModel(shop, order({ fulfilment: "eat_in", table: "7" }), "zh-Hant", t);
     expect(zh.shopName).toBe("金龍");
-    expect(zh.rows[0]).toEqual({ label: "2 × 蛋炒飯", notes: ["大"], amount: "£11.00" });
+    expect(zh.rows[0]).toEqual({ label: "2\u00a0×\u00a0蛋炒飯", notes: ["大"], amount: "£11.00" });
     expect(zh.how).toBe("[eatInAt] 7");
     const delivery = billModel(shop, order({ fulfilment: "delivery", address: "2 Mill Lane", deliveryFeePence: 300 }), "en", t);
     expect(delivery.how).toBe("[deliveringTo] 2 Mill Lane");

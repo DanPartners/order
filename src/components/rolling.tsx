@@ -4,6 +4,24 @@ import { useState } from "react";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 
 /**
+ * A sentence with one figure in it: a count, a time, a sum. The words wrap as
+ * any sentence does, so on a narrow phone they take a second line and never
+ * run out of their card or button (RK, 21 Dec 2026). Only the figure, a few
+ * characters that never need to wrap, changes on itself.
+ */
+export function Figured({ words, mark, figure }: { words: string; mark: string; figure: string }) {
+  const at = words.indexOf(mark);
+  if (at < 0) return <>{words}</>;
+  return (
+    <>
+      {words.slice(0, at)}
+      <Roll variant="fade">{figure}</Roll>
+      {words.slice(at + mark.length)}
+    </>
+  );
+}
+
+/**
  * A figure that changes on itself (DAN-57): a count, a price, a total. Only
  * the part that differs rolls. While it rolls the old and new figures are both
  * on the page for a moment, so the rolling text is kept from screen readers

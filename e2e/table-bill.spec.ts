@@ -82,14 +82,14 @@ test("a code and the charges changed on one phone are on the other, with who did
   await ann.getByTestId("promo-input").fill("lunch10");
   await ann.getByTestId("promo-input").press("Enter");
   await expect(ann.getByTestId("checkout-promo-by")).toHaveText("Added by you");
-  await expect(jo.getByTestId("checkout-promo-by")).toHaveText("客人 1 加的");
+  await expect(jo.getByTestId("checkout-promo-by")).toHaveText("加入者：客人 1");
   await ann.getByTestId("bill-addon-offer").click();
   await expect(ann.getByTestId("bill-addon-by-offer")).toHaveText("Taken off by you");
-  await expect(jo.getByTestId("bill-addon-by-offer")).toHaveText("客人 1 移除的");
+  await expect(jo.getByTestId("bill-addon-by-offer")).toHaveText("移除者：客人 1");
   await expect(jo.getByTestId("bill-addon-offer")).not.toBeChecked();
   await ann.getByTestId("bill-addon-tip").click();
   await expect(ann.getByTestId("bill-addon-by-tip")).toHaveText("Added by you");
-  await expect(jo.getByTestId("bill-addon-by-tip")).toHaveText("客人 1 加的");
+  await expect(jo.getByTestId("bill-addon-by-tip")).toHaveText("加入者：客人 1");
   // £11.80 and the £1 tip, less the code's 10%.
   await both(ann, jo, "£11.52");
   await jo.getByTestId("checkout-addons").scrollIntoViewIfNeeded();

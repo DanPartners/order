@@ -7,21 +7,26 @@ import { photoUrl } from "@/lib/api";
 import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf, offSale } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
-import { formatPence, primaryName, secondaryName } from "@/lib/format";
+import { formatPence, labelled, primaryName, secondaryName } from "@/lib/format";
 import { closed, opened, watchBack } from "@/lib/history-back";
 import { useI18n, type CopyKey } from "@/lib/i18n";
+import { fill } from "@/lib/money";
 import { refs, secondaryZh, useMenuNames, useMenuReading } from "@/lib/menu-languages";
 import { offerFor, type Way } from "@/lib/ordering";
 import { nothingServedNow, servingLine, startsAgain } from "@/lib/serving";
 import { useSitting } from "@/lib/sitting";
+import { menuHead } from "@/lib/menu-head";
 import { menuSlices, orderingAtTable, tableLine } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
 import { useSeat } from "@/lib/table";
+import { useExit } from "@/lib/use-exit";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Addon, Category, Menu, MenuItem, Serving, ServingNext, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { Roll } from "@/stageshow/kit/motion/Roll";
 import { CallStaff } from "./call-staff";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
@@ -89,9 +94,9 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const slices = menuSlices(menu.categories, menu.items, query, (item) => names.get(refs.item(item.id)));
   // The dish whose sheet is up, and which tap asked for it. The sheet closes a moment before the menu hears of it: a tap
   // on the same dish in that moment opens a sheet of its own, which the late word of the old one cannot take away (DAN-211).
-  const [choosing, setChoosing] = useState<{ item: MenuItem; tap: number } | null>(null);
+  const [choosing, setChoosing] = useState<{ item: MenuItem; tap: number; from: HTMLElement } | null>(null);
   const taps = useRef(0);
-  const choose = (item: MenuItem) => setChoosing({ item, tap: (taps.current += 1) });
+  const choose = (item: MenuItem, from: HTMLElement) => setChoosing({ item, tap: (taps.current += 1), from });
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
@@ -103,7 +108,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
       <>
         <Hero shop={shop} open={false} ways={offer.ways} />
         {/* An order already sent is still on its way (DAN-259). */}
-        <div className="mt-3">
+        <div className="mt-1">
           <YourOrder shop={shop} />
         </div>
         {/* What was on the order when the hours ended came off it. */}
@@ -129,7 +134,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   return (
     <div className={`menu-list ${atTable ? "menu-list-table" : ""}`}>
       <Hero shop={shop} open={offer.open} ways={offer.ways} serving={menu.serving ?? null} />
-      <div className="mt-3">
+      <BeforeOrdering shop={shop} ways={offer.ways} />
+      <div className="mt-1">
         <YourOrder shop={shop} hold={checkingOut} />
       </div>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
@@ -148,8 +154,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
             }}
           />
           {query.trim() && slices.length === 0 ? (
-            <p className="mb-6 type-lede text-ink-soft" data-testid="search-none">
-              {t("searchNone")}
+            <p className="mb-6 wrap-anywhere type-lede text-ink-soft" data-testid="search-none">
+              {fill(t("searchNone"), { query: query.trim() })}
             </p>
           ) : null}
           {atTable ? <OrderAgain menu={menu} canOrder={canOrder} onChoose={choose} /> : null}
@@ -180,6 +186,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
         <DishChooser
           key={choosing.tap}
           item={choosing.item}
+          from={choosing.from}
           menu={menu}
           dishAddons={extrasFor(choosing.item, menu.addons)}
           canAdd={canOrder && !offSale(choosing.item)}
@@ -263,6 +270,24 @@ function Hero({ shop, open, ways, serving = null }: { shop: Shop; open: boolean;
 }
 
 /**
+ * What a customer has to know before anything is on the bill (DAN-286), under
+ * the shop's panel and on the page's own ground, where small words read well:
+ * how to pay, what a delivery adds and its minimum, and that the prices
+ * include any VAT. Read in a further language (DAN-137), also that the names
+ * are a translation.
+ */
+function BeforeOrdering({ shop, ways }: { shop: Shop; ways: Way[] }) {
+  const { t, locale } = useI18n();
+  const { reading } = useMenuReading();
+  return (
+    <div className="mt-2 space-y-1 px-1 type-hint text-ink-soft">
+      <p data-testid="menu-head" className="break-keep wrap-anywhere text-pretty">{menuHead(shop.ordering, ways, locale, t).join(locale === "en" ? " " : "")}</p>
+      {reading ? <p data-testid="menu-translated">{t("headTranslated")}</p> : null}
+    </div>
+  );
+}
+
+/**
  * Menus by time of day (DAN-166): the hours leave nothing to order now. Says
  * so, and when ordering starts again, where the shop's next menu says when.
  */
@@ -318,6 +343,12 @@ function CategoryTabs({
   const search = useRef<HTMLInputElement>(null);
   const [pill, setPill] = useState<{ x: number; width: number } | null>(null);
   const showList = catalogue && all.length >= 2;
+  const { shown: listShown, leaving: listLeaving } = useExit(open ? true : null, "list", 140);
+  /** Closed with the keyboard, or by choosing: the button it opened from has the keyboard again. */
+  const shutList = () => {
+    setOpen(false);
+    list.current?.querySelector("button")?.focus({ preventScroll: true });
+  };
   const showSearch = searchOpen || query.trim().length > 0;
 
   useEffect(() => {
@@ -326,7 +357,9 @@ function CategoryTabs({
       if (!list.current?.contains(event.target as Node)) setOpen(false);
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      if (list.current?.contains(document.activeElement)) list.current.querySelector("button")?.focus({ preventScroll: true });
     };
     window.addEventListener("pointerdown", pointer);
     window.addEventListener("keydown", key);
@@ -397,7 +430,7 @@ function CategoryTabs({
   }, [categories, locale, reading, names]);
 
   useEffect(() => {
-    if (showSearch) search.current?.focus();
+    if (showSearch) search.current?.focus({ preventScroll: true });
   }, [showSearch]);
 
   // The phone's Back closes the search, and the customer stays in the shop (DAN-211, text 30).
@@ -431,15 +464,15 @@ function CategoryTabs({
             <IconButton label={t("allCategories")} aria-expanded={open} aria-controls="category-list" onClick={() => setOpen((value) => !value)} data-testid="all-categories">
               <MenuIcon className="size-5" />
             </IconButton>
-            {open ? (
-              <ul id="category-list" data-testid="category-list" className="absolute top-full left-0 z-30 mt-2 max-h-80 w-64 overflow-auto rounded-tile bg-card p-1 shadow-float">
+            {listShown ? (
+              <ul id="category-list" data-testid="category-list" data-leaving={listLeaving || undefined} inert={listLeaving || undefined} className="drop-list absolute top-full left-0 z-30 mt-2 max-h-80 w-64 overflow-auto rounded-tile bg-card p-1 shadow-float">
                 {all.map((category) => (
                   <li key={category.id}>
                     <button
                       type="button"
                       className="press flex min-h-11 w-full cursor-pointer items-center rounded-row px-3 text-left hover:bg-tint-1"
                       onClick={() => {
-                        setOpen(false);
+                        shutList();
                         onJump(category.id);
                       }}
                     >
@@ -497,7 +530,8 @@ function CategoryTabs({
           </IconButton>
         )}
       </div>
-      {showSearch ? (
+      <Collapse open={showSearch}>
+        {showSearch ? (
         <form
           role="search"
           className="mt-2 flex items-center gap-2"
@@ -524,7 +558,8 @@ function CategoryTabs({
             <Search className="size-5" />
           </IconButton>
         </form>
-      ) : null}
+        ) : null}
+      </Collapse>
     </nav>
   );
 }
@@ -558,7 +593,7 @@ function MenuSection({
   menu: Menu;
   items: MenuItem[];
   canOrder: boolean;
-  onChoose: (item: MenuItem) => void;
+  onChoose: (item: MenuItem, from: HTMLElement) => void;
 }) {
   const { t } = useI18n();
   // At a table, the table's shared cart (DAN-136): what everyone there has added.
@@ -588,7 +623,7 @@ function MenuSection({
             line={plainLineOf(basket, item.number)}
             canOrder={canOrder}
             dishAddons={extrasFor(item, menu.addons)}
-            onChoose={() => onChoose(item)}
+            onChoose={(from) => onChoose(item, from)}
           />
         ))}
       </ul>
@@ -626,7 +661,7 @@ function Dish({
   line: ReturnType<typeof plainLineOf>;
   canOrder: boolean;
   dishAddons: Addon[];
-  onChoose: () => void;
+  onChoose: (from: HTMLElement) => void;
 }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
@@ -663,23 +698,26 @@ function Dish({
   const plus =
     off || !canOrder ? null : simple && qty > 0 ? (
       <span className="pointer-events-auto relative z-10 inline-flex items-center gap-1" data-testid={`stepper-${item.number}`}>
-        <QtyButton label={`${t("remove")}: ${label}`} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
+        <QtyButton label={labelled(t("remove"), label, locale)} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
           <MinusIcon className="size-4" />
         </QtyButton>
-        <span className="min-w-6 text-center font-display text-base tabular-nums" data-testid={`qty-${item.number}`}>
-          {qty}
+        <span className="min-w-6 text-center font-display text-base tabular-nums">
+          {/* The words for a screen reader are beside it, with what is in the order. */}
+          <span aria-hidden data-testid={`qty-${item.number}`}>
+            <Roll>{String(qty)}</Roll>
+          </span>
         </span>
-        <QtyButton label={`${t("add")}: ${label}`} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
+        <QtyButton label={labelled(t("add"), label, locale)} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
           {added ? <TickIcon className="size-4" /> : <PlusIcon className="size-4" />}
         </QtyButton>
       </span>
     ) : (
       <button
         type="button"
-        aria-label={`${t(asks ? "choose" : "add")}: ${label}`}
+        aria-label={labelled(t(asks ? "choose" : "add"), label, locale)}
         disabled={!asks && qty >= MAX_QTY}
         className={`press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${added ? "add-confirm" : ""}`}
-        onClick={asks ? onChoose : addOne}
+        onClick={asks ? (event) => onChoose(event.currentTarget) : addOne}
         data-testid={asks ? `choose-${item.number}` : `add-${item.number}`}
         data-added={added || undefined}
       >
@@ -697,7 +735,7 @@ function Dish({
   // What it carries from the shop's own groups (DAN-69): an age limit, say. Said here, and confirmed at checkout.
   const carries = ownLabels(carriedBy(item, items), constraintGroups, locale).map((group) => (
     <p key={group.id} className="mt-1 text-[0.8125rem] leading-snug font-medium text-accent-ink" data-testid={`constraints-${item.number}`}>
-      {group.name}: {group.names.join(" · ")}
+      {labelled(group.name, group.names.join(" · "), locale)}
     </p>
   ));
 
@@ -719,7 +757,7 @@ function Dish({
     return (
       <li className="rise border-t border-rule-faint first:border-t-0 sm:[&:nth-child(2)]:border-t-0" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
         <article className="relative flex h-full gap-3 py-4">
-          <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
+          <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1 hover:delay-80 active:bg-tint-3 active:delay-0 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={(event) => onChoose(event.currentTarget)} />
           <span className={`pointer-events-none relative w-7 shrink-0 font-display text-[1.0625rem] leading-snug tabular-nums ${off ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
             <p className={`font-display text-[1.0625rem] leading-snug ${off ? "text-ink-soft" : ""}`} lang={shown.lang}>
@@ -745,7 +783,7 @@ function Dish({
   return (
     <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
       <article className="lift relative flex h-full flex-col card p-2">
-        <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-panel" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
+        <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-panel transition-colors duration-150 active:bg-tint-3 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={(event) => onChoose(event.currentTarget)} />
         <div className="pointer-events-none relative aspect-square overflow-hidden rounded-tile bg-accent-tint sm:aspect-[5/4]">
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
@@ -791,7 +829,7 @@ function Dish({
  * next round is one tap. Not shown for collection, and not a loyalty list:
  * it is this sitting only, and it goes when the table closes.
  */
-function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolean; onChoose: (item: MenuItem) => void }) {
+function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolean; onChoose: (item: MenuItem, from: HTMLElement) => void }) {
   const { t } = useI18n();
   const seat = useSeat();
   const dishes = useSitting(seat?.token ?? null);
@@ -806,7 +844,7 @@ function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolea
       {/* Room round the cards for their shadows, which the scrolling row would cut. */}
       <ul className="no-scrollbar -mx-4 mt-3 flex gap-3 overflow-x-auto px-4 pb-6">
         {cards.map(({ dish, item }) => (
-          <AgainCard key={`${item.id}:${dish.options.join(".")}:${dish.addons.join(".")}`} item={item} dish={dish} menu={menu} canOrder={canOrder} onChoose={() => onChoose(item)} />
+          <AgainCard key={`${item.id}:${dish.options.join(".")}:${dish.addons.join(".")}`} item={item} dish={dish} menu={menu} canOrder={canOrder} onChoose={(from) => onChoose(item, from)} />
         ))}
       </ul>
     </section>
@@ -824,9 +862,9 @@ function AgainCard({
   dish: { number: number; options: string[]; addons: string[] };
   menu: Menu;
   canOrder: boolean;
-  onChoose: () => void;
+  onChoose: (from: HTMLElement) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const ordering = useOrderBasket();
   const shown = useMenuNames()(item.nameEn, item.nameZh, refs.item(item.id));
   const [failed, setFailed] = useState(false);
@@ -835,9 +873,9 @@ function AgainCard({
   const asks = groups.length > 0 || extrasFor(item, menu.addons).some((addon) => !addon.required);
   const plainAgain = dish.options.length === 0 && dish.addons.length === 0;
   const price = menuPrice(item, t);
-  const addAgain = () => {
+  const addAgain = (event: React.MouseEvent<HTMLElement>) => {
     if (!canOrder) return;
-    if (asks && plainAgain) onChoose();
+    if (asks && plainAgain) onChoose(event.currentTarget);
     else ordering.add({ number: item.number, options: dish.options, addons: dish.addons }, 1);
   };
   return (
@@ -865,7 +903,7 @@ function AgainCard({
           <div className="mt-auto flex items-end justify-between gap-2 pt-2">
             <span className="min-w-0 pb-2 font-display text-base leading-tight">{price}</span>
             {canOrder ? (
-              <button type="button" aria-label={`${t("add")}: ${item.number} ${shown.primary}`} className="press -mr-2 grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep" onClick={addAgain}>
+              <button type="button" aria-label={labelled(t("add"), `${item.number} ${shown.primary}`, locale)} className="press -mr-2 grid size-control shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep" onClick={addAgain}>
                 <PlusIcon className="size-5" />
               </button>
             ) : null}

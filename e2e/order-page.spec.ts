@@ -296,7 +296,7 @@ test("an order to collect that is ready: the tab keeps saying so through a chang
   const number = (await page.getByTestId("order-number").textContent())!;
   await expect(page).toHaveTitle(`Ready · ${number}`);
   await speak(page, "zh");
-  await expect(page).toHaveTitle(`已做好 · ${number}`);
+  await expect(page).toHaveTitle(`已準備好 · ${number}`);
   await speak(page, "en");
   await expect(page).toHaveTitle(`Ready · ${number}`);
   await move(request, order.id, "completed");
@@ -371,9 +371,9 @@ test("a customer whose bill a limit stops is not told it was sent a few times al
   const form = page.getByTestId("bill-email-form");
   await form.getByRole("textbox").fill("mei@e2e.example");
   await page.getByTestId("bill-send").click();
-  await expect(form).toContainText("No more bills can be emailed just now. Save the receipt, or try again later.");
+  await expect(form).toContainText("No more bills can be emailed just now. Save the bill, or try again later.");
   await speak(page, "zh");
-  await expect(form).toContainText("暫時未能再以電郵發送賬單。請儲存收據，或稍後再試。");
+  await expect(form).toContainText("暫時未能再以電郵發送賬單。請儲存賬單，或稍後再試。");
   await page.setViewportSize({ width: 320, height: 568 });
   for (const language of ["zh", "en"]) {
     await speak(page, language);

@@ -3,7 +3,9 @@
 import { useI18n } from "@/lib/i18n";
 import { takenOffText, type TakenOffItem } from "@/lib/serving";
 import { closeTakenOff, useTakenOff } from "@/lib/taken-off";
+import { useExit } from "@/lib/use-exit";
 import { useOrderBasket } from "@/lib/use-order-basket";
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { CloseIcon, IconButton, Notice } from "./ui";
 
 /**
@@ -27,10 +29,13 @@ export function useGone(): TakenOffItem[] {
 export function TakenOffNote({ float = false, withDishes = false, className = "" }: { float?: boolean; withDishes?: boolean; className?: string }) {
   const { t, locale } = useI18n();
   const all = useGone();
-  const gone = withDishes ? all.filter((item) => !item.unsent) : all;
-  if (gone.length === 0) return null;
+  const now = withDishes ? all.filter((item) => !item.unsent) : all;
+  // Kept while its note leaves.
+  const { shown, leaving } = useExit(now.length > 0 ? now : null, now.map((item) => item.number).join(","), float ? 200 : 600);
+  if (!shown) return null;
+  const gone = shown;
   const note = (
-    <div className={`flex items-start gap-2 ${float ? "rounded-tile bg-card p-1.5 shadow-float" : className}`} data-testid="taken-off-note" data-numbers={gone.map((item) => item.number).join(",")}>
+    <div className={`flex items-start gap-2 ${float ? "rounded-tile bg-card p-1.5 shadow-float" : className}`} inert={leaving || undefined} data-testid="taken-off-note" data-numbers={gone.map((item) => item.number).join(",")}>
       <Notice tone="alert" className="min-w-0 flex-1" data-testid="taken-off">
         {takenOffText(gone, t, locale)}
       </Notice>
@@ -39,6 +44,6 @@ export function TakenOffNote({ float = false, withDishes = false, className = ""
       </IconButton>
     </div>
   );
-  if (!float) return note;
-  return <div className={`rise fixed inset-x-4 top-[calc(var(--site-bar,4.5rem)+0.75rem)] z-20 mx-auto max-w-md ${className}`}>{note}</div>;
+  if (!float) return <Collapse open={!leaving}>{note}</Collapse>;
+  return <div data-leaving={leaving || undefined} className={`rise fixed inset-x-4 top-[calc(var(--site-bar,4.5rem)+0.75rem)] z-20 mx-auto max-w-md ${className}`}>{note}</div>;
 }

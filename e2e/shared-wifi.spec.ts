@@ -78,7 +78,7 @@ const WIFI = {
 };
 const PRICE = {
   en: "We cannot work out the total just now. Try again in a few minutes, switch to mobile data, or order with our staff.",
-  zh: "暫時未能計算總額。請過幾分鐘再試、改用手機數據，或向店員點餐。",
+  zh: "暫時未能計算總額。請過幾分鐘再試、改用手機數據，或向員工點餐。",
 };
 const RETRY = { en: "Try again", zh: "再試一次" };
 
