@@ -598,7 +598,7 @@ test("a party that no day has a table for is told so, and whom to call, and Book
   await expect(line).toHaveCount(0);
 });
 
-test("a guest whose Book got no answer is told to look in their email before booking again", async ({ page, request }) => {
+test("a guest whose Book got no answer presses again and has the one booking, also after a reload", async ({ page, request }) => {
   const shop = await bookingShop(request, "lost", [
     { id: "t1", name: "1", seats: 2 },
     { id: "t2", name: "2", seats: 2 },
@@ -612,41 +612,53 @@ test("a guest whose Book got no answer is told to look in their email before boo
     expect(await answer.json(), "the shop took the booking").toMatchObject({ data: { bookTable: { token: expect.any(String) } } });
     await route.abort("connectionreset");
   });
+  const names = async () =>
+    (await owner<{ bookings: { name: string }[] }>(request, shop.token, "query($d: String!) { bookings(day: $d, days: 7) { name } }", { d: tomorrow() })).bookings.map((booking) => booking.name);
   await openBooking(page, shop);
   await fillBooking(page, { name: "Ann Lee", phone: "07700 900123", email: "ann@e2e.example" });
   const error = page.getByTestId("book-error");
   const maybe = page.getByTestId("book-maybe");
+  const kept = page.getByTestId("book-maybe-kept");
+  const words = "Your booking may have gone through. Look in your email before you book again.";
 
   await page.getByTestId("book-submit").click();
   await expect(error).toContainText("The shop could not be reached.");
-  await expect(maybe).toHaveText("Your booking may have gone through. Look in your email before you book again.");
+  // The same details would get the same booking: nothing is said until one is changed.
+  await expect(maybe).toHaveCount(0);
+  await page.getByTestId("book-note").fill("A high chair");
+  await expect(maybe).toHaveText(words);
   await lookAtFoot(page, "book-answer-lost");
+  await page.getByTestId("book-note").fill("");
+  await expect(maybe).toHaveCount(0);
 
-  // Pressed again: the cloud answers, and the first sentence stays.
   await page.getByTestId("book-submit").click();
-  await expect(error).toHaveText("There is already a booking for this phone number at that time. Choose another time. If it is yours, look in your email.");
-  await expect(maybe).toBeVisible();
-  await lookAtFoot(page, "book-pressed-again");
+  await expect(page.getByTestId("booked")).toContainText(tomorrowAt("19:00"));
+  await expect(page.getByTestId("booked-link")).toBeVisible();
+  expect(await names()).toEqual(["Ann Lee"]);
+  await page.getByTestId("booked-link").click();
+  await expect(page.getByTestId("booking-status")).toHaveAttribute("data-state", "booked");
 
-  // A booking made on this page ends it. It is for a later day than the one the form opens on.
-  const day = page.getByTestId("book-day");
-  await day.selectOption(daysOn(3));
-  await page.getByTestId("book-time").filter({ hasText: /^12:00$/ }).click();
+  // Lost, and the page loaded again: said above the days from the start, and the same details give the same booking.
+  lose = true;
+  await openBooking(page, shop);
+  await expect(kept).toHaveCount(0);
+  await fillBooking(page, { name: "Bo Chan", phone: "07700 900456", email: "bo@e2e.example" });
+  await page.getByTestId("book-submit").click();
+  await expect(error).toContainText("The shop could not be reached.");
+  await openBooking(page, shop);
+  await expect(kept).toHaveText(words);
+  await look(page, "form-maybe-kept");
+  await fillBooking(page, { name: "Bo Chan", phone: "07700 900456", email: "bo@e2e.example" });
   await page.getByTestId("book-submit").click();
   await expect(page.getByTestId("booked")).toBeVisible();
-  await page.getByTestId("book-another").click();
-  await expect(page.getByTestId("book-form")).toBeVisible();
-  await expect(maybe).toHaveCount(0);
-  // Another table: the first open day is offered again, as when the form opened, not the day just booked.
-  await expect(page.getByTestId("book-time").first()).toBeVisible();
-  await expect(day).toHaveValue((await day.locator("option:not([disabled])").first().getAttribute("value"))!);
-  await expect(day).not.toHaveValue(daysOn(3));
+  expect(await names()).toEqual(["Ann Lee", "Bo Chan"]);
 
-  // Nothing is kept on the phone: loaded again, a refusal the cloud answered says nothing of a lost one.
+  // Booked, the key is forgotten: the same again is a new wish, and the shop says why not.
   await openBooking(page, shop);
-  await fillBooking(page, { name: "Ann Lee", phone: "07700 900123", email: "ann@e2e.example" });
+  await expect(kept).toHaveCount(0);
+  await fillBooking(page, { name: "Bo Chan", phone: "07700 900456", email: "bo@e2e.example" });
   await page.getByTestId("book-submit").click();
-  await expect(error).toContainText("If it is yours, look in your email.");
+  await expect(error).toHaveText("There is already a booking for this phone number at that time. Choose another time. If it is yours, look in your email.");
   await expect(maybe).toHaveCount(0);
 });
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
+import { bookingMark, bookingSend, unansweredBookings } from "@/lib/booking-key";
 import {
   bookTable,
   bookingErrorKey,
@@ -13,6 +14,7 @@ import {
   fullDaySentence,
   getBookingDays,
   getBookingTimes,
+  knowsBookingKeys,
   londonDay,
   londonTime,
   partyChoices,
@@ -104,8 +106,10 @@ function BookTable({ shop }: { shop: Shop }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
   const form = useRef<HTMLFormElement>(null);
-  // A press of Book that got no answer may have booked (DAN-211, text 57). Kept until a booking is made here; nothing on the phone.
-  const [unanswered, setUnanswered] = useState(false);
+  // A press of Book that got no answer may have booked (DAN-211, text 57). `lost`: the marks of such presses, once this
+  // page has had one. `keptFromBefore`: the phone had one when the form was drawn, after a reload say.
+  const [lost, setLost] = useState<string[] | null>(null);
+  const [keptFromBefore, setKeptFromBefore] = useState(() => unansweredBookings().length > 0);
   // Presses of Book with no time to send (DAN-211, text 53): each one brings what is missing into view and has it said again.
   const [missed, setMissed] = useState(0);
   const missing = useRef<HTMLElement | null>(null);
@@ -246,6 +250,11 @@ function BookTable({ shop }: { shop: Shop }) {
   const said = off ? "bookings_off" : tooMany ? null : refusal;
   const more = shop.phone ? t("bookMore").replace("{n}", String(largest)).replace("{phone}", shop.phone.replaceAll(" ", "\u00a0")) : t("bookMoreCall").replace("{n}", String(largest));
 
+  const details = { party, start, name: name.trim(), phone: phone.trim(), email: email.trim(), note: note.trim() || null };
+  // The same details send the same key and get the same booking, so nothing is said until one is changed. A cloud from
+  // before keys books again: there it is said at once.
+  const maybeBooked = Boolean(lost?.length) && (!knowsBookingKeys() || !lost!.includes(bookingMark(details)));
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setTried(true);
@@ -260,23 +269,23 @@ function BookTable({ shop }: { shop: Shop }) {
     }
     setBusy(true);
     setRefusal(null);
+    const sending = bookingSend(details);
     try {
-      const made = await bookTable({
-        party,
-        start,
-        name: name.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        note: note.trim() || null,
-        locale,
-      });
-      setUnanswered(false);
-      setBooked({ ...made, email: email.trim() });
+      const made = await bookTable({ ...details, start, locale, sendKey: sending.key });
+      sending.answered(null, knowsBookingKeys());
+      setLost(null);
+      setKeptFromBefore(false);
+      setBooked({ ...made, email: details.email });
       window.scrollTo({ top: 0 });
     } catch (error) {
       const code = await refusedWith(error);
       setRefusal(code);
-      if (code === "unreachable") setUnanswered(true);
+      // Not the shop's word at all: the press may have booked, and stays kept.
+      const noAnswer = code === "unreachable" || code === "error";
+      if (!noAnswer) sending.answered(code, knowsBookingKeys());
+      const left = unansweredBookings();
+      setLost((was) => (was || noAnswer ? left : null));
+      setKeptFromBefore((was) => was && left.length > 0);
       // Too large a party, found here at the foot: the words are by the box at the top, so they are brought into view and said.
       if (party > (shopNow()?.bookings?.largestParty ?? party)) setMissed((was) => was + 1);
       // The time went meanwhile, or the shop offers it no more: the day's times again, and the days, as one may now be
@@ -297,6 +306,12 @@ function BookTable({ shop }: { shop: Shop }) {
       </header>
 
       <section className="card space-y-stack p-5">
+        {/* Above the days, from the start: the time they took may be gone from the list, as their own booking holds its table. */}
+        {keptFromBefore ? (
+          <Notice tone="warn" data-testid="book-maybe-kept">
+            {t("bookMaybeMade")}
+          </Notice>
+        ) : null}
         <div>
           <Label htmlFor="book-party">{t("bookParty")}</Label>
           <select
@@ -475,8 +490,8 @@ function BookTable({ shop }: { shop: Shop }) {
       </section>
 
       <div className="space-y-stack pt-1">
-        <Collapse open={Boolean(said) || unanswered}>
-          {said || unanswered ? (
+        <Collapse open={Boolean(said) || maybeBooked}>
+          {said || maybeBooked ? (
             <div className="space-y-2 pb-1">
               {said ? (
                 <Notice tone="alert" data-testid="book-error">
@@ -484,7 +499,7 @@ function BookTable({ shop }: { shop: Shop }) {
                   {said === "already_booked" ? `${locale === "en" ? " " : ""}${t("bookIfYours")}` : null}
                 </Notice>
               ) : null}
-              {unanswered ? (
+              {maybeBooked ? (
                 <Notice tone="warn" data-testid="book-maybe">
                   {t("bookMaybeMade")}
                 </Notice>
@@ -548,22 +563,29 @@ function BookedView({ shop, booked, today, onAnother, path }: { shop: Shop; book
             </p>
           ) : null}
         </div>
-        {booking.emailFailed ? (
+        {!booked.token ? null : booking.emailFailed ? (
           <Notice tone="warn" data-testid="booked-email-failed">
             {t("bookedEmailFailed")}
           </Notice>
         ) : (
           <Notice tone="ok">{t("bookedEmail").replace("{email}", booked.email)}</Notice>
         )}
-        <Link
-          href={path(`/booking/${booked.token}`)}
-          prefetch={false}
-          className={buttonClass("accent", "w-full")}
-          data-testid="booked-link"
-        >
-          {t("bookedLink")}
-          <ArrowIcon />
-        </Link>
+        {booked.token ? (
+          <Link
+            href={path(`/booking/${booked.token}`)}
+            prefetch={false}
+            className={buttonClass("accent", "w-full")}
+            data-testid="booked-link"
+          >
+            {t("bookedLink")}
+            <ArrowIcon />
+          </Link>
+        ) : (
+          // The same press again, after staff sent a newer link: the one it would make opens nothing (DAN-211, text 57).
+          <Notice tone="ok" data-testid="booked-link-in-email">
+            {t("bookedLinkInEmail")}
+          </Notice>
+        )}
       </section>
       <div className="flex flex-wrap gap-3">
         <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("line")}>

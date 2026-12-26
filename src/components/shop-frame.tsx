@@ -17,6 +17,7 @@ import { CallShop } from "./no-answer";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
 import { offerFor } from "@/lib/ordering";
+import { forgetOldBooking } from "@/lib/booking-key";
 import { forgetOld } from "@/lib/send-key";
 import { largeTextApplies, orderingAtTable } from "@/lib/table-menu";
 import { useMedia } from "@/lib/use-media";
@@ -121,7 +122,11 @@ export function ShopFrame({
   const hideBar = phone && barHidden;
 
   // An order's key left on the phone past its time goes as soon as a page of the shop is loaded (DAN-211, text 76).
-  useEffect(() => forgetOld(), []);
+  useEffect(() => {
+    forgetOld();
+    // And a booking's, of a press that had no answer (DAN-211, text 57).
+    forgetOldBooking();
+  }, []);
 
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
   useEffect(() => {

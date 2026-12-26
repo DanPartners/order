@@ -104,7 +104,7 @@ export function newSeed(random: (bytes: Uint8Array) => Uint8Array = (bytes) => c
 }
 
 /** A short mark of some text, 14 hex digits: the same text gives the same mark. It keeps no secret; the seed does. */
-function markOf(text: string): string {
+export function markOf(text: string): string {
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let i = 0; i < text.length; i += 1) {

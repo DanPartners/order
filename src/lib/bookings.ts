@@ -1,4 +1,4 @@
-import { unknownField } from "./api-error";
+import { unknownField, unknownInput } from "./api-error";
 import { call } from "./api";
 import { COPY, errorKey, type CopyKey } from "./i18n";
 import type { Locale } from "./storage";
@@ -43,6 +43,8 @@ export type BookTableInput = {
   email: string;
   note: string | null;
   locale: Locale;
+  /** The press's key (DAN-211, text 57), so that it books once however often it is sent (`booking-key.ts`). */
+  sendKey?: string;
 };
 
 const BOOKING = "number name party start minutes state cancelledBy canCancel";
@@ -63,15 +65,26 @@ export async function getBookingTimes(day: string, party: number): Promise<strin
  * is asked again without it.
  */
 let saysEmail = true;
+/**
+ * Whether the cloud takes a key with Book, found out the same way. Its own
+ * flag, not an order's (`knowsSendKeys`): a cloud can take an order's key and
+ * not yet a booking's.
+ */
+let takesKeys = true;
+export const knowsBookingKeys = () => takesKeys;
 
 /** Books, confirmed at once. Answers the booking and the token for its page. `slot_taken`: the time went meanwhile. */
 export async function bookTable(input: BookTableInput): Promise<{ token: string; booking: PublicBooking }> {
   try {
     return (await call<{ bookTable: { token: string; booking: PublicBooking } }>(
       `mutation BookTable($input: BookTableInput!) { bookTable(input: $input) { token booking { ${BOOKING}${saysEmail ? " emailFailed" : ""} } } }`,
-      { input },
+      { input: takesKeys ? input : { ...input, sendKey: undefined } },
     )).bookTable;
   } catch (error) {
+    if (takesKeys && input.sendKey && unknownInput(error) === "sendKey") {
+      takesKeys = false;
+      return bookTable(input);
+    }
     if (!saysEmail || !unknownField(error) || !(error as Error).message.includes('"emailFailed"')) throw error;
     saysEmail = false;
     return bookTable(input);
