@@ -123,7 +123,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
 
   // Whether the bank has the payment, as the shop last said (DAN-262).
   const bankSays = useBankWord();
-  const { hear, doubt } = bankSays;
+  const { hear, fromFollower, doubt } = bankSays;
 
   // The bill's copy of the order has been taken: a later visit starts from the shop's word alone.
   useEffect(() => dropHanded(), []);
@@ -164,14 +164,14 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           navigator.vibrate?.(30);
         }
         setOrder(next);
-        hear(next.paymentAtBank);
+        fromFollower(next.paymentAtBank);
         setProblem(null);
       },
       onStatus: setConnection,
       onNoAnswer: setNoAnswer,
       onRefused: (code) => setProblem(code),
     });
-  }, [token, hear]);
+  }, [token, fromFollower]);
 
   // "Pay another way" (DAN-211, text 05): the order given up, its dishes on the bill, and the bill on the ways to pay.
   const router = useRouter();
