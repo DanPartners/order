@@ -8,7 +8,7 @@ import { spills } from "./spills";
  * away and the guest is taken to the words at the top of the menu, with the +
  * buttons off until they ask for collection or scan again; an order's own page
  * stays; only a scan sits a phone down again; "Back to the bill" leaves a
- * closed table. Each test has a shop of
+ * closed table; and "Not at a table?" has a way back. Each test has a shop of
  * its own in a local Dan cloud, so that the cloud does not close it for being
  * unwatched before the test is done. DAN_PICTURES names a folder for pictures.
  */
@@ -20,11 +20,17 @@ const WORDS = {
     button: "EN",
     closed: "This table is closed. Scan the code on your table to order again.",
     collect: "Order for collection",
+    notAtTable: "Not at a table? Order for collection",
+    collectingNow: "You are ordering for collection now.",
+    backToTable: "Back to table 1",
   },
   zh: {
     button: "中文",
     closed: "這張枱已關。請再掃描枱上的二維碼點餐。",
     collect: "自取點餐",
+    notAtTable: "不在枱前？改為自取",
+    collectingNow: "你現在改為自取。",
+    backToTable: "返回枱號 1",
   },
 };
 type Language = keyof typeof WORDS;
@@ -77,7 +83,7 @@ async function look(page: Page, name: string, shown: string) {
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
     await page.getByTestId(shown).scrollIntoViewIfNeeded();
-    for (const id of ["table-notice-collection"]) {
+    for (const id of ["table-notice-collection", "back-to-table", "not-at-table"]) {
       for (const button of await page.getByTestId(id).all()) expect((await button.boundingBox())!.height, `${id} at ${width}`).toBeGreaterThanOrEqual(44);
     }
     await expect.poll(() => spills(page), { message: `${name}, ${width}px wide`, timeout: 6_000 }).toEqual([]);
@@ -216,5 +222,29 @@ for (const language of ["en", "zh"] as const) {
     await toldAtTheTop(page, language);
     await expect(page.getByTestId("pay-back-failed")).toHaveCount(0);
     await look(page, `closed-back-to-the-bill-${language}`, "table-notice");
+  });
+}
+
+for (const language of ["en", "zh"] as const) {
+  const words = WORDS[language];
+  test(`"Not at a table?" says it is collection now, with the way back to the table and its bill (${language}) (DAN-274)`, async ({ page, request }) => {
+    const { card } = await shopWithTable(request);
+    await aPhone(page);
+    await sitDown(page, card, language);
+    await plus(page).click();
+    await expect(page.getByTestId("basket-bar")).toContainText("£3.90");
+
+    await page.getByTestId("not-at-table").click();
+    const left = page.getByTestId("left-table");
+    await expect(left).toContainText(words.collectingNow);
+    await expect(page.getByTestId("back-to-table")).toHaveText(words.backToTable);
+    await expect(page.getByTestId("basket-bar")).toHaveCount(0);
+    await look(page, `left-the-table-${language}`, "left-table");
+
+    await page.getByTestId("back-to-table").click();
+    await expect(left).toHaveCount(0);
+    await expect(page.getByTestId("ordering-for")).toContainText("1");
+    await expect(page.getByTestId("not-at-table")).toHaveText(words.notAtTable);
+    await expect(page.getByTestId("basket-bar")).toContainText("£3.90");
   });
 }

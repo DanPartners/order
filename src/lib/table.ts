@@ -108,8 +108,11 @@ function keepNotice(value: TableNotice | null, code: string | null) {
 
 /** The link of a sitting that closed under this phone: it does not sit the phone down again, only a scan does (DAN-274). */
 const CLOSED_KEY = "dan.customer.table-closed";
+/** The seat "Not at a table?" put down, to go back to (DAN-274). */
+const LEFT_KEY = "dan.customer.seat-left";
 
 let closedLink: string | null | undefined;
+let left: Seat | null | undefined;
 
 const linkOf = (table: string, key: string) => `${table}.${key}`;
 
@@ -140,6 +143,24 @@ function readClosedLink(): string | null {
   return closedLink;
 }
 
+function keepLeft(seat: Seat | null) {
+  left = seat;
+  keep(LEFT_KEY, seat ? JSON.stringify(seat) : null);
+}
+
+/** The seat "Not at a table?" put down, while the phone is at none. */
+export function leftSeat(): Seat | null {
+  if (left === undefined) {
+    try {
+      const raw = kept(LEFT_KEY);
+      left = raw ? seatFrom(JSON.parse(raw)) : null;
+    } catch {
+      left = null;
+    }
+  }
+  return left;
+}
+
 /** Sits the phone at a table, or (null) takes it away. */
 export function setSeat(seat: Seat | null) {
   cache = seat && seat.status !== "closed" ? seat : null;
@@ -151,9 +172,24 @@ export function setSeat(seat: Seat | null) {
   }
   if (cache) {
     keepNotice(null, null);
+    keepLeft(null);
     keepClosedLink(null);
   }
   tell();
+}
+
+/** "Not at a table? Order for collection": the seat is put down, and kept to go back to (DAN-274). */
+export function leaveSeat() {
+  const seat = read();
+  if (!seat) return;
+  keepLeft(seat);
+  setSeat(null);
+}
+
+/** "Back to table 1": the same seat again. Had its table closed meanwhile, following it says so, and only a scan sits the phone down. */
+export function backToLeftSeat() {
+  const seat = leftSeat();
+  if (seat) setSeat(seat);
 }
 
 /**
@@ -202,6 +238,10 @@ export function useTable(): string | null {
 
 export function useTableNotice(): TableNotice | null {
   return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? null : readNotice()), () => null);
+}
+
+export function useLeftSeat(): Seat | null {
+  return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? null : leftSeat()), () => null);
 }
 
 /** Whether the phone is at no table because the one it was at closed (DAN-274). */
@@ -384,6 +424,7 @@ export function seatClosed() {
   const seat = read();
   clearSitting(seat?.token ?? null);
   if (seat?.key) keepClosedLink(linkOf(seat.tableId, seat.key));
+  keepLeft(null);
   setSeat(null);
   setTableNotice("closed");
   dropClosedTableFromAddress();

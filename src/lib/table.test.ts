@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COPY, errorKey, loadErrorKey } from "./i18n";
-import { adoptTableFromAddress, closedUnder, nextTableTry, seatAddress, seatClosed, seatFrom, setSeat, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable, type Seat } from "./table";
+import { adoptTableFromAddress, backToLeftSeat, closedUnder, leaveSeat, leftSeat, nextTableTry, seatAddress, seatClosed, seatFrom, setSeat, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable, type Seat } from "./table";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), call }));
@@ -186,5 +186,25 @@ describe("a table that closed under the phone (DAN-274)", () => {
     setSeat(null);
     await adoptTableFromAddress(link);
     expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the seat that 'Not at a table?' puts down, to go back to it", () => {
+    setSeat(seat);
+    leaveSeat();
+    expect(leftSeat()).toEqual(seat);
+    backToLeftSeat();
+    expect(leftSeat()).toBeNull();
+    expect(JSON.parse(kept.get("dan.customer.seat:golden")!)).toEqual(seat);
+  });
+
+  it("has nothing to go back to once a table closed or one was scanned", () => {
+    setSeat(seat);
+    leaveSeat();
+    seatClosed();
+    expect(leftSeat()).toBeNull();
+    setSeat(seat);
+    leaveSeat();
+    setSeat({ ...seat, tableId: "t2", token: "tok2" });
+    expect(leftSeat()).toBeNull();
   });
 });
