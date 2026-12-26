@@ -23,7 +23,7 @@ import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
 import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
-import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
+import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, UNCHECKED } from "@/lib/promo";
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
@@ -229,6 +229,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [promo, setPromo] = useAnswer("promo");
   // Why the shop refused the code, or took it off: said by the field, and on the step the customer is on.
   const [promoNote, setPromoNote] = useAnswer("promoNote");
+  // The code last kept off the bill: "Continue" does not try it again for the same bill (DAN-211, text 27).
+  const [promoOff, setPromoOff] = useAnswer("promoOff");
   const [promoPhone, setPromoPhone] = useAnswer("promoPhone");
   // A demo shop's card order: the wallet's stand-in is open, to pay before it is sent (DAN-110).
   const [wallet, setWallet] = useState(false);
@@ -275,6 +277,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         }
       : null;
   const quoteKey = quoteInput ? JSON.stringify(quoteInput) : "";
+  const billNow = billOf(wanted, way, billIds);
   const menuNow = useRef(menu);
   useEffect(() => {
     menuNow.current = menu;
@@ -303,9 +306,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           // reason is said by the field and on the step the customer is on.
           const last = readAnswers().priced;
           const wasOn = Boolean(asked.promoCode) && (last?.quote?.promo?.code ?? last?.codeOn) === asked.promoCode;
+          const triedOn = billOf(asked.lines, asked.fulfilment, asked.addons);
+          // With no answer about a code that is not on the bill yet, it stays in the box, and the next press tries it (DAN-211, text 27).
+          if (asked.promoCode && !wasOn && noAnswer(error)) {
+            setPromo(null);
+            setPromoNote({ code: UNCHECKED, details: {} });
+            setPromoOff({ typed: asked.promoCode, reason: UNCHECKED, bill: triedOn });
+            return;
+          }
           // One that is on the bill is good: too many prices were asked for from this Wi-Fi, and it stays on (DAN-260).
           if (asked.promoCode && (isPromoRefusal(code) || (code === "rate_limited" && !wasOn))) {
             setPromo(null);
+            setPromoOff({ typed: asked.promoCode, reason: code, bill: triedOn });
             setPromoNote({ code, details: error instanceof ApiError ? error.details : {}, away: Boolean(asked.fulfilment || asked.phone), gone: wasOn && isPromoOver(code) });
             // Not paid at a total that has just changed: a demo's wallet closes, and the bill says why.
             setWallet(false);
@@ -325,7 +337,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [quoteKey, attempt, isPlaced, billOpen, unaskable, setAnswer, setPromo, setPromoNote]);
+  }, [quoteKey, attempt, isPlaced, billOpen, unaskable, setAnswer, setPromo, setPromoNote, setPromoOff]);
   const payWays = kept ? kept.payWays : way ? payWaysFor(ordering, way) : [];
   // The shop's answer for the bill as it is now.
   const exact = quoteKey && answer?.key === quoteKey ? answer : null;
@@ -677,14 +689,19 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   /** "Continue": on to the next step, once this one has what it asks for (DAN-218). */
   function advance(from: Step, next: Step) {
     const here = problems.filter((problem) => stepOfProblem(problem) === from);
+    // A code typed and not applied is applied first, and the customer stays to read what it comes to (DAN-211, text 27).
+    const typed = from === "order" && !promo && !locked && (ordering.promoCodes || promoNote) ? codeTyped(promoText) : "";
+    const tries = typed !== "" && !isSaid(promoOff, typed, billNow);
     setFlagged(here);
     setRefused(stillShort);
+    if (tries) applyPromo();
     // The dish may be back meanwhile: the menu as it is now, and the price asked again where the shop works one out (DAN-261).
     if (here.includes("short") || (priceFailed && STOCK_CODES.includes(priceFailed))) {
       void reloadShop();
       setAttempt((tried) => tried + 1);
     }
     if (here.length) return showProblem(form.current);
+    if (tries) return showCode();
     if (from === "order") {
       setPromoNote(null);
       // A code is checked for the phone number where it was given before (DAN-67).
@@ -742,6 +759,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     window.setTimeout(() => field?.closest("[data-testid='note']")?.scrollIntoView({ block: "nearest", behavior: prefersStill() ? "auto" : "smooth" }), 480);
   }
 
+  /** The code's place comes to the middle of the bill: the line of a code taken, or why it was not, shows there. */
+  function showCode() {
+    window.setTimeout(() => form.current?.querySelector("[data-testid='promo']")?.scrollIntoView({ block: "center", behavior: prefersStill() ? "auto" : "smooth" }), 60);
+  }
+
   /** "Apply": the code typed, checked by the shop with the bill (DAN-67). One that cannot be a code is not sent. */
   function applyPromo() {
     const code = promoCodeOf(promoText);
@@ -749,9 +771,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (!code) {
       setPromo(null);
       setPromoNote({ code: "promo_unknown", details: {} });
+      setPromoOff({ typed: codeTyped(promoText), reason: "promo_unknown", bill: billNow });
       return;
     }
     setPromoNote(null);
+    setPromoOff(null);
     setPromo(code);
   }
 
@@ -760,6 +784,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setRefused(stillShort);
     setPromo(null);
     setPromoNote(null);
+    setPromoOff(null);
     setPromoText("");
   }
 
@@ -937,6 +962,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       else if (isPromoRefusal(code)) {
         setPromo(null);
         setPromoNote(null);
+        if (wants.promoCode) setPromoOff({ typed: wants.promoCode, reason: code, bill: billNow });
       }
       // Said where it is put right, on the step the customer is taken to (DAN-76).
       setRefused({ code, at: null, short });
@@ -1386,8 +1412,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                           {t("promoApply")}
                         </Button>
                       </div>
-                      <Collapse open={promoNote !== null && !promoGone}>
-                        {promoNote && !promoGone ? (
+                      <Collapse open={promoNote !== null && !promoGone && !(promoNote.code === UNCHECKED && priceFailed)}>
+                        {/* Where the whole price could not be had, that is said once, by the line under the total. */}
+                        {promoNote && !promoGone && !(promoNote.code === UNCHECKED && priceFailed) ? (
                           <p id="promo-code-error" className="pt-1.5 type-hint font-medium text-bad-ink" role="alert" data-testid="promo-error" data-code={promoNote.code}>
                             {promoRefusalText(promoNote, t, locale, way)}
                           </p>

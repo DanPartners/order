@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import type { ConstraintGroup } from "./constraints";
-import type { PromoRefusal } from "./promo";
+import type { PromoOff, PromoRefusal } from "./promo";
 import type { StockRefusal } from "./refusal";
 import { shopKey } from "./site";
 import type { DeliveryQuote, PayWith, Quote } from "./types";
@@ -43,6 +43,8 @@ export type Answers = {
    * checked. `gone`: it was on the bill, and can no longer be used.
    */
   promoNote: (PromoRefusal & { away?: boolean; gone?: boolean }) | null;
+  /** The code last kept off the bill, why, and which bill it was tried on; it stays when its words are put away (DAN-211, text 27). */
+  promoOff: PromoOff | null;
   /** The phone number the code is checked for, once the customer has given it. */
   promoPhone: string | null;
   name: string;
@@ -85,6 +87,7 @@ const NOTHING: Answers = {
   promoText: "",
   promo: null,
   promoNote: null,
+  promoOff: null,
   promoPhone: null,
   name: "",
   phone: "",
