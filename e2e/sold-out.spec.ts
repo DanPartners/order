@@ -394,6 +394,29 @@ test("one rice and three sets where two rice are left: the guest is led out with
   expect(sent.orders).toBe(2);
 });
 
+// "Remove" puts away what was said of the code and of the 30p (DAN-263), not what the order is still short of.
+test("a code removed after a refusal for what is short leaves those words and the marked lines", async ({ page, request }) => {
+  await pro(request);
+  await staff(request, "mutation($i: PromoCodeInput!) { savePromoCode(input: $i) { id } }", { i: { code: "KEEP10", kind: "percent", value: 1000, ways: ["collection"] } });
+  await phone(page);
+  await menu(page);
+  await add(page, 81);
+  await add(page, 100, 3);
+  await openBill(page);
+  await page.getByTestId("promo-input").fill("KEEP10");
+  await page.getByTestId("promo-input").press("Enter");
+  await expect(page.getByTestId("promo-applied")).toBeVisible();
+  await toPay(page, { payWith: "at_shop" });
+  await details(page);
+  await count(request, 81, 2);
+  await page.getByTestId("send-order").click();
+  await expect(refused(page)).toHaveText(WORDS.en.left);
+  await page.getByTestId("promo-remove").click();
+  await expect(page.getByTestId("promo-applied")).toHaveCount(0);
+  await expect(refused(page)).toHaveText(WORDS.en.left);
+  await expect(lineRows(page).locator("[data-short]")).toHaveCount(2);
+});
+
 // Every way to pay: the refusal comes before any money is asked for.
 for (const way of ["card", "bank_transfer", "wallet", "free"] as const) {
   test(`nothing is charged when the shop refuses, paying by ${way}`, async ({ page, request }) => {
@@ -651,6 +674,88 @@ for (const language of LANGUAGES) {
   });
 }
 
+/** A second phone sends the table's order to be paid by card, and the payment is left on its way. */
+async function friendPaying(other: Page) {
+  await ready(other, "card");
+  await other.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
+  await other.getByTestId("send-order").click();
+  await expect.poll(async () => (await seen(other)).confirms.length).toBe(1);
+}
+
+/**
+ * A menu by time of day that is served round the clock: nothing changes, but the menu now names the next moment it might,
+ * midnight. Gives back what takes it off again. Part of Dan Pro.
+ */
+async function roundTheClock(request: APIRequestContext) {
+  const { catalog } = await staff<{ catalog: { categories: { id: string }[] } }>(request, "{ catalog { categories { id } } }");
+  const hours = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, from: "00:00", to: "24:00" }));
+  const { saveTimedMenu } = await staff<{ saveTimedMenu: { menus: { id: string }[] } }>(request, "mutation($i: TimedMenuInput!) { saveTimedMenu(input: $i) { menus { id } } }", {
+    i: { nameEn: "All day", hours, categories: [catalog.categories[0].id] },
+  });
+  return () => staff(request, "mutation($id: String!) { removeTimedMenu(id: $id) { menus { id } } }", { id: saveTimedMenu.menus[0].id });
+}
+
+/** The phone's clock passes the moment its menu names and the page is come back to: it reads the menu again, and stays. */
+async function menuReadAgain(page: Page) {
+  const read = page.waitForResponse((answer) => (answer.request().postData() ?? "").includes("changesAt"));
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 48 * 3_600_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    Date.now = now;
+  });
+  await read;
+}
+
+test("at a table where a friend is paying, a phone at the last step says no sum without a dish that has left the menu", async ({ page, request, browser }) => {
+  await pro(request);
+  const takeMenuOff = await roundTheClock(request);
+  await phone(page);
+  const card = table();
+  await sit(page, card);
+  const other = await friend(browser, card);
+  await addAtTable(page, 42);
+  await addAtTable(page, 81);
+  await ready(page, "card");
+  await friendPaying(other);
+  const pay = page.getByTestId("send-order");
+  await expect(pay).toContainText("£");
+  // The menu is read again, here with the page.
+  await offMenu(request, 42);
+  await menuReadAgain(page);
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await expect(pay).toBeDisabled();
+  await expect(pay).not.toContainText("£");
+  await pictures(page, "table-held-pay-en", pay);
+  await other.context().close();
+  await takeMenuOff();
+});
+
+test("at a table where a friend is paying, a dish gone from the menu holds the first step, so that no list of allergens leaves it out", async ({ page, request, browser }) => {
+  await phone(page);
+  const card = table();
+  await sit(page, card);
+  const other = await friend(browser, card);
+  await addAtTable(page, 42);
+  await addAtTable(page, 81);
+  await friendPaying(other);
+  await openBill(page);
+  await expect(page.getByTestId("cart-sending")).toHaveAttribute("data-paying", "true");
+  const onward = page.getByTestId("checkout-next");
+  await expect(onward).toBeEnabled();
+  await offMenu(request, 42);
+  await page.reload();
+  await expect(lineRows(page)).toHaveCount(1);
+  // Whether the bill is still up after that hangs on which came first, the page or the table's cart: opened where it is down.
+  const bill = page.getByTestId("bill");
+  if ((await bill.getAttribute("data-bill-state")) === "peek") await openBill(page);
+  await expect(bill).toHaveAttribute("data-bill-state", "open");
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await expect(onward).toBeDisabled();
+  await pictures(page, "table-held-first-en", onward);
+  await other.context().close();
+});
+
 /** From now on this phone cannot read the menu again, as where its connection drops: the menu it has stays as it was. Gives what mends it. */
 async function menuStays(page: Page) {
   const drop = (route: Route) => ((route.request().postData() ?? "").includes("query Shop") ? route.abort() : route.fallback());
@@ -667,7 +772,7 @@ async function sentSince(request: APIRequestContext, before: { id: string }[]) {
 }
 
 const HIDDEN = {
-  en: { beef: "Crispy chilli beef", soya: "Soya", eggs: "Eggs", unshown: "There is a dish on your table's bill that this page cannot show. Refresh the page.", again: "Your order has changed. Please read this and tick it again." },
+  en: { beef: "Crispy chilli beef", soya: "Soya", eggs: "Eggs", unshown: "There is a dish on your table’s bill that this page cannot show. Refresh the page.", again: "Your order has changed. Read this and tick it again." },
   zh: { beef: "乾炒脆牛", soya: "大豆", eggs: "蛋", unshown: "同枱訂單有一個項目未能在此頁顯示，請重新整理頁面。", again: "你的訂單已更改，請查看後再次剔選。" },
 };
 

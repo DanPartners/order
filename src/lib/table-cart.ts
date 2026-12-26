@@ -1,11 +1,12 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { call } from "./api";
+import { useEffect, useSyncExternalStore } from "react";
+import { call, loadOrder } from "./api";
 import { ApiError, unknownField } from "./api-error";
 import { DISH_ID, sameDish, type DishRef, type Basket } from "./basket";
 import type { OffReason, TakenOffItem } from "./serving";
-import type { TableGuest } from "./types";
+import { shopKey } from "./site";
+import type { PublicOrder, TableGuest } from "./types";
 
 /**
  * The table's shared cart (RK, 9 Dec 2026, DAN-136). Every phone at a table
@@ -41,6 +42,14 @@ export type TableCart = {
    * go back to the bill (then it is as it was).
    */
   paying: boolean;
+  /**
+   * A bank is still working on a card payment for this table that may yet go
+   * through (DAN-211, text 05), also after `paying` is false again: every
+   * phone at the table says so, so that nobody pays twice.
+   */
+  paymentAtBank: boolean;
+  /** The numbers of this sitting's orders that the shop turned down or cancelled, smallest first (DAN-276). */
+  refused: number[];
   lastSent: CartSent | null;
   /**
    * What the shop took off the cart because it is no longer served at this
@@ -63,7 +72,7 @@ let asksId = true;
 /** What the cloud is asked for, with the table, to know the cart. */
 export const cartFields = () => {
   const id = asksId ? " itemId" : "";
-  return `you { number name } cart { version lines { id number${id} qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } takenOff { number${id} nameEn nameZh${asksReason ? " reason" : ""} } }`;
+  return `you { number name } cart { version lines { id number${id} qty options addons by { number name } } sending { number name } paying paymentAtBank refused lastSent { by { number name } number at } takenOff { number${id} nameEn nameZh${asksReason ? " reason" : ""} } }`;
 };
 
 /** The cloud refused the question for a field of the cart that it names and does not have: it is left out from now on. */
@@ -128,6 +137,9 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
     lines,
     sending,
     paying: sending !== null && raw.paying === true,
+    paymentAtBank: raw.paymentAtBank === true,
+    // An answer from before the shop's cloud had the list has none.
+    refused: Array.isArray(raw.refused) ? raw.refused.filter((number): number is number => Number.isInteger(number) && (number as number) > 0) : [],
     lastSent: sent && sentBy ? { by: sentBy, number: Number.isInteger(sent.number) ? (sent.number as number) : null, at: typeof sent.at === "string" ? sent.at : "" } : null,
     takenOff,
     you: guestFrom(table.you),
@@ -147,9 +159,17 @@ export function guestLabel(guest: TableGuest, guestN: string): string {
 /** Whether two guests are one: the same place at the table. */
 export const sameGuest = (a: TableGuest | null | undefined, b: TableGuest | null | undefined) => Boolean(a && b && a.number === b.number);
 
+/** Which refused orders this phone has read of, for one sitting: kept for this tab, as the seat is (DAN-276). */
+const READ_KEY = "dan.customer.refused-read";
+type Read = { table: string; numbers: number[] };
+const NONE_READ: number[] = [];
+let readNote: Read | null | undefined;
+
 const listeners = new Set<() => void>();
 let held: TableCart | null = null;
 let problem: { code: string; id: number } | null = null;
+/** The table this phone gave a payment up at and found it had gone through, not knowing its order (DAN-211, text 05). */
+let wentThrough: string | null = null;
 
 const tell = () => {
   for (const listener of listeners) listener();
@@ -198,6 +218,8 @@ export function setTableCart(token: string, table: { you?: unknown; cart?: unkno
   const was = held && held.token === token ? held : null;
   if (was && next.version < was.version) return;
   held = next;
+  // Said until it is closed, or somebody adds to the cart again.
+  if (wentThrough === token && was && next.version > was.version && next.lines.length > 0) wentThrough = null;
   if (was && !mine) {
     if (asking > 0) unjudged.push({ was, next });
     else judge({ was, next });
@@ -241,9 +263,10 @@ export function soldOutUnder(token: string, sent: Basket): DishRef | null {
 export function clearTableCart() {
   asksReason = true;
   asksId = true;
-  if (!held && !problem) return;
+  if (!held && !problem && !wentThrough) return;
   held = null;
   problem = null;
+  wentThrough = null;
   others = NOTHING_DONE;
   own.clear();
   unjudged = [];
@@ -265,6 +288,47 @@ export function useTableCart(token: string | null): TableCart | null {
 
 export const othersDid = (token: string | null): OthersDid => (token && held?.token === token ? others : NOTHING_DONE);
 
+function keptRead(): Read | null {
+  if (readNote !== undefined) return readNote;
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(shopKey(READ_KEY)) ?? "null") as Read | null;
+    readNote = kept && typeof kept.table === "string" && Array.isArray(kept.numbers) ? kept : null;
+  } catch {
+    readNote = null;
+  }
+  return readNote;
+}
+
+/** The refused orders this phone has closed the note on, at the table it is at (`token`). */
+export function refusedRead(token: string | null): number[] {
+  const kept = keptRead();
+  return token && kept?.table === token ? kept.numbers : NONE_READ;
+}
+
+/** The guest has read that these were not taken: they are not said again on this phone. */
+export function closeRefused(token: string, numbers: number[]) {
+  readNote = { table: token, numbers: [...new Set([...refusedRead(token), ...numbers])] };
+  try {
+    window.sessionStorage.setItem(shopKey(READ_KEY), JSON.stringify(readNote));
+  } catch {
+    // Kept in memory for this visit.
+  }
+  tell();
+}
+
+export function useRefusedRead(token: string | null): number[] {
+  return useSyncExternalStore(subscribe, () => refusedRead(token), () => NONE_READ);
+}
+
+/** The refused orders this phone has still to say. */
+export const refusedToTell = (cart: TableCart | null, read: number[]): number[] => cart?.refused.filter((number) => !read.includes(number)) ?? [];
+
+/** The last sending as the note may still tell it: not for an order the shop has since refused (DAN-276). */
+export function sentToSay(cart: TableCart): CartSent | null {
+  const sent = cart.lastSent;
+  return sent && !(sent.number !== null && cart.refused.includes(sent.number)) ? sent : null;
+}
+
 /** What somebody else at the table did to its cart, as it happens. */
 export function useOthersDid(token: string | null): OthersDid {
   return useSyncExternalStore(subscribe, () => othersDid(token), () => NOTHING_DONE);
@@ -278,6 +342,18 @@ export function useCartProblem(): { code: string; id: number } | null {
 export function sayCartProblem(code: string | null) {
   problem = code ? { code, id: (problem?.id ?? 0) + 1 } : null;
   tell();
+}
+
+/** A payment given up at this table had gone through (`token`), or, with null, the guest has read that. */
+export function sayWentThrough(token: string | null) {
+  wentThrough = token;
+  tell();
+}
+
+export const wentThroughAt = (token: string | null) => Boolean(token) && wentThrough === token;
+
+export function useWentThrough(token: string | null): boolean {
+  return useSyncExternalStore(subscribe, () => wentThroughAt(token), () => false);
 }
 
 // One change at a time from this phone, each at the version the one before left.
@@ -368,15 +444,87 @@ export function nameTableGuest(token: string, name: string): Promise<void> {
  * This phone gives up paying for the table's cart by card and goes back to
  * the bill (DAN-145): the shop cancels the payment, and the cart is as it
  * was on every phone. Refused (an `ApiError`) with `not_paying` when the
- * payment has ended already, `already_paid` when it went through, or
- * `payment_unavailable` when it could not be stopped just now: nothing
- * changed, try again.
+ * payment has ended already, `already_paid` when it went through,
+ * `payment_processing` while the bank is still working on it, or
+ * `payment_unavailable` when it could not be stopped just now. In the last two
+ * nothing changed: try again.
  */
 export function cancelTablePayment(token: string): Promise<void> {
   return inTurn(async () => {
     const data = await ask<{ cancelTablePayment: Answer }>(CANCEL, { token });
     setTableCart(token, data.cancelTablePayment, true);
   });
+}
+
+/**
+ * Which of two things a guest reads when their payment could not be given up
+ * (DAN-211, text 05): `bank` when the bank is still working on it, so it may
+ * go through yet and they must not pay again, and `failed` for anything else,
+ * which they can simply try again.
+ */
+export function whyNotStopped(error: unknown): "bank" | "failed" {
+  return error instanceof ApiError && error.code === "payment_processing" ? "bank" : "failed";
+}
+
+/**
+ * What giving a table's payment up came to: the cart is back; the time to pay
+ * had run out; the payment had gone through, with its order where that could
+ * be read; or nothing was given up, and why. `ended`: no payment waits.
+ */
+export type TableGaveUp =
+  | { kind: "back" }
+  | { kind: "lapsed" }
+  | { kind: "paid"; order: PublicOrder | null }
+  | { kind: "kept"; why: "bank" | "failed"; ended: boolean };
+
+/**
+ * Gives the table's waiting payment up, for both places that offer it
+ * (DAN-211, texts 05 and 26). `order`: the waiting order's code, where this
+ * phone knows it. Refused, the cart is read again, as the live channel may
+ * be down.
+ */
+export async function giveUpTablePayment(table: string, order: string | null): Promise<TableGaveUp> {
+  // The cart as this phone knew it when the button was pressed.
+  const before = held?.token === table ? held : null;
+  try {
+    await cancelTablePayment(table);
+    return { kind: "back" };
+  } catch (error) {
+    const reread = reloadTableCart(table).catch(() => undefined);
+    const code = error instanceof ApiError ? error.code : "error";
+    const ended = code === "already_paid" || code === "not_paying";
+    const now = ended && order ? await loadOrder(order).catch(() => null) : null;
+    if (now?.status === "expired") return { kind: "lapsed" };
+    if (code === "already_paid" || (now && now.status !== "awaiting_payment")) return { kind: "paid", order: now };
+    // The shop may have heard of the payment before this press, and then says only that none waits. Where the order is not
+    // known or not read, the cart tells: a paid one is sent, by this guest, since this phone last saw it. A lapsed one is not.
+    if (code === "not_paying" && !now) {
+      await reread;
+      const sent = held?.token === table ? held.lastSent : null;
+      if (before && sent && sameGuest(sent.by, held?.you) && sent.at !== before.lastSent?.at) return { kind: "paid", order: null };
+    }
+    // Let go with its bank still at work, the cart waits no more: the order does, and pressing again cannot stop it.
+    const atBank = code === "not_paying" && held?.token === table && held.paymentAtBank;
+    return { kind: "kept", why: atBank ? "bank" : whyNotStopped(error), ended };
+  }
+}
+
+/** While the shop says a bank is still working, the cart is read again this often. */
+export const BANK_AGAIN_MS = 30_000;
+
+/**
+ * The line on the bill that a bank is still working goes with the shop's word.
+ * That comes on the live channel, and with the channel down nothing else would
+ * bring it, so the cart is asked for while the line is up (DAN-211, text 05).
+ */
+export function useAskWhileAtBank(token: string | null, atBank: boolean) {
+  useEffect(() => {
+    if (!token || !atBank) return;
+    const again = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void reloadTableCart(token).catch(() => undefined);
+    }, BANK_AGAIN_MS);
+    return () => window.clearInterval(again);
+  }, [token, atBank]);
 }
 
 /** Reads the cart again: after a send that was refused, say. */

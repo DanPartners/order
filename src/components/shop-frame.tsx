@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { primaryName, secondaryName } from "@/lib/format";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { gap, primaryName, secondaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { chooseLanguage, OWN_NAME, TAG, useMenuReading, type MenuLanguage } from "@/lib/menu-languages";
 import { readLocal, type Locale } from "@/lib/storage";
@@ -26,11 +26,27 @@ import { nothingServedNow } from "@/lib/serving";
 import { CallStaff } from "./call-staff";
 import { DemoRibbon, DemoTable } from "./demo";
 import { buttonClass } from "./button-style";
-import { DanMark } from "./mark";
 import { BACK } from "./page-transition";
+import { SiteFoot } from "./site-foot";
 import { ChevronDown } from "lucide-react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
+
+/** Gives the frame a screen's own words for the browser's tab, or takes them back. */
+const OwnTitle = createContext<(title: string | null) => void>(() => undefined);
+
+/**
+ * What a screen has to say in the browser's tab while it has something to say there (a ready order), in place of the
+ * page's own title; null for nothing. The frame alone writes the title, so neither writes over the other when the
+ * language or the shop's words change (DAN-211, text 26).
+ */
+export function useOwnTitle(title: string | null) {
+  const say = useContext(OwnTitle);
+  useEffect(() => {
+    say(title);
+    return () => say(null);
+  }, [say, title]);
+}
 
 /**
  * The page around every screen (DAN-100): a bar that stays at the top with
@@ -89,6 +105,8 @@ export function ShopFrame({
   const bar = useRef<HTMLElement>(null);
   const phone = useMedia("(max-width: 63.999rem)");
   const [barHidden, setBarHidden] = useState(false);
+  // The table is being asked for again, by hand.
+  const [askingTable, setAskingTable] = useState(false);
   const hideBar = phone && barHidden;
 
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
@@ -125,12 +143,14 @@ export function ShopFrame({
   const whichShop = state.status === "error" && state.code === "which_shop";
   const noShop = state.status === "error" && (state.code === "no_shop" || whichShop);
   const tab = state.status === "ready" ? `${state.shop.name} · ${page ? t(page) : ordering}` : noShop ? t(whichShop ? "whichShopTitle" : "noShopTitle") : null;
+  const [own, setOwn] = useState<string | null>(null);
+  const title = own ?? tab;
   useEffect(() => {
-    if (tab) document.title = tab;
+    if (title) document.title = title;
     // Asked of what the browser keeps, not of this draw: the first one is the server's, in English, and would undo
     // what the script in <head> has said (DAN-231).
     document.documentElement.lang = readLocal().locale;
-  }, [tab, locale]);
+  }, [title, locale]);
   // An address that cannot be a shop's is known before the page's first title has arrived, which would then take the tab back (DAN-278).
   useEffect(() => {
     if (!noShop || !tab) return;
@@ -193,7 +213,7 @@ export function ShopFrame({
     offered.length > 0 ? (
       <LanguagePicker locale={locale} reading={reading} offered={offered} />
     ) : (
-      <Segmented label="Language" className="shrink-0">
+      <Segmented label={t("language")} className="shrink-0">
         <Segment pressed={locale === "en"} onClick={() => setLocale("en")} data-language="en">
           EN
         </Segment>
@@ -336,7 +356,17 @@ export function ShopFrame({
               {t(tableNoticeCopy(tableNotice, demo, demoTableOffered))}
             </Notice>
             {toTry ? (
-              <Button variant="line" onClick={() => (toTry === "link" ? void adoptTableFromAddress(window.location.search) : router.replace(sitePath(toTry.card)))} data-testid="table-retry">
+              <Button
+                variant="line"
+                busy={askingTable}
+                working={t("checking")}
+                onClick={() => {
+                  if (toTry !== "link") return router.replace(sitePath(toTry.card));
+                  setAskingTable(true);
+                  void adoptTableFromAddress(window.location.search).finally(() => setAskingTable(false));
+                }}
+                data-testid="table-retry"
+              >
                 {t("retry")}
               </Button>
             ) : null}
@@ -352,7 +382,7 @@ export function ShopFrame({
         {offer?.open && offer.reason === "table_off" ? (
           <div className="mb-4 space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0" data-testid="table-off">
             <Notice tone="warn" className="sm:flex-1">
-              {t("tableOff")} {t("tableOffCollection")}
+              {t("tableOff")}{gap(locale)}{t("tableOffCollection")}
             </Notice>
             <Button variant="line" onClick={() => setSeat(null)}>
               {t("collectionOnly")}
@@ -368,17 +398,12 @@ export function ShopFrame({
             </LinkButton>
           </div>
         ) : null}
-        {state.status === "ready" ? children(state.shop, state.menu) : null}
+        {state.status === "ready" ? <OwnTitle value={setOwn}>{children(state.shop, state.menu)}</OwnTitle> : null}
       </main>
 
       {/* Once there is a page to stand under. Drawn while the menu is on its way, it was pushed off the screen as the menu came, and the whole page counted as jumping (DAN-217). */}
       {state.status === "loading" ? null : (
-        <footer className="site-footer">
-          <p className="mx-auto flex max-w-shop items-center justify-center gap-2 px-clear-4 py-6 type-hint text-ink-soft">
-            <DanMark size={18} />
-            {t("poweredBy")} <span className="font-wordmark text-base text-ink">Dan</span>
-          </p>
-        </footer>
+        <SiteFoot shop={state.status === "ready" ? state.shop : null} />
       )}
     </div>
   );
@@ -443,9 +468,10 @@ export function ShopLogo({ shop, size = "size-11" }: { shop: Shop; size?: string
  * English, or Traditional Chinese for Simplified.
  */
 function LanguagePicker({ locale, reading, offered }: { locale: Locale; reading: MenuLanguage | null; offered: MenuLanguage[] }) {
+  const { t } = useI18n();
   return (
     <label className="relative inline-flex shrink-0 items-center rounded-control bg-tint-2">
-      <span className="sr-only">Language</span>
+      <span className="sr-only">{t("language")}</span>
       <select
         value={reading ?? locale}
         onChange={(event) => chooseLanguage(event.target.value as Locale | MenuLanguage)}

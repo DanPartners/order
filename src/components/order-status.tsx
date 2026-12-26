@@ -2,20 +2,27 @@
 
 import { Check, Copy, Landmark } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isToken, photoUrl } from "@/lib/api";
 import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
+import { askAfterCollected } from "@/lib/after-collected";
 import { askUntilPaid, followOrder } from "@/lib/follow";
-import { formatPence, formatTime, orderLabel } from "@/lib/format";
+import { formatPence, formatTime, gap, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
+import { askForWays, canPayAnotherWay } from "@/lib/give-up";
 import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
+import { paymentStand } from "@/lib/payment-stand";
+import { usePaymentIntent } from "@/lib/use-payment-intent";
+import { useFormWait } from "@/lib/stripe-wait";
+import { useSeat } from "@/lib/table";
+import { useGiveUpOnPage } from "@/lib/use-give-up";
 import { useShopReadAgain } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
-import { dropHanded, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
+import { AFTER_COLLECTED_MS, dropHanded, finishOrder, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY, placedHere } from "@/lib/placed";
 import { ORDER_PAGE } from "@/lib/slip";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
@@ -24,13 +31,16 @@ import { Bill } from "./bill";
 import { buttonClass } from "./button-style";
 import { DemoNote } from "./demo";
 import { MyDetails } from "./my-details";
-import { CallShop, NoAnswer } from "./no-answer";
+import { callHref, CallShop, NoAnswer } from "./no-answer";
 import { GiveBack, OrderChanges } from "./order-money";
 import { NotifyMe } from "./notify-me";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
-import { ShopFrame } from "./shop-frame";
-import { ArrowIcon, Hint, IconButton, Notice } from "./ui";
+import { Figured } from "./rolling";
+import { ShopFrame, useOwnTitle } from "./shop-frame";
+import { FormFailed } from "./stripe-methods";
+import { CallNumber, Filled } from "./text-link";
+import { ArrowIcon, Button, Hint, IconButton, LinkButton, Notice } from "./ui";
 import { Words } from "./words";
 
 const STEPS: { status: PublicOrder["status"]; label: CopyKey }[] = [
@@ -39,6 +49,9 @@ const STEPS: { status: PublicOrder["status"]; label: CopyKey }[] = [
   { status: "ready", label: "stepReady" },
   { status: "completed", label: "stepCollected" },
 ];
+
+/** How long a paid order may wait for the shop's yes before its page says what to do (DAN-286). */
+const ACCEPTED_WITHIN_MINUTES = 15;
 
 /** An eat-in order is brought to the table, so its last two steps read differently. */
 const TABLE_LABELS: Partial<Record<CopyKey, CopyKey>> = {
@@ -100,13 +113,18 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const path = useSitePath();
   const params = useParams<{ token: string }>();
   const token = String(params.token ?? "");
-  const [order, setOrder] = useState<PublicOrder | null>(() => handedOrder(token));
+  const [live, setOrder] = useState<PublicOrder | null>(() => handedOrder(token));
   const [problem, setProblem] = useState<string | null>(isToken(token) ? null : "not_found");
   const [connection, setConnection] = useState<LiveStatus>("connecting");
   const [noAnswer, setNoAnswer] = useState(false);
   const lastStatus = useRef<PublicOrder["status"] | null>(null);
   // Whether it was still to pay at the counter: the phone buzzes once the shop marks it Paid (DAN-118).
   const wasToPay = useRef<boolean | null>(null);
+
+  // Collected (DAN-211, text 31): the live line has ended, so until then the shop is asked whether the order was put
+  // back. Followed afresh when it was (`round`).
+  const [askUntil, setAskUntil] = useState<number | null>(null);
+  const [round, setRound] = useState(0);
 
   // The bill's copy of the order has been taken: a later visit starts from the shop's word alone.
   useEffect(() => dropHanded(), []);
@@ -124,15 +142,20 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         const owed = wasToPay.current;
         wasToPay.current = next.payment.method === "at_shop" && next.payment.status === "due";
         const reached = next.status === "new" || next.status === "preparing";
-        let mine = false;
-        try {
-          mine = window.sessionStorage.getItem(PLACED_KEY) === token;
-        } catch {
-          // Without tab storage there is no way to know it was placed here: no celebration.
+        // Without tab storage there is no way to know it was placed here: no celebration.
+        const mine = placedHere(token);
+        // The menu leads back to an order still on its way, whoever's link this is (DAN-89). Over without the food,
+        // opening it is what takes its line away. Collected, it is kept out of sight for half an hour.
+        if (next.status === "completed") {
+          // Since when: as this phone knows it, or from now when it was seen to happen. An order found collected that
+          // the phone keeps nothing of is not asked about.
+          const since = finishOrder(token) ?? (was !== null && was !== "completed" ? Date.now() : null);
+          setAskUntil((known) => known ?? (since === null ? null : since + AFTER_COLLECTED_MS));
+        } else {
+          setAskUntil(null);
+          if (isOver(next.status)) forgetLatest(token);
+          else noteLatest(token, Date.parse(next.createdAt));
         }
-        // The menu leads back to an order still on its way, whoever's link this is (DAN-89).
-        if (isOver(next.status)) forgetLatest(token);
-        else noteLatest(token);
         // Ready while the page is open: a longer buzz, said in the tab's title too, for a phone in a pocket or another tab.
         if (next.status === "ready" && was !== null && was !== "ready") {
           navigator.vibrate?.([200, 100, 200]);
@@ -157,21 +180,79 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       onNoAnswer: setNoAnswer,
       onRefused: (code) => setProblem(code),
     });
-  }, [token]);
+  }, [token, round]);
+
+  // Collected and still to be paid at the shop is followed live to the end, so there is nothing to ask beside it.
+  const gone = live?.status === "completed" && !(live.payment.method === "at_shop" && live.payment.status === "due");
+  useEffect(() => {
+    if (!gone || askUntil === null) return;
+    return askAfterCollected(token, askUntil, { found: () => setRound((n) => n + 1) });
+  }, [gone, askUntil, token]);
+
+  // "Pay another way" (DAN-211, text 05): the order given up, its dishes on the bill, and the bill on the ways to pay.
+  const router = useRouter();
+  const seat = useSeat();
+  // Paid as it was being given up, and the shop not yet read: nothing asks for the money again.
+  const [tookIt, setTookIt] = useState(false);
+  const wayBack = useGiveUpOnPage({
+    token,
+    live,
+    addons: menu.addons,
+    onBack: () => {
+      askForWays();
+      // In this page's place: there is nothing to come back to on it.
+      router.replace(path("/"), { transitionTypes: BACK });
+    },
+    onShow: setOrder,
+    onTaken: () => {
+      setTookIt(true);
+      askUntilPaid(token);
+    },
+  });
+  const order = wayBack.order;
 
   // An owner who changes when tables pay during service is heard here, with no reload (DAN-211, text 71).
   useShopReadAgain(readsShopAgain(order));
 
-  // While the order is ready the tab says so, with its number; the page's own title comes back after.
-  const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
+  // A card order that waits: Stripe is asked how its payment stands before any money is asked for (DAN-262). A shop that
+  // Stripe has paused gives no key to ask or to pay with, and the page says so.
+  const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
+  const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
+  const stand = tookIt ? "checking" : card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted) : null;
+  // The one clock for Stripe's form: from when the page wants one until one is ready, whatever it waits for in between.
+  const [formReady, setFormReady] = useState(false);
+  const formWait = useFormWait((stand === "form" || stand === "refused") && !formReady);
+  function askAgain() {
+    // Its script failed: the loader asks once more, by itself. Still on its way after 15 seconds: the page is loaded again,
+    // as nothing has been typed on it yet, and Stripe's script is never asked for a second time beside the first.
+    if (!payment.failed) return window.location.reload();
+    formWait.again();
+    payment.retry();
+  }
+  // Paid, and the shop has not heard: it is asked until it has, as after a payment made here (DAN-259).
+  const checking = stand === "checking";
   useEffect(() => {
-    if (!readyTitle) return;
-    const was = document.title;
-    document.title = readyTitle;
-    return () => {
-      document.title = was;
-    };
-  }, [readyTitle]);
+    if (checking) askUntilPaid(token);
+  }, [checking, token]);
+
+  // A try to pay is going through, by the form's button or a wallet's: nothing is given up meanwhile.
+  const [trying, setTrying] = useState(false);
+  const [formPaying, setFormPaying] = useState(false);
+  const going = trying || formPaying;
+  // Giving it up found the bank still at work (DAN-211, text 05): Stripe is asked, so that the page shows no form meanwhile.
+  const atBank = wayBack.said === "payAtBank";
+  const { ask } = payment;
+  useEffect(() => {
+    if (atBank) ask();
+  }, [atBank, ask]);
+  // The bank has answered: what was said of going back is of the past.
+  const working = stand === "working";
+  const { forget } = wayBack;
+  useEffect(() => (working ? forget : undefined), [working, forget]);
+
+  // While the order is ready the tab says so, with its number (a delivery: that it is on its way); the page's own title comes back after.
+  const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
+  useOwnTitle(readyTitle);
 
   if (problem) {
     return (
@@ -218,16 +299,28 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const paying =
     order.status === "awaiting_payment" &&
     !shop.demo &&
-    ((Boolean(order.clientSecret) && Boolean(shop.stripePublishableKey)) || (Boolean(order.squarePayment) && Boolean(shop.squareApplicationId) && Boolean(shop.squareLocationId)));
+    (stand !== null || (Boolean(order.squarePayment) && Boolean(shop.squareApplicationId) && Boolean(shop.squareLocationId)));
   const ready = order.status === "ready";
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
   const waiting = order.status === "new" || order.status === "preparing";
+  // The money has gone and the shop has not said yes (DAN-286): what to do if it goes on, and that the order can still be taken back.
+  const unaccepted = order.status === "new" && order.payment.status === "paid" && order.payment.method !== "at_shop" && !order.payment.free && !shop.demo;
   const bank = order.status === "awaiting_payment" ? order.bankTransfer : null;
   // A transfer that ran out or was marked not received (DAN-272): the customer may have paid. The page keeps the reference
   // to read out on the phone, and goes on listening for a late Paid.
   const unmade = transferNotMade(order);
   // Turned down, cancelled, or a transfer the shop never saw: the one thing left to do is ask the shop (RK, 21 Dec 2026).
   const callable = (order.status === "cancelled" || order.status === "rejected" || unmade) && Boolean(shop.phone);
+  // Late, or a wish to change it (DAN-211, text 31): whom to ask, while it is on its way. At a table, the staff; a shop
+  // with no number has nobody to call.
+  const whomToAsk = over || order.status === "awaiting_payment" ? null : atTable ? "table" : shop.phone ? "call" : null;
+  // "Pay another way" (DAN-211, text 05), and why the order was not given up where that was tried.
+  const another = !tookIt && canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
+  const notStopped = wayBack.said ? (
+    <Notice tone="alert" data-testid="pay-failed">
+      {t(wayBack.said)}
+    </Notice>
+  ) : null;
   // The food in the order's own card: the first item on it with a photo. An item off the menu since has none.
   const photo = order.lines.map((line) => photoUrl(menu.items.find((item) => item.number === line.number)?.photo, "thumb")).find(Boolean) ?? null;
   return (
@@ -253,24 +346,97 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={paying} className="grid-cols-1">
         {paying ? (
           <div className="pb-4">
-            <section className="space-y-4 card p-5" aria-labelledby="pay-title">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 id="pay-title" className="type-section">
-                    {t("payNow")}
-                  </h2>
-                  <Hint className="mt-0.5">{t("payToSend")}</Hint>
-                  {order.payBy ? (
-                    <Hint>
-                      {t("payBy")} {formatTime(order.payBy, locale)}
-                    </Hint>
-                  ) : null}
+            {stand === "working" || stand === "checking" || stand === "unsure" ? (
+              // No amount, no form and no button: nothing here asks for the money again (DAN-262).
+              <section className="card p-5">
+                <p className="notice-strong rounded-tile px-3.5 py-3" role="status" data-testid={`payment-${stand}`}>
+                  {t(stand === "working" ? (atBank ? "payAtBank" : "bankWorking") : stand === "checking" ? "paymentChecking" : "paymentUnsure")}
+                </p>
+              </section>
+            ) : stand === "no_card" ? (
+              <section className="space-y-4 card p-5">
+                <Notice tone="strong" data-testid="payment-no_card">
+                  {t(another ? "orderNoCardAnother" : "orderNoCard")}
+                </Notice>
+                {another ? (
+                  <>
+                    {notStopped}
+                    <Button type="button" variant="accent" className="w-full" disabled={wayBack.busy} aria-busy={wayBack.busy || undefined} onClick={wayBack.go} data-testid="pay-another-way">
+                      {t("payAnotherWay")}
+                    </Button>
+                  </>
+                ) : (
+                  <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")} data-testid="new-order">
+                    {t("orderAgain")}
+                    <ArrowIcon />
+                  </Link>
+                )}
+              </section>
+            ) : card && !payment.answered && !payment.failed && !formWait.late ? (
+              <section className="card p-5" data-testid="payment-asking">
+                <Hint>{t("paymentLoading")}</Hint>
+              </section>
+            ) : (
+              <section className="space-y-4 card p-5" aria-labelledby="pay-title">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h2 id="pay-title" className="type-section">
+                      {t("payNow")}
+                    </h2>
+                    <Hint className="mt-0.5">{t("payToSend")}</Hint>
+                    {order.payBy ? (
+                      <Hint>
+                        {t("payBy")} {formatTime(order.payBy, locale)}
+                      </Hint>
+                    ) : null}
+                  </div>
+                  <p className="shrink-0 type-figure">{formatPence(order.totalPence)}</p>
                 </div>
-                <p className="shrink-0 type-figure">{formatPence(order.totalPence)}</p>
-              </div>
-              {/* Paying later, from the order's own page: the same as on the bill (DAN-101). */}
-              <PayStep shop={shop} order={order} token={token} onPaid={() => askUntilPaid(token)} />
-            </section>
+                {stand === "refused" ? (
+                  <Notice tone="alert" data-testid="payment-refused">
+                    {t("payRefused")}
+                  </Notice>
+                ) : null}
+                {card && !payment.answered ? (
+                  // Stripe's script has not come: no form to draw, and no answer either (DAN-262).
+                  <FormFailed onRetry={askAgain} />
+                ) : (
+                  // Paying later, from the order's own page: the same as on the bill (DAN-101). Not while it is being given up.
+                  // Nor once the shop says it is over, which a failed try to give it up can leave on the page.
+                  <div inert={wayBack.busy || live?.status === "expired" || undefined}>
+                    <PayStep
+                      shop={shop}
+                      order={order}
+                      token={token}
+                      onPaid={() => {
+                        askUntilPaid(token);
+                        payment.ask();
+                      }}
+                      onPaying={(on) => {
+                        setTrying(on);
+                        if (on) wayBack.forget();
+                        payment.paying(on);
+                      }}
+                      onUnsure={payment.unsure}
+                      onState={(state) => {
+                        setFormReady(state.ready);
+                        setFormPaying(state.paying);
+                        if (state.paying) wayBack.forget();
+                      }}
+                      formWait={formWait}
+                    />
+                  </div>
+                )}
+                {another ? (
+                  <div>
+                    {notStopped}
+                    <LinkButton className={notStopped ? "mt-1" : ""} disabled={wayBack.busy || going} onClick={wayBack.go} data-testid="pay-another-way">
+                      {t("payAnotherWay")}
+                    </LinkButton>
+                  </div>
+                ) : null}
+              </section>
+            )}
           </div>
         ) : null}
       </Collapse>
@@ -364,6 +530,13 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
             </div>
           ) : null}
         </Collapse>
+        <Collapse open={unaccepted} className="grid-cols-1">
+          {unaccepted ? (
+            <p className="pt-4 pb-3 type-hint text-ink-soft" data-testid="not-accepted">
+              <Filled words={t("notAccepted")} parts={{ n: ACCEPTED_WITHIN_MINUTES, phone: <CallNumber phone={shop.phone} /> }} />
+            </p>
+          ) : null}
+        </Collapse>
         {delivering ? (
           <div className={`-mx-3 tile px-3.5 py-3 ${waiting && order.wait ? "mt-2" : "mt-4"}`} data-testid="order-delivery">
             <p>
@@ -373,6 +546,26 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           </div>
         ) : null}
       </section>
+
+      <Collapse open={whomToAsk !== null} className="grid-cols-1">
+        {whomToAsk === null ? null : (
+          // Chinese breaks at its punctuation here, so the words that ask to call stay together.
+          <p className="px-5 pt-3 text-center type-hint break-keep text-ink-soft [overflow-wrap:anywhere]" data-testid="order-late">
+            {whomToAsk === "table" ? (
+              t("orderLateTable")
+            ) : (
+              <>
+                {t("orderLate")}
+                {/* The Chinese colon has its own room. */}
+                {locale === "en" ? " " : null}
+                <a className="inline-flex min-h-control items-center font-medium whitespace-nowrap text-ink tabular-nums underline underline-offset-4" href={callHref(shop.phone)}>
+                  {shop.phone}
+                </a>
+              </>
+            )}
+          </p>
+        )}
+      </Collapse>
 
       {/* Sent, and still on its way: the page asks whether to tell the phone when it is ready (DAN-187). */}
       <NotifyMe token={token} waiting={waiting} over={over} />
@@ -575,24 +768,6 @@ function Wait({ wait, locale }: { wait: OrderWait & { readyBy: string }; locale:
 }
 
 /**
- * A sentence with one figure in it: a count, a time. The words wrap as any
- * sentence does, so on a narrow phone they take a second line and never run
- * out of their card (RK, 21 Dec 2026). Only the figure, a few characters that
- * never need to wrap, changes on itself.
- */
-function Figured({ words, mark, figure }: { words: string; mark: string; figure: string }) {
-  const at = words.indexOf(mark);
-  if (at < 0) return <>{words}</>;
-  return (
-    <>
-      {words.slice(0, at)}
-      <Roll variant="fade">{figure}</Roll>
-      {words.slice(at + mark.length)}
-    </>
-  );
-}
-
-/**
  * How many orders are before this one, as a sentence. Its forms (several, one
  * and, in the queue, none) are stacked in one place and hand over to each
  * other; the box holds the tallest, so nothing under it moves.
@@ -738,7 +913,7 @@ function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["ba
               ) : null}
               <dd className={`col-start-2 row-start-1 self-center ${reference ? "row-span-3" : "row-span-2"}`}>
                 <IconButton label={t(copyLabel)} onClick={() => void copy(field, id)} className={done ? "bg-ok! text-white!" : ""} data-testid={`${id}-copy`} data-copied={done ? "true" : undefined}>
-                  {done ? <Check aria-hidden className="size-5" strokeWidth={2.25} /> : <Copy aria-hidden className="size-5" strokeWidth={2.25} />}
+                  <States value={done ? "done" : "copy"} states={{ copy: <Copy aria-hidden className="size-5" strokeWidth={2.25} />, done: <Check aria-hidden className="size-5" strokeWidth={2.25} /> }} />
                 </IconButton>
               </dd>
             </div>
@@ -769,12 +944,29 @@ function Courier({ courier }: { courier: PublicOrder["courier"] }) {
   const say = courier ? COURIER_COPY[courier.status] : undefined;
   if (!courier || !say) return null;
   const moving = courier.status !== "delivered";
+  const arrives = moving && courier.dropoffEta ? formatTime(courier.dropoffEta, locale) : null;
+  // Each of its sentences, as they take each other's place (DAN-303). Only the time in one changes by itself.
+  const said = (key: CopyKey) => (
+    <>
+      {t(key)}
+      {key !== "courierDelivered" && arrives ? (
+        <>
+          {gap(locale)}
+          <Figured words={t("courierArrives")} mark="{time}" figure={arrives} />
+        </>
+      ) : null}
+    </>
+  );
   return (
     <section className="card p-5" data-testid="order-courier">
       <h2 className="type-section">{t("courierTitle")}</h2>
       <p className="mt-1" data-testid="courier-status">
-        {t(say)}
-        {moving && courier.dropoffEta ? ` ${t("courierArrives")} ${formatTime(courier.dropoffEta, locale)}.` : null}
+        <States
+          className="words"
+          align="start"
+          value={say}
+          states={Object.fromEntries(Object.values(COURIER_COPY).map((key) => [key!, said(key!)])) as Record<CopyKey, React.ReactNode>}
+        />
       </p>
       {moving && courier.trackingUrl.startsWith("https://") ? (
         <a href={courier.trackingUrl} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex min-h-control items-center font-medium text-ink underline underline-offset-4" data-testid="courier-track">

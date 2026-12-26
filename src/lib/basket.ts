@@ -1,4 +1,4 @@
-import type { Addon, Allergen, MenuItem, OptionChoice, OrderLineInput, TableGuest } from "./types";
+import type { Addon, Allergen, MenuItem, OptionChoice, OrderLineInput, PricedLine, TableGuest } from "./types";
 
 /** The server's limits, mirrored so the basket never builds an order it will refuse. */
 export const MAX_QTY = 20;
@@ -189,6 +189,19 @@ export function count(basketLines: BasketLine[]): number {
  */
 export function total(basketLines: BasketLine[]): number {
   return basketLines.reduce((sum, line) => sum + line.unitPence * line.qty, 0);
+}
+
+/** A line as a bill lists it, where the shop has no add-ons to work out: the dishes with their choices are all it comes to. */
+export function asPriced({ item, qty, choices, unitPence }: BasketLine): PricedLine {
+  return {
+    number: item.number,
+    nameEn: item.nameEn,
+    nameZh: item.nameZh,
+    qty,
+    unitPricePence: unitPence,
+    options: choices.map(({ nameEn, nameZh, pricePence }) => ({ nameEn, nameZh, pricePence })),
+    totalPence: unitPence * qty,
+  };
 }
 
 /**

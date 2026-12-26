@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { toPay } from "./checkout";
-import { cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
 /**
@@ -15,24 +15,37 @@ import { spills } from "./spills";
 test.skip(!cloudShopOn, cloudShopSkip);
 test.setTimeout(240_000);
 
-const LINE = "Nobody has come yet? Please ask a member of staff.";
-const LINE_ZH = "還沒有人來？請直接叫店員。";
+const LINE = "Nobody has come yet? Ask a member of staff.";
+const LINE_ZH = "還沒有人來？請直接找員工。";
 const TABLE = "tcalls0000000001";
+/** A table for each test of the open sheet: no other test has called from it, so no call keeps the button on show. */
+const OWN = { en: "tcalls0000000002", zh: "tcalls0000000003" };
+/** And for each test of one call switched off, which ends with a call sent. */
+const ONE = { en: "tcalls0000000004", zh: "tcalls0000000005" };
 
 let shop: CloudShop;
 let code: string;
+const codes: Record<string, string> = {};
 const call = <T>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
 
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
   shop = await makeCloudShop(request, "calls");
   await call(request, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
-  await call(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables: [{ id: TABLE, name: "1", areaId: null }] } });
-  const { tableCodes } = await call<{ tableCodes: { code: string }[] }>(request, "{ tableCodes { tableId code } }");
-  code = tableCodes[0].code;
+  const tables = [TABLE, OWN.en, OWN.zh, ONE.en, ONE.zh].map((id, at) => ({ id, name: String(at + 1), areaId: null }));
+  await call(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { __typename } }", { p: { areas: [], tables } });
+  const { tableCodes } = await call<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
+  for (const table of tableCodes) codes[table.tableId] = table.code;
+  code = codes[TABLE];
   cloudCommand(["shop", "plan", shop.address, "pro"]);
   await request.dispose();
 });
+
+/** The phone's own address: the cloud counts joins and calls by it. */
+async function ownAddress(page: Page) {
+  const caller = `10.115.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+  await page.route(`${cloud}/graphql**`, (route) => route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } }));
+}
 
 const line = (page: Page) => page.getByTestId("call-unanswered");
 const said = (page: Page, kind: string) => page.locator(`[data-testid="call-staff-call"][data-kind="${kind}"]`);
@@ -100,6 +113,7 @@ async function looked(page: Page, name: string) {
 
 test("a guest whose call nobody has answered after five minutes is told to ask a member of staff (DAN-211, text 54)", async ({ page, request }) => {
   await standInStripe(page);
+  await ownAddress(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();
   await page.goto(`/${shop.address}/t/${code}`);
@@ -163,3 +177,139 @@ test("a guest whose call nobody has answered after five minutes is told to ask a
   await expect(line(page)).toHaveCount(0);
   await expect(page.getByTestId("call-unanswered-region")).toHaveText("");
 });
+
+const OFF = "The shop is not taking calls from tables right now. Ask a member of staff.";
+const OFF_ZH = "店舖暫時不接受客人呼叫。請直接找員工。";
+const HINT = "Staff see it on their screen. You can keep ordering.";
+const HINT_ZH = "員工會在螢幕上看到。你可以繼續點餐。";
+/** The owner's switch for calls from tables, as the dashboard's Settings sets it. */
+const calling = (request: APIRequestContext, on: boolean) =>
+  call(request, "mutation($on: Boolean!) { setTableCalls(on: $on, kinds: [water, cutlery, napkins, come_over, bill]) { on } }", { on });
+
+for (const language of ["en", "zh"] as const) {
+  test(`an open sheet of Call staff stays when the owner switches calls off, says so, and never opens by itself (DAN-211, text 26) (${language})`, async ({ page, request }) => {
+    const [off, hint] = language === "en" ? [OFF, HINT] : [OFF_ZH, HINT_ZH];
+    await standInStripe(page);
+    await ownAddress(page);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/${shop.address}/t/${codes[OWN[language]]}`);
+    await expect(page.getByTestId("ordering-for")).toBeVisible();
+    await speak(page, language);
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByTestId("call-staff-open")).toBeVisible({ timeout: 4_000 });
+    }).toPass({ timeout: 90_000, intervals: [5_000] });
+    const open = page.getByTestId("call-staff-open");
+    const sheet = page.getByTestId("call-sheet");
+    try {
+      // Nothing on show: the button and the sheet have nothing else to stand on once calls are off.
+      await expect(page.getByTestId("call-staff-call")).toHaveCount(0);
+      await open.click();
+      await expect(sheet).toContainText(hint);
+      await calling(request, false);
+      await expect(sheet).toContainText(off, { timeout: 10_000 });
+      await expect(sheet).not.toContainText(hint);
+      await expect(sheet.getByRole("button")).toHaveCount(1);
+      await expect(sheet.getByTestId("call-sheet-close")).toBeVisible();
+      // The choice that had the keyboard is gone: it is on the cross, not on the page behind the sheet.
+      await expect(sheet.getByTestId("call-sheet-close")).toBeFocused();
+      await expect.poll(() => spills(page)).toEqual([]);
+      if (process.env.DAN_PICTURES) {
+        await page.waitForTimeout(700);
+        await page.screenshot({ path: `${process.env.DAN_PICTURES}/sheet-calls-off-320-${language}.png` });
+      }
+      await page.getByTestId("call-sheet-close").click();
+      await expect(sheet).toHaveCount(0);
+      await expect(open).toHaveCount(0);
+      // Switched on again: the button is back, and the sheet the guest closed stays closed.
+      await calling(request, true);
+      await expect(open).toBeVisible({ timeout: 10_000 });
+      await expect(sheet).toHaveCount(0);
+
+      // A tap on its way as calls are switched off: the sheet stays, and the sentence is said once.
+      let release = () => {};
+      const held = new Promise<void>((done) => (release = done));
+      await page.route(`${cloud}/graphql**`, async (route) => {
+        if ((route.request().postData() ?? "").includes("callStaff")) await held;
+        await route.fallback();
+      });
+      await open.click();
+      await sheet.locator('[data-testid="call-choice"][data-kind="napkins"]').click();
+      await calling(request, false);
+      await expect(sheet).toContainText(off, { timeout: 10_000 });
+      const refused = page.waitForResponse((answer) => (answer.request().postData() ?? "").includes("callStaff"));
+      release();
+      await refused;
+      await page.waitForTimeout(500);
+      await expect(sheet.getByText(off)).toHaveCount(1);
+      await expect(sheet.getByTestId("call-failed")).toHaveCount(0);
+      // Back on with the sheet still open: the choices return, with no refusal left over from before.
+      await calling(request, true);
+      await expect(sheet).toContainText(hint, { timeout: 10_000 });
+      await expect(sheet.locator('[data-testid="call-choice"][data-kind="napkins"]')).toBeEnabled();
+      await expect(sheet.getByTestId("call-failed")).toHaveCount(0);
+
+      // With a call on show as calls go off: the same sentence, and once closed only the call is left.
+      await sheet.locator('[data-testid="call-choice"][data-kind="water"]').click();
+      await expect(sheet).toHaveCount(0);
+      await open.click();
+      await calling(request, false);
+      await expect(sheet).toContainText(off, { timeout: 10_000 });
+      await page.getByTestId("call-sheet-close").click();
+      await expect(sheet).toHaveCount(0);
+      await expect(page.getByTestId("call-staff-call")).toHaveCount(1);
+      await expect(open).toHaveCount(0);
+    } finally {
+      await calling(request, true);
+    }
+  });
+}
+
+const THIS_OFF = { en: "The shop does not take this call now. Choose another, or ask a member of staff.", zh: "店舖暫時不接受這項呼叫。請選其他項目，或直接問員工。" };
+
+for (const language of ["en", "zh"] as const) {
+  test(`a tap on a call the shop has just switched off: the guest is told to choose another, and can (DAN-211, text 26) (${language})`, async ({ page, request }) => {
+    await standInStripe(page);
+    await ownAddress(page);
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route(`${cloud}/graphql**`, async (route) => {
+      if ((route.request().postData() ?? "").includes('"kind":"water"')) await held;
+      await route.fallback();
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/${shop.address}/t/${codes[ONE[language]]}`);
+    await expect(page.getByTestId("ordering-for")).toBeVisible();
+    await speak(page, language);
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByTestId("call-staff-open")).toBeVisible({ timeout: 4_000 });
+    }).toPass({ timeout: 90_000, intervals: [5_000] });
+    const sheet = page.getByTestId("call-sheet");
+    const choice = (kind: string) => sheet.locator(`[data-testid="call-choice"][data-kind="${kind}"]`);
+    try {
+      await page.getByTestId("call-staff-open").click();
+      await choice("water").click();
+      // The owner switches off water alone, while the tap is on its way.
+      await call(request, "mutation { setTableCalls(on: true, kinds: [cutlery, napkins, come_over, bill]) { on } }");
+      await expect(choice("water")).toHaveCount(0, { timeout: 10_000 });
+      release();
+      await expect(sheet.getByTestId("call-failed")).toHaveText(THIS_OFF[language]);
+      await expect(sheet).toContainText(language === "en" ? HINT : HINT_ZH);
+      await expect.poll(() => spills(page)).toEqual([]);
+      if (process.env.DAN_PICTURES) {
+        for (const [width, height] of [[320, 568], [390, 844]]) {
+          await page.setViewportSize({ width, height });
+          await page.waitForTimeout(700);
+          await page.screenshot({ path: `${process.env.DAN_PICTURES}/this-call-${width}-${language}.png` });
+        }
+      }
+      // Another can be tapped, and goes.
+      await choice("napkins").click();
+      await expect(sheet).toHaveCount(0);
+      await expect(said(page, "napkins")).toHaveAttribute("data-seen", "false");
+    } finally {
+      await calling(request, true);
+    }
+  });
+}

@@ -146,10 +146,24 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
     const number = await page.getByTestId("order-number").textContent();
     await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
-    await expect(page.getByTestId("demo-note")).toContainText("moves on by itself");
+    const note = page.getByTestId("demo-note");
+    // Said for both cases: an open dashboard, anybody's, stops the order moving by itself (DAN-211, text 26).
+    await expect(note).toContainText("If nobody has the demo’s dashboard open, it moves on by itself within about a minute. If somebody has, it waits to be moved by hand.");
+    const size = page.viewportSize()!;
+    for (const [button, words] of [["中文", "沒有人開啟示範管理介面時，訂單約一分鐘內會自動推進；有人開啟時，則要在管理介面親手推進。"], ["EN", "it waits to be moved by hand."]]) {
+      await page.getByRole("button", { name: button, exact: true }).click();
+      await expect(note).toContainText(words);
+      if (process.env.DAN_PICTURES) {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await note.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: `${process.env.DAN_PICTURES}/demo-note-320-${button === "EN" ? "en" : "zh"}.png` });
+        await page.setViewportSize(size);
+      }
+    }
     // Seen from the shop's side: the demo's board on its dashboard, as its visitor, in a new tab (DAN-111).
     const dashboard = page.getByTestId("demo-dashboard");
-    await expect(dashboard).toHaveAccessibleName("Open the shop's dashboard (opens in a new tab)");
+    await expect(dashboard).toHaveAccessibleName("Open the shop’s dashboard (opens in a new tab)");
     await expect(dashboard).toHaveAttribute("href", /^https?:\/\/[^/]+\/shop\/orders\?demo=demo$/);
     await expect(dashboard).toHaveAttribute("target", "_blank");
     await expect(dashboard).toHaveAttribute("rel", "noopener noreferrer");
@@ -419,7 +433,7 @@ test.describe("the demo shops", () => {
     await expect(status).toBeVisible({ timeout: 10_000 });
     await expect(status).toHaveAttribute("data-payment", "paid");
 
-    // On the order page: the name and phone are added, and shown with Change.
+    // On the order page: the name and phone are added, and shown with Change details.
     const mine = page.getByTestId("my-details");
     await expect(mine).toHaveAttribute("data-given", "no", { timeout: 10_000 });
     await mine.getByLabel("Name").fill("Mei");
@@ -427,7 +441,7 @@ test.describe("the demo shops", () => {
     await mine.getByTestId("my-details-save").click();
     await expect(mine).toHaveAttribute("data-given", "yes");
     await expect(mine.getByTestId("my-details-shown")).toContainText("Mei");
-    await expect(mine.getByTestId("my-details-change")).toHaveText("Change");
+    await expect(mine.getByTestId("my-details-change")).toHaveText("Change details");
   });
 
   test("an allergen that comes with something added after the tick asks for it again, and paying waits for it (DAN-218)", async ({ page }) => {
@@ -461,7 +475,7 @@ test.describe("the demo shops", () => {
     await expect(shown).toHaveAttribute("data-step", "check");
     await expect(check).toContainText("Eggs");
     await expect(tick).not.toBeChecked();
-    await expect(page.getByTestId("confirm-problem")).toHaveText("Your order has changed. Please read this and tick it again.");
+    await expect(page.getByTestId("confirm-problem")).toHaveText("Your order has changed. Read this and tick it again.");
     await page.getByTestId("pay-card").click();
     await expect(shown).toHaveAttribute("data-step", "check");
     await expect(page.getByTestId("confirm-problem")).toBeInViewport();
@@ -476,7 +490,7 @@ test.describe("the demo shops", () => {
   // Each on a phone set to the language, so the switch is at rest in the picture and nothing has to be tapped (DAN-230).
   for (const [language, locale, sentence, again] of [
     ["English", "en-GB", "Demo shop: no card is charged, and orders are deleted after 2 hours.", "Start again"],
-    ["Chinese", "zh-HK", "示範店舖：不會扣款，訂單會在 2 小時後刪除。", "重新開始"],
+    ["Chinese", "zh-HK", "示範店：不會扣款，訂單會在 2 小時後刪除。", "重新開始"],
   ]) {
     test.describe(`on a phone set to ${language}`, () => {
       test.use({ locale });
@@ -556,7 +570,7 @@ test.describe("the demo shops", () => {
       const english = ["Demo shop: no card is charged, and orders are deleted after 2 hours.", "Start again"] as const;
       await strip(...english);
       await page.getByRole("button", { name: "中文", exact: true }).click();
-      await strip("示範店舖：不會扣款，訂單會在 2 小時後刪除。", "重新開始");
+      await strip("示範店：不會扣款，訂單會在 2 小時後刪除。", "重新開始");
       await page.getByRole("button", { name: "EN", exact: true }).click();
       await strip(...english);
     });

@@ -100,3 +100,11 @@ export function unanswered(calls: TableCall[], now: number): boolean {
   const at = unansweredAt(calls);
   return at !== null && now >= at;
 }
+
+/**
+ * What to say of a call the shop refused as off (`calls_off`), by what the table can still call for. The cloud says the
+ * same of one call switched off as of all of them: its live list tells the two apart (DAN-211, text 26).
+ */
+export function callOffKey(refused: CallKind, callable: CallKind[]): "errCallOff" | "errCallsOff" {
+  return callable.some((kind) => kind !== refused) ? "errCallOff" : "errCallsOff";
+}

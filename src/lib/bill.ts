@@ -7,7 +7,8 @@ import type { OnlineWay, PublicOrder, Shop } from "./types";
  * A customer's bill (RK, 30 Nov 2026, DAN-66), as the order page shows it,
  * as the saved image draws it and as the shop emails it. Two parts. The bill
  * itself, always: the shop, the order, what was ordered and what it comes to.
- * Unpaid, it says it is not proof of payment. Payment details for an order paid
+ * Still to pay at the counter, it says it is not paid yet; any other unpaid,
+ * that it is not proof of payment (DAN-293). Payment details for an order paid
  * online through Dan, with the way it was paid (DAN-244), and since DAN-118 for one the shop marked Paid
  * at the shop, so paying at the counter reads as paying online does. A bank
  * transfer has no such part.
@@ -60,6 +61,30 @@ export function transferNotMade(order: Pick<PublicOrder, "payment" | "status">):
   return (order.status === "expired" || order.status === "rejected") && order.payment.method === "bank_transfer";
 }
 
+export type BillNext = "wait" | "lapse" | "stamp" | "page";
+
+const BILL_NEXT: Record<PublicOrder["status"], BillNext> = {
+  awaiting_payment: "wait",
+  new: "stamp",
+  preparing: "stamp",
+  ready: "stamp",
+  completed: "page",
+  cancelled: "page",
+  rejected: "page",
+  expired: "lapse",
+};
+
+/**
+ * What the bill that waits for a payment does once it hears how the order
+ * stands (DAN-276). The PAID stamp is only for an order paid and still on its
+ * way. One the shop turned down or cancelled (`cancelled`), finished, or has
+ * not received the transfer for (`rejected`) opens its own page, which says
+ * so, with no stamp. One whose time to pay ran out stays on the bill.
+ */
+export function billNext(order: Pick<PublicOrder, "status">): BillNext {
+  return BILL_NEXT[order.status];
+}
+
 /**
  * Still to pay at the counter (DAN-118): sent to pay in person and not yet
  * marked Paid, collected or eaten in. Not once it is over, but for a table's:
@@ -73,10 +98,14 @@ export function toPayAtCounter(order: Pick<PublicOrder, "payment" | "status" | "
 
 type Words = (key: CopyKey) => string;
 
-export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city" | "phone">, order: PublicOrder, locale: string, t: Words): BillModel {
+/**
+ * What a bill lists, as the shop worked it out: each item, then the shop's charges and discounts, the promo code and the
+ * delivery fee, so the rows add up to the total. The same on the bill as above the button that places the order (DAN-286).
+ */
+export function billRows(billed: Pick<PublicOrder, "lines" | "addons" | "promo" | "deliveryFeePence">, locale: string, t: Words): BillRow[] {
   const name = (en: string, zh: string) => primaryName(en, zh, locale);
-  const rows: BillRow[] = order.lines.map((line) => ({
-    label: `${line.qty} × ${name(line.nameEn, line.nameZh)}`,
+  const rows: BillRow[] = billed.lines.map((line) => ({
+    label: `${line.qty}\u00a0×\u00a0${name(line.nameEn, line.nameZh)}`,
     notes: [
       ...(line.options ?? []).map((option) => name(option.nameEn, option.nameZh)),
       ...(line.addons ?? []).map((addon) => `+ ${name(addon.nameEn, addon.nameZh)} ${signedPence(addon.amountPence)}`),
@@ -84,10 +113,15 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     // An older cloud does not say what the line comes to: the items alone.
     amount: formatPence(line.totalPence ?? line.unitPricePence * line.qty),
   }));
-  for (const addon of order.addons ?? []) rows.push({ label: name(addon.nameEn, addon.nameZh), notes: [], amount: signedPence(addon.amountPence) });
+  for (const addon of billed.addons ?? []) rows.push({ label: name(addon.nameEn, addon.nameZh), notes: [], amount: signedPence(addon.amountPence) });
   // The promo code, after the shop's charges and discounts, off the food only (DAN-67).
-  if (order.promo) rows.push({ label: `${t("promoLine").replace("{code}", order.promo.code)} ${promoRate(order.promo)}`.trim(), notes: [], amount: signedPence(order.promo.amountPence) });
-  if (order.deliveryFeePence) rows.push({ label: t("deliveryFee"), notes: [], amount: formatPence(order.deliveryFeePence) });
+  if (billed.promo) rows.push({ label: `${t("promoLine").replace("{code}", billed.promo.code)} ${promoRate(billed.promo)}`.trim(), notes: [], amount: signedPence(billed.promo.amountPence) });
+  if (billed.deliveryFeePence) rows.push({ label: t("deliveryFee"), notes: [], amount: formatPence(billed.deliveryFeePence) });
+  return rows;
+}
+
+export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city" | "phone">, order: PublicOrder, locale: string, t: Words): BillModel {
+  const name = (en: string, zh: string) => primaryName(en, zh, locale);
   const how =
     order.fulfilment === "delivery"
       ? `${t("deliveringTo")} ${order.address ?? ""}`.trim()
@@ -104,11 +138,11 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     when: formatDateTime(order.createdAt, locale),
     how,
     cancelled: order.status === "cancelled" ? t("billCancelled") : null,
-    rows,
+    rows: billRows(order, locale, t),
     totalLabel: t("total"),
     total: formatPence(order.totalPence),
-    // Only while unpaid: once paid, the slip does not say it is not proof of payment.
-    notProof: order.payment.status === "paid" ? null : t("billNotProof"),
+    // Only while unpaid: once paid, the slip does not say it is not proof of payment. The words of the bill Dan emails (DAN-293).
+    notProof: order.payment.status === "paid" ? null : t(toPayAtCounter(order) ? "billNotPaid" : "billNotProof"),
     payment: order.payment.free && !((order.paidPence ?? 0) > 0)
       ? // A code took it to £0 (DAN-67): nothing was paid, and the bill says it was free. Money held for one since is
         // money the shop took by hand (DAN-273), so it reads as paid at the shop.

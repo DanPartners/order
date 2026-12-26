@@ -156,13 +156,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    {
-      source: "/((?!_next/static|_next/image|favicon.ico|icon.svg).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
-  ],
+  // A page fetched ahead comes through here too (DAN-276): on the shared ordering host only this takes the shop's name
+  // off the path, so a prefetch that skipped it was answered "not found".
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };

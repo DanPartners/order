@@ -8,6 +8,7 @@ import { formatPence, primaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { PublicOrder, Shop } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
+import { useOver } from "@/lib/use-over";
 import { States } from "@/stageshow/kit/motion/States";
 import type { CardState } from "./card-payment";
 import { Hint, Notice, TickIcon } from "./ui";
@@ -35,15 +36,24 @@ export function PayStep({
   order,
   token,
   onPaid,
+  onPaying,
+  onUnsure,
   formId,
   onState,
+  formWait,
 }: {
   shop: Shop;
   order: PublicOrder;
   token: string;
   onPaid?: () => void;
+  /** A try to pay with Stripe's form has started, or is over (DAN-262). */
+  onPaying?: (paying: boolean) => void;
+  /** Stripe's form met a fault that is not the card's: how the payment stands is not known (DAN-262). */
+  onUnsure?: () => void;
   formId?: string;
   onState?: (state: CardState) => void;
+  /** The page's own clock for Stripe's form (DAN-262): see `CardPayment`. */
+  formWait?: { late: boolean; again: () => void };
 }) {
   const { t } = useI18n();
   if (!shop.demo && order.squarePayment && shop.squareApplicationId && shop.squareLocationId) {
@@ -72,12 +82,16 @@ export function PayStep({
           publishableKey={shop.stripePublishableKey}
           stripeAccount={shop.stripeAccount}
           clientSecret={order.clientSecret}
+          amountPence={order.totalPence}
           theme={shop.theme}
           // A payment that has to leave the page comes back to the order's own page, not to the bill.
           returnUrl={new URL(sitePath(`/order/${token}`), window.location.origin).href}
           onPaid={() => onPaid?.()}
+          onPaying={onPaying}
+          onUnsure={onUnsure}
           formId={formId}
           onState={onState}
+          formWait={formWait}
         />
       </Suspense>
     );
@@ -103,6 +117,7 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
   const [phase, setPhase] = useState<"ready" | "looking" | "done">("ready");
   // On its way out, and what to tell the bill once it has gone.
   const [leaving, setLeaving] = useState<"cancel" | "paid" | null>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   // The latest of each: the page around it may draw again while the sheet is looking, and the look is not started over.
   const told = useRef({ onCancel, onPaid });
@@ -113,6 +128,7 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
     if (phase === "ready") setLeaving("cancel");
   };
 
+  useOver(sheet, true);
   useEffect(() => {
     confirm.current?.focus();
     const key = (event: KeyboardEvent) => {
@@ -150,14 +166,14 @@ export function WalletSheet({ shop, amountPence, onCancel, onPaid }: { shop: Sho
     </span>
   );
   return createPortal(
-    <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label={t("walletTitle")} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="wallet-sheet">
+    <div ref={sheet} className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label={t("walletTitle")} data-leaving={leaving ? "" : undefined} inert={leaving ? true : undefined} data-testid="wallet-sheet">
       <div className="wallet-dim absolute inset-0 bg-black/45" onClick={cancel} />
       <div className="wallet-sheet absolute inset-x-0 bottom-0 mx-auto max-w-[30rem] rounded-t-[1.75rem] bg-[#f2f2f7] px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] text-[#1c1c1e] shadow-float sm:bottom-6 sm:rounded-[1.75rem]">
         <div className="flex items-center justify-between">
           <p className="flex items-center gap-2 text-lg font-semibold">
             <Wallet className="size-6" strokeWidth={2} aria-hidden />
             {t("walletTitle")}
-            <span className="rounded-full bg-black px-2 py-0.5 text-[0.65rem] font-bold tracking-wide text-white uppercase">{t("demoTitle")}</span>
+            <span className="rounded-full bg-black px-2 py-0.5 text-xs font-semibold text-white">{t("demoTitle")}</span>
           </p>
           <button type="button" className="press min-h-control cursor-pointer rounded-full px-3 font-medium text-[#0a63d6] disabled:opacity-40" disabled={phase !== "ready"} onClick={cancel}>
             {t("cancelChoice")}

@@ -152,7 +152,7 @@ test("the menu is painted with the shop's colour, set by the owner (DAN-92, DAN-
 test("an address that is no page of the shop says so in the shop's own frame, with the way back (DAN-114)", async ({ page }) => {
   await page.goto(`${site()}/no-such-page`);
   const missing = page.getByTestId("page-missing");
-  await expect(missing).toContainText("Not on the menu");
+  await expect(missing).toContainText("Page not found");
   // The shop's bar is over it, and the language switch works on it.
   await expect(page.getByRole("banner")).toContainText(shop.name);
   await page.getByRole("button", { name: "中文" }).click();
@@ -263,6 +263,7 @@ test("a pay-at-the-counter order waits to be paid, then is followed live until i
   await expect(page.getByTestId("order-ready")).toContainText(orderLabel(number));
   await expect(page).toHaveTitle(`Ready · ${orderLabel(number)}`);
   await expect(menu.getByTestId("your-order")).toHaveAttribute("data-status", "ready");
+  await expect(menu.getByTestId("your-order-state")).toHaveText("Ready");
   await step("completed", "Collected");
   await expect(page.getByTestId("order-ready")).toHaveCount(0);
   // Collected, the menu forgets it.
@@ -368,7 +369,7 @@ test("a card order is paid on the bill and reaches the shop once Stripe says so"
   await mine.getByTestId("my-details-save").click();
   await expect(mine).toHaveAttribute("data-given", "yes");
   await expect(mine.getByTestId("my-details-shown")).toContainText("Sam Lee");
-  await expect(mine.getByTestId("my-details-saved")).toHaveText("Saved. The shop can see them now.");
+  await expect(mine.getByTestId("my-details-saved")).toHaveText("Details saved. The shop can see them now.");
   expect(await orderNumbered(request, number)).toMatchObject({ customerName: "Sam Lee", phone: "07700 900123" });
   await mine.screenshot({ path: test.info().outputPath("my-details-given.png") });
   // Changed: the form comes back with what was given.
@@ -680,7 +681,7 @@ test("an order whose answer is lost is sent again, after a reload too, and the s
 
 for (const [language, gone, old] of [
   ["en", "This card no longer works. Ask a member of staff.", "This code no longer works. Scan the code on your table again."],
-  ["zh", "這張卡已失效，請問店員。", "這個二維碼已失效。請再掃描枱上的二維碼。"],
+  ["zh", "這張卡已失效，請向員工查詢。", "這個二維碼已失效。請再掃描枱上的二維碼。"],
 ]) {
   test(`a card whose table is off the floor plan sends the guest to the staff, and an unknown code keeps its words (${language}) (DAN-211, text 32)`, async ({ page, request }) => {
     await layTable(request, `Gone ${language}`);
@@ -749,6 +750,8 @@ test("beside the menu, a press on the bill's button counts though the button mov
     await held;
     return route.fallback();
   });
+  // A press in the first half second of the step is not taken (DAN-263).
+  await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
   await pressDown(page, "send-order");
   await push(70);
   await page.waitForTimeout(120);

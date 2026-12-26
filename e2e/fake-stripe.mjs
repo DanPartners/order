@@ -21,6 +21,12 @@
 //                            this way (Stripe's own names; a card unless said, DAN-244)
 //   POST /__payouts/hold?account=acct_…   that account has payouts on hold
 //   POST /__payouts/ok?account=acct_…     its payouts are on again (the default)
+//   POST /__intent?id=pi_…&as=processing  that payment is with the bank: it
+//                            cannot be cancelled, and reads as being worked on
+//                            (DAN-211, text 05). `as=succeeded`: it has gone
+//                            through. `as=down`: Stripe does not answer about
+//                            it. No `as`: as it was, waiting to be paid.
+//   POST /__down?account=acct_…   that account's new payments get a 503, as while Stripe is out of reach (DAN-263)
 //
 // Dan's card fee (DAN-41): the Free plan's price with the fee in its metadata.
 // Asked back on a payment that had none, the whole refund is refused, as Stripe
@@ -32,7 +38,7 @@
 import http from "node:http";
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 9130);
-const state = { accounts: 0, intents: [], refunds: [], cancelled: [], refundsAs: "succeeded", refundsAsFor: {}, payoutsHeld: [], wayFor: {} };
+const state = { accounts: 0, intents: [], refunds: [], cancelled: [], refundsAs: "succeeded", refundsAsFor: {}, payoutsHeld: [], wayFor: {}, intentAs: {}, down: [] };
 const refundBody = (refund) => ({ id: refund.id, status: refund.status, amount: refund.amount, payment_intent: refund.paymentIntent });
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
@@ -62,10 +68,19 @@ http
         else state.refundsAs = as;
         return send(res, 200, { refundsAs: as, account: only });
       }
+      if (path === "/__down") {
+        state.down.push(new URL(req.url, "http://x").searchParams.get("account") ?? "");
+        return send(res, 200, { down: state.down });
+      }
       if (path === "/__way") {
         const asked = new URL(req.url, "http://x").searchParams;
         state.wayFor[asked.get("account") ?? ""] = asked.get("as") ?? "card";
         return send(res, 200, { wayFor: state.wayFor });
+      }
+      if (path === "/__intent") {
+        const asked = new URL(req.url, "http://x").searchParams;
+        state.intentAs[asked.get("id") ?? ""] = asked.get("as") ?? "";
+        return send(res, 200, { intentAs: state.intentAs });
       }
       if (path === "/__refunds/settle") {
         const asked = new URL(req.url, "http://x").searchParams;
@@ -92,6 +107,7 @@ http
       // The onboarding page names the account, so a test can tell which one its shop has.
       if (path === "/v1/account_links") return send(res, 200, { url: `https://connect.stripe.test/onboarding?account=${form.account ?? ""}` });
       if (path === "/v1/payment_intents" && req.method === "POST") {
+        if (state.down.includes(req.headers["stripe-account"])) return send(res, 503, { error: { type: "api_error", message: "Stripe is out of reach (stood in for)." } });
         // Each run gets its own ids, so a restart never reuses one an order already holds.
         const id = `pi_e2e${Date.now().toString(36)}${state.intents.length + 1}`;
         const pending = form["metadata[pending_id]"] ?? null;
@@ -100,6 +116,17 @@ http
       }
       const intent = path.match(/^\/v1\/payment_intents\/([^/]+)(\/cancel)?$/);
       if (intent) {
+        const as = state.intentAs[intent[1]];
+        // Not an answer at all: the line is dropped.
+        if (as === "down") return req.socket.destroy();
+        if (as === "processing" || as === "succeeded") {
+          // Too late to cancel, as Stripe says it.
+          if (intent[2]) return send(res, 400, { error: { type: "invalid_request_error", code: "payment_intent_unexpected_state", message: `This PaymentIntent is ${as}.` } });
+          const made = state.intents.find((entry) => entry.id === intent[1]);
+          const amount = Number(made?.amount ?? 0);
+          const paid = as === "succeeded";
+          return send(res, 200, { id: intent[1], client_secret: "x", status: as, amount, amount_received: paid ? amount : 0, currency: "gbp", metadata: { pending_id: made?.pending ?? null }, latest_charge: paid ? { id: `ch_${intent[1].slice(3)}`, application_fee: null, payment_method_details: { type: "card", card: {} } } : null });
+        }
         if (intent[2] && req.method === "POST") state.cancelled.push(intent[1]);
         // The charge it made, which says which way it was paid: the cloud asks once a payment succeeds (DAN-244).
         const way = state.wayFor[req.headers["stripe-account"] ?? ""] ?? "card";

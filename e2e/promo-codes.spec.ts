@@ -77,7 +77,7 @@ test("a customer's code is refused in their words, then taken off the food on th
   await billWith(page, shop, false);
   await typeCode(page, "nope42");
   const error = page.getByTestId("promo-error");
-  await expect(error).toHaveText("We don't recognise that code.");
+  await expect(error).toHaveText("We don’t recognise that code.");
   await expect(error).toHaveAttribute("data-code", "promo_unknown");
   // Typed in small letters, as most people do: the shop's code, but for a bigger bill. The amount is the code's own.
   await typeCode(page, "lunch10");
@@ -92,7 +92,7 @@ test("a customer's code is refused in their words, then taken off the food on th
   const line = page.getByTestId("checkout-promo-line");
   await expect(line).toContainText("Code LUNCH10");
   await expect(line).toContainText("10%");
-  await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£1.57");
+  await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£1.57");
   await expect(page.getByTestId("checkout-total")).toHaveText("£14.13");
   await picture(page, "2-code-on-the-bill");
 
@@ -141,7 +141,7 @@ test("a customer's code is refused in their words, then taken off the food on th
 
   // The order's page: the code is on the bill, under the food.
   await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId("bill-row").filter({ hasText: "Code LUNCH10" })).toContainText("-£1.57");
+  await expect(page.getByTestId("bill-row").filter({ hasText: "Code LUNCH10" })).toContainText("−£1.57");
   await expect(page.getByTestId("bill-total")).toHaveText("£14.13");
   await picture(page, "3-order-page-bill");
   const first = (await owner<{ orders: Placed[] }>(request, shop.token, ORDERS)).orders.find((order) => order.customerName === name)!;
@@ -157,7 +157,7 @@ test("a customer's code is refused in their words, then taken off the food on th
   await page.getByLabel("Phone number").blur();
   // Said by the total and the button, before the order is sent, with the bill as it is now.
   const dropped = page.getByTestId("promo-dropped");
-  await expect(dropped).toHaveText("You've used this code as many times as allowed.");
+  await expect(dropped).toHaveText("You’ve used this code as many times as allowed.");
   await expect(dropped).toHaveAttribute("data-code", "promo_used_by_you");
   await expect(page.getByTestId("checkout-total")).toHaveText("£15.70");
   await picture(page, "4-code-used-by-you");
@@ -170,7 +170,7 @@ test("a code that takes the bill to £0 is a free order: nothing to pay, no card
 
   await billWith(page, shop, false);
   await typeCode(page, "opening");
-  await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£11.80");
+  await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£11.80");
   await expect(page.getByTestId("checkout-total")).toHaveText("£0.00");
   // Not once per customer, and nothing to pay: no details asked for, they can be added on the order page after (DAN-165).
   await expect(page.getByTestId("checkout-next")).toContainText("Continue");
@@ -180,7 +180,7 @@ test("a code that takes the bill to £0 is a free order: nothing to pay, no card
   await expect(page.getByTestId("free-order")).toHaveText("Nothing to pay");
   await expect(page.getByTestId("checkout-step").getByRole("heading", { level: 2 })).toHaveText("Free order");
   await expect(page.getByTestId("pay-card")).toHaveCount(0);
-  await expect(page.getByTestId("send-order")).toContainText("Send");
+  await expect(page.getByTestId("send-order")).toContainText("Place order");
   await picture(page, "5-free-order-nothing-to-pay");
 
   const head = await readHead(page);

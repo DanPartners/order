@@ -23,7 +23,7 @@ const SETTINGS = {
 };
 // Made-up details: a test shop's, never a real account.
 const BANK = { accountName: "Mei Chan Kitchen", sortCode: "123456", accountNumber: "12345678", referencePrefix: "MC" };
-const AGAIN = { en: "Your order has changed. Please read this and tick it again.", zh: "你的訂單已更改，請查看後再次剔選。" };
+const AGAIN = { en: "Your order has changed. Read this and tick it again.", zh: "你的訂單已更改，請查看後再次剔選。" };
 type Language = keyof typeof AGAIN;
 const RICE = ["eggs", "soya", "gluten"];
 

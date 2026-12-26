@@ -157,6 +157,15 @@
     font-weight: 600;
     letter-spacing: -0.01em;
   }
+
+  /* No title ends on one word, and no paragraph's last line is one word alone (DAN-301). In English only: evened out,
+     a Chinese line broke in the middle of a word (DAN-230). */
+  :is(h1, h2, h3, h4):lang(en) {
+    text-wrap: balance;
+  }
+  :is(p, li):lang(en) {
+    text-wrap: pretty;
+  }
 }
 
 /*
@@ -273,7 +282,8 @@
     border-radius: 10px;
     cursor: pointer;
     appearance: -apple-pay-button;
-    -apple-pay-button-type: plain;
+    /* "Buy with": the button places the order and pays for it, and has to say so (DAN-286). */
+    -apple-pay-button-type: buy;
     -apple-pay-button-style: black;
   }
   .choice {
@@ -286,8 +296,15 @@
       box-shadow 0.2s ease,
       color 0.2s ease;
   }
-  .choice:hover {
-    color: var(--dan-ink);
+  /* Asked for a pointer: on a phone a tap left the last choice pressed in the darker ink (DAN-303). */
+  @media (hover: hover) {
+    .choice:hover {
+      color: var(--dan-ink);
+    }
+  }
+  .choice:active:not(:has(:disabled), :has(:checked)) {
+    background-color: var(--color-tint-3);
+    transition-duration: 0.1s;
   }
   .choice:has(:checked) {
     background-color: var(--color-card);
@@ -363,15 +380,13 @@
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease;
+  /* The page's own ring is the one line round the field in use (DAN-303): a coloured edge and a halo with it made three.
+     A list opened with a finger has no ring, and its edge says it. */
   &:focus {
-    border-color: var(--color-accent);
-    box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-accent) 18%, transparent);
+    border-color: var(--color-accent-ink);
   }
   &[aria-invalid="true"] {
     border-color: var(--color-bad);
-  }
-  &[aria-invalid="true"]:focus {
-    box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-bad) 18%, transparent);
   }
 }
 
@@ -436,7 +451,7 @@ body {
   font-family: var(--font-body);
   font-size: 1.0625rem;
   line-height: 1.5;
-  text-rendering: optimizeLegibility;
+  font-kerning: normal;
 }
 
 /*
@@ -451,6 +466,15 @@ body {
 :focus-visible {
   outline: 2.5px solid var(--dan-accent-ink);
   outline-offset: 2px;
+}
+
+/* Round a field it lies on the field's own edge, so the two are one line, in the fault's colour where the field is wrong. */
+.field:focus-visible {
+  outline-offset: -1px;
+}
+
+.field[aria-invalid="true"]:focus-visible {
+  outline-color: var(--color-bad);
 }
 
 /*
@@ -660,6 +684,41 @@ textarea {
   pointer-events: none;
 }
 
+/* Going, it leaves the way it came (DAN-303). It is kept that long by `useExit`, and takes no press. */
+.rise[data-leaving] {
+  animation: dan-sink 0.2s var(--ease-travel) forwards;
+}
+
+@keyframes dan-sink {
+  to {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+/* A list that opens from its button (DAN-303): from its top edge down, solid all the way, and back up to it. What is cut is
+   cut outside its shadow. */
+.drop-list {
+  animation: dan-drop 0.24s var(--ease-arrive) backwards;
+  clip-path: inset(-2rem -2rem -3rem);
+}
+
+.drop-list[data-leaving] {
+  animation: dan-drop-back 0.14s var(--ease-travel) forwards;
+}
+
+@keyframes dan-drop {
+  from {
+    clip-path: inset(-2rem -2rem 100%);
+  }
+}
+
+@keyframes dan-drop-back {
+  to {
+    clip-path: inset(-2rem -2rem 100%);
+  }
+}
+
 @keyframes dan-arrive {
   from {
     opacity: 0;
@@ -674,10 +733,12 @@ textarea {
   }
 }
 
-/* Anything pressed answers under the finger, and its colours fade, not flip. */
+/* Anything pressed answers under the finger, and its colours fade, not flip. Down is quicker than up (DAN-303), and a
+   shade darker, so that a short tap is seen on a wide button, which gives less than a small one. */
 .press {
   transition:
-    transform 0.16s var(--ease-arrive),
+    transform 0.2s var(--ease-arrive),
+    filter 0.2s var(--ease-arrive),
     background-color 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease,
@@ -685,11 +746,14 @@ textarea {
     opacity 0.15s ease;
 }
 
-.press:active:not(:disabled) {
-  transform: scale(0.96);
+.press:active:not(:disabled, [aria-busy="true"]) {
+  transform: scale(var(--press, 0.96));
+  filter: brightness(0.94);
+  transition-duration: 0.09s;
 }
 
-/* A card answers the pointer, where there is one: its shadow deepens. It does not move or grow (DAN-114). */
+/* A card answers the pointer, where there is one: its shadow deepens. It does not move or grow (DAN-114). It answers one
+   that has come to it, 80ms on, and not one on its way across the menu (DAN-303); a press is answered at once. */
 @media (hover: hover) {
   .lift {
     transition: box-shadow 0.2s ease;
@@ -697,6 +761,7 @@ textarea {
 
   .lift:hover {
     box-shadow: var(--shadow-card-over);
+    transition: box-shadow 0.14s ease 0.08s;
   }
 }
 
@@ -792,6 +857,10 @@ html[data-large-text] {
   align-items: flex-start;
   gap: 0.5rem;
   pointer-events: none;
+  /* It stands above the bill, so it comes back once the bill is most of the way down, and not over it (DAN-303). */
+  transition:
+    opacity 0.15s ease 0.2s,
+    visibility 0s linear 0.2s;
 }
 
 .call-dock > * {
@@ -808,7 +877,11 @@ html[data-large-text] {
 }
 
 :root:has(.bill-sheet[data-state="open"]) .call-dock {
+  opacity: 0;
   visibility: hidden;
+  transition:
+    opacity 0.12s ease,
+    visibility 0s linear 0.12s;
 }
 
 :root:has(.call-dock) .site-footer {
@@ -898,6 +971,11 @@ dialog.sheet[data-closing] {
 
   dialog.sheet[data-closing] {
     animation: dan-sheet-out 0.2s var(--ease-travel) forwards;
+  }
+
+  /* It opened out of the card that was pressed, and goes back into it (DAN-303, src/lib/grow.ts). */
+  dialog.sheet[data-grown] {
+    animation: none;
   }
 }
 
@@ -1099,6 +1177,23 @@ dialog:not(.sheet)[open]::backdrop {
   }
 }
 
+/* The last button where its words are long, as they say what the order comes to and how it is paid (DAN-286): smaller, and on a
+   phone both low and narrow the button has the bill's whole width again, under the total. */
+[data-long] .bill-button {
+  padding: 0.5rem 1rem;
+  font-size: 1rem;
+}
+
+@media (max-height: 43rem) and (max-width: 30rem) {
+  [data-long] > .bill-foot {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  [data-long] > .bill-foot .bill-foot-total {
+    display: flex;
+  }
+}
+
 /* A rolling figure (the kit's Roll) keeps, in pixels, the width its digits had when it was made or last rolled, and hides
    what is past that. At rest its box is as wide as its digits instead, as on the dashboard (DAN-190): the total changes size
    just above, and £11.80 read "£11.8" once a phone was turned or its browser's bars had slid away (DAN-211, text 34).
@@ -1126,8 +1221,9 @@ dialog:not(.sheet)[open]::backdrop {
 .bill-sheet[data-state="peek"] {
   transform: translateY(calc(100% - var(--peek)));
   visibility: visible;
+  /* Quicker down than up (DAN-303). */
   transition:
-    transform 0.45s var(--ease-arrive),
+    transform 0.34s var(--ease-arrive),
     visibility 0s;
 }
 
@@ -1190,7 +1286,8 @@ dialog:not(.sheet)[open]::backdrop {
    Turning or done it takes no press and keeps its colour. */
 .bill-button {
   transition:
-    transform 0.16s var(--ease-arrive),
+    transform 0.2s var(--ease-arrive),
+    filter 0.2s var(--ease-arrive),
     background-color 0.3s ease,
     opacity 0.2s ease;
 }
@@ -1212,6 +1309,11 @@ dialog:not(.sheet)[open]::backdrop {
 }
 
 /* Behind the bill when it is up: the menu dims. */
+/* The keyboard is on the bill as a whole when it opens: its first control shows the ring, not the paper. */
+.bill-sheet:focus {
+  outline: none;
+}
+
 .bill-dim {
   opacity: 0;
   pointer-events: none;
@@ -1421,6 +1523,9 @@ dialog:not(.sheet)[open]::backdrop {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    /* And nothing waits its turn to be there (DAN-303). */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 

@@ -438,6 +438,18 @@ export async function loadOrder(token: string, options?: Options): Promise<Publi
 }
 
 /**
+ * Gives up an order that waits for its payment, by its private link (DAN-211,
+ * text 05): the payment is stopped, and the portions and the promo code it held
+ * are free. Answers `expired`, also when it had lapsed or was given up before.
+ * Refused with `already_paid`, `payment_processing`, `payment_unavailable`,
+ * `bank_transfer`, `not_paying`, `not_found` or `rate_limited`.
+ */
+export async function giveUpPayment(token: string, options?: Options): Promise<Pick<PublicOrder, "status">> {
+  const data = await call<{ giveUpPayment: Pick<PublicOrder, "status"> }>("mutation GiveUp($token: String!) { giveUpPayment(token: $token) { status } }", { token }, options);
+  return data.giveUpPayment;
+}
+
+/**
  * Emails the order's bill to this address (DAN-66), from the shop's name.
  * The address is used for that one email and is not kept. `locale`: the
  * page's language. Refused with `email`, `rate_limited`, `email_failed`,

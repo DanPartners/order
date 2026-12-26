@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiBase, call, deliveryQuote, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints, knowsSendKeys } from "./api";
+import { ApiError, apiBase, call, deliveryQuote, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints, knowsSendKeys, giveUpPayment } from "./api";
 
 function fake(body: unknown, status = 200) {
   const seen: { url: string; init: RequestInit }[] = [];
@@ -72,6 +72,20 @@ describe("public API client", () => {
     // Refused by the shop: the code comes back to say why.
     const refused = fake({ errors: [{ message: "No.", extensions: { code: "order_finished" } }] });
     await expect(setMyDetails("a".repeat(32), "Sam", "07700 900123", { fetchImpl: refused.fetchImpl, base: "https://api.shop.example", shop: "goldendragon.dan.partners" })).rejects.toMatchObject({ code: "order_finished" });
+  });
+
+  it("gives up an order that waits for its payment, by its private link (DAN-211, text 05)", async () => {
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    const { fetchImpl, seen } = fake({ data: { giveUpPayment: { status: "expired" } } });
+    expect(await giveUpPayment("a".repeat(32), { fetchImpl, ...where })).toEqual({ status: "expired" });
+    const body = JSON.parse(String(seen[0].init.body)) as { query: string; variables: Record<string, unknown> };
+    expect(body.query).toBe("mutation GiveUp($token: String!) { giveUpPayment(token: $token) { status } }");
+    expect(body.variables).toEqual({ token: "a".repeat(32) });
+    // Each code of the cloud's table comes back to say what to do.
+    for (const code of ["already_paid", "payment_processing", "payment_unavailable", "bank_transfer", "not_paying", "not_found", "rate_limited"]) {
+      const refused = fake({ errors: [{ message: "No.", extensions: { code } }] });
+      await expect(giveUpPayment("a".repeat(32), { fetchImpl: refused.fetchImpl, ...where })).rejects.toMatchObject({ code });
+    }
   });
 
   it("posts to the cloud's /graphql, naming the shop, without cookies or a referrer", async () => {

@@ -81,7 +81,7 @@ test("another way to pay can be chosen from Square's form, and a card not typed 
   await page.evaluate(() => window.squareTyped());
   await page.getByTestId("checkout-back").click();
   await toPay(page);
-  await expect(page.getByTestId("card-again")).toHaveText("The card form has loaded again. Please type your card again.");
+  await expect(page.getByTestId("card-again")).toHaveText("The payment form has loaded again. Enter your card details again.");
 });
 
 test("the card form is a new one once the tablet is turned: the page says to type the card again, until it is (DAN-211, text 28)", async ({ page }) => {
@@ -94,7 +94,7 @@ test("the card form is a new one once the tablet is turned: the page says to typ
   await expect(page.getByTestId("card-again")).toHaveCount(0);
   await page.evaluate(() => window.squareTyped());
   await page.setViewportSize({ width: 834, height: 1194 });
-  await expect(page.getByTestId("card-again")).toHaveText("The card form has loaded again. Please type your card again.");
+  await expect(page.getByTestId("card-again")).toHaveText("The payment form has loaded again. Enter your card details again.");
   await expect.poll(() => page.evaluate(() => window.squareForms)).toBe(3);
   await expect(page.getByTestId("send-order")).toBeEnabled();
   await page.evaluate(() => window.squareTyped());
@@ -114,8 +114,8 @@ test("a card on Square: refused, then paid once for the whole bill, and Square m
   await pay.click();
   await expect(page.getByTestId("pay-failed")).toContainText("The payment did not go through.");
   await expect(pay).toHaveAttribute("data-state", "idle");
-  // The order is with the shop now, waiting for its payment: it is that one that is paid.
-  await expect(page.getByTestId("checkout-back")).toHaveCount(0);
+  // The order is with the shop now, waiting for its payment: it is that one that is paid. "Back" would give it up (DAN-211, text 05).
+  await expect(page.getByTestId("checkout-back")).toBeEnabled();
 
   await pay.click();
   const status = page.getByTestId("order-status");
@@ -258,6 +258,8 @@ test("at a table, a friend's dish added while Pay is pressed or the wallet's she
     await expect(total).toHaveText("£3.90");
 
     // The card in Square's form: it is not even asked for.
+    // A press in the first half second of the step is not taken (DAN-263).
+    await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
     await pressDown(page, "send-order");
     await rice.click();
     await expect(total).toHaveText("£7.80");
