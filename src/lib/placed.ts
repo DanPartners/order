@@ -81,23 +81,36 @@ export const LINES_AT_MOST = 5;
 export const AFTER_COLLECTED_MS = 30 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
+/** The list. */
 const KEPT_KEY = "dan.orders";
-/** The one order a browser kept before there was a list. */
-const OLD_KEY = "dan.latest";
+/**
+ * The one order a browser kept before there was a list (DAN-89). Still written beside it, as the newest order's code, and
+ * removed only when there is none: a tab left open on the older page reads and writes it, and so would one rolled back.
+ */
+const LATEST_KEY = "dan.latest";
 const changed = new Set<() => void>();
 
 const stands = (order: KeptOrder, now: number) => (order.at === null || now - order.at < DAY_MS) && (order.doneAt === undefined || now - order.doneAt < AFTER_COLLECTED_MS);
 
-/** As it is in storage, the newest first. */
+function listOf(text: string | null): KeptOrder[] {
+  try {
+    const read = JSON.parse(text ?? "[]") as unknown;
+    return Array.isArray(read) ? read.filter((order): order is KeptOrder => typeof (order as KeptOrder | null)?.token === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * As it is in storage, with what the older page has written since. That is one's own only where there is no list yet:
+ * the older page writes there any order it hears of, another's too. It has no time until the shop says.
+ */
 function stored(): KeptOrder[] {
   try {
-    const list = window.localStorage.getItem(shopKey(KEPT_KEY));
-    if (list === null) {
-      const old = window.localStorage.getItem(shopKey(OLD_KEY));
-      return old ? [{ token: old, at: null, own: true }] : [];
-    }
-    const read = JSON.parse(list) as unknown;
-    return Array.isArray(read) ? read.filter((order): order is KeptOrder => typeof (order as KeptOrder | null)?.token === "string") : [];
+    const text = window.localStorage.getItem(shopKey(KEPT_KEY));
+    const list = listOf(text);
+    const latest = window.localStorage.getItem(shopKey(LATEST_KEY));
+    return !latest || list.some((order) => order.token === latest) ? list : [...list, { token: latest, at: null, own: text === null }];
   } catch {
     return [];
   }
@@ -120,7 +133,7 @@ export function latestOrder(): string | null {
 /** Told each time the list changes, here or in another tab of this shop: an order's own page open beside the menu. */
 export function subscribeKept(listener: () => void): () => void {
   const other = (event: StorageEvent) => {
-    if (event.key === null || event.key === shopKey(KEPT_KEY)) listener();
+    if (event.key === null || event.key === shopKey(KEPT_KEY) || event.key === shopKey(LATEST_KEY)) listener();
   };
   changed.add(listener);
   window.addEventListener("storage", other);
@@ -141,9 +154,12 @@ function write(list: KeptOrder[]) {
       .slice(0, LINES_AT_MOST);
     const collected = still.filter((order) => order.doneAt !== undefined).slice(0, LINES_AT_MOST);
     const next = JSON.stringify(still.filter((order) => lines.includes(order) || collected.includes(order)));
-    if (next === window.localStorage.getItem(shopKey(KEPT_KEY))) return;
+    // The sort above has one's own newest first.
+    const latest = lines[0]?.token ?? null;
+    if (next === window.localStorage.getItem(shopKey(KEPT_KEY)) && latest === window.localStorage.getItem(shopKey(LATEST_KEY))) return;
     window.localStorage.setItem(shopKey(KEPT_KEY), next);
-    window.localStorage.removeItem(shopKey(OLD_KEY));
+    if (latest) window.localStorage.setItem(shopKey(LATEST_KEY), latest);
+    else window.localStorage.removeItem(shopKey(LATEST_KEY));
     changed.forEach((listener) => listener());
   } catch {
     // Without storage the order's own link still works.

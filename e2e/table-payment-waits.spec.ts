@@ -106,13 +106,12 @@ async function closedAndOpened(page: Page) {
   await expect(note(page)).toBeVisible();
 }
 
-/** The code of the order this phone placed last, as it keeps it (DAN-211, text 31). */
-const keptOrder = (page: Page) =>
-  page.evaluate(() => {
-    const list = Object.entries(localStorage).find(([key]) => key.startsWith("dan.orders"))?.[1] ?? "[]";
-    const orders = JSON.parse(list) as { token: string; at: number | null; own: boolean }[];
-    return orders.filter((order) => order.own).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]?.token ?? "";
-  });
+/** The waiting order's own code, as this phone keeps it where one order alone was kept before (the newest of its own). */
+const keptOrder = (page: Page) => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("dan.latest"))?.[1] ?? "");
+
+/** The phone forgets every order: the list, and the one key beside it (DAN-211, text 31). */
+const forgetOrders = (page: Page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("dan.latest") || key.includes("dan.orders")).forEach((key) => localStorage.removeItem(key)));
 
 /** What Stripe says of the shop's latest payment from now on (e2e/fake-stripe.mjs). */
 async function stripeSays(request: APIRequestContext, as: "processing" | "succeeded" | "down" | "") {
@@ -289,21 +288,11 @@ test("a phone that no longer knows the waiting order shows only Change order; op
   const waiting = await keptOrder(page);
 
   // Nothing kept.
-  await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dan.orders")).forEach((key) => localStorage.removeItem(key)));
+  await forgetOrders(page);
   await page.goto(menu);
   await openBill(page);
   await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
   await look(page, "forgotten-en", "cart-you-paying");
-
-  // Kept again, and another order opened since: the phone keeps both, and can still carry this one on (DAN-211, text 31).
-  await page.evaluate((token) => {
-    const key = `dan.orders:${location.pathname.split("/")[1]}`;
-    localStorage.setItem(key, JSON.stringify([{ token, at: Date.now(), own: true }]));
-  }, waiting);
-  await page.goto(earlier);
-  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
-  expect(await keptOrder(page)).not.toBe(waiting);
-  await onlyChange(page, menu, await keptOrder(page));
 
   // Another table's order that waits for its payment too, opened by its link: carrying on would pay somebody else's bill.
   const other = await secondPhone(browser, await layTable(request));
@@ -317,6 +306,18 @@ test("a phone that no longer knows the waiting order shows only Change order; op
   } finally {
     await other.context.close();
   }
+
+  // Kept again as this phone's own, and another order opened since: its own stays the one to carry on (DAN-211, text 31).
+  await page.evaluate((token) => {
+    const key = `dan.orders:${location.pathname.split("/")[1]}`;
+    localStorage.setItem(key, JSON.stringify([{ token, at: Date.now(), own: true }]));
+  }, waiting);
+  await page.goto(earlier);
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => keptOrder(page)).toBe(waiting);
+  await page.goto(menu);
+  await openBill(page);
+  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.carryOn, WORDS.en.change]);
   await change(page).click();
   await expect(note(page)).toHaveCount(0);
 });
@@ -351,7 +352,7 @@ for (const language of ["en", "zh"] as const) {
   test(`a payment that had gone through is said on a phone that no longer knows the order, though the bill has gone (${language})`, async ({ page, request }) => {
     await sitDown(page, await layTable(request), language);
     await refused(page);
-    await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("dan.latest")).forEach((key) => localStorage.removeItem(key)));
+    await forgetOrders(page);
     await page.goto(`/${shop.address}`);
     await openBill(page);
     await expect(note(page).locator("a, button")).toHaveText([words.change]);

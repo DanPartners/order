@@ -118,10 +118,58 @@ describe("this browser's latest order", () => {
     at(Date.now() + 60_000);
     shop.notePlaced(second);
     expect(tokens(shop)).toEqual([second, first]);
-    expect(local.has("dan.latest:goldendragon")).toBe(false);
+    expect(local.get("dan.latest:goldendragon")).toBe(second);
     // Placed last week: the first word of the shop takes its line away.
     shop.noteLatest(first, Date.now() - 7 * 24 * HOUR);
     expect(tokens(shop)).toEqual([second]);
+  });
+
+  /** `latestOrder` as the ordering site has it on `main` (`cf60549`): what an old tab, and a page rolled back, reads. */
+  const asOnMain = (local: Map<string, string>) => local.get("dan.latest:goldendragon") ?? null;
+
+  it("writes the newest order where the page before the list reads it, and removes it only when there is none", async () => {
+    const local = new Map<string, string>();
+    const shop = await browser("/goldendragon", local);
+    shop.notePlaced(first);
+    expect(asOnMain(local)).toBe(first);
+    at(Date.now() + 60_000);
+    shop.notePlaced(second);
+    expect(asOnMain(local)).toBe(second);
+    // Somebody else's, newer: one's own stays the one carried on with.
+    at(Date.now() + 60_000);
+    shop.noteLatest(code(9), Date.now());
+    expect(asOnMain(local)).toBe(second);
+    shop.forgetLatest(second);
+    expect(asOnMain(local)).toBe(first);
+    shop.finishOrder(first);
+    expect(asOnMain(local)).toBe(code(9));
+    shop.forgetLatest(code(9));
+    expect(asOnMain(local)).toBeNull();
+  });
+
+  it("gives a line to what an old tab writes after the list exists", async () => {
+    const local = new Map<string, string>();
+    const shop = await browser("/goldendragon", local);
+    shop.notePlaced(first);
+    local.set("dan.latest:goldendragon", second);
+    expect(tokens(shop)).toEqual([first, second]);
+    // Kept with the list from the next write on, though the old key then says the newest of one's own again.
+    at(Date.now() + 60_000);
+    shop.noteLatest(first);
+    expect(asOnMain(local)).toBe(first);
+    expect(tokens(shop)).toEqual([first, second]);
+    // The shop's first word dates it.
+    shop.noteLatest(second, Date.now());
+    expect(tokens(shop)).toEqual([second, first]);
+  });
+
+  it("puts the old key back where an old tab has removed it, though the list has not changed", async () => {
+    const local = new Map<string, string>();
+    const shop = await browser("/goldendragon", local);
+    shop.notePlaced(first);
+    local.delete("dan.latest:goldendragon");
+    shop.noteLatest(first);
+    expect(asOnMain(local)).toBe(first);
   });
 
   it("keeps a collected order, out of sight, for half an hour, and brings its line back when it is open again", async () => {
@@ -167,12 +215,15 @@ describe("this browser's latest order", () => {
     other("dan.orders:goldendragon");
     other(null);
     expect(told).toHaveBeenCalledTimes(2);
+    // An old tab writes the one key it knows.
+    other("dan.latest:goldendragon");
+    expect(told).toHaveBeenCalledTimes(3);
     other("dan.orders:lotus");
     other("dan.basket:goldendragon");
-    expect(told).toHaveBeenCalledTimes(2);
+    expect(told).toHaveBeenCalledTimes(3);
     stop();
     other("dan.orders:goldendragon");
-    expect(told).toHaveBeenCalledTimes(2);
+    expect(told).toHaveBeenCalledTimes(3);
   });
 
   it("forgets them all when the demo starts again, and reads rubbish as nothing", async () => {
