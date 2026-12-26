@@ -180,8 +180,16 @@ test("an order whose time to pay ran out stays on the bill, which says so", asyn
   });
   expect(await ended.json()).toMatchObject({ data: { giveUpPayment: { status: "expired" } } });
   await expect(one.page.getByTestId("pay-lapsed")).toContainText("This order was not paid in time, so it was not sent to the shop. Nothing was charged.", { timeout: 20_000 });
-  // Long enough for a page to have been opened, had one been on its way.
-  await one.page.waitForTimeout(2_000);
+  // The bank's own answer comes at last, a no, and the bill can be used again. The customer goes back to the dishes from
+  // there: no page was on its way to take them off the bill.
+  await one.page.evaluate(() => {
+    const stripe = (window as unknown as { stubStripe: { decline: string; release: () => void } }).stubStripe;
+    stripe.decline = "Your card was declined.";
+    stripe.release();
+  });
+  await one.page.getByTestId("pay-lapsed").getByRole("button", { name: "Back to the bill" }).click();
+  await expect(step(one.page)).toHaveAttribute("data-step", "order");
+  await expect(one.page.getByTestId("checkout-line")).toHaveCount(1);
   await expect(one.page).not.toHaveURL(/\/order\//);
   expect(await stamps(one.page)).toEqual([]);
   await one.context.close();

@@ -159,7 +159,10 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     // a demo shop's was paid before it was sent (DAN-110), and is stamped PAID at once.
     // A free order (DAN-67) had nothing to pay: it is sent, not paid.
     // Sent before, and ended by the shop since (a second press finds the order it already has): no stamp (DAN-276).
-    if (billNext(next.order) === "page") setEnded(true);
+    const action = billNext(next.order);
+    if (action === "page") setEnded(true);
+    // Its time to pay ran out: it never reached the shop, so it is not stamped as sent.
+    else if (action === "lapse") setLapsed(true);
     else if (next.order.payment.free) setStamp("sent");
     else if (next.order.payment.status === "paid") setStamp("paid");
     else if (next.order.status !== "awaiting_payment" || next.order.payment.method === "bank_transfer") setStamp("sent");
