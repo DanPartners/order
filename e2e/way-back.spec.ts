@@ -200,6 +200,48 @@ test("an order whose time to pay ran out stays on the bill, which says so", asyn
 
 const reject = (request: APIRequestContext, id: string, at: CloudShop = shop) => owner(request, at.token, "mutation($id: ID!) { rejectOrder(id: $id) { id } }", { id });
 
+async function lineShot(page: Page, name: string) {
+  const folder = process.env.DAN_PICTURES;
+  if (!folder) return;
+  for (const size of [SMALL, PHONE]) {
+    await page.setViewportSize(size);
+    for (const [language, speak] of [["en", english], ["zh", chinese]] as const) {
+      await speak(page);
+      await settled(page);
+      await page.screenshot({ path: `${folder}/${name}-${size.width}-${language}.png` });
+    }
+    await english(page);
+  }
+}
+
+test("an order paid by card and then turned down keeps its line above the menu, with why, until its page is opened", async ({ browser, request }) => {
+  const one = await customer(browser, { live: true });
+  await toTheCard(one.page);
+  await pressPay(one.page);
+  const id = await arrives(request);
+  await expect(status(one.page)).toBeVisible({ timeout: 20_000 });
+  await one.page.goto(`/${shop.address}`);
+  await expect(strip(one.page)).toBeVisible({ timeout: 15_000 });
+  await reject(request, id);
+  const state = one.page.getByTestId("your-order-state");
+  await expect(state).toHaveText("The shop could not take your order", { timeout: 15_000 });
+  await one.page.reload();
+  await expect(state).toHaveText("The shop could not take your order", { timeout: 15_000 });
+  await expect(one.page.getByTestId("your-order-number")).toHaveText(/^#\d{4} · Your order$/);
+  await expect(one.page.getByTestId("your-order-follow")).toHaveText("See why");
+  await lineShot(one.page, "card-turned-down");
+  await chinese(one.page);
+  await expect(state).toHaveText("店舖未能接你的訂單");
+  await expect(one.page.getByTestId("your-order-follow")).toHaveText("查看原因");
+  await english(one.page);
+  await strip(one.page).click();
+  await expect(status(one.page)).toHaveAttribute("data-status", "cancelled", { timeout: 15_000 });
+  await one.page.goto(`/${shop.address}`);
+  await expect(one.page.getByTestId("shop-hero")).toBeVisible();
+  await expect(strip(one.page)).toHaveCount(0);
+  await one.context.close();
+});
+
 /**
  * The next time the phone asks for `asked`, its payment has gone through meanwhile and the shop has turned the order down.
  * Nothing else the phone asks is answered until then, so what it is told is the answer to that.
