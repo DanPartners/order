@@ -470,6 +470,29 @@ test("'Send this one too' with the card not filled in leaves the first order to 
   expect(await named(request, who.name)).toHaveLength(1);
 });
 
+test("a wallet pressed after 'Send this one too' stopped short is asked about the first order again, and sends nothing (DAN-211, text 76)", async ({ page, request }) => {
+  const line = await weakLine(page);
+  await page.addInitScript(() => void ((window as unknown as { stubWallet: boolean }).stubWallet = true));
+  await menu(page);
+  const sent = await loseAnswers(page, line.caller);
+  const who = someone("Wallet after");
+  line.questions = "lost";
+  await send(page, who);
+  await page.getByTestId("checkout-back").click();
+  await page.getByTestId("pay-card").click();
+  await expect(page.getByTestId("stub-card-form")).toBeVisible();
+  await page.evaluate(() => void ((window as unknown as { stubStripe: { checks: boolean } }).stubStripe.checks = true));
+  line.questions = "arrive";
+  await expect(page.getByTestId("first-order")).toContainText(HAS, { timeout: 15_000 });
+  await page.getByTestId("send-too").click();
+  await expect(page.getByTestId("pay-fill-in")).toBeVisible();
+  await page.getByTestId("wallet-buttons").getByRole("button").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { stubStripe: { wallet: string[] } }).stubStripe.wallet)).toEqual(["opened", "failed"]);
+  await expect(page.getByTestId("first-order")).toContainText(HAS);
+  expect(sent).toHaveLength(1);
+  expect(await named(request, who.name)).toHaveLength(1);
+});
+
 test("'Send this one too' refused by the shop leaves the first order to be seen, after a reload too (DAN-211, text 76)", async ({ page, request }) => {
   const line = await weakLine(page);
   await menu(page);

@@ -395,7 +395,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [refused, setRefused] = useState<{ code: string; at: Part | null; short?: StockRefusal | null; said?: boolean; menu?: Menu; sum?: number } | null>(null);
   // The order the shop has of a send that had no answer, while the customer says what to do about it (DAN-211, text 76).
   const [first, setFirst] = useState<NonNullable<Found> | null>(null);
-  // "Send this one too" was pressed: the first order's key, kept until the changed bill is placed, and not asked about again on its way there.
+  // "Send this one too" was pressed: the first order's key, not asked about again on that press's way to the shop. A press that stops short forgets it.
   const alsoFor = useRef<string | null>(null);
   // The note that names what came off the order says a "no longer served" refusal better than its own line would.
   const goneNow = useGone();
@@ -1045,6 +1045,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
    * the shop refused it, which is said where it is put right.
    */
   async function placeWith(pay: PayWith, inPage: (order: PublicOrder) => boolean, sheet?: StripeExpressCheckoutElementConfirmEvent): Promise<Placed | null> {
+    // "Send this one too" covers the one press that reaches here: stopped or refused, the next press asks again.
+    const also = alsoFor.current;
+    alsoFor.current = null;
     if (!way) return null;
     const wants = wantsFor(pay);
     // Where it stops before anything is sent, a wallet's sheet says it was not paid.
@@ -1080,7 +1083,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     // An order sent from here had no answer, and this is another: the shop is asked about that one first, and nothing is
     // sent until it has said (DAN-211, text 76). The same order again goes with the same key, as before (DAN-257).
     const before = unansweredKey();
-    if (before && before !== sendKey && before !== alsoFor.current) {
+    if (before && before !== sendKey && before !== also) {
       let there: Found;
       try {
         there = await sentOrder(before);
@@ -1237,12 +1240,20 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
    * `sheet`: a wallet's, where its button sends the order.
    */
   async function send({ paid = false, sheet }: { paid?: boolean; sheet?: StripeExpressCheckoutElementConfirmEvent } = {}) {
-    // Being given up to be paid another way: not paid as well.
-    if (wayBack.busy) return sheet?.paymentFailed({ reason: "fail" });
-    if (bySquare && payWith === "card") return square.current?.pay();
-    if (unpaid) return payAgain(unpaid, sheet);
     // Not to be sent as things are: a wallet's sheet, if one is up, says it was not paid.
-    const stop = () => sheet?.paymentFailed({ reason: "fail" });
+    const stop = () => {
+      alsoFor.current = null;
+      sheet?.paymentFailed({ reason: "fail" });
+    };
+    // Being given up to be paid another way: not paid as well.
+    if (wayBack.busy) return stop();
+    if (bySquare && payWith === "card") {
+      // Square's form asks for the order itself, or stops before it does.
+      await square.current?.pay();
+      alsoFor.current = null;
+      return;
+    }
+    if (unpaid) return payAgain(unpaid, sheet);
     if (!mayGo(payWith)) {
       if (sheet && !figured) setAgreedMeanwhile(true);
       return stop();
@@ -1260,7 +1271,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       return;
     }
     setBusy(true);
-    if (card && !(await checked(card, sheet))) return;
+    if (card && !(await checked(card, sheet))) {
+      // Stripe's form says what is wrong, and the sheet has been told.
+      alsoFor.current = null;
+      return;
+    }
     const next = await placeWith(payWith, (order) => card !== null && Boolean(order.clientSecret), sheet);
     if (!next) return;
     if (!card || !next.here) {
@@ -2158,7 +2173,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         <WalletSheet
           shop={shop}
           amountPence={sum}
-          onCancel={() => setWallet(false)}
+          onCancel={() => {
+            alsoFor.current = null;
+            setWallet(false);
+          }}
           onPaid={() => {
             setWallet(false);
             void send({ paid: true });
