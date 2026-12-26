@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lines } from "./basket";
 import { COPY, errorKey, type CopyKey } from "./i18n";
-import { goneFromOrder, mergeTakenOff, namedItems, nothingServedNow, readAgainIn, readServing, refusedNumbers, servingLine, startsAgain, stoppedServing, takenOffText, toTell, withServed, without } from "./serving";
+import { goneFromOrder, leftOut, mergeTakenOff, namedItems, nothingServedNow, readAgainIn, readServing, refusedNumbers, servingLine, startsAgain, stoppedServing, takenOffText, toTell, withServed, without } from "./serving";
 import type { Category, Menu, MenuItem } from "./types";
 
 const en = (key: CopyKey) => COPY.en[key];
@@ -241,8 +241,16 @@ describe("a dish that sold out or left the menu (DAN-261)", () => {
     ]);
   });
 
-  it("finds a sold-out dish on the first read too, and with timed menus calls nothing off the menu that it never saw there", () => {
-    expect(goneFromOrder(of(13, 42), null, timed([sold(13)])).map((gone) => gone.number)).toEqual([13]);
+  it("finds a sold-out dish on the first read too, and with timed menus one the menu does not have (DAN-279)", () => {
+    expect(goneFromOrder(of(13, 42), null, timed([sold(13)])).map((gone) => [gone.number, gone.reason])).toEqual([[13, "sold_out"], [42, "off_menu"]]);
+  });
+
+  it("names a dish this visit never saw by what was kept with the order, and tells a menu that ended from a dish that left (DAN-279)", () => {
+    const kept = (number: number, categoryId: string) => ({ number, itemId: `item-${number}`, nameEn: `Dish ${number}`, nameZh: `菜 ${number}`, categoryId });
+    expect(goneFromOrder([kept(1, "breakfast"), kept(42, "mains")], null, timed([item(13, "mains")]))).toEqual([
+      { number: 1, itemId: "item-1", nameEn: "Dish 1", nameZh: "菜 1" },
+      { number: 42, itemId: "item-42", nameEn: "Dish 42", nameZh: "菜 42", reason: "off_menu" },
+    ]);
   });
 
   it("where no menu is by time of day, takes off on the first read what the menu does not have, without a name", () => {
@@ -251,9 +259,9 @@ describe("a dish that sold out or left the menu (DAN-261)", () => {
     expect(goneFromOrder(of(1), menu([item(1, "breakfast")], ["breakfast"]), menu([item(13, "mains")]))).toEqual([{ number: 1, nameEn: "Dish 1", nameZh: "菜 1", reason: "off_menu" }]);
   });
 
-  it("leaves a dish whose hours ended to the words for that (DAN-166)", () => {
+  it("says of a dish whose hours ended that it is no longer served (DAN-166)", () => {
     const before = timed([item(1, "breakfast"), item(13, "mains")], ["breakfast", "mains"]);
-    expect(goneFromOrder(of(1), before, timed([item(13, "mains")]))).toEqual([]);
+    expect(goneFromOrder(of(1), before, timed([item(13, "mains")]))).toEqual([{ number: 1, nameEn: "Dish 1", nameZh: "菜 1" }]);
   });
 });
 
@@ -293,5 +301,29 @@ describe("what came off, where numbers move (DAN-211, text 81)", () => {
   it("names what the shop refused from the dishes that were sent", () => {
     const sent = [dishOf(5, "a")];
     expect(namedItems([5], [...sent, dishOf(5, "c")])).toEqual([{ number: 5, itemId: "a", nameEn: "Dish a", nameZh: "菜 a" }]);
+  });
+});
+
+describe("what of a phone's own order comes off it (DAN-279)", () => {
+  const menuNow = (items: unknown[], addons: unknown[] = []) => ({ categories: [{ id: "mains" }], items, addons }) as unknown as Menu;
+  const beef = { id: "beef", number: 42, categoryId: "mains", nameEn: "Crispy chilli beef", nameZh: "乾炒脆牛", pricePence: 700, options: [{ kind: "one", choices: [{ id: "regular", pricePence: 0 }] }] };
+  const line = (options: string[], addons: string[] = []) => ({ number: 42, itemId: "beef", qty: 1, options, addons });
+
+  it("takes off the line whose choice or extra has gone, and names it, leaving the dish's other line", () => {
+    const { stays, gone } = leftOut([line(["large"]), line(["regular"]), line(["regular"], ["sauce"])], null, menuNow([beef]));
+    expect(stays).toEqual([line(["regular"])]);
+    expect(gone).toEqual([{ number: 42, itemId: "beef", nameEn: "Crispy chilli beef", nameZh: "乾炒脆牛", reason: "changed" }]);
+  });
+
+  it("keeps an order the menu can still take, as it is", () => {
+    const order = [line(["regular"]), line([])];
+    const { stays, gone } = leftOut(order, null, menuNow([beef]));
+    expect(stays).toBe(order);
+    expect(gone).toEqual([]);
+  });
+
+  it("keeps a set meal that is short of a dish, which the guest takes off themselves (DAN-261)", () => {
+    const order = [{ number: 42, itemId: "beef", qty: 1, options: [], addons: [] }];
+    expect(leftOut(order, null, menuNow([{ ...beef, options: [], short: { number: 13 } }])).stays).toBe(order);
   });
 });

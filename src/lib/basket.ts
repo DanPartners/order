@@ -13,7 +13,11 @@ export const MAX_ORDER_PENCE = 50_000;
  * lines. `itemId`: the dish's own id (`MenuItem.id`), as the shop may give its
  * number to another (DAN-211, text 81). A line kept from before has none.
  */
-export type BasketEntry = { number: number; itemId?: string; qty: number; options: string[]; addons: string[]; id?: string; by?: TableGuest };
+/**
+ * `nameEn`, `nameZh`, `categoryId`: the dish as this menu last had it, kept with a phone's own order so that one the
+ * menu has no longer can still be named, and told apart from one whose hours have ended (DAN-279).
+ */
+export type BasketEntry = { number: number; itemId?: string; qty: number; options: string[]; addons: string[]; id?: string; by?: TableGuest; nameEn?: string; nameZh?: string; categoryId?: string };
 export type Basket = BasketEntry[];
 
 type Taken = Pick<BasketEntry, "number" | "itemId" | "options" | "addons">;
@@ -42,13 +46,36 @@ export const sameWay = (a: string[], b: string[]) => [...a].sort().join(",") ===
 /** A dish as it comes, with nothing chosen. */
 export const plain = (item: Pick<MenuItem, "number" | "id">): Taken => ({ ...refOf(item), options: [], addons: [] });
 
+/** What is kept of a dish beside its number and id, where it is known. */
+function remembered({ nameEn, nameZh, categoryId }: { nameEn?: unknown; nameZh?: unknown; categoryId?: unknown }) {
+  return {
+    ...(typeof nameEn === "string" ? { nameEn: nameEn.slice(0, 200) } : {}),
+    ...(typeof nameZh === "string" ? { nameZh: nameZh.slice(0, 200) } : {}),
+    ...(typeof categoryId === "string" && DISH_ID.test(categoryId) ? { categoryId } : {}),
+  };
+}
+
+/** The order with each dish this menu has as the menu has it now (`remembered`). The same order where nothing is new. */
+export function named(basket: Basket, items: Pick<MenuItem, "number" | "id" | "nameEn" | "nameZh" | "categoryId">[]): Basket {
+  let changed = false;
+  const next = basket.map((entry) => {
+    const item = dishOf(items, entry);
+    if (!item) return entry;
+    const kept = remembered({ nameEn: item.nameEn, nameZh: item.nameZh ?? "", categoryId: item.categoryId });
+    if (entry.nameEn === kept.nameEn && entry.nameZh === kept.nameZh && entry.categoryId === kept.categoryId) return entry;
+    changed = true;
+    return { ...entry, ...kept };
+  });
+  return changed ? next : basket;
+}
+
 /** Adds to a line (or takes from it, with a minus). A line at nothing goes; a new line is refused once the basket is full. */
 export function add(basket: Basket, taken: Taken, by = 1): Basket {
   const at = basket.findIndex((entry) => sameDish(entry, taken) && sameWay(entry.options, taken.options) && sameWay(entry.addons, taken.addons));
   if (at < 0) {
     if (by <= 0 || basket.length >= MAX_LINES) return basket;
     const dish = taken.itemId ? { number: taken.number, itemId: taken.itemId } : { number: taken.number };
-    return [...basket, { ...dish, qty: Math.min(MAX_QTY, by), options: [...taken.options], addons: [...taken.addons] }];
+    return [...basket, { ...dish, ...remembered(taken as Partial<BasketEntry>), qty: Math.min(MAX_QTY, by), options: [...taken.options], addons: [...taken.addons] }];
   }
   const qty = Math.min(MAX_QTY, Math.max(0, basket[at].qty + by));
   return qty === 0 ? basket.filter((_, index) => index !== at) : basket.map((entry, index) => (index === at ? { ...entry, qty } : entry));
@@ -283,7 +310,7 @@ export function parse(value: unknown): Basket {
     const { number, itemId, qty, options, addons } = raw as Record<string, unknown>;
     if (!Number.isInteger(number) || (number as number) < 1 || (number as number) > 999 || !Number.isInteger(qty) || (qty as number) < 1) continue;
     const id = typeof itemId === "string" && DISH_ID.test(itemId) ? { itemId } : {};
-    basket = add(basket, { number: number as number, ...id, options: ids(options), addons: ids(addons) }, qty as number);
+    basket = add(basket, { number: number as number, ...id, ...remembered(raw as Record<string, unknown>), options: ids(options), addons: ids(addons) } as Taken, qty as number);
     if (basket.length >= MAX_LINES) break;
   }
   return basket;

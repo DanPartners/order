@@ -1,4 +1,4 @@
-import { dishOf, sameDish, type Basket, type DishRef } from "./basket";
+import { dishOf, sameDish, type Basket, type DishRef, lines, type BasketEntry } from "./basket";
 import type { CopyKey } from "./i18n";
 import type { Category, Menu, MenuItem, Serving, ServingMenu, ServingNext } from "./types";
 
@@ -116,7 +116,7 @@ export type OffReason = "not_served" | "sold_out" | "off_menu" | "changed";
 export type TakenOffItem = { number: number; itemId?: string; nameEn: string; nameZh: string; reason?: OffReason; unsent?: boolean };
 
 /** The dishes of an order, each once, however each is taken. */
-const eachOnce = (dishes: DishRef[]) => dishes.filter((dish, at) => dishes.findIndex((other) => sameDish(other, dish)) === at);
+const eachOnce = <T extends DishRef>(dishes: T[]) => dishes.filter((dish, at) => dishes.findIndex((other) => sameDish(other, dish)) === at);
 
 /**
  * The items of an order that stopped being served between two reads of the
@@ -136,16 +136,15 @@ export function stoppedServing(order: DishRef[], before: Pick<Menu, "categories"
 }
 
 /**
- * The items of an order that the menu as read now says are sold out, or no
- * longer has (DAN-261). Where no menu is by time of day, what the menu does not
- * have is off it, on a first read too, and said without a name where this visit
- * never saw one. With menus by time of day, only where the read before had the
- * item and its category is still listed: a category that is not is one whose
- * hours ended (`stoppedServing`), and on a first read the rest cannot be told
- * apart. A dish is looked for by its id, so one that left is never named as
- * the dish that has its number now (DAN-211, text 81).
+ * The items of an order that the menu as read now says are sold out, out of
+ * their hours, or no longer has (DAN-261, DAN-279), on a first read too. One
+ * the menu does not have is named by what this visit saw of it, or else by
+ * what was kept with the order; where neither has a name it is said without.
+ * With menus by time of day, one whose category is not listed either is one
+ * whose hours ended. A dish is looked for by its id, so one that left is never
+ * named as the dish that has its number now (DAN-211, text 81).
  */
-export function goneFromOrder(order: DishRef[], before: Pick<Menu, "items"> | null, now: Pick<Menu, "categories" | "items" | "serving">): TakenOffItem[] {
+export function goneFromOrder(order: (DishRef & Pick<BasketEntry, "nameEn" | "nameZh" | "categoryId">)[], before: Pick<Menu, "items"> | null, now: Pick<Menu, "categories" | "items" | "serving">): TakenOffItem[] {
   const listed = new Set(now.categories.map((category) => category.id));
   const gone: TakenOffItem[] = [];
   for (const dish of eachOnce(order)) {
@@ -153,8 +152,13 @@ export function goneFromOrder(order: DishRef[], before: Pick<Menu, "items"> | nu
     const was = before ? dishOf(before.items, dish) : undefined;
     const id = dish.itemId ? { itemId: dish.itemId } : {};
     if (is) {
-      if (is.soldOut && !is.notServed) gone.push({ number: is.number, ...id, nameEn: is.nameEn, nameZh: is.nameZh, reason: "sold_out" });
-    } else if (!now.serving || (was && !was.notServed && listed.has(was.categoryId))) gone.push({ number: was?.number ?? dish.number, ...id, nameEn: was?.nameEn ?? "", nameZh: was?.nameZh ?? "", reason: "off_menu" });
+      if (is.notServed) gone.push({ number: is.number, ...id, nameEn: is.nameEn, nameZh: is.nameZh });
+      else if (is.soldOut) gone.push({ number: is.number, ...id, nameEn: is.nameEn, nameZh: is.nameZh, reason: "sold_out" });
+      continue;
+    }
+    const category = was?.categoryId ?? dish.categoryId;
+    const ended = Boolean(now.serving) && category !== undefined && !listed.has(category);
+    gone.push({ number: was?.number ?? dish.number, ...id, nameEn: was?.nameEn ?? dish.nameEn ?? "", nameZh: was?.nameZh ?? dish.nameZh ?? "", ...(ended ? {} : { reason: "off_menu" as const }) });
   }
   return gone.sort((a, b) => a.number - b.number);
 }
@@ -166,6 +170,23 @@ export function refusedNumbers(details: Record<string, unknown>): number[] {
     .split(",")
     .map((part) => Number(part.trim()))
     .filter((number) => Number.isInteger(number) && number > 0 && number <= 999);
+}
+
+/**
+ * What of this phone's own order the bill would leave out on this menu (DAN-279), which comes off it for good, and what
+ * stays: a dish back on sale is not put back by itself. A line whose dish is sold but can no longer be taken as it was
+ * chosen, with a choice or an extra gone, has changed.
+ */
+export function leftOut(basket: Basket, before: Menu | null, now: Menu): { stays: Basket; gone: TakenOffItem[] } {
+  const gone = mergeTakenOff(goneFromOrder(basket, before, now), before ? stoppedServing(basket, before, now) : []);
+  const rest = gone.length > 0 ? without(basket, gone) : basket;
+  const drawn = new Set(lines(rest, now.items, now.addons, true).map((line) => line.entry));
+  const changed = rest.flatMap((entry) => {
+    const item = drawn.has(entry) ? undefined : dishOf(now.items, entry);
+    return item ? [{ entry, gone: { number: item.number, itemId: item.id, nameEn: item.nameEn, nameZh: item.nameZh ?? "", reason: "changed" as const } }] : [];
+  });
+  if (changed.length === 0) return { stays: rest, gone };
+  return { stays: rest.filter((entry) => !changed.some((each) => each.entry === entry)), gone: mergeTakenOff(gone, changed.map((each) => each.gone)) };
 }
 
 /** The items the cloud named, by the menu's names for them. One the menu does not know keeps its number alone. */

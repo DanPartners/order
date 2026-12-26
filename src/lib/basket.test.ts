@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -329,5 +329,25 @@ describe("a dish stays the dish that was chosen when its number moves to another
     // Added to as it is now, or before it has its id: the same line.
     expect(add(read, plain(rice)).map((line) => line.qty)).toEqual([2, 1]);
     expect(add(old, plain(rice)).map((line) => line.qty)).toEqual([2, 1]);
+  });
+});
+
+describe("the names kept with an order (DAN-279)", () => {
+  const menuItem = { id: "item-81", number: 81, nameEn: "Egg fried rice", nameZh: "蛋炒飯", categoryId: "rice" };
+  const entry = { number: 81, itemId: "item-81", qty: 1, options: [], addons: [] };
+
+  it("keeps each dish's names and category as the menu has them, and reads them back", () => {
+    const kept = named([entry], [menuItem]);
+    expect(kept).toEqual([{ ...entry, nameEn: "Egg fried rice", nameZh: "蛋炒飯", categoryId: "rice" }]);
+    expect(parse(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
+    // Nothing new: the same order.
+    expect(named(kept, [menuItem])).toBe(kept);
+  });
+
+  it("reads an order kept before this as it was, and keeps what a dish the menu has lost was called", () => {
+    expect(parse([entry])).toEqual([entry]);
+    const kept = named([entry], [menuItem]);
+    expect(named(kept, [])).toBe(kept);
+    expect(parse([{ ...entry, nameEn: 5, categoryId: "not an id!" }])).toEqual([entry]);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { ApiError } from "./api-error";
-import { add, MAX_QTY, type Basket, type BasketEntry, dishOf } from "./basket";
+import { add, MAX_QTY, type Basket, type BasketEntry, dishOf, named } from "./basket";
 import { useLocal, writeLocal } from "./storage";
 import { seatClosed, setSeat, useSeat } from "./table";
 import { addToTableCart, basketOf, sayCartProblem, setTableCartLine, useTableCart, type TableCart, addKey, dropCartProblem, type CartProblem } from "./table-cart";
@@ -48,7 +48,8 @@ export function useOrderBasket(): OrderBasket {
     return {
       basket: own,
       table: null,
-      add: (taken, qty) => writeLocal({ basket: add(own, taken, qty) }),
+      // Kept with the dish's names, to say it by should the menu lose it (DAN-279).
+      add: (taken, qty) => writeLocal({ basket: named(add(own, taken, qty), state.status === "ready" ? state.menu.items : []) }),
       change: (entry, by) => writeLocal({ basket: add(own, entry, by) }),
     };
   }
