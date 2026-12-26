@@ -168,6 +168,7 @@ test("paid, the line lost, and the shop ends the order meanwhile: the line back,
 test("an order whose time to pay ran out stays on the bill, which says so", async ({ browser, request }) => {
   const one = await customer(browser);
   await toTheCard(one.page);
+  await stripeThere(one.page);
   await one.page.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
   const placed = one.page.waitForResponse((response) => (response.request().postData() ?? "").includes("placeOrder("));
   await one.page.getByTestId("send-order").click();
@@ -180,6 +181,8 @@ test("an order whose time to pay ran out stays on the bill, which says so", asyn
   });
   expect(await ended.json()).toMatchObject({ data: { giveUpPayment: { status: "expired" } } });
   await expect(one.page.getByTestId("pay-lapsed")).toContainText("This order was not paid in time, so it was not sent to the shop. Nothing was charged.", { timeout: 20_000 });
+  // While the bank has not answered the bill takes no press, so no button stands there that would not answer one.
+  await expect(one.page.getByTestId("pay-lapsed").locator("button")).toHaveCount(0);
   // The bank's own answer comes at last, a no, and the bill can be used again. The customer goes back to the dishes from
   // there: no page was on its way to take them off the bill.
   await one.page.evaluate(() => {

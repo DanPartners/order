@@ -1790,17 +1790,20 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 <Notice tone="warn" className="mb-2">
                   {t("statusExpired")}
                 </Notice>
-                <LinkButton
-                  onClick={() => {
-                    // Given up, as above: the dishes are back on the bill.
-                    forgetLatest(unpaid.token);
-                    putOnBill(basket);
-                    onBack();
-                  }}
-                >
-                  <ArrowIcon back />
-                  {t("backToBill")}
-                </LinkButton>
+                {/* Not while a payment waits for its answer: this part of the bill takes no press then. */}
+                {busy ? null : (
+                  <LinkButton
+                    onClick={() => {
+                      // Given up, as above: the dishes are back on the bill.
+                      forgetLatest(unpaid.token);
+                      putOnBill(basket);
+                      onBack();
+                    }}
+                  >
+                    <ArrowIcon back />
+                    {t("backToBill")}
+                  </LinkButton>
+                )}
               </div>
             ) : null}
             {/* Sent without a name or phone: they can be added on the order page once it has gone (DAN-165). */}
