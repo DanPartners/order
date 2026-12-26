@@ -180,6 +180,20 @@ export const noWaits = () => {
   waits = false;
 };
 
+/**
+ * Whether the cloud says that Dan has stopped a shop (DAN-211, text 64). Asked of an order that is read, never of one
+ * that is being placed. A cloud from before refuses the field by name, and it is not asked for again.
+ */
+let recent = true;
+export const knowsRecent = () => recent;
+/** Whether a refusal is of a field that new: then it is asked for no more. */
+export function refusedRecent(message: string | undefined): boolean {
+  if (!/^Unknown field "(shopStopped)"/.test(message ?? "")) return false;
+  recent = false;
+  return true;
+}
+const STOPPED = "shopStopped { name nameZh phone address city }";
+
 /** The promo code on an order, and whether it was a free order (DAN-67). */
 const PROMO = "promo { code kind value amountPence } payment { free }";
 /** Which way it was paid online (DAN-244). The same `payment` again: GraphQL merges them. */
@@ -197,7 +211,8 @@ const MONEY = "giveBack { paymentPence counterPence } changes { at changes { fie
  * the bank has a payment that is waited for (DAN-262). A cloud that refuses any
  * is asked again without them.
  */
-export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank` : ""}`;
+export const orderFields = (withWait = waits, withRecent = false) =>
+  `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank` : ""}${withRecent ? ` ${STOPPED}` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
@@ -439,15 +454,17 @@ export async function paySquareOrder(token: string, sourceId: string, options?: 
 }
 
 export async function loadOrder(token: string, options?: Options): Promise<PublicOrder> {
-  const ask = (withWait: boolean) => call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields(withWait)} } }`, { token }, options);
-  if (!waits) return (await ask(false)).order;
-  try {
-    return (await ask(true)).order;
-  } catch (error) {
-    // A cloud from before the estimated wait (DAN-58) does not know the field.
-    if (!(error instanceof ApiError && error.code === "error")) throw error;
-    noWaits();
-    return (await ask(false)).order;
+  for (;;) {
+    const asked = { waits, recent };
+    try {
+      return (await call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields(asked.waits, asked.recent)} } }`, { token }, options)).order;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === "error")) throw error;
+      if (asked.recent && refusedRecent(error.message)) continue;
+      // A cloud from before the estimated wait (DAN-58) does not know the field.
+      if (!asked.waits) throw error;
+      noWaits();
+    }
   }
 }
 
@@ -502,12 +519,19 @@ export async function emailBill(token: string, email: string, locale: string, op
  * `order_finished` or `rate_limited`.
  */
 export async function setMyDetails(token: string, customerName: string, phone: string, options?: Options): Promise<PublicOrder> {
-  const data = await call<{ setMyDetails: PublicOrder }>(
-    `mutation MyDetails($token: String!, $customerName: String!, $phone: String!) { setMyDetails(token: $token, customerName: $customerName, phone: $phone) { ${orderFields()} } }`,
-    { token, customerName, phone },
-    options,
-  );
-  return data.setMyDetails;
+  const withRecent = recent;
+  try {
+    const data = await call<{ setMyDetails: PublicOrder }>(
+      `mutation MyDetails($token: String!, $customerName: String!, $phone: String!) { setMyDetails(token: $token, customerName: $customerName, phone: $phone) { ${orderFields(waits, withRecent)} } }`,
+      { token, customerName, phone },
+      options,
+    );
+    return data.setMyDetails;
+  } catch (error) {
+    // Refused for a field before anything was done, by a cloud from before it: sent again without.
+    if (!withRecent || !(error instanceof ApiError) || !refusedRecent(error.message)) throw error;
+    return setMyDetails(token, customerName, phone, options);
+  }
 }
 
 /**

@@ -976,3 +976,31 @@ describe("the question about an order that had no answer", () => {
     await expect(sentOrder(key, { fetchImpl: busy.fetchImpl, ...where })).rejects.toMatchObject({ code: "rate_limited" });
   });
 });
+
+describe("a shop Dan has stopped (DAN-211, text 64)", () => {
+  const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+
+  it("is asked of an order that is read, never of one being placed, and left out for a cloud from before", async () => {
+    vi.resetModules();
+    const fresh = await import("./api");
+    const shopStopped = { name: "Golden Dragon", nameZh: "金龍", phone: "020 7946 0018", address: "1 High Street", city: "Watford" };
+    const current = fake({ data: { order: { number: 3, shopStopped } } });
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: current.fetchImpl, ...where })).shopStopped).toEqual(shopStopped);
+    expect(String(current.seen[0].init.body)).toContain("shopStopped { name nameZh phone address city }");
+    expect(fresh.orderFields(false)).not.toContain("shopStopped");
+
+    const asked: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      asked.push(query);
+      const body = query.includes("shopStopped") ? { errors: [{ message: 'Unknown field "shopStopped" on type "PublicOrder"' }] } : { data: { order: { number: 3 } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older, ...where })).number).toBe(3);
+    // Only the new field is given up: the wait and the rest are still asked for.
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).not.toContain("shopStopped");
+    expect(asked[1]).toContain("wait { readyBy ahead }");
+    expect(fresh.knowsRecent()).toBe(false);
+  });
+});

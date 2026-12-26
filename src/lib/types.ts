@@ -264,7 +264,12 @@ export type OnlineWay = "card" | "pay_by_bank" | "link" | "other";
 
 export type OrderStatus = "awaiting_payment" | "new" | "preparing" | "ready" | "completed" | "expired" | "rejected" | "cancelled";
 
+/** The shop of an order whose shop Dan has stopped: whom to ask about it, as the menu's page cannot say it any more (DAN-211, text 64). */
+export type StoppedShop = { name: string; nameZh: string; phone: string; address: string; city: string };
+
 export type PublicOrder = {
+  /** Set while Dan has stopped the shop (DAN-211, text 64): the order can be read, and nothing more. Missing from an older cloud. */
+  shopStopped?: StoppedShop | null;
   number: number | null;
   status: OrderStatus;
   createdAt: string;

@@ -12,6 +12,8 @@ import { useSitePath } from "@/lib/use-site-path";
 import { DAN_SITE, sitePath } from "@/lib/site";
 import { adoptTableFromAddress, backToLeftSeat, dropSeat, followTable, leaveSeat, mendAddress, sayMoved, seatClosed, seatNow, setTableNotice, tableNoticeCopy, tableToTry, tableWords, useLeftSeat, useMovedTo, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop, reloadShop } from "@/lib/use-shop";
+import type { Stopped } from "@/lib/use-stopped-shop";
+import { stoppedMenu, stoppedShop } from "@/lib/stopped-shop";
 import { useAnswer } from "@/lib/checkout-answers";
 import { CallShop } from "./no-answer";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
@@ -62,6 +64,7 @@ export function ShopFrame({
   home = false,
   joining = false,
   page,
+  stopped = null,
 }: {
   children: (shop: Shop, menu: Menu) => React.ReactNode;
   home?: boolean;
@@ -69,12 +72,25 @@ export function ShopFrame({
   joining?: boolean;
   /** The page's own name, for the browser's tab. The menu has none: its tab says how the shop takes orders now. */
   page?: CopyKey;
+  /** An order's page at a shop Dan has stopped (DAN-211, text 64): the shop as the order names it, and no way to its menu. */
+  stopped?: Stopped;
 }) {
   const { t, locale, setLocale } = useI18n();
   // More languages for the menu's names (DAN-137), where the shop offers them.
   const { offered, reading } = useMenuReading();
   const path = useSitePath();
-  const state = useShop();
+  const read = useShop();
+  // Dan has stopped the shop: it takes no orders and its menu is gone, so nothing here leads to it or offers anything.
+  const closedByDan = stopped && typeof stopped === "object" ? stopped : null;
+  // Where the shop could not be read at all, the page stands on what the order says of it.
+  const state: ReturnType<typeof useShop> =
+    read.status !== "error" || !stopped
+      ? read
+      : closedByDan
+        ? { status: "ready", shop: stoppedShop(closedByDan), menu: stoppedMenu, groups: [] }
+        : stopped === "asking"
+          ? { status: "loading" }
+          : { status: "error", code: "unreachable" };
   const router = useRouter();
   const pathname = usePathname();
   const seat = useSeat();
@@ -83,7 +99,7 @@ export function ShopFrame({
   const movedTo = useMovedTo();
   const leftSeat = useLeftSeat();
   const toTry = tableNotice && typeof window !== "undefined" ? tableToTry(tableNotice, window.location.search) : null;
-  const offer = state.status === "ready" ? offerFor(state.shop.ordering, table, seat?.status === "paying") : null;
+  const offer = state.status === "ready" && !closedByDan ? offerFor(state.shop.ordering, table, seat?.status === "paying") : null;
   // The delivery chosen on the bill has stopped, and the bill says that the order is now for collection, and why
   // (DAN-277): "ordering for collection now" (DAN-274) is not said beside it.
   const [chosenWay] = useAnswer("way");
@@ -138,7 +154,7 @@ export function ShopFrame({
 
   // The table is followed live: paid or closed, the phone goes back to the first screen (its order's own page stays). Its calls to
   // staff come with it (DAN-132), and its shared cart (DAN-136).
-  const seatToken = joining ? null : (seat?.token ?? null);
+  const seatToken = joining || closedByDan ? null : (seat?.token ?? null);
   useEffect(() => {
     if (!seatToken) {
       clearTableCalls();
@@ -312,7 +328,7 @@ export function ShopFrame({
           // Tall enough for a shop's two names and the line under them from the start, so the page does not move as they arrive (DAN-217).
           <div className="mx-auto flex min-h-18 max-w-shop items-center justify-between gap-3 px-clear-4 py-1.5">
             {state.status === "ready" ? (
-              <Link href={path("/")} prefetch={false} transitionTypes={home ? undefined : BACK} className="flex min-w-0 items-center gap-3 rounded-xl">
+              <Home to={closedByDan ? null : path("/")} back={!home}>
                 <ShopLogo shop={state.shop} />
                 <span className="min-w-0">
                   <span className="block font-display text-[1.0625rem] leading-tight">
@@ -321,14 +337,16 @@ export function ShopFrame({
                   {secondaryName(state.shop.name, state.shop.nameZh, locale) ? (
                     <span className="mt-0.5 block font-zh text-sm font-normal leading-tight text-ink-soft">{secondaryName(state.shop.name, state.shop.nameZh, locale)}</span>
                   ) : null}
-                  <span className="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-ink-soft">
-                    <span className={open ? "live-dot text-ok" : "inline-block size-2 rounded-full bg-ink-soft/50"} aria-hidden />
-                    <span className="truncate" data-testid="ordering-for">
-                      {ordering}
+                  {closedByDan ? null : (
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-ink-soft">
+                      <span className={open ? "live-dot text-ok" : "inline-block size-2 rounded-full bg-ink-soft/50"} aria-hidden />
+                      <span className="truncate" data-testid="ordering-for">
+                        {ordering}
+                      </span>
                     </span>
-                  </span>
+                  )}
                 </span>
-              </Link>
+              </Home>
             ) : (
               // No link until it has a name to give it. Where there is no shop, nothing is on its way either.
               <span className="flex items-center gap-3" aria-hidden>
@@ -411,7 +429,7 @@ export function ShopFrame({
           </div>
         ) : null}
         {/* Why the phone is not at a table (DAN-130): it closed, an old card's link, or the shop's refusal. Collection, where the shop offers it, is a tap away. */}
-        {state.status === "ready" && tableNotice && !seat && !joining ? (
+        {state.status === "ready" && tableNotice && !seat && !joining && !closedByDan ? (
           <div className="mb-4 flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3" data-testid="table-notice" data-notice={tableNotice}>
             <Notice tone="warn" className="w-full sm:w-auto sm:flex-1">
               {t(tableNoticeCopy(tableNotice, demo, demoTableOffered))}
@@ -480,6 +498,17 @@ export function ShopFrame({
         <SiteFoot shop={state.status === "ready" ? state.shop : null} />
       )}
     </div>
+  );
+}
+
+/** The shop's logo and name in the bar: the way to its menu, and only its name where there is none to go to. */
+function Home({ to, back, children }: { to: string | null; back: boolean; children: React.ReactNode }) {
+  const look = "flex min-w-0 items-center gap-3 rounded-xl";
+  if (to === null) return <span className={look}>{children}</span>;
+  return (
+    <Link href={to} prefetch={false} transitionTypes={back ? BACK : undefined} className={look}>
+      {children}
+    </Link>
   );
 }
 
