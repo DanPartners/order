@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, offSale, orderLines, parse, plain, plainLineOf, roomFor, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -276,5 +276,28 @@ describe("a set meal short of a dish (DAN-261)", () => {
   it("cannot be ordered, and stays on an order that has it: the guest takes it off", () => {
     expect([offSale(set), offSale(short), offSale({ ...set, soldOut: true })]).toEqual([false, true, true]);
     expect(lines([{ number: 100, qty: 1, options: [], addons: [] }], [short])).toHaveLength(1);
+  });
+});
+
+describe("room for more of a dish (DAN-211, text 29)", () => {
+  const thirty: Basket = Array.from({ length: MAX_LINES }, (_, at) => ({ number: 200 + at, qty: 1, options: [], addons: [] }));
+
+  it("is what is left of 20 on the line it would join", () => {
+    expect(roomFor([], plain(81))).toEqual({ left: 20, full: null });
+    expect(roomFor([{ ...plain(81), qty: 18 }], plain(81))).toEqual({ left: 2, full: null });
+    expect(roomFor([{ ...plain(81), qty: 20 }], plain(81))).toEqual({ left: 0, full: "line" });
+    // The same dish taken another way is a line of its own.
+    expect(roomFor([{ ...plain(81), qty: 20 }], { number: 81, options: ["large"], addons: [] })).toEqual({ left: 20, full: null });
+  });
+
+  it("is none for a dish that needs a line of its own once there are 30, and as it was for one that has a line", () => {
+    expect(roomFor(thirty, plain(81))).toEqual({ left: 0, full: "order" });
+    expect(roomFor(thirty, plain(200))).toEqual({ left: 19, full: null });
+  });
+
+  it("at a table is counted on this guest's own lines, and the 30 lines on everybody's", () => {
+    const others: Basket = [{ ...plain(81), qty: 20 }];
+    expect(roomFor(others, plain(81), [])).toEqual({ left: 20, full: null });
+    expect(roomFor(thirty, plain(200), [])).toEqual({ left: 0, full: "order" });
   });
 });

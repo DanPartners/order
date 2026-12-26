@@ -2,10 +2,10 @@
 
 import { useMemo } from "react";
 import { ApiError } from "./api-error";
-import { add, MAX_QTY, type Basket, type BasketEntry } from "./basket";
+import { add, MAX_QTY, roomFor, type Basket, type BasketEntry, type Room } from "./basket";
 import { useLocal, writeLocal } from "./storage";
 import { seatClosed, setSeat, useSeat } from "./table";
-import { addToTableCart, basketOf, sayCartProblem, setTableCartLine, useTableCart, type TableCart } from "./table-cart";
+import { addToTableCart, basketOf, sameGuest, sayCartProblem, setTableCartLine, useTableCart, type TableCart } from "./table-cart";
 import { reloadShop, useShop } from "./use-shop";
 
 type Taken = Pick<BasketEntry, "number" | "options" | "addons">;
@@ -20,6 +20,8 @@ export type OrderBasket = {
   basket: Basket;
   /** The table's cart, while ordering from it: its token and the cart as the shop last said (null until it has). */
   table: { token: string; cart: TableCart | null } | null;
+  /** How many more of a dish taken this way the order takes (DAN-211, text 29). */
+  room: (taken: Taken) => Room;
   /** Adds `qty` of a dish taken this way. */
   add: (taken: Taken, qty: number) => void;
   /** Adds to a line of the bill, or takes from it with a minus; a line at nothing goes. */
@@ -48,6 +50,7 @@ export function useOrderBasket(): OrderBasket {
     return {
       basket: own,
       table: null,
+      room: (taken) => roomFor(own, taken),
       add: (taken, qty) => writeLocal({ basket: add(own, taken, qty) }),
       change: (entry, by) => writeLocal({ basket: add(own, entry, by) }),
     };
@@ -64,6 +67,8 @@ export function useOrderBasket(): OrderBasket {
   return {
     basket: shared,
     table: { token, cart },
+    // At a table a dish joins this guest's own lines only.
+    room: (taken) => roomFor(shared, taken, shared.filter((entry) => sameGuest(entry.by, cart?.you))),
     add: (taken, qty) => {
       sayCartProblem(null);
       addToTableCart(token, { number: taken.number, options: [...taken.options], addons: [...taken.addons] }, qty).catch(refused);

@@ -223,6 +223,8 @@ const en = {
   errCartSent: "This order has already been sent.",
   errCartEmpty: "The table's order is empty. Add an item first.",
   errCartFull: "The table's order has 30 lines, the most it takes. Send it, then add more.",
+  errBasketFull: "Your order has 30 lines, the most it takes. Send it, then add more.",
+  lineFull: "20 is the most online. For more, call the shop.",
   callStaff: "Call staff",
   callStaffTitle: "What can we bring you?",
   callStaffHint: "Staff see it on their screen. You can keep ordering.",
@@ -775,6 +777,8 @@ const zhHant: { [K in CopyKey]: string } = {
   errCartSent: "這張訂單已經送出。",
   errCartEmpty: "這張枱的訂單是空的。請先加入項目。",
   errCartFull: "這張枱的訂單已有 30 行，已達上限。請先送出，再加。",
+  errBasketFull: "你的訂單已有 30 行，已達上限。請先送出，再加。",
+  lineFull: "網上每款最多 20 份。如需更多，請致電店舖。",
   callStaff: "呼叫店員",
   callStaffTitle: "需要甚麼？",
   callStaffHint: "店員會在螢幕上看到。你可以繼續點餐。",
@@ -1197,6 +1201,7 @@ export const COPY: Record<Locale, { [K in CopyKey]: string }> = { en, "zh-Hant":
  */
 export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
   en: {
+    lineFull: "20 is the most online.",
     noteFull: "The note is full (200 letters).",
     unreachable: "The shop could not be reached. Check your connection, or ask at the shop.",
     allergenCheckNone: "None of these items list an allergen. If you have an allergy, ask at the shop before ordering.",
@@ -1227,6 +1232,7 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     errCardTryAgain: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or ask at the shop.",
   },
   "zh-Hant": {
+    lineFull: "網上每款最多 20 份。",
     noteFull: "備註已滿（最多 200 字）。",
     unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
     allergenCheckNone: "這些項目沒有列出致敏原。如有過敏，請在點餐前到店舖查詢。",

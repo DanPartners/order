@@ -4,7 +4,7 @@ import { Info, Menu as MenuIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf, offSale } from "@/lib/basket";
+import { countOf, extrasFor, leastPrice, listsAllergens, plain, plainLineOf, offSale } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
@@ -184,6 +184,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
           dishAddons={extrasFor(choosing.item, menu.addons)}
           canAdd={canOrder && !offSale(choosing.item)}
           onClose={() => setChoosing(null)}
+          room={(choice) => ordering.room({ number: choosing.item.number, ...choice })}
+          atTable={Boolean(ordering.table)}
           onAdd={(choice) => ordering.add({ number: choosing.item.number, options: choice.options, addons: choice.addons }, choice.qty)}
         />
       ) : null}
@@ -642,6 +644,8 @@ function Dish({
   const photo = failed ? null : photoUrl(item.photo, "thumb");
   const price = menuPrice(item, t);
   const simple = !asks && Boolean(line);
+  // 20 of the dish as it comes are on the order already, or it has 30 lines and this would be another (DAN-211, text 29).
+  const full = asks ? null : ordering.room(plain(item.number)).full;
   // The bill prints what was added (DAN-114): nothing flies to it.
   const addOne = () => {
     ordering.add(plain(item.number), 1);
@@ -669,7 +673,7 @@ function Dish({
         <span className="min-w-6 text-center font-display text-base tabular-nums" data-testid={`qty-${item.number}`}>
           {qty}
         </span>
-        <QtyButton label={`${t("add")}: ${label}`} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
+        <QtyButton label={`${t("add")}: ${label}`} tone="accent" className="size-10" disabled={full === "line"} onClick={full === "order" ? onChoose : addOne} data-testid={`more-${item.number}`}>
           {added ? <TickIcon className="size-4" /> : <PlusIcon className="size-4" />}
         </QtyButton>
       </span>
@@ -677,9 +681,10 @@ function Dish({
       <button
         type="button"
         aria-label={`${t(asks ? "choose" : "add")}: ${label}`}
-        disabled={!asks && qty >= MAX_QTY}
+        disabled={full === "line"}
         className={`press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${added ? "add-confirm" : ""}`}
-        onClick={asks ? onChoose : addOne}
+        // With the order's 30 lines used, the dish opens and says why it cannot be added.
+        onClick={asks || full === "order" ? onChoose : addOne}
         data-testid={asks ? `choose-${item.number}` : `add-${item.number}`}
         data-added={added || undefined}
       >
@@ -712,6 +717,13 @@ function Dish({
       </span>
     ) : null;
 
+  const most =
+    full === "line" && canOrder && !off ? (
+      <p className="type-hint text-ink-soft" data-testid={`limit-${item.number}`}>
+        {t("lineFull")}
+      </p>
+    ) : null;
+
   // − qty + is on the card in place of the +.
   const stepping = simple && qty > 0 && !off && canOrder;
 
@@ -730,6 +742,7 @@ function Dish({
             {mark ? <p className="mt-1.5">{mark}</p> : null}
             {carries}
             {inOrder ? <p className="mt-2">{inOrder}</p> : null}
+            {most ? <div className="mt-1.5">{most}</div> : null}
           </div>
           <div className="relative z-10 flex shrink-0 flex-col items-end justify-between gap-3">
             <span className={`font-display text-[1.0625rem] leading-snug whitespace-nowrap ${off ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
@@ -772,6 +785,7 @@ function Dish({
               moved, and a second tap where it was would otherwise open the item's sheet. */}
           <div className={`mt-auto pt-2 ${stepping ? "pointer-events-auto" : ""}`}>
             {mark ? <p className="mb-1">{mark}</p> : null}
+            {most ? <div className="mb-1">{most}</div> : null}
             <div className={`flex items-end justify-between gap-x-2 gap-y-1.5 ${stepping ? "flex-wrap" : ""}`}>
               <span className={`min-w-0 pb-2 font-display text-[1.0625rem] leading-tight ${off ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
                 {price}
@@ -837,7 +851,8 @@ function AgainCard({
   const price = menuPrice(item, t);
   const addAgain = () => {
     if (!canOrder) return;
-    if (asks && plainAgain) onChoose();
+    // A dish the order takes no more of opens, and says why (DAN-211, text 29).
+    if ((asks && plainAgain) || ordering.room(dish).full) onChoose();
     else ordering.add({ number: item.number, options: dish.options, addons: dish.addons }, 1);
   };
   return (

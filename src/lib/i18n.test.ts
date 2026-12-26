@@ -133,6 +133,13 @@ describe("the bill says what is missing, and what is too much (DAN-211, text 29)
     expect(copyFor("zh-Hant", true).noteFull).toBe("備註已滿（最多 200 字）。");
   });
 
+  it("that 20 of a dish and 30 lines are the most", () => {
+    says("lineFull", "20 is the most online. For more, call the shop.", "網上每款最多 20 份。如需更多，請致電店舖。");
+    expect(copyFor("en", true).lineFull).toBe("20 is the most online.");
+    expect(copyFor("zh-Hant", true).lineFull).toBe("網上每款最多 20 份。");
+    says("errBasketFull", "Your order has 30 lines, the most it takes. Send it, then add more.", "你的訂單已有 30 行，已達上限。請先送出，再加。");
+  });
+
   it("how much more food a delivery needs", () => {
     says("deliveryShort", "Add {short} more food for delivery. The {minimum} minimum is without the delivery charge.", "外送最低消費為 {minimum}（不包括運費），還差 {short}。");
   });

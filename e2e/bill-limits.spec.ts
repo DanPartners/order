@@ -188,3 +188,82 @@ for (const language of ["en", "zh"] as const) {
     await expect(step(page)).toHaveAttribute("data-step", "pay");
   });
 }
+
+for (const language of ["en", "zh"] as const) {
+  test(`at 20 of one dish the dish, its sheet and the bill say that it is the most online (${language}) (DAN-211, text 29)`, async ({ page }) => {
+    await network(page);
+    await menu(page, language);
+    const most = language === "en" ? "20 is the most online. For more, call the shop." : "網上每款最多 20 份。如需更多，請致電店舖。";
+    await add(page, 81);
+    for (let at = 1; at < 18; at += 1) await page.getByTestId("more-81").click();
+    await expect(page.getByTestId("qty-81")).toHaveText("18");
+    await expect(page.getByTestId("limit-81")).toHaveCount(0);
+    // The dish's own sheet counts what is on the order already.
+    const open = () => page.getByTestId("dish-81").locator("button[aria-haspopup='dialog']").click();
+    await open();
+    const sheet = page.getByTestId("dish-chooser");
+    const plus = sheet.getByRole("button", { name: language === "en" ? "Add" : "加", exact: true });
+    await expect(sheet.getByTestId("chooser-limit")).toHaveCount(0);
+    await plus.click();
+    await expect(sheet.getByTestId("chooser-qty")).toHaveText("2");
+    await expect(plus).toBeDisabled();
+    await expect(sheet.getByTestId("chooser-limit")).toHaveText(most);
+    await picture(page, `most-sheet-${language}`, sheet.getByTestId("chooser-limit"));
+    await sheet.getByTestId("chooser-add").click();
+    await expect(page.getByTestId("qty-81")).toHaveText("20");
+    await expect(page.getByTestId("more-81")).toBeDisabled();
+    await expect(page.getByTestId("limit-81")).toHaveText(most);
+    await picture(page, `most-card-${language}`, page.getByTestId("limit-81"));
+    await open();
+    await expect(sheet.getByTestId("chooser-limit")).toHaveText(most);
+    await expect(sheet.getByTestId("chooser-add")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await openBill(page);
+    const row = page.getByTestId("checkout-line").first();
+    await expect(row.getByTestId("line-limit")).toHaveText(most);
+    await expect(row.getByRole("button", { name: /: 81$/ }).nth(1)).toBeDisabled();
+    await picture(page, `most-bill-${language}`, row.getByTestId("line-limit"));
+  });
+}
+
+for (const language of ["en", "zh"] as const) {
+  test(`at 30 lines a dish that needs a line of its own says why it cannot be added, and so does the bill (${language}) (DAN-211, text 29)`, async ({ page }) => {
+    await network(page);
+    await menu(page, language);
+    const full = language === "en" ? "Your order has 30 lines, the most it takes. Send it, then add more." : "你的訂單已有 30 行，已達上限。請先送出，再加。";
+    for (let number = 200; number < 230; number += 1) await add(page, number);
+    await add(page, 230);
+    const sheet = page.getByTestId("dish-chooser");
+    await expect(sheet.getByTestId("chooser-limit")).toHaveText(full);
+    await expect(sheet.getByTestId("chooser-add")).toBeDisabled();
+    await picture(page, `lines-sheet-${language}`, sheet.getByTestId("chooser-limit"));
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    // A dish already on the bill takes one more.
+    await page.getByTestId("more-200").click();
+    await expect(page.getByTestId("qty-200")).toHaveText("2");
+    await openBill(page);
+    await expect(page.getByTestId("checkout-line")).toHaveCount(30);
+    await expect(page.getByTestId("basket-full")).toHaveText(full);
+    await picture(page, `lines-bill-${language}`, page.getByTestId("basket-full"));
+  });
+}
+
+test("a shop with no phone number is not to be called about a full note or 20 of a dish (DAN-211, text 29)", async ({ page, request }) => {
+  await network(page);
+  await owner(request, shop.token, SHOP, { p: { phone: "" } });
+  await menu(page);
+  await add(page, 81);
+  for (let at = 1; at < 20; at += 1) await page.getByTestId("more-81").click();
+  await expect(page.getByTestId("limit-81")).toHaveText("20 is the most online.");
+  await openBill(page);
+  await expect(page.getByTestId("line-limit")).toHaveText("20 is the most online.");
+  await page.getByTestId("way-collection").check();
+  await page.getByTestId("checkout-next").click();
+  await page.getByTestId("add-note").click();
+  await page.locator("#notes").fill("a".repeat(200));
+  await expect(page.getByTestId("note")).toContainText("The note is full (200 letters).");
+  await expect(page.getByTestId("note")).not.toContainText("call the shop");
+  await owner(request, shop.token, SHOP, { p: { phone: PHONE_NUMBER } });
+});

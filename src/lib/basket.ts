@@ -37,6 +37,19 @@ export function add(basket: Basket, taken: Taken, by = 1): Basket {
   return qty === 0 ? basket.filter((_, index) => index !== at) : basket.map((entry, index) => (index === at ? { ...entry, qty } : entry));
 }
 
+/** How many more of a dish taken one way the order takes, and why it takes none. */
+export type Room = { left: number; full: "line" | "order" | null };
+
+/**
+ * The shop takes 20 on a line and 30 lines (DAN-211, text 29): what is left of them for a dish taken this way. `mine`:
+ * the lines it would join, which at a table are this guest's own; the 30 are everybody's.
+ */
+export function roomFor(basket: Basket, taken: Taken, mine: Basket = basket): Room {
+  const line = mine.find((entry) => keyOf(entry) === keyOf(taken));
+  if (line) return { left: Math.max(0, MAX_QTY - line.qty), full: line.qty >= MAX_QTY ? "line" : null };
+  return basket.length >= MAX_LINES ? { left: 0, full: "order" } : { left: MAX_QTY, full: null };
+}
+
 /** How many of a dish are in the basket, however they are taken. */
 export function countOf(basket: Basket, number: number): number {
   return basket.filter((entry) => entry.number === number).reduce((sum, entry) => sum + entry.qty, 0);

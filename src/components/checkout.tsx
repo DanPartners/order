@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, deliveryQuote, isToken, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
-import { allergensIn, lines, MAX_ORDER_PENCE, offSale, orderLines, total } from "@/lib/basket";
+import { allergensIn, lines, MAX_LINES, MAX_ORDER_PENCE, MAX_QTY, offSale, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
@@ -1340,11 +1340,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                                   <Figure value={String(qty)} live testId="line-qty" />
                                 </span>
                                 {/* A set that cannot be made is to be taken off, not added to (DAN-261). */}
-                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked || Boolean(item.short)} onClick={() => change(entry, 1)}>
+                                <QtyButton label={`${t("add")}: ${item.number}`} tone="accent" className="size-10" disabled={locked || Boolean(item.short) || qty >= MAX_QTY} onClick={() => change(entry, 1)}>
                                   <PlusIcon className="size-4" />
                                 </QtyButton>
                               </span>
                             </div>
+                            {/* Why the + stops there (DAN-211, text 29). */}
+                            {qty >= MAX_QTY ? (
+                              <p className="mt-1.5 type-hint text-ink-soft" data-testid="line-limit">
+                                {t("lineFull")}
+                              </p>
+                            ) : null}
                           </div>
                         </div>
                       </Collapse>
@@ -1352,6 +1358,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   );
                 })}
               </ul>
+              {/* The shop takes 30 lines (DAN-211, text 29): said before a dish that needs another is tried. */}
+              {basket.length >= MAX_LINES && !locked ? (
+                <Notice className="mt-2" data-testid="basket-full">
+                  {t(shared ? "errCartFull" : "errBasketFull")}
+                </Notice>
+              ) : null}
               {billAddons.length > 0 ? (
                 <fieldset className="mt-1" data-testid="checkout-addons">
                   <legend className="sr-only">{t("billAddOns")}</legend>
