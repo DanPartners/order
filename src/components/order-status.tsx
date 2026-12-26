@@ -12,7 +12,7 @@ import { formatPence, formatTime, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
 import { askForWays, canPayAnotherWay } from "@/lib/give-up";
-import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
+import { offerFor, paidBeforeStart, readsShopAgain } from "@/lib/ordering";
 import { paymentStand } from "@/lib/payment-stand";
 import { usePaymentIntent } from "@/lib/use-payment-intent";
 import { useFormWait } from "@/lib/stripe-wait";
@@ -284,6 +284,16 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const callable = (order.status === "cancelled" || order.status === "rejected" || unmade) && Boolean(shop.phone);
   // "Pay another way" (DAN-211, text 05), and why the order was not given up where that was tried.
   const another = !tookIt && canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
+  // A second round from where the guest sits (DAN-211, text 60): from the moment the order is sent, while the phone is at a
+  // table that takes orders, or whose bill is on its way, which the menu says.
+  const offer = seat ? offerFor(shop.ordering, seat.name, seat.status === "paying") : null;
+  const sent = order.status !== "awaiting_payment" || Boolean(order.bankTransfer);
+  const orderMore = atTable && sent && offer && (offer.reason === "table_paying" || offer.ways.includes("eat_in")) ? (
+    <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")} data-testid="order-more">
+      {t("orderMore")}
+      <ArrowIcon />
+    </Link>
+  ) : null;
   const notStopped = wayBack.said ? (
     <Notice tone="alert" data-testid="pay-failed">
       {t(wayBack.said)}
@@ -529,6 +539,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
 
       <GiveBack order={order} />
 
+      {orderMore && !over ? <div className="mt-4">{orderMore}</div> : null}
+
       {delivering && order.status !== "cancelled" ? (
         <div className="mt-4 empty:hidden">
           <Courier courier={order.courier ?? null} />
@@ -570,10 +582,12 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={over} className="grid-cols-1">
         {over ? (
           <div className="pt-4">
-            <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")}>
-              {t("orderAgain")}
-              <ArrowIcon />
-            </Link>
+            {orderMore ?? (
+              <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")}>
+                {t("orderAgain")}
+                <ArrowIcon />
+              </Link>
+            )}
           </div>
         ) : null}
       </Collapse>
