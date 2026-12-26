@@ -100,3 +100,23 @@ for (const language of ["en", "zh"] as const) {
     await picture(page, `short-${language}`, short);
   });
 }
+
+for (const language of ["en", "zh"] as const) {
+  test(`no minimum is not said as £0.00, and no charge is said as free delivery (${language}) (DAN-211, text 29)`, async ({ page, request }) => {
+    await network(page);
+    await owner(request, shop.token, SAVE, { s: settings(0, 0) });
+    await menu(page, language);
+    await add(page, 1);
+    await openBill(page);
+    const delivery = page.locator("label", { has: page.getByTestId("way-delivery") });
+    await expect(delivery).toContainText(language === "en" ? "Brought to your door. Free delivery" : "送到府上。 免運費");
+    await expect(delivery).not.toContainText("£0.00");
+    await picture(page, `free-${language}`, delivery);
+    await owner(request, shop.token, SAVE, { s: settings(250, 0) });
+    await page.reload();
+    await openBill(page);
+    await expect(delivery).toContainText(language === "en" ? "Delivery £2.50" : "運費 £2.50");
+    await expect(delivery).not.toContainText("£0.00");
+    await owner(request, shop.token, SAVE, { s: settings(250, 1500) });
+  });
+}

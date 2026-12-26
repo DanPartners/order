@@ -1,5 +1,6 @@
 import { ordinary } from "./full-width";
 import { toPayAtCounter } from "./bill";
+import type { CopyKey } from "./i18n";
 import type { Ordering, PublicOrder, Shop } from "./types";
 
 export type Way = "eat_in" | "collection" | "delivery";
@@ -137,6 +138,22 @@ export function deliveryFeeFor(ordering: Ordering, quoteFeePence: number | null,
   if (!ordering.deliveryQuoted) return ordering.deliveryFeePence ?? 0;
   if (ordering.deliveryFreeOverPence != null && foodPence >= ordering.deliveryFreeOverPence) return 0;
   return quoteFeePence;
+}
+
+/**
+ * What delivery costs and asks for, under the choice of it. A minimum of nothing is not said, and no charge is said as
+ * free delivery, never as £0.00 (DAN-211, text 29). A courier's charge is not known until the address is.
+ */
+export function deliveryHint(ordering: Ordering, t: (key: CopyKey) => string, money: (pence: number) => string): string {
+  const minimum = (ordering.deliveryMinimumPence ?? 0) > 0 ? `${t("minimumOrder")} ${money(ordering.deliveryMinimumPence ?? 0)}` : "";
+  if (ordering.deliveryQuoted) {
+    const over = ordering.deliveryFreeOverPence;
+    const free = over == null ? "" : over > 0 ? `${t("freeDeliveryOver")} ${money(over)}` : t("freeDelivery");
+    return [t("wayUberHint"), [minimum, free].filter(Boolean).join(" · ")].filter(Boolean).join(" ");
+  }
+  const fee = ordering.deliveryFeePence ?? 0;
+  const charge = fee > 0 ? `${t("deliveryFee")} ${money(fee)}` : t("freeDelivery");
+  return `${t("wayDeliveryHint")} ${[charge, minimum].filter(Boolean).join(" · ")}`;
 }
 
 /** A UK postcode, roughly, as the server checks it, once any full-width letters are ordinary ones (DAN-211, text 27). */
