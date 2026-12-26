@@ -17,8 +17,8 @@ describe("a refusal that names what is short (DAN-261)", () => {
   it("is read from the three numbers beside the code, with the menu's names", () => {
     expect(said("sold_out", 100, 25, 0)).toEqual({
       code: "sold_out",
-      item: { number: 100, nameEn: "Set meal for one", nameZh: "一人套餐" },
-      short: { number: 25, nameEn: "Sweet & sour pork", nameZh: "咕嚕肉" },
+      item: { number: 100, itemId: "item-100", nameEn: "Set meal for one", nameZh: "一人套餐" },
+      short: { number: 25, itemId: "item-25", nameEn: "Sweet & sour pork", nameZh: "咕嚕肉" },
       left: 0,
     });
   });

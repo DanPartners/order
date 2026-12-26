@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -42,16 +42,20 @@ const SIZES: OptionGroup[] = [
 const withSizes = menu.map((item) => (item.number === 25 ? { ...item, options: SIZES } : item));
 const addon = (id: string, scope: Addon["scope"], more: Partial<Addon> = {}): Addon => ({ id, nameEn: id, nameZh: id, scope, level: scope === "bill" ? "bill" : "category", targets: [], kind: "fixed", value: 50, auto: false, required: false, ...more });
 const entry = (number: number, qty: number, options: string[] = [], addons: string[] = []) => ({ number, qty, options, addons });
+/** A dish as the menu has it: its number and its id. */
+const of = (number: number) => ({ number, id: `item-${number}` });
+/** A line as it is added from the menu: with the dish's id. */
+const chosen = (number: number, qty: number, options: string[] = [], addons: string[] = []) => ({ number, itemId: `item-${number}`, qty, options, addons });
 
 describe("basket", () => {
   it("adds, removes and caps a dish at the server's limit", () => {
-    let basket = add([], plain(81));
-    basket = add(basket, plain(81));
-    expect(basket).toEqual([entry(81, 2)]);
-    expect(add(basket, plain(81), -2)).toEqual([]);
-    expect(add([], plain(81), 50)).toEqual([entry(81, MAX_QTY)]);
+    let basket = add([], plain(of(81)));
+    basket = add(basket, plain(of(81)));
+    expect(basket).toEqual([chosen(81, 2)]);
+    expect(add(basket, plain(of(81)), -2)).toEqual([]);
+    expect(add([], plain(of(81)), 50)).toEqual([chosen(81, MAX_QTY)]);
     // Taking from a line that is not there does nothing.
-    expect(add([], plain(81), -1)).toEqual([]);
+    expect(add([], plain(of(81)), -1)).toEqual([]);
   });
 
   it("keeps the same dish taken two ways as two lines", () => {
@@ -63,18 +67,18 @@ describe("basket", () => {
       ["25|egg,large|sauce", 3],
       ["25|regular|", 1],
     ]);
-    expect(countOf(basket, 25)).toBe(4);
-    expect(countOf(basket, 81)).toBe(0);
-    expect(plainLineOf(basket, 25)).toBeNull();
-    expect(plainLineOf(add([], plain(81)), 81)).toEqual(entry(81, 1));
-    expect(plainLineOf([], 81)).toBeNull();
+    expect(countOf(basket, of(25))).toBe(4);
+    expect(countOf(basket, of(81))).toBe(0);
+    expect(plainLineOf(basket, of(25))).toBeNull();
+    expect(plainLineOf(add([], plain(of(81))), of(81))).toEqual(chosen(81, 1));
+    expect(plainLineOf([], of(81))).toBeNull();
   });
 
   it("refuses a new line once the order has as many as the server allows", () => {
     let basket: Basket = [];
-    for (let n = 1; n <= MAX_LINES; n += 1) basket = add(basket, plain(n));
-    expect(add(basket, plain(999))).toBe(basket);
-    expect(add(basket, plain(1))[0]).toEqual(entry(1, 2));
+    for (let n = 1; n <= MAX_LINES; n += 1) basket = add(basket, plain(of(n)));
+    expect(add(basket, plain(of(999)))).toBe(basket);
+    expect(add(basket, plain(of(1)))[0]).toEqual(chosen(1, 2));
   });
 
   it("prices against the current menu and drops dishes that are gone or sold out", () => {
@@ -104,12 +108,12 @@ describe("basket", () => {
     expect(found[0].addons).toEqual([sauce]);
     expect(total(found)).toBe(2 * 1050 + 820 + 390);
     expect(orderLines(found, true)).toEqual([
-      { number: 25, qty: 2, options: ["large", "egg"], addons: ["sauce"] },
-      { number: 25, qty: 1, options: ["regular"], addons: [] },
-      { number: 81, qty: 1, options: [], addons: [] },
+      chosen(25, 2, ["large", "egg"], ["sauce"]),
+      chosen(25, 1, ["regular"]),
+      chosen(81, 1),
     ]);
     // A shop with no options and no add-ons gets a dish and how many, as before.
-    expect(orderLines(lines([entry(81, 2)], menu), false)).toEqual([{ number: 81, qty: 2 }]);
+    expect(orderLines(lines([entry(81, 2)], menu), false)).toEqual([{ number: 81, itemId: "item-81", qty: 2 }]);
     expect(firstChoices(withSizes.find((item) => item.number === 25)!)).toEqual(["regular"]);
     expect(firstChoices(menu[0])).toEqual([]);
   });
@@ -276,5 +280,54 @@ describe("a set meal short of a dish (DAN-261)", () => {
   it("cannot be ordered, and stays on an order that has it: the guest takes it off", () => {
     expect([offSale(set), offSale(short), offSale({ ...set, soldOut: true })]).toEqual([false, true, true]);
     expect(lines([{ number: 100, qty: 1, options: [], addons: [] }], [short])).toHaveLength(1);
+  });
+});
+
+describe("a dish stays the dish that was chosen when its number moves to another (DAN-211, text 81)", () => {
+  const rice = dish(81, 390, { id: "rice" });
+  const beef = dish(42, 850, { id: "beef", allergens: ["soya"] });
+  /** The two after their numbers were swapped, the rice dearer since. */
+  const swapped = [{ ...rice, number: 42, pricePence: 400 }, { ...beef, number: 81 }];
+  const kept = add([], plain(rice), 2);
+
+  it("keeps the dish's id beside its number", () => {
+    expect(kept).toEqual([{ number: 81, itemId: "rice", qty: 2, options: [], addons: [] }]);
+    expect(parse(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
+    // Anything that is no id is left out, and the line is read by its number.
+    expect(parse([{ number: 81, itemId: "not an id", qty: 1 }, { number: 42, itemId: 7, qty: 1 }])).toEqual([entry(81, 1), entry(42, 1)]);
+  });
+
+  it("finds the dish by its id, and sends it with the number it has now", () => {
+    const [line] = lines(kept, swapped);
+    expect([line.item.id, line.item.number, line.unitPence]).toEqual(["rice", 42, 400]);
+    expect(orderLines([line], false)).toEqual([{ number: 42, itemId: "rice", qty: 2 }]);
+    expect(orderLines([line], true)).toEqual([{ number: 42, itemId: "rice", qty: 2, options: [], addons: [] }]);
+  });
+
+  it("never draws a dish as another that has its old number", () => {
+    expect(lines(kept, [{ ...beef, number: 81 }])).toEqual([]);
+    expect(lines(kept, [{ ...beef, number: 81 }], [], true)).toEqual([]);
+  });
+
+  it("keeps two dishes that had one number as two lines, each counted on its own card", () => {
+    const newcomer = { ...beef, number: 81 };
+    const two = add(kept, plain(newcomer));
+    expect(two.map((line) => [line.itemId, line.qty])).toEqual([["rice", 2], ["beef", 1]]);
+    expect([countOf(two, newcomer), countOf(two, swapped[0])]).toEqual([1, 2]);
+    expect(plainLineOf(two, newcomer)).toEqual(two[1]);
+    expect(add(two, plain(swapped[0]), -2)).toEqual([two[1]]);
+    expect(keyOf(two[0])).not.toBe(keyOf(two[1]));
+  });
+
+  it("gives a line kept from before its id by its number, once, and follows the dish after", () => {
+    const old = [entry(81, 1), entry(9, 1)];
+    const read = followed(old, [rice, beef]);
+    expect(read).toEqual([{ number: 81, itemId: "rice", qty: 1, options: [], addons: [] }, entry(9, 1)]);
+    expect(followed(read, swapped)[0]).toMatchObject({ number: 42, itemId: "rice" });
+    // Nothing to change: the same basket, so that nothing is written again.
+    expect(followed(read, [rice, beef])).toBe(read);
+    // Added to as it is now, or before it has its id: the same line.
+    expect(add(read, plain(rice)).map((line) => line.qty)).toEqual([2, 1]);
+    expect(add(old, plain(rice)).map((line) => line.qty)).toEqual([2, 1]);
   });
 });

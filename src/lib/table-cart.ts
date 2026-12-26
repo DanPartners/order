@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { call } from "./api";
 import { ApiError, unknownField } from "./api-error";
-import type { Basket } from "./basket";
+import { DISH_ID, sameDish, type Basket } from "./basket";
 import type { OffReason, TakenOffItem } from "./serving";
 import type { TableGuest } from "./types";
 
@@ -23,7 +23,7 @@ import type { TableGuest } from "./types";
  * page only.
  */
 
-export type CartLine = { id: string; number: number; qty: number; options: string[]; addons: string[]; by: TableGuest };
+export type CartLine = { id: string; number: number; itemId?: string; qty: number; options: string[]; addons: string[]; by: TableGuest };
 
 /** Who sent the table's last order, and its number (none while its card payment is still to be made). */
 export type CartSent = { by: TableGuest; number: number | null; at: string };
@@ -52,20 +52,29 @@ export type TableCart = {
 };
 
 /*
- * Why a dish came off is newer than the rest (DAN-261). A cloud that does not
- * know it refuses the whole question, so it is asked again without it, and not
- * asked for it again until the phone has left the table.
+ * Why a dish came off (DAN-261), and the id of the dish of a line (DAN-211,
+ * text 81), are newer than the rest. A cloud that does not know one refuses the
+ * whole question, so it is asked again without it, and not asked for it again
+ * until the phone has left the table.
  */
 let asksReason = true;
+let asksId = true;
 
 /** What the cloud is asked for, with the table, to know the cart. */
-export const cartFields = () =>
-  `you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } takenOff { number nameEn nameZh${asksReason ? " reason" : ""} } }`;
+export const cartFields = () => {
+  const id = asksId ? " itemId" : "";
+  return `you { number name } cart { version lines { id number${id} qty options addons by { number name } } sending { number name } paying lastSent { by { number name } number at } takenOff { number${id} nameEn nameZh${asksReason ? " reason" : ""} } }`;
+};
 
-/** The cloud refused the question for a field it does not have: the reason is left out from now on. */
-export function askWithoutReason() {
-  asksReason = false;
+/** The cloud refused the question for a field of the cart that it names and does not have: it is left out from now on. */
+export function askWithout(message: string | undefined) {
+  const field = /^Unknown field "(\w+)" on type "TableCart(?:Line|TakenOff)"/.exec(message ?? "")?.[1];
+  if (field === "itemId") asksId = false;
+  if (field === "reason") asksReason = false;
 }
+
+/** A dish's id as the cloud gives it, or none: an older cloud, or a line from before ids whose number is nobody's. */
+const dishId = (value: unknown): { itemId?: string } => (typeof value === "string" && DISH_ID.test(value) ? { itemId: value } : {});
 
 const REASONS: Record<string, OffReason> = { NOT_SERVED: "not_served", SOLD_OUT: "sold_out", OFF_MENU: "off_menu", CHANGED: "changed" };
 
@@ -99,7 +108,7 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
         const by = guestFrom(line.by);
         if (typeof line.id !== "string" || !ID.test(line.id) || !by) return [];
         if (!Number.isInteger(line.number) || !Number.isInteger(line.qty) || (line.qty as number) < 1) return [];
-        return [{ id: line.id, number: line.number as number, qty: line.qty as number, options: choices(line.options), addons: choices(line.addons), by }];
+        return [{ id: line.id, number: line.number as number, ...dishId(line.itemId), qty: line.qty as number, options: choices(line.options), addons: choices(line.addons), by }];
       })
     : [];
   const sent = raw.lastSent && typeof raw.lastSent === "object" ? (raw.lastSent as Record<string, unknown>) : null;
@@ -110,7 +119,7 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
         const item = (entry ?? {}) as Record<string, unknown>;
         if (!Number.isInteger(item.number) || (item.number as number) < 1) return [];
         const nameEn = typeof item.nameEn === "string" ? item.nameEn.slice(0, 120) : "";
-        return [{ number: item.number as number, nameEn, nameZh: typeof item.nameZh === "string" && item.nameZh ? item.nameZh.slice(0, 120) : nameEn, ...reasonFrom(item.reason) }];
+        return [{ number: item.number as number, ...dishId(item.itemId), nameEn, nameZh: typeof item.nameZh === "string" && item.nameZh ? item.nameZh.slice(0, 120) : nameEn, ...reasonFrom(item.reason) }];
       })
     : [];
   return {
@@ -127,7 +136,7 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
 
 /** The cart's lines as basket lines, each with its id and who added it, for the bill. */
 export function basketOf(cart: TableCart): Basket {
-  return cart.lines.map((line) => ({ number: line.number, qty: line.qty, options: [...line.options], addons: [...line.addons], id: line.id, by: line.by }));
+  return cart.lines.map((line) => ({ number: line.number, ...(line.itemId ? { itemId: line.itemId } : {}), qty: line.qty, options: [...line.options], addons: [...line.addons], id: line.id, by: line.by }));
 }
 
 /** What a guest is called at the table: the name they gave, or "Guest 2". `guestN` is the words for the second, with `{n}`. */
@@ -166,8 +175,8 @@ const own = new Set<number>();
 let asking = 0;
 let unjudged: { was: TableCart; next: TableCart }[] = [];
 
-/** What is on a cart, in one line: the same for the same dishes, taken the same way. */
-export const cartSays = (cart: TableCart) => JSON.stringify(cart.lines.map(({ id, number, qty, options, addons }) => [id, number, qty, options, addons]));
+/** What is on a cart, in one line: the same for the same dishes, taken the same way, whatever numbers they have now. */
+export const cartSays = (cart: TableCart) => JSON.stringify(cart.lines.map(({ id, number, itemId, qty, options, addons }) => [id, itemId ?? number, qty, options, addons]));
 
 function judge({ was, next }: { was: TableCart; next: TableCart }) {
   let theirs = false;
@@ -224,12 +233,13 @@ async function changing<T>(work: () => Promise<T>): Promise<T> {
  */
 export function soldOutUnder(token: string, sent: Basket): number | null {
   if (held?.token !== token || held.lines.length > 0) return null;
-  return held.takenOff.find((item) => item.reason === "sold_out" && sent.some((line) => line.number === item.number))?.number ?? null;
+  return held.takenOff.find((item) => item.reason === "sold_out" && sent.some((line) => sameDish(line, item)))?.number ?? null;
 }
 
 /** Forgets the table's cart: the phone has left the table. */
 export function clearTableCart() {
   asksReason = true;
+  asksId = true;
   if (!held && !problem) return;
   held = null;
   problem = null;
@@ -284,14 +294,15 @@ const SET = () => `mutation Set($token: String!, $version: Int!, $lineId: String
 const NAME = () => `mutation Name($token: String!, $name: String!) { nameTableGuest(token: $token, name: $name) { ${cartFields()} } }`;
 const CANCEL = () => `mutation Back($token: String!) { cancelTablePayment(token: $token) { ${cartFields()} } }`;
 
-/** Puts a question about the cart. One refused for the reason's field did nothing, so it is safe to put again. */
+/** Puts a question about the cart. One refused for a field the cloud does not have did nothing, so it is safe to put again. */
 async function ask<T>(query: () => string, variables: Record<string, unknown>): Promise<T> {
+  const asked = query();
   try {
-    return await call<T>(query(), variables);
+    return await call<T>(asked, variables);
   } catch (error) {
-    if (!asksReason || !unknownField(error)) throw error;
-    askWithoutReason();
-    return call<T>(query(), variables);
+    if (unknownField(error)) askWithout((error as ApiError).message);
+    if (query() === asked) throw error;
+    return ask<T>(query, variables);
   }
 }
 
@@ -311,10 +322,10 @@ const versionFor = (token: string) => (held && held.token === token ? held.versi
  * undoes anyone's change, so a cart that moved on meanwhile is read again
  * and the same add is made once more, on top of it.
  */
-export function addToTableCart(token: string, line: { number: number; options: string[]; addons: string[] }, qty: number): Promise<void> {
+export function addToTableCart(token: string, line: { number: number; itemId?: string; options: string[]; addons: string[] }, qty: number): Promise<void> {
   return inTurn(async () => {
     const send = async (version: number) => {
-      const data = await ask<{ addToTableCart: Answer }>(ADD, { token, version, line: { number: line.number, qty, options: line.options, addons: line.addons } });
+      const data = await ask<{ addToTableCart: Answer }>(ADD, { token, version, line: { number: line.number, ...(line.itemId ? { itemId: line.itemId } : {}), qty, options: line.options, addons: line.addons } });
       setTableCart(token, data.addToTableCart, true);
     };
     const version = held && held.token === token ? held.version : await refresh(token);

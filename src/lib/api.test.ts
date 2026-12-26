@@ -768,3 +768,83 @@ describe("a request that gets no answer", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("a cloud from before the ids of an order's dishes (DAN-211, text 81)", () => {
+  const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+  // Word for word what the older cloud answers.
+  const refusal = (field: string, at = "input.lines.0", type = "CreateOrderLine") => ({ data: null, errors: [{ message: `Invalid value for argument "${at}", unknown field "${field}" of type "${type}"`, locations: [{ line: 1, column: 55 }] }] });
+  const rice = { number: 81, itemId: "rice", qty: 1 };
+  const order = { customerName: "Sam", phone: "", notes: "", lines: [rice], payWith: "at_shop" as const, allergensConfirmed: true, table: null, sendKey: "one-key-of-this-order" };
+
+  /** A page newly opened, which has not heard what the cloud knows. */
+  const fresh = async () => {
+    vi.resetModules();
+    return import("./api");
+  };
+  /** A cloud that answers as the older one does: refused while a line has an id. */
+  function olderCloud(data: unknown) {
+    const seen: { variables: { input?: { lines: object[]; sendKey?: string }; line?: object } }[] = [];
+    const fetchImpl = (_: RequestInfo | URL, init?: RequestInit) => {
+      const sent = JSON.parse(String(init?.body)) as (typeof seen)[number];
+      seen.push(sent);
+      return Promise.resolve(new Response(JSON.stringify(JSON.stringify(sent.variables).includes("itemId") ? refusal("itemId") : { data })));
+    };
+    return { fetchImpl, seen };
+  }
+
+  it("sends the same order once more without them, with the same key, and leaves them out from then on", async () => {
+    const api = await fresh();
+    const cloud = olderCloud({ placeOrder: { token: "t", order: {} }, quote: {}, deliveryQuote: {} });
+    await expect(api.placeOrder(order, { fetchImpl: cloud.fetchImpl, ...where })).resolves.toMatchObject({ token: "t" });
+    expect(cloud.seen.map((sent) => sent.variables.input)).toMatchObject([{ lines: [rice], sendKey: order.sendKey }, { lines: [{ number: 81, qty: 1 }], sendKey: order.sendKey }]);
+    expect(cloud.seen[1].variables.input?.lines).toEqual([{ number: 81, qty: 1 }]);
+    await api.quote({ lines: [rice] }, { fetchImpl: cloud.fetchImpl, ...where });
+    await api.deliveryQuote({ address: "1 High Street", postcode: "RG1 8EA", phone: "07700900000", lines: [rice] }, { fetchImpl: cloud.fetchImpl, ...where });
+    await api.call("mutation Add($line: CreateOrderLine!) { x }", { line: rice }, { fetchImpl: cloud.fetchImpl, ...where });
+    // Not asked twice in vain.
+    expect(cloud.seen).toHaveLength(5);
+    expect(cloud.seen.slice(2).some((sent) => JSON.stringify(sent.variables).includes("itemId"))).toBe(false);
+    // What the caller handed over is as it was.
+    expect(order.lines).toEqual([rice]);
+  });
+
+  it("asks two requests that are out together again, each once", async () => {
+    const api = await fresh();
+    const cloud = olderCloud({ quote: {} });
+    await Promise.all([api.quote({ lines: [rice] }, { fetchImpl: cloud.fetchImpl, ...where }), api.quote({ lines: [rice] }, { fetchImpl: cloud.fetchImpl, ...where })]);
+    expect(cloud.seen).toHaveLength(4);
+  });
+
+  it("asks once where the cloud refuses a field that was not sent, or one this site did not add", async () => {
+    const api = await fresh();
+    for (const [answer, variables] of [
+      [refusal("itemId"), { input: { lines: [{ number: 81, qty: 1 }] } }],
+      [refusal("notes", "input", "PlaceOrderInput"), { input: { notes: "", lines: [rice] } }],
+    ] as const) {
+      const { fetchImpl, seen } = fake(answer);
+      await expect(api.call("mutation M { x }", variables, { fetchImpl, ...where })).rejects.toMatchObject({ code: "error" });
+      expect(seen).toHaveLength(1);
+    }
+  });
+
+  it("never leaves them out for a gateway's page, an answer cut short or any other error", async () => {
+    const api = await fresh();
+    const answers = [
+      () => new Response("<html>Bad gateway</html>", { status: 502 }),
+      () => new Response('{"data":null,"errors":[{"message":"Invalid value for argument \\"input.lines.0\\", unknown field \\"itemId', { status: 200 }),
+      () => new Response(JSON.stringify({ data: null }), { status: 500 }),
+      () => new Response(JSON.stringify({ errors: [{ message: 'unknown field "itemId"' }] })),
+      () => new Response(JSON.stringify({ errors: [{ message: refusal("itemId").errors[0].message, extensions: { code: "busy" } }] })),
+    ];
+    for (const answer of answers) {
+      const seen: string[] = [];
+      const fetchImpl = (_: RequestInfo | URL, init?: RequestInit) => (seen.push(String(init?.body)), Promise.resolve(answer()));
+      await expect(api.quote({ lines: [rice] }, { fetchImpl, ...where })).rejects.toBeInstanceOf(Error);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toContain('"itemId":"rice"');
+    }
+    const { fetchImpl, seen } = fake({ data: { quote: {} } });
+    await api.quote({ lines: [rice] }, { fetchImpl, ...where });
+    expect(String(seen[0].init.body)).toContain('"itemId":"rice"');
+  });
+});

@@ -10,36 +10,53 @@ export const MAX_ORDER_PENCE = 50_000;
  * the option choices and of the add-ons for the dish). The same dish taken
  * two ways is two lines. A line of a table's shared cart (DAN-136) also has
  * its id there and who added it: two guests' lines of the same dish are two
- * lines.
+ * lines. `itemId`: the dish's own id (`MenuItem.id`), as the shop may give its
+ * number to another (DAN-211, text 81). A line kept from before has none.
  */
-export type BasketEntry = { number: number; qty: number; options: string[]; addons: string[]; id?: string; by?: TableGuest };
+export type BasketEntry = { number: number; itemId?: string; qty: number; options: string[]; addons: string[]; id?: string; by?: TableGuest };
 export type Basket = BasketEntry[];
 
-type Taken = Pick<BasketEntry, "number" | "options" | "addons">;
+type Taken = Pick<BasketEntry, "number" | "itemId" | "options" | "addons">;
+
+/** A dish as something of this site's names it: by its number, and by its id where that is known. */
+export type DishRef = { number: number; itemId?: string };
+
+/** Whether two name one dish: by their ids, and by the numbers only where one of them has none. */
+export const sameDish = (a: DishRef, b: DishRef) => (a.itemId && b.itemId ? a.itemId === b.itemId : a.number === b.number);
+
+/** A dish of the menu, as it is named. */
+export const refOf = (item: Pick<MenuItem, "number" | "id">): DishRef => ({ number: item.number, itemId: item.id });
+
+/** The dish on this menu that is meant: the one with its id, or with no id known the one that has its number. */
+export function dishOf<T extends Pick<MenuItem, "number" | "id">>(items: T[], dish: DishRef): T | undefined {
+  return items.find((item) => (dish.itemId ? item.id === dish.itemId : item.number === dish.number));
+}
 
 /** What tells one line from another: the dish, and how it is taken. */
 export function keyOf(entry: Taken): string {
-  return `${entry.number}|${[...entry.options].sort().join(",")}|${[...entry.addons].sort().join(",")}`;
+  return `${entry.itemId ?? entry.number}|${[...entry.options].sort().join(",")}|${[...entry.addons].sort().join(",")}`;
 }
 
+const sameWay = (a: string[], b: string[]) => [...a].sort().join(",") === [...b].sort().join(",");
+
 /** A dish as it comes, with nothing chosen. */
-export const plain = (number: number): Taken => ({ number, options: [], addons: [] });
+export const plain = (item: Pick<MenuItem, "number" | "id">): Taken => ({ ...refOf(item), options: [], addons: [] });
 
 /** Adds to a line (or takes from it, with a minus). A line at nothing goes; a new line is refused once the basket is full. */
 export function add(basket: Basket, taken: Taken, by = 1): Basket {
-  const key = keyOf(taken);
-  const at = basket.findIndex((entry) => keyOf(entry) === key);
+  const at = basket.findIndex((entry) => sameDish(entry, taken) && sameWay(entry.options, taken.options) && sameWay(entry.addons, taken.addons));
   if (at < 0) {
     if (by <= 0 || basket.length >= MAX_LINES) return basket;
-    return [...basket, { number: taken.number, qty: Math.min(MAX_QTY, by), options: [...taken.options], addons: [...taken.addons] }];
+    const dish = taken.itemId ? { number: taken.number, itemId: taken.itemId } : { number: taken.number };
+    return [...basket, { ...dish, qty: Math.min(MAX_QTY, by), options: [...taken.options], addons: [...taken.addons] }];
   }
   const qty = Math.min(MAX_QTY, Math.max(0, basket[at].qty + by));
   return qty === 0 ? basket.filter((_, index) => index !== at) : basket.map((entry, index) => (index === at ? { ...entry, qty } : entry));
 }
 
 /** How many of a dish are in the basket, however they are taken. */
-export function countOf(basket: Basket, number: number): number {
-  return basket.filter((entry) => entry.number === number).reduce((sum, entry) => sum + entry.qty, 0);
+export function countOf(basket: Basket, item: Pick<MenuItem, "number" | "id">): number {
+  return basket.filter((entry) => sameDish(entry, refOf(item))).reduce((sum, entry) => sum + entry.qty, 0);
 }
 
 /**
@@ -47,8 +64,8 @@ export function countOf(basket: Basket, number: number): number {
  * no options, no extras, and a single line on the bill. Null when the dish
  * asks how it is taken, or is on the bill more than one way.
  */
-export function plainLineOf(basket: Basket, number: number): BasketEntry | null {
-  const lines = basket.filter((entry) => entry.number === number);
+export function plainLineOf(basket: Basket, item: Pick<MenuItem, "number" | "id">): BasketEntry | null {
+  const lines = basket.filter((entry) => sameDish(entry, refOf(item)));
   if (lines.length !== 1) return null;
   const line = lines[0];
   return line.options.length === 0 && line.addons.length === 0 ? line : null;
@@ -136,11 +153,12 @@ export const offSale = (item: Pick<MenuItem, "soldOut" | "short">) => item.soldO
  * the shop would refuse it. `held`: the lines are the shop's, on a table's cart
  * or on an order already sent from here, and are what is sent or paid for, so a
  * dish this menu calls sold out or out of its hours stays (DAN-261), with its
- * price and its allergens.
+ * price and its allergens. A dish is found by its id, under whatever number it
+ * has now, and never drawn as another that has its old one (DAN-211, text 81).
  */
 export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = [], held = false): BasketLine[] {
   return basket.flatMap((entry) => {
-    const item = items.find((candidate) => candidate.number === entry.number);
+    const item = dishOf(items, entry);
     if (!item || (!held && (item.soldOut || item.notServed)) || entry.qty < 1) return [];
     // An extra this dish no longer has (the owner moved or removed it) leaves the line out, as the shop would refuse it.
     const forDish = extrasFor(item, shopAddons);
@@ -217,11 +235,28 @@ export function allergensIn(basketLines: BasketLine[], items: MenuItem[]): Aller
 export function orderLines(basketLines: BasketLine[], explicit: boolean): OrderLineInput[] {
   return basketLines.map((line) =>
     explicit
-      ? { number: line.item.number, qty: line.qty, options: line.choices.map((choice) => choice.id), addons: line.addons.map((addon) => addon.id) }
-      : { number: line.item.number, qty: line.qty },
+      ? { ...refOf(line.item), qty: line.qty, options: line.choices.map((choice) => choice.id), addons: line.addons.map((addon) => addon.id) }
+      : { ...refOf(line.item), qty: line.qty },
   );
 }
 
+/**
+ * The basket against a menu just read: each line has its dish's id and the number that dish has now. A line kept from
+ * before ids is read by its number this once (DAN-211, text 81). The same basket where there is nothing to change.
+ */
+export function followed(basket: Basket, items: Pick<MenuItem, "number" | "id">[]): Basket {
+  let changed = false;
+  const next = basket.map((entry) => {
+    const item = dishOf(items, entry);
+    if (!item || (entry.itemId === item.id && entry.number === item.number)) return entry;
+    changed = true;
+    return { ...entry, ...refOf(item) };
+  });
+  return changed ? next : basket;
+}
+
+/** What a dish's id may look like, as the cloud gives it. */
+export const DISH_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const ID = /^[a-z0-9_-]{1,32}$/;
 const ids = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === "string" && ID.test(id)))].slice(0, 40) : []);
 
@@ -232,9 +267,10 @@ export function parse(value: unknown): Basket {
   let basket: Basket = [];
   for (const raw of entries) {
     if (!raw || typeof raw !== "object") continue;
-    const { number, qty, options, addons } = raw as Record<string, unknown>;
+    const { number, itemId, qty, options, addons } = raw as Record<string, unknown>;
     if (!Number.isInteger(number) || (number as number) < 1 || (number as number) > 999 || !Number.isInteger(qty) || (qty as number) < 1) continue;
-    basket = add(basket, { number: number as number, options: ids(options), addons: ids(addons) }, qty as number);
+    const id = typeof itemId === "string" && DISH_ID.test(itemId) ? { itemId } : {};
+    basket = add(basket, { number: number as number, ...id, options: ids(options), addons: ids(addons) }, qty as number);
     if (basket.length >= MAX_LINES) break;
   }
   return basket;

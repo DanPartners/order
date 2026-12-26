@@ -29,7 +29,7 @@ export type LiveOptions<T> = {
   /** The server finished the subscription. No reconnect follows. */
   onDone?: () => void;
   /** The server refused: a bad sign-in or a bad request. No reconnect follows. */
-  onRefused?: (code: string) => void;
+  onRefused?: (code: string, message?: string) => void;
   onStatus?: (status: LiveStatus) => void;
   WebSocketImpl?: typeof WebSocket;
 };
@@ -128,14 +128,14 @@ export function live<T>(options: LiveOptions<T>): () => void {
         case "next":
           if (message.payload.errors?.length) {
             finish();
-            options.onRefused?.(message.payload.errors[0].extensions?.code ?? "error");
+            options.onRefused?.(message.payload.errors[0].extensions?.code ?? "error", message.payload.errors[0].message);
           } else {
             options.onData(message.payload.data as T);
           }
           break;
         case "error":
           finish();
-          options.onRefused?.(message.payload[0]?.extensions?.code ?? "error");
+          options.onRefused?.(message.payload[0]?.extensions?.code ?? "error", message.payload[0]?.message);
           break;
         case "complete":
           finish();

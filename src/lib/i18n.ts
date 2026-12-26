@@ -1079,6 +1079,7 @@ export function errorKey(code: string): CopyKey {
     not_served: "errNotServed",
     bad_options: "errChoice",
     bad_addon: "errChoice",
+    menu_changed: "errChoice",
     unknown_item: "errUnknownItem",
     rate_limited: "errLimited",
     too_large_order: "errTooLarge",

@@ -8,7 +8,7 @@ import { seatClosed, setSeat, useSeat } from "./table";
 import { addToTableCart, basketOf, sayCartProblem, setTableCartLine, useTableCart, type TableCart } from "./table-cart";
 import { reloadShop, useShop } from "./use-shop";
 
-type Taken = Pick<BasketEntry, "number" | "options" | "addons">;
+type Taken = Pick<BasketEntry, "number" | "itemId" | "options" | "addons">;
 
 /**
  * The basket this visit orders from (DAN-136). At a table that takes orders,
@@ -31,7 +31,7 @@ const NONE: Basket = [];
 /** What a refused change means for the page around it, beyond saying so. */
 function afterRefusal(code: string) {
   // A dish sold out, stopped being served at this time of day (DAN-166) or changed since the menu loaded: show the menu as it is now.
-  if (["sold_out", "not_served", "unknown_item", "bad_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
+  if (["sold_out", "not_served", "unknown_item", "bad_item", "menu_changed", "bad_options", "bad_addon"].includes(code)) void reloadShop();
 }
 
 export function useOrderBasket(): OrderBasket {
@@ -66,7 +66,7 @@ export function useOrderBasket(): OrderBasket {
     table: { token, cart },
     add: (taken, qty) => {
       sayCartProblem(null);
-      addToTableCart(token, { number: taken.number, options: [...taken.options], addons: [...taken.addons] }, qty).catch(refused);
+      addToTableCart(token, { number: taken.number, itemId: taken.itemId, options: [...taken.options], addons: [...taken.addons] }, qty).catch(refused);
     },
     change: (entry, by) => {
       if (!entry.id) return;

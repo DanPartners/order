@@ -1,4 +1,4 @@
-import type { Basket } from "./basket";
+import { dishOf, sameDish, type Basket, type DishRef } from "./basket";
 import type { CopyKey } from "./i18n";
 import type { Category, Menu, MenuItem, Serving, ServingMenu, ServingNext } from "./types";
 
@@ -113,7 +113,10 @@ export type OffReason = "not_served" | "sold_out" | "off_menu" | "changed";
  * An item that came off the order. Without a reason it is no longer served.
  * `unsent`: it was all the order had, and the order was refused for it.
  */
-export type TakenOffItem = { number: number; nameEn: string; nameZh: string; reason?: OffReason; unsent?: boolean };
+export type TakenOffItem = { number: number; itemId?: string; nameEn: string; nameZh: string; reason?: OffReason; unsent?: boolean };
+
+/** The dishes of an order, each once, however each is taken. */
+const eachOnce = (dishes: DishRef[]) => dishes.filter((dish, at) => dishes.findIndex((other) => sameDish(other, dish)) === at);
 
 /**
  * The items of an order that stopped being served between two reads of the
@@ -121,13 +124,13 @@ export type TakenOffItem = { number: number; nameEn: string; nameZh: string; rea
  * now. An item that left the menu another way (removed, hidden by the owner)
  * keeps its category on the menu, and is not one of these.
  */
-export function stoppedServing(numbers: number[], before: Pick<Menu, "categories" | "items">, now: Pick<Menu, "categories" | "items">): TakenOffItem[] {
+export function stoppedServing(order: DishRef[], before: Pick<Menu, "categories" | "items">, now: Pick<Menu, "categories" | "items">): TakenOffItem[] {
   const listed = new Set(now.categories.map((category) => category.id));
   const gone: TakenOffItem[] = [];
-  for (const number of [...new Set(numbers)]) {
-    const was = before.items.find((item) => item.number === number);
+  for (const dish of eachOnce(order)) {
+    const was = dishOf(before.items, dish);
     if (!was || was.notServed || listed.has(was.categoryId)) continue;
-    gone.push({ number: was.number, nameEn: was.nameEn, nameZh: was.nameZh });
+    gone.push({ number: was.number, ...(dish.itemId ? { itemId: dish.itemId } : {}), nameEn: was.nameEn, nameZh: was.nameZh });
   }
   return gone.sort((a, b) => a.number - b.number);
 }
@@ -139,17 +142,19 @@ export function stoppedServing(numbers: number[], before: Pick<Menu, "categories
  * never saw one. With menus by time of day, only where the read before had the
  * item and its category is still listed: a category that is not is one whose
  * hours ended (`stoppedServing`), and on a first read the rest cannot be told
- * apart.
+ * apart. A dish is looked for by its id, so one that left is never named as
+ * the dish that has its number now (DAN-211, text 81).
  */
-export function goneFromOrder(numbers: number[], before: Pick<Menu, "items"> | null, now: Pick<Menu, "categories" | "items" | "serving">): TakenOffItem[] {
+export function goneFromOrder(order: DishRef[], before: Pick<Menu, "items"> | null, now: Pick<Menu, "categories" | "items" | "serving">): TakenOffItem[] {
   const listed = new Set(now.categories.map((category) => category.id));
   const gone: TakenOffItem[] = [];
-  for (const number of [...new Set(numbers)]) {
-    const is = now.items.find((item) => item.number === number);
-    const was = before?.items.find((item) => item.number === number);
+  for (const dish of eachOnce(order)) {
+    const is = dishOf(now.items, dish);
+    const was = before ? dishOf(before.items, dish) : undefined;
+    const id = dish.itemId ? { itemId: dish.itemId } : {};
     if (is) {
-      if (is.soldOut && !is.notServed) gone.push({ number, nameEn: is.nameEn, nameZh: is.nameZh, reason: "sold_out" });
-    } else if (!now.serving || (was && !was.notServed && listed.has(was.categoryId))) gone.push({ number, nameEn: was?.nameEn ?? "", nameZh: was?.nameZh ?? "", reason: "off_menu" });
+      if (is.soldOut && !is.notServed) gone.push({ number: is.number, ...id, nameEn: is.nameEn, nameZh: is.nameZh, reason: "sold_out" });
+    } else if (!now.serving || (was && !was.notServed && listed.has(was.categoryId))) gone.push({ number: was?.number ?? dish.number, ...id, nameEn: was?.nameEn ?? "", nameZh: was?.nameZh ?? "", reason: "off_menu" });
   }
   return gone.sort((a, b) => a.number - b.number);
 }
@@ -164,18 +169,18 @@ export function refusedNumbers(details: Record<string, unknown>): number[] {
 }
 
 /** The items the cloud named, by the menu's names for them. One the menu does not know keeps its number alone. */
-export function namedItems(numbers: number[], items: Pick<MenuItem, "number" | "nameEn" | "nameZh">[]): TakenOffItem[] {
+export function namedItems(numbers: number[], items: (Pick<MenuItem, "number" | "nameEn" | "nameZh"> & { id?: string })[]): TakenOffItem[] {
   return [...new Set(numbers)]
     .sort((a, b) => a - b)
     .map((number) => {
       const item = items.find((entry) => entry.number === number);
-      return { number, nameEn: item?.nameEn ?? "", nameZh: item?.nameZh ?? "" };
+      return { number, ...(item?.id ? { itemId: item.id } : {}), nameEn: item?.nameEn ?? "", nameZh: item?.nameZh ?? "" };
     });
 }
 
 /** The order without the items that came off, however each was taken. */
-export function without(basket: Basket, gone: Pick<TakenOffItem, "number">[]): Basket {
-  return basket.filter((entry) => !gone.some((item) => item.number === entry.number));
+export function without(basket: Basket, gone: DishRef[]): Basket {
+  return basket.filter((entry) => !gone.some((item) => sameDish(item, entry)));
 }
 
 /** "12 Full English, 14 Porridge": what came off, by number and the name in the page's language. */
@@ -186,19 +191,22 @@ export function takenOffList(items: TakenOffItem[], name: (item: TakenOffItem) =
 /** One list of what came off, each item once, by number. */
 export function mergeTakenOff(a: TakenOffItem[], b: TakenOffItem[]): TakenOffItem[] {
   const all = [...a];
-  for (const item of b) if (!all.some((entry) => entry.number === item.number)) all.push(item);
+  for (const item of b) if (!all.some((entry) => sameDish(entry, item))) all.push(item);
   return all.sort((x, y) => x.number - y.number);
 }
+
+/** What a dish that came off is remembered by: its id, as its number may be another's by now. */
+export const toldAs = (item: DishRef) => item.itemId ?? String(item.number);
 
 /**
  * What the guest has still to be told came off. `own`: off this phone's own
  * order. `table`: what the shop says came off the table's cart, which it
- * keeps saying for a while. `shut`: the numbers of the table's list the guest
- * has already closed the note on: the table's list is said again only once it
- * names something new.
+ * keeps saying for a while. `shut`: the dishes of the table's list the guest
+ * has already closed the note on (`toldAs`): the table's list is said again
+ * only once it names something new.
  */
-export function toTell(own: TakenOffItem[], table: TakenOffItem[], shut: number[]): TakenOffItem[] {
-  const news = table.some((item) => !shut.includes(item.number));
+export function toTell(own: TakenOffItem[], table: TakenOffItem[], shut: string[]): TakenOffItem[] {
+  const news = table.some((item) => !shut.includes(toldAs(item)));
   return mergeTakenOff(own, news ? table : []);
 }
 

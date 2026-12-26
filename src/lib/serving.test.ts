@@ -11,6 +11,9 @@ const category = (id: string, sort = 0): Category => ({ id, nameEn: id, nameZh: 
 const item = (number: number, categoryId: string): MenuItem =>
   ({ id: `item-${number}`, number, categoryId, nameEn: `Dish ${number}`, nameZh: `菜 ${number}`, pricePence: 500, allergens: [], includes: [], soldOut: false, photo: null }) as unknown as MenuItem;
 
+/** The dishes of an order kept from before ids, by their numbers. */
+const of = (...numbers: number[]) => numbers.map((number) => ({ number }));
+
 describe("menus by time of day on the ordering site (DAN-166)", () => {
   it("reads what the shop says it is serving, and nothing for a shop without menus", () => {
     const serving = readServing({
@@ -116,15 +119,15 @@ describe("menus by time of day on the ordering site (DAN-166)", () => {
     const before = { categories: [category("breakfast"), category("drinks")], items: [item(12, "breakfast"), item(14, "breakfast"), item(30, "drinks"), item(31, "drinks")] };
     // Breakfast ended; drink 31 was taken off the menu by the owner.
     const now = { categories: [category("drinks")], items: [item(30, "drinks")] };
-    expect(stoppedServing([14, 12, 30, 31, 12, 99], before, now)).toEqual([
+    expect(stoppedServing(of(14, 12, 30, 31, 12, 99), before, now)).toEqual([
       { number: 12, nameEn: "Dish 12", nameZh: "菜 12" },
       { number: 14, nameEn: "Dish 14", nameZh: "菜 14" },
     ]);
     // Nothing changed: nothing comes off.
-    expect(stoppedServing([12, 30], before, before)).toEqual([]);
+    expect(stoppedServing(of(12, 30), before, before)).toEqual([]);
     // A dish that could not be ordered before did not stop being served now.
     const marked = { ...before, items: before.items.map((entry) => (entry.number === 12 ? { ...entry, notServed: true } : entry)) };
-    expect(stoppedServing([12], marked, now)).toEqual([]);
+    expect(stoppedServing(of(12), marked, now)).toEqual([]);
   });
 
   it("takes the items the shop refused off an order, by the numbers it named", () => {
@@ -136,8 +139,8 @@ describe("menus by time of day on the ordering site (DAN-166)", () => {
     const items = [item(12, "breakfast"), item(14, "breakfast")];
     const gone = namedItems([14, 12, 14, 50], items);
     expect(gone).toEqual([
-      { number: 12, nameEn: "Dish 12", nameZh: "菜 12" },
-      { number: 14, nameEn: "Dish 14", nameZh: "菜 14" },
+      { number: 12, itemId: "item-12", nameEn: "Dish 12", nameZh: "菜 12" },
+      { number: 14, itemId: "item-14", nameEn: "Dish 14", nameZh: "菜 14" },
       { number: 50, nameEn: "", nameZh: "" },
     ]);
     const basket = [
@@ -172,9 +175,9 @@ describe("menus by time of day on the ordering site (DAN-166)", () => {
     expect(toTell([a], [], [])).toEqual([a]);
     // The table's cart: said until the guest closes the note on it.
     expect(toTell([], [a], [])).toEqual([a]);
-    expect(toTell([], [a], [12])).toEqual([]);
+    expect(toTell([], [a], ["12"])).toEqual([]);
     // More has gone since: the whole list is said again.
-    expect(toTell([], [a, b], [12])).toEqual([a, b]);
+    expect(toTell([], [a, b], ["12"])).toEqual([a, b]);
   });
 });
 
@@ -232,24 +235,63 @@ describe("a dish that sold out or left the menu (DAN-261)", () => {
   it("finds on an order what the menu now says is sold out, or no longer has, by two reads of it", () => {
     const before = timed([item(13, "mains"), item(42, "mains"), item(81, "mains")]);
     const now = timed([sold(13), item(81, "mains")]);
-    expect(goneFromOrder([13, 42, 81], before, now)).toEqual([
+    expect(goneFromOrder(of(13, 42, 81), before, now)).toEqual([
       { number: 13, nameEn: "Dish 13", nameZh: "菜 13", reason: "sold_out" },
       { number: 42, nameEn: "Dish 42", nameZh: "菜 42", reason: "off_menu" },
     ]);
   });
 
   it("finds a sold-out dish on the first read too, and with timed menus calls nothing off the menu that it never saw there", () => {
-    expect(goneFromOrder([13, 42], null, timed([sold(13)])).map((gone) => gone.number)).toEqual([13]);
+    expect(goneFromOrder(of(13, 42), null, timed([sold(13)])).map((gone) => gone.number)).toEqual([13]);
   });
 
   it("where no menu is by time of day, takes off on the first read what the menu does not have, without a name", () => {
-    expect(goneFromOrder([13, 42], null, menu([item(13, "mains")]))).toEqual([{ number: 42, nameEn: "", nameZh: "", reason: "off_menu" }]);
+    expect(goneFromOrder(of(13, 42), null, menu([item(13, "mains")]))).toEqual([{ number: 42, nameEn: "", nameZh: "", reason: "off_menu" }]);
     // The same with the whole category gone, which no hours can have ended.
-    expect(goneFromOrder([1], menu([item(1, "breakfast")], ["breakfast"]), menu([item(13, "mains")]))).toEqual([{ number: 1, nameEn: "Dish 1", nameZh: "菜 1", reason: "off_menu" }]);
+    expect(goneFromOrder(of(1), menu([item(1, "breakfast")], ["breakfast"]), menu([item(13, "mains")]))).toEqual([{ number: 1, nameEn: "Dish 1", nameZh: "菜 1", reason: "off_menu" }]);
   });
 
   it("leaves a dish whose hours ended to the words for that (DAN-166)", () => {
     const before = timed([item(1, "breakfast"), item(13, "mains")], ["breakfast", "mains"]);
-    expect(goneFromOrder([1], before, timed([item(13, "mains")]))).toEqual([]);
+    expect(goneFromOrder(of(1), before, timed([item(13, "mains")]))).toEqual([]);
+  });
+});
+
+describe("what came off, where numbers move (DAN-211, text 81)", () => {
+  const dishOf = (number: number, id: string, more: Record<string, unknown> = {}) => ({ id, number, categoryId: "mains", nameEn: `Dish ${id}`, nameZh: `菜 ${id}`, soldOut: false, ...more }) as unknown as MenuItem;
+  const menuOf = (...items: MenuItem[]) => ({ categories: [{ id: "mains", nameEn: "Mains", nameZh: "", sort: 0 }], items, serving: null });
+  const before = menuOf(dishOf(5, "a"), dishOf(6, "b"));
+
+  it("finds a kept dish by its id: one deleted is named as it was read, never by who has its number now", () => {
+    const after = menuOf(dishOf(5, "c"), dishOf(6, "b", { soldOut: true }));
+    expect(goneFromOrder([{ number: 5, itemId: "a" }, { number: 6, itemId: "b" }], before, after)).toEqual([
+      { number: 5, itemId: "a", nameEn: "Dish a", nameZh: "菜 a", reason: "off_menu" },
+      { number: 6, itemId: "b", nameEn: "Dish b", nameZh: "菜 b", reason: "sold_out" },
+    ]);
+    // A visit that never saw it has no name for it.
+    expect(goneFromOrder([{ number: 5, itemId: "a" }], null, after)).toEqual([{ number: 5, itemId: "a", nameEn: "", nameZh: "", reason: "off_menu" }]);
+  });
+
+  it("takes nothing off where a dish only moved to another number", () => {
+    const after = menuOf(dishOf(6, "a"), dishOf(5, "b"));
+    expect(goneFromOrder([{ number: 5, itemId: "a" }, { number: 6, itemId: "b" }], before, after)).toEqual([]);
+  });
+
+  it("takes off the dish that went, not the one that has its number", () => {
+    const basket = [
+      { number: 5, itemId: "a", qty: 1, options: [], addons: [] },
+      { number: 5, itemId: "c", qty: 1, options: [], addons: [] },
+    ];
+    expect(without(basket, [{ number: 5, itemId: "a" }])).toEqual([basket[1]]);
+    const gone = (id: string) => ({ number: 5, itemId: id, nameEn: id, nameZh: id });
+    expect(mergeTakenOff([gone("a")], [gone("c"), gone("a")])).toEqual([gone("a"), gone("c")]);
+    // A note closed about one dish is not one about another with the same number.
+    expect(toTell([], [gone("c")], ["a"])).toEqual([gone("c")]);
+    expect(toTell([], [gone("a")], ["a"])).toEqual([]);
+  });
+
+  it("names what the shop refused from the dishes that were sent", () => {
+    const sent = [dishOf(5, "a")];
+    expect(namedItems([5], [...sent, dishOf(5, "c")])).toEqual([{ number: 5, itemId: "a", nameEn: "Dish a", nameZh: "菜 a" }]);
   });
 });

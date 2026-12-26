@@ -1,4 +1,4 @@
-import type { BasketLine } from "./basket";
+import { refOf, sameDish, type BasketLine } from "./basket";
 import type { CopyKey } from "./i18n";
 import type { MenuItem } from "./types";
 
@@ -16,19 +16,22 @@ import type { MenuItem } from "./types";
 /** The codes that can come with the three numbers. The menu has moved on: it is read again. */
 export const STOCK_CODES = ["sold_out", "unknown_item", "bad_item"];
 
-type Named = { number: number; nameEn: string; nameZh: string };
+type Named = { number: number; itemId?: string; nameEn: string; nameZh: string };
 
 export type StockRefusal = { code: string; item: Named; short: Named; left: number };
 
 const whole = (value: unknown, least: number): value is number => Number.isInteger(value) && (value as number) >= least;
 
-/** The refusal with the menu's names, taken before the menu is read again. Null without the numbers: an older cloud, or another code. */
-export function readRefusal(code: string, details: Record<string, unknown>, items: Pick<MenuItem, "number" | "nameEn" | "nameZh">[]): StockRefusal | null {
+/**
+ * The refusal with the menu's names, taken before the menu is read again. Null without the numbers: an older cloud, or
+ * another code. `items`: the first that has a number names it, so the dishes that were sent go before the menu's.
+ */
+export function readRefusal(code: string, details: Record<string, unknown>, items: (Pick<MenuItem, "number" | "nameEn" | "nameZh"> & { id?: string })[]): StockRefusal | null {
   const { item, short, left } = details;
   if (!STOCK_CODES.includes(code) || !whole(item, 1) || !whole(short, 1) || !whole(left, 0)) return null;
   const named = (number: number): Named => {
     const found = items.find((entry) => entry.number === number);
-    return { number, nameEn: found?.nameEn ?? "", nameZh: found?.nameZh ?? "" };
+    return { number, ...(found?.id ? { itemId: found.id } : {}), nameEn: found?.nameEn ?? "", nameZh: found?.nameZh ?? "" };
   };
   return { code, item: named(item), short: named(short), left };
 }
@@ -47,7 +50,7 @@ function takes(line: BasketLine, number: number): number {
 /** Whether this line is one to take from: it has the dish there is too little of, or it is the item the shop refused. */
 export function usesShort(refusal: StockRefusal, line: BasketLine): boolean {
   if (goneItself(refusal)) return false;
-  return refusal.left > 0 ? takes(line, refusal.short.number) > 0 : line.item.number === refusal.item.number;
+  return refusal.left > 0 ? takes(line, refusal.short.number) > 0 : sameDish(refOf(line.item), refusal.item);
 }
 
 /**
@@ -58,7 +61,7 @@ export function usesShort(refusal: StockRefusal, line: BasketLine): boolean {
 export function refusalStands(refusal: StockRefusal, order: BasketLine[], unread: boolean): boolean {
   if (refusal.left > 0) return order.reduce((sum, line) => sum + takes(line, refusal.short.number) * line.qty, 0) > refusal.left;
   const set = !goneItself(refusal);
-  return order.some((line) => line.item.number === refusal.item.number && (!set || unread || Boolean(line.item.short)));
+  return order.some((line) => sameDish(refOf(line.item), refusal.item) && (!set || unread || Boolean(line.item.short)));
 }
 
 /**

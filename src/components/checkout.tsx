@@ -5,7 +5,7 @@ import { CreditCard, Landmark, ShoppingBag, Truck } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, deliveryQuote, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
-import { allergensIn, lines, MAX_ORDER_PENCE, offSale, orderLines, total } from "@/lib/basket";
+import { allergensIn, lines, MAX_ORDER_PENCE, offSale, orderLines, sameDish, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
@@ -257,7 +257,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           // The menu has changed under the order: show it as it is now.
           // Its words are taken with the names the menu has now (DAN-261).
           const short = error instanceof ApiError ? readRefusal(code, error.details, menuNow.current.items) : null;
-          if ([...STOCK_CODES, "bad_options", "bad_addon"].includes(code)) void reloadShop();
+          if ([...STOCK_CODES, "menu_changed", "bad_options", "bad_addon"].includes(code)) void reloadShop();
           // What the shop asks to be confirmed changed after the page loaded: show it as it is now.
           if (["constraints_unconfirmed", "allergens_unconfirmed"].includes(code)) void reloadShop();
           setAnswer({ key: quoteKey, quote: null, code, refusal: short, ...(wasOn ? { codeOn: asked.promoCode } : {}) });
@@ -567,8 +567,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "error";
       setQuoteFailed({ code, short: error instanceof ApiError ? readRefusal(code, error.details, menu.items) : null, menu });
-      // A dish sold out or left the menu meanwhile: the menu as it is now (DAN-261).
-      if (STOCK_CODES.includes(code)) void reloadShop();
+      // A dish sold out or left the menu meanwhile: the menu as it is now (DAN-261), or moved to another number.
+      if (STOCK_CODES.includes(code) || code === "menu_changed") void reloadShop();
     } finally {
       setQuoting(false);
     }
@@ -580,7 +580,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setFlagged(here);
     setRefused(stillShort);
     // The dish may be back meanwhile: the menu as it is now, and the price asked again where the shop works one out (DAN-261).
-    if (here.includes("short") || here.includes("unshown") || (priceFailed && STOCK_CODES.includes(priceFailed))) {
+    if (here.includes("short") || here.includes("unshown") || (priceFailed && [...STOCK_CODES, "menu_changed"].includes(priceFailed))) {
       void reloadShop();
       setAttempt((tried) => tried + 1);
     }
@@ -790,17 +790,20 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       if (tableCart && !noAnswer(error)) cartRefused();
       // What the shop named (DAN-261): a dish gone itself comes off this phone's own order, and the note names it. A table's
       // cart lost it at the shop. The names are the menu's as it was, before it is read again.
-      const short = error instanceof ApiError ? readRefusal(code, error.details, menu.items) : null;
+      // The numbers are those of the dishes that were sent, which this phone may show under others by now (DAN-211, text 81).
+      const named = [...order.map((line) => line.item), ...menu.items];
+      const short = error instanceof ApiError ? readRefusal(code, error.details, named) : null;
       if (short && goneItself(short) && !shared) {
-        const only = basket.every((entry) => entry.number === short.item.number);
+        const only = basket.every((entry) => sameDish(entry, short.item));
         const gone = { ...short.item, reason: code === "sold_out" ? ("sold_out" as const) : ("off_menu" as const), unsent: code === "sold_out" && only };
         writeLocal({ basket: without(readLocal().basket, [gone]) });
         sayTakenOff([gone]);
       }
       // All the table's order had was the dish just sold out: this phone, which sent it, is told that nothing went.
-      if (short && code === "sold_out" && goneItself(short) && shared && basket.every((entry) => entry.number === short.item.number)) markUnsent(short.item.number);
-      // A dish sold out or left the menu after it loaded: the menu as it is now, before anything is said about it.
-      if (STOCK_CODES.includes(code)) await reloadShop();
+      if (short && code === "sold_out" && goneItself(short) && shared && basket.every((entry) => sameDish(entry, short.item))) markUnsent(short.item);
+      // A dish sold out or left the menu after it loaded: the menu as it is now, before anything is said about it. So too
+      // where its number is another dish's now: read again, the bill follows the dish, and the table's cart is read with it.
+      if (STOCK_CODES.includes(code) || code === "menu_changed") await reloadShop();
       if (code === "bad_options" || code === "bad_addon") void reloadShop();
       // Room for no more, but another way is open (DAN-265): it may be one the owner has just switched on, so the shop is read
       // again before the customer goes back to choose.
@@ -809,7 +812,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         // No longer served at this time of day (DAN-166): what the shop named comes off the order, and the note on the bill
         // says which and why. The table's cart lost them at the shop, which says so as it is read with the menu; this phone's own
         // loses them here.
-        const gone = namedItems(refusedNumbers(error instanceof ApiError ? error.details : {}), menu.items);
+        const gone = namedItems(refusedNumbers(error instanceof ApiError ? error.details : {}), named);
         if (!shared && gone.length > 0) {
           writeLocal({ basket: without(basket, gone) });
           sayTakenOff(gone);
@@ -837,7 +840,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         void read.then(() => {
           const number = code === "cart_changed" || code === "cart_empty" ? soldOutUnder(shared.token, basket) : null;
           if (number === null) return;
-          markUnsent(number);
+          markUnsent({ number });
           setRefused(null);
           void reloadShop();
         });
@@ -1377,7 +1380,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 {priceFailed ? (
                   <div className="space-y-2 pt-3" data-testid="price-failed">
                     <Notice tone="alert">
-                      {[...STOCK_CODES, "bad_options", "bad_addon"].includes(priceFailed)
+                      {[...STOCK_CODES, "menu_changed", "bad_options", "bad_addon"].includes(priceFailed)
                         ? refusalWords(priceFailed, answer?.refusal, errorKey(priceFailed))
                         : t(priceFailed === "rate_limited" ? "priceLimited" : "priceFailed")}
                     </Notice>

@@ -125,7 +125,7 @@ export function reachable(wanted: string | null | undefined, problems: Problem[]
 /** What each refusal is about. One not here is about nothing the customer can put right: it is said by the button, to send again. */
 const ABOUT: Partial<Record<Part, readonly string[]>> = {
   // An item sold out, no longer served at this time of day (DAN-166) or changed, an order too large, a table's shared cart changed by another guest.
-  items: ["sold_out", "not_served", "unknown_item", "bad_item", "bad_options", "bad_addon", "too_large_order", "cart_changed", "cart_empty", "cart_full"],
+  items: ["sold_out", "not_served", "unknown_item", "bad_item", "menu_changed", "bad_options", "bad_addon", "too_large_order", "cart_changed", "cart_empty", "cart_full"],
   way: ["collection_off", "delivery_off", "below_minimum"],
   checks: ["allergens_unconfirmed", "constraints_unconfirmed"],
   address: ["postcode", "address", "quote_expired", "uber_undeliverable", "uber_busy", "uber_unavailable", "uber_account", "uber_shop_details"],

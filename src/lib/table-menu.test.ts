@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Ordering } from "./types";
-import { dishesFromLines, itemMatches, largeTextApplies, menuSlices, mergeSitting, orderingAtTable, queryText, tableLine } from "./table-menu";
+import { dishesFromLines, itemMatches, largeTextApplies, menuSlices, mergeSitting, orderingAtTable, queryText, tableLine, withDishIds } from "./table-menu";
 
 const basic: Ordering = {
   acceptingOrders: true,
@@ -160,5 +160,26 @@ describe("the table menu", () => {
     const again = mergeSitting(first, dishesFromLines([{ number: 4, qty: 1, options: [{ choiceId: "rare" }] }, { number: 7, qty: 1, options: [] }]));
     expect(again.map((dish) => dish.number)).toEqual([4, 4, 7]);
     expect(again[0]).toEqual(first[0]);
+  });
+
+  it("remembers a sent dish by its id, so that it is offered again as itself when its number moves (DAN-211, text 81)", () => {
+    const items = [{ id: "rice", number: 4, nameEn: "Rice" }, { id: "beef", number: 9, nameEn: "Beef" }];
+    const sent = withDishIds(
+      [
+        { number: 4, qty: 1, nameEn: "Rice", options: [] },
+        // This phone's menu has another dish at this number: no id rather than that one's.
+        { number: 9, qty: 1, nameEn: "Duck", options: [] },
+      ],
+      items,
+    );
+    expect(dishesFromLines(sent)).toEqual([
+      { number: 4, itemId: "rice", options: [], addons: [] },
+      { number: 9, options: [], addons: [] },
+    ]);
+    // Kept from before without an id, and sent again: one card, which has the id.
+    const merged = mergeSitting([{ number: 4, options: [], addons: [] }], dishesFromLines(sent.slice(0, 1)));
+    expect(merged).toEqual([{ number: 4, itemId: "rice", options: [], addons: [] }]);
+    // Another dish at the same number is another card.
+    expect(mergeSitting(merged, [{ number: 4, itemId: "duck", options: [], addons: [] }])).toHaveLength(2);
   });
 });

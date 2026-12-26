@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { shopKey } from "./site";
 import { useEffect } from "react";
 import { dishesFromLines, dishKey, mergeSitting, type SentDish } from "./table-menu";
+import { DISH_ID } from "./basket";
 
 /**
  * Dishes this phone has already sent from the table during this sitting.
@@ -31,7 +32,8 @@ function dishFrom(value: unknown): SentDish | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
   if (!Number.isInteger(raw.number) || (raw.number as number) < 1) return null;
-  return { number: raw.number as number, options: ids(raw.options), addons: ids(raw.addons) };
+  const id = typeof raw.itemId === "string" && DISH_ID.test(raw.itemId) ? { itemId: raw.itemId } : {};
+  return { number: raw.number as number, ...id, options: ids(raw.options), addons: ids(raw.addons) };
 }
 
 /** Dishes remembered for this seat, or none. */

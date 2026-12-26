@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { busyKey, COPY, copyFor, NO_PHONE, type CopyKey } from "./i18n";
+import { busyKey, COPY, copyFor, errorKey, NO_PHONE, type CopyKey } from "./i18n";
 
 describe("the copy", () => {
   it("has every shop's fixed words written in, with no word left to fill", () => {
@@ -112,5 +112,12 @@ describe("a shop with no room for the order (DAN-265)", () => {
     { kind: "way_busy", otherWay: 1 },
   ])("says today's words for %o", (details) => {
     expect(busyKey(details)).toBe("errBusy");
+  });
+});
+
+describe("a dish whose number moved (DAN-211, text 81)", () => {
+  it("says that the menu has changed, in both languages", () => {
+    expect(COPY.en[errorKey("menu_changed")]).toBe("The menu has changed. Check your order and try again.");
+    expect(COPY["zh-Hant"][errorKey("menu_changed")]).toBe("餐牌已更改。請檢查訂單後再試。");
   });
 });

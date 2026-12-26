@@ -1,6 +1,7 @@
 import type { Way } from "./ordering";
 import { payWaysFor } from "./ordering";
 import type { Category, MenuItem, Ordering } from "./types";
+import { sameDish } from "./basket";
 
 /** A guest is ordering at a table, not collecting or having food delivered. */
 export function orderingAtTable(ways: readonly string[]): boolean {
@@ -87,18 +88,33 @@ export function menuSlices(categories: Category[], items: MenuItem[], raw: strin
 }
 
 /** One dish already sent, taken one way, so the same thing can be added again. */
-export type SentDish = { number: number; options: string[]; addons: string[] };
+export type SentDish = { number: number; itemId?: string; options: string[]; addons: string[] };
+
+/** How a dish is taken, in one line. */
+const takenAs = (dish: SentDish) => `${[...dish.options].sort().join(",")}\n${[...dish.addons].sort().join(",")}`;
 
 export function dishKey(dish: SentDish): string {
-  return `${dish.number}\n${[...dish.options].sort().join(",")}\n${[...dish.addons].sort().join(",")}`;
+  return `${dish.itemId ?? dish.number}\n${takenAs(dish)}`;
 }
 
 type SentLine = {
   number: number;
+  itemId?: string;
   qty: number;
   options?: { choiceId?: string | null }[] | null;
   addons?: { id?: string | null }[] | null;
 };
+
+/**
+ * The lines of an order just sent, each with its dish's id (DAN-211, text 81): an order says no ids, so the dish is the
+ * one on this phone's menu that has both the line's number and its name. None where the menu is behind the order.
+ */
+export function withDishIds<T extends { number: number; nameEn: string }>(lines: T[], items: { id: string; number: number; nameEn: string }[]): (T & { itemId?: string })[] {
+  return lines.map((line) => {
+    const item = items.find((entry) => entry.number === line.number && entry.nameEn === line.nameEn);
+    return item ? { ...line, itemId: item.id } : line;
+  });
+}
 
 /** The distinct dishes in what was just sent, in the order they first appear. How many does not matter: one tap adds one. */
 export function dishesFromLines(lines: SentLine[]): SentDish[] {
@@ -108,6 +124,7 @@ export function dishesFromLines(lines: SentLine[]): SentDish[] {
     if (!Number.isInteger(line.number) || line.qty < 1) continue;
     const dish: SentDish = {
       number: line.number,
+      ...(line.itemId ? { itemId: line.itemId } : {}),
       options: (line.options ?? []).flatMap((option) => (typeof option.choiceId === "string" && option.choiceId ? [option.choiceId] : [])).sort(),
       addons: (line.addons ?? []).flatMap((addon) => (typeof addon.id === "string" && addon.id ? [addon.id] : [])).sort(),
     };
@@ -121,13 +138,13 @@ export function dishesFromLines(lines: SentLine[]): SentDish[] {
 
 /** Newly sent dishes follow those already remembered. The same dish taken the same way is not listed twice. */
 export function mergeSitting(had: SentDish[], more: SentDish[]): SentDish[] {
-  const seen = new Set(had.map(dishKey));
   const next = [...had];
   for (const dish of more) {
-    const key = dishKey(dish);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    next.push({ number: dish.number, options: [...dish.options], addons: [...dish.addons] });
+    const at = next.findIndex((other) => sameDish(other, dish) && takenAs(other) === takenAs(dish));
+    const copy = { ...dish, options: [...dish.options], addons: [...dish.addons] };
+    if (at < 0) next.push(copy);
+    // Remembered from before ids: it has the id from now on.
+    else if (dish.itemId && !next[at].itemId) next[at] = copy;
   }
   return next;
 }

@@ -104,7 +104,7 @@ describe("the step shown for an address", () => {
 describe("where a refusal from the shop is said", () => {
   it("is at the items for one sold out or changed, and an order too large", () => {
     // `not_served`: no longer served at this time of day (DAN-166). `cart_`: a table's cart another guest changed (DAN-136).
-    for (const code of ["sold_out", "not_served", "unknown_item", "bad_options", "bad_addon", "too_large_order", "cart_changed", "cart_empty", "cart_full"]) {
+    for (const code of ["sold_out", "not_served", "unknown_item", "menu_changed", "bad_options", "bad_addon", "too_large_order", "cart_changed", "cart_empty", "cart_full"]) {
       expect(partForError(code, full), code).toBe("items");
       expect(partForError(code, short), code).toBe("items");
     }

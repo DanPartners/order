@@ -1,4 +1,4 @@
-import { unknownField, ApiError } from "./api-error";
+import { unknownField, unknownInput, ApiError } from "./api-error";
 import { CONSTRAINT_FIELDS, normalizeGroups, type ConstraintGroup } from "./constraints";
 import { ordinary } from "./full-width";
 import { readServing, withServed } from "./serving";
@@ -64,11 +64,38 @@ type Options = { fetchImpl?: typeof fetch; base?: string | null; shop?: string |
 
 type Body<T> = { data?: T | null; errors?: { message?: string; extensions?: { code?: unknown } & Record<string, unknown> }[] };
 
-export async function call<T>(
-  query: string,
-  variables: Record<string, unknown> = {},
-  options: Options = {},
-): Promise<T> {
+/**
+ * What this site sends that an older cloud does not have, by the round of the cloud it came with (DAN-211, text 81). Such
+ * a cloud refuses the whole request, naming one; the request then goes once more without that round's fields, as it was
+ * otherwise, an order with the same key, and they are left out for the rest of the visit. A later field is a new entry
+ * here, and nothing else.
+ */
+const NEWER_FIELDS = [["itemId"]];
+const leftOut = new Set<string>();
+
+/** What is sent, without the fields named, at any depth. */
+function without(value: unknown, fields: Set<string>): unknown {
+  if (Array.isArray(value)) return value.map((each) => without(each, fields));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, each]) => (fields.has(key) ? [] : [[key, without(each, fields)]])));
+}
+
+/** Puts one request to the shop, as `ask` does, leaving out what the cloud has said it does not have. */
+export async function call<T>(query: string, variables: Record<string, unknown> = {}, options: Options = {}): Promise<T> {
+  const sent = leftOut.size > 0 ? (without(variables, leftOut) as Record<string, unknown>) : variables;
+  try {
+    return await ask<T>(query, sent, options);
+  } catch (error) {
+    const field = unknownInput(error);
+    const round = field === null ? undefined : NEWER_FIELDS.find((fields) => fields.includes(field));
+    // Only for a field this request had: without it the cloud cannot refuse it again.
+    if (!field || !round || !JSON.stringify(sent).includes(`"${field}":`)) throw error;
+    for (const each of round) leftOut.add(each);
+    return call<T>(query, variables, options);
+  }
+}
+
+async function ask<T>(query: string, variables: Record<string, unknown>, options: Options): Promise<T> {
   const base = options.base === undefined ? apiBase() : options.base;
   const shop = options.shop === undefined ? shopName() : options.shop;
   if (!base || !shop) throw new ApiError("not_configured", "This site is not connected to a shop yet.");

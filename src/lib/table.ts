@@ -7,7 +7,7 @@ import { loadErrorKey, type CopyKey } from "./i18n";
 import { live } from "./live";
 import { shopKey } from "./site";
 import { clearSitting } from "./sitting";
-import { askWithoutReason, cartFields } from "./table-cart";
+import { askWithout, cartFields } from "./table-cart";
 
 /**
  * The table a guest is sitting at (RK, 8 Dec 2026, DAN-130).
@@ -307,12 +307,13 @@ export function followTable(token: string, handlers: { onData: (table: PublicTab
         else handlers.onData(table);
       },
       onDone: close,
-      onRefused: (code) => {
+      onRefused: (code, message) => {
         if (code === "table_closed") close();
-        // A cloud from before the reason a dish came off (DAN-261) refuses the whole channel: asked once more without it.
-        else if (code === "error" && fields.includes(" reason }")) {
-          askWithoutReason();
-          subscribe();
+        // A cloud from before a field of the cart (DAN-261; DAN-211, text 81) refuses the whole channel: asked once more
+        // without the one it names.
+        else if (code === "error") {
+          askWithout(message);
+          if (cartFields() !== fields) subscribe();
         }
       },
     });

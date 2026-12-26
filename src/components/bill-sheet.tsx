@@ -17,6 +17,7 @@ import type { Menu, PayWith, PublicOrder, Shop } from "@/lib/types";
 import { clearStep, goToStep, isStepName, putDown, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
+import { withDishIds } from "@/lib/table-menu";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { reloadShop } from "@/lib/use-shop";
@@ -81,7 +82,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const sum = menu.addons.length === 0 && !(held && rows.length < basket.length) ? total(rows) : null;
   // The cart has a dish that this page's menu cannot draw, or calls sold out or not served: the menu is older than the
   // cart, and is read again, once for each cart the shop gives (DAN-261).
-  const behind = held && (rows.length < basket.length || rows.some((line) => line.item.soldOut || line.item.notServed));
+  // So too where the cart has a dish under another number than this menu has for it (DAN-211, text 81).
+  const behind = held && (rows.length < basket.length || rows.some((line) => line.item.soldOut || line.item.notServed || line.entry.number !== line.item.number));
   const version = table?.cart?.version;
   useEffect(() => {
     if (behind) void reloadShop();
@@ -226,8 +228,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   // A table order that has gone to the shop: its dishes can be ordered again during this sitting.
   useEffect(() => {
     if (!stamp || !placed?.table) return;
-    rememberSitting(placed.table, placed.order.lines);
-  }, [stamp, placed]);
+    rememberSitting(placed.table, withDishIds(placed.order.lines, menu.items));
+  }, [stamp, placed, menu.items]);
 
   // Stamped: a moment to see it. Then the order's own page comes in under the bill, with the order as it is now, and the
   // bill lifts off it. Where motion is reduced the page simply follows.

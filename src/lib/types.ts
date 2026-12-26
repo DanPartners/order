@@ -181,7 +181,8 @@ export type Fulfilment = "collection" | "eat_in" | "delivery";
 export type QuoteInput = { lines: OrderLineInput[]; addons?: string[]; promoCode?: string; fulfilment?: Fulfilment; phone?: string };
 
 /** A dish as an order asks for it: how many, and how it is taken. */
-export type OrderLineInput = { number: number; qty: number; options?: string[]; addons?: string[] };
+/** `itemId`: the dish's own id, so the shop refuses the line where its number is another dish's now (DAN-211, text 81). */
+export type OrderLineInput = { number: number; itemId?: string; qty: number; options?: string[]; addons?: string[] };
 
 export type MenuItem = {
   id: string;

@@ -4,7 +4,7 @@ import { Info, Menu as MenuIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { countOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf, offSale } from "@/lib/basket";
+import { countOf, dishOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf, offSale, refOf } from "@/lib/basket";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
@@ -184,7 +184,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
           dishAddons={extrasFor(choosing.item, menu.addons)}
           canAdd={canOrder && !offSale(choosing.item)}
           onClose={() => setChoosing(null)}
-          onAdd={(choice) => ordering.add({ number: choosing.item.number, options: choice.options, addons: choice.addons }, choice.qty)}
+          onAdd={(choice) => ordering.add({ ...refOf(choosing.item), options: choice.options, addons: choice.addons }, choice.qty)}
         />
       ) : null}
     </div>
@@ -584,8 +584,8 @@ function MenuSection({
             item={item}
             items={menu.items}
             layout={pictured ? "card" : "row"}
-            qty={countOf(basket, item.number)}
-            line={plainLineOf(basket, item.number)}
+            qty={countOf(basket, item)}
+            line={plainLineOf(basket, item)}
             canOrder={canOrder}
             dishAddons={extrasFor(item, menu.addons)}
             onChoose={() => onChoose(item)}
@@ -644,12 +644,12 @@ function Dish({
   const simple = !asks && Boolean(line);
   // The bill prints what was added (DAN-114): nothing flies to it.
   const addOne = () => {
-    ordering.add(plain(item.number), 1);
+    ordering.add(plain(item), 1);
     setAdded(true);
   };
   const takeOne = () => {
     if (ordering.table && line?.id) ordering.change(line, -1);
-    else ordering.add(plain(item.number), -1);
+    else ordering.add(plain(item), -1);
   };
   useEffect(() => {
     if (!added) return;
@@ -796,8 +796,8 @@ function OrderAgain({ menu, canOrder, onChoose }: { menu: Menu; canOrder: boolea
   const seat = useSeat();
   const dishes = useSitting(seat?.token ?? null);
   const cards = dishes.flatMap((dish) => {
-    const item = menu.items.find((entry) => entry.number === dish.number && !offSale(entry) && !entry.notServed);
-    return item ? [{ dish, item }] : [];
+    const item = dishOf(menu.items, dish);
+    return item && !offSale(item) && !item.notServed ? [{ dish, item }] : [];
   });
   if (!seat || cards.length === 0) return null;
   return (
@@ -838,7 +838,7 @@ function AgainCard({
   const addAgain = () => {
     if (!canOrder) return;
     if (asks && plainAgain) onChoose();
-    else ordering.add({ number: item.number, options: dish.options, addons: dish.addons }, 1);
+    else ordering.add({ ...refOf(item), options: dish.options, addons: dish.addons }, 1);
   };
   return (
     <li className="w-40 shrink-0" data-testid={`again-${item.number}`}>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { mergeTakenOff, toTell, type TakenOffItem } from "./serving";
+import { sameDish, type DishRef } from "./basket";
+import { mergeTakenOff, toldAs, toTell, type TakenOffItem } from "./serving";
 
 /**
  * What came off the order because it is no longer served at this time of day
@@ -13,7 +14,7 @@ import { mergeTakenOff, toTell, type TakenOffItem } from "./serving";
  * refused (DAN-261), until the table's order has dishes again; `emptied`: it
  * has been seen without any since.
  */
-type Told = { own: TakenOffItem[]; shut: number[]; unsent: { number: number; emptied: boolean } | null };
+type Told = { own: TakenOffItem[]; shut: string[]; unsent: (DishRef & { emptied: boolean }) | null };
 
 const NONE: Told = { own: [], shut: [], unsent: null };
 let told: Told = NONE;
@@ -39,9 +40,9 @@ export function sayTakenOff(items: TakenOffItem[]) {
 }
 
 /** This phone sent a table's order that was this dish alone, and it was refused for it: nothing went (DAN-261). */
-export function markUnsent(number: number) {
+export function markUnsent({ number, itemId }: DishRef) {
   // Said although the guest closed a note about this dish before.
-  set({ ...told, shut: told.shut.filter((closed) => closed !== number), unsent: { number, emptied: false } });
+  set({ ...told, shut: told.shut.filter((closed) => closed !== toldAs({ number, itemId })), unsent: { number, itemId, emptied: false } });
 }
 
 /** The table's order has gone to the shop, or has dishes again: what this phone could not send is past. */
@@ -51,7 +52,7 @@ export function forgetUnsent() {
 
 /** The guest has read the note: these are not said again. */
 export function closeTakenOff(shown: TakenOffItem[]) {
-  set({ own: [], shut: shown.map((item) => item.number), unsent: null });
+  set({ own: [], shut: shown.map(toldAs), unsent: null });
 }
 
 /** The order went, or was started again: nothing is left to say about this phone's own. */
@@ -85,7 +86,7 @@ export function useTakenOff(table: TakenOffItem[] | null, atTable: boolean, tabl
     else if (tableLines === 0 && !unsent.emptied) set({ ...told, unsent: { ...unsent, emptied: true } });
   }, [unsent, tableLines]);
   return useMemo(() => {
-    const shared = (table ?? EMPTY).map((item) => (item.number === now.unsent?.number && item.reason === "sold_out" ? { ...item, unsent: true } : item));
+    const shared = (table ?? EMPTY).map((item) => (now.unsent && sameDish(item, now.unsent) && item.reason === "sold_out" ? { ...item, unsent: true } : item));
     const list = atTable ? toTell(EMPTY, shared, now.shut) : toTell(now.own, EMPTY, now.shut);
     return list.length > 0 ? list : EMPTY;
   }, [now, table, atTable]);

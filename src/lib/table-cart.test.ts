@@ -50,7 +50,7 @@ describe("a table's shared cart (DAN-136)", () => {
       you: ben,
     });
     // Asked for with the cart, every time.
-    expect((await cartModule()).cartFields()).toContain("takenOff { number nameEn nameZh reason }");
+    expect((await cartModule()).cartFields()).toContain("takenOff { number itemId nameEn nameZh reason }");
     // A cart nothing came off has an empty list.
     expect(readCart("tok", answer(1))?.takenOff).toEqual([]);
     // A closed table, or a cloud from before the cart: none.
@@ -258,7 +258,7 @@ describe("why a dish came off the table's cart (DAN-261)", () => {
     await reloadTableCart("tok");
     await reloadTableCart("tok");
     expect(call.mock.calls.map(([query]) => (query as string).includes("reason"))).toEqual([true, false, false]);
-    expect(cartFields()).toContain("takenOff { number nameEn nameZh }");
+    expect(cartFields()).toContain("takenOff { number itemId nameEn nameZh }");
   });
 
   it("asks a change again the same way: a cloud that refused the question made no change", async () => {
@@ -292,5 +292,56 @@ describe("a dish that came off the table's cart before the send arrived (DAN-261
       setTableCart("tok", table);
       expect(soldOutUnder("tok", sent)).toBeNull();
     }
+  });
+});
+
+describe("a dish on the table's cart stays the dish that was chosen (DAN-211, text 81)", () => {
+  const unknown = (field: string, type: string) => new ApiError("error", `Unknown field "${field}" on type "${type}".`);
+  const withId = { ...line("l1", 81, 1), itemId: "rice" };
+
+  it("asks for the id of each line and of each dish that came off, and keeps it", async () => {
+    const { cartFields, readCart, basketOf } = await cartModule();
+    expect(cartFields()).toContain("lines { id number itemId qty options addons by { number name } }");
+    const read = readCart("tok", { you: ana, cart: { version: 1, lines: [withId, { ...line("l2", 42, 1), itemId: null }], takenOff: [{ number: 5, itemId: "gone", nameEn: "", nameZh: "", reason: "OFF_MENU" }] } });
+    expect(read?.lines).toEqual([withId, line("l2", 42, 1)]);
+    expect(read && basketOf(read).map((entry) => entry.itemId)).toEqual(["rice", undefined]);
+    expect(read?.takenOff).toEqual([{ number: 5, itemId: "gone", nameEn: "", nameZh: "", reason: "off_menu" }]);
+  });
+
+  it("adds a dish by its id and its number", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockResolvedValue({ addToTableCart: answer(2) });
+    await addToTableCart("tok", { number: 81, itemId: "rice", options: [], addons: [] }, 2);
+    expect(call.mock.calls[0][1]).toMatchObject({ line: { number: 81, itemId: "rice", qty: 2 } });
+  });
+
+  it("asks a cloud from before the ids again without them, and keeps the reason", async () => {
+    const { cartFields, reloadTableCart } = await cartModule();
+    call.mockRejectedValueOnce(unknown("itemId", "TableCartLine"));
+    call.mockResolvedValue({ table: answer(2) });
+    await reloadTableCart("tok");
+    await reloadTableCart("tok");
+    expect(call.mock.calls.map(([query]) => (query as string).includes("itemId"))).toEqual([true, false, false]);
+    expect(cartFields()).toContain("takenOff { number nameEn nameZh reason }");
+  });
+
+  it("goes without both for a cloud from before either, and without neither for any other error", async () => {
+    const { cartFields, reloadTableCart } = await cartModule();
+    call.mockRejectedValueOnce(new ApiError("error", "The shop could not do that."));
+    await reloadTableCart("tok").catch(() => undefined);
+    expect(cartFields()).toContain("itemId");
+    call.mockRejectedValueOnce(unknown("itemId", "TableCartLine")).mockRejectedValueOnce(unknown("reason", "TableCartTakenOff"));
+    call.mockResolvedValue({ table: answer(2) });
+    await reloadTableCart("tok");
+    expect(cartFields()).not.toMatch(/itemId|reason/);
+  });
+
+  it("says a dish sold out under the send only where it is the one that was sent", async () => {
+    const { setTableCart, soldOutUnder } = await cartModule();
+    setTableCart("tok", { you: ana, cart: { version: 3, lines: [], takenOff: [{ number: 81, itemId: "newer", nameEn: "Newer", nameZh: "", reason: "SOLD_OUT" }] } });
+    const sent = (itemId: string) => [{ number: 81, itemId, qty: 1, options: [], addons: [] }];
+    expect(soldOutUnder("tok", sent("rice"))).toBeNull();
+    expect(soldOutUnder("tok", sent("newer"))).toBe(81);
   });
 });

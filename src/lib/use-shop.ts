@@ -5,6 +5,7 @@ import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
 import type { ConstraintGroup } from "./constraints";
 import { onlyStripeFrames } from "./frames";
+import { followed } from "./basket";
 import { goneFromOrder, mergeTakenOff, readAgainIn, stoppedServing, without } from "./serving";
 import { noteShopPhone } from "./shop-phone";
 import { placeOf } from "./site";
@@ -88,13 +89,12 @@ async function read(mine: number): Promise<void> {
     // The menu moved on: what this phone's own order had that is sold out or off the menu (DAN-261), or no longer served at
     // this time of day (DAN-166), comes off, and the guest is told which.
     const basket = readLocal().basket;
-    const numbers = basket.map((entry) => entry.number);
     const before = state.status === "ready" ? state.menu : null;
-    const gone = mergeTakenOff(goneFromOrder(numbers, before, menu), before ? stoppedServing(numbers, before, menu) : []);
-    if (gone.length > 0) {
-      writeLocal({ basket: without(basket, gone) });
-      sayTakenOff(gone);
-    }
+    const gone = mergeTakenOff(goneFromOrder(basket, before, menu), before ? stoppedServing(basket, before, menu) : []);
+    // What stays follows its dish to the number it has now (DAN-211, text 81).
+    const next = followed(gone.length > 0 ? without(basket, gone) : basket, menu.items);
+    if (next !== basket) writeLocal({ basket: next });
+    sayTakenOff(gone);
     noteShopPhone(shop.phone);
     set({ status: "ready", shop, menu, groups });
     readAgainWhenItChanges(menu);
