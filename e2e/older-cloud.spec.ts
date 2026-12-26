@@ -139,8 +139,9 @@ test("a delivery's price is asked for once more without the ids, and the shop's 
   await page.route(`${cloud}/graphql**`, async (route) => {
     if (!(route.request().postData() ?? "").includes("query Shop")) return route.fallback();
     const answer = await route.fetch({ headers: { ...route.request().headers(), origin: new URL(page.url()).origin, "do-connecting-ip": "10.122.251.1" } });
-    const json = (await answer.json()) as { data: { shop: { ordering: Record<string, unknown> } } };
-    Object.assign(json.data.shop.ordering, { delivery: true, deliveryQuoted: true });
+    const json = (await answer.json()) as { data: { shop: { ordering: Record<string, unknown> } } | null };
+    // Refused for a field this cloud does not know, the shop is asked for again without it.
+    if (json.data) Object.assign(json.data.shop.ordering, { delivery: true, deliveryQuoted: true });
     await route.fulfill({ response: answer, json });
   });
   await menu(page);

@@ -44,13 +44,16 @@ const OLD_NAMES: Record<"en" | "zh-Hant", RegExp> = {
 const SAID_PLEASE: CopyKey[] = ["errTooLarge", "errPromoTries", "demoDetails"];
 /** Three sentences about a demo that the legal review wrote: their Chinese stays as it was written, 示範店舖 with it. */
 const LEGAL_DEMO: CopyKey[] = ["demoSeeAsShop", "demoNoSale", "demoDetails"];
+/** The legal review's sentence about allergens at a table stays as it was written too, 店員 with it (DAN-211, text 55). */
+const LEGAL_STAFF: CopyKey[] = ["askStaffFirst"];
 
 describe("one name for one thing (DAN-301)", () => {
   it("has no name that was given up", () => {
     for (const locale of ["en", "zh-Hant"] as const) {
       for (const noPhone of [false, true]) {
         for (const [key, text] of Object.entries(copyFor(locale, noPhone))) {
-          expect(LEGAL_DEMO.includes(key as CopyKey) ? text.replaceAll("示範店舖", "") : text, key).not.toMatch(OLD_NAMES[locale]);
+          const kept = LEGAL_DEMO.includes(key as CopyKey) ? "示範店舖" : LEGAL_STAFF.includes(key as CopyKey) ? "店員" : null;
+          expect(kept ? text.replaceAll(kept, "") : text, key).not.toMatch(OLD_NAMES[locale]);
         }
       }
     }

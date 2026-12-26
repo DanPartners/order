@@ -104,6 +104,8 @@ export type OptionChoice = {
   pricePence: number;
   /** Allergens this choice brings that the dish itself may not have. */
   allergens: Allergen[];
+  /** The shop has checked it: none of the 14 (DAN-211, text 55). False with no allergens: not filled in. Missing from a cloud from before. */
+  noAllergens?: boolean;
   /** Everything it brings from the shop's groups of constraints (DAN-69), as `group/entry`. Missing from a cloud from before them. */
   constraints?: string[];
 };
@@ -193,6 +195,8 @@ export type MenuItem = {
   descriptionEn: string;
   pricePence: number;
   allergens: Allergen[];
+  /** As a choice's: none of the 14 as the shop says it, or not filled in (DAN-211, text 55). */
+  noAllergens?: boolean;
   /** Everything it carries from the shop's groups of constraints (DAN-69), as `group/entry`: its allergens too. Missing from a cloud from before them. */
   constraints?: string[];
   soldOut: boolean;

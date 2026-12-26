@@ -203,6 +203,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
           menu={menu}
           dishAddons={extrasFor(sheetItem, menu.addons)}
           canAdd={canOrder && !offSale(sheetItem)}
+          atTable={atTable}
+          phone={shop.phone}
           onClose={() => setChoosing(null)}
           onAdd={(choice) => ordering.add({ ...refOf(sheetItem), options: choice.options, addons: choice.addons }, choice.qty)}
         />

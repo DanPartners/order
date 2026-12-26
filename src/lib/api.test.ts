@@ -909,3 +909,22 @@ describe("the total the customer saw, on a cloud from before it (DAN-277)", () =
     expect(seen[1].variables.input.sendKey).toBe(order.sendKey);
   });
 });
+
+describe("whether a dish has none of the 14, on a cloud from before it (DAN-211, text 55)", () => {
+  it("asks once more without it, and loads the rest as it is", async () => {
+    const seen: string[] = [];
+    const fetchImpl = (_: RequestInfo | URL, init?: RequestInit) => {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      seen.push(query);
+      const body = query.includes("noAllergens")
+        ? { data: null, errors: [{ message: 'Unknown field "noAllergens" on type "Item".' }] }
+        : { data: { shop: { name: "Golden Dragon", theme: null }, catalog: { categories: [], items: [{ id: "item-81" }] }, addons: [] } };
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    };
+    const loaded = await loadShop({ fetchImpl, base: "https://api.shop.example", shop: "goldendragon" });
+    expect(seen.map((query) => query.includes(" noAllergens"))).toEqual([true, false]);
+    expect(seen[0]).toContain("pricePence allergens constraints noAllergens } }");
+    expect(seen[1]).toContain(" shortSets {");
+    expect(loaded.menu.items[0].id).toBe("item-81");
+  });
+});

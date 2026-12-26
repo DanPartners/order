@@ -217,13 +217,16 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  * special here.
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
-  const ask = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false, withPaysAtEnd = false, withShort = false) =>
+  // Whether to ask what an owner can say of a dish: it has none of the 14 (DAN-211, text 55). Left out once the cloud says
+  // by name that it does not know it, and only that: what is blank is then not known.
+  let withNone = true;
+  const askOnce = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false, withPaysAtEnd = false, withShort = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}${withServing ? `\n      serving { ${SERVING_FIELDS} }` : ""}
       shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}${withPaysAtEnd ? " tablePaysAtEnd" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
       catalog {${withShort ? "\n        shortSets { number short reason }" : ""}
         categories { id nameEn nameZh sort }
-        items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""} } } }
+        items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} } } }
       }
       addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required }
     }`,
@@ -232,6 +235,15 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     );
   // Only the cloud's own words for a field it does not know. Any other error with no code is a failed load: taken for an
   // older cloud, one reading again would hand the page a shop without what it has (DAN-211, text 71).
+  const ask = async (...rungs: Parameters<typeof askOnce>): Promise<Loaded> => {
+    try {
+      return await askOnce(...rungs);
+    } catch (error) {
+      if (!withNone || !unknownField(error) || !(error as Error).message.includes('"noAllergens"')) throw error;
+      withNone = false;
+      return askOnce(...rungs);
+    }
+  };
   let data;
   try {
     data = await ask(true, true, true, true, true, true, true, true, true, true, true);

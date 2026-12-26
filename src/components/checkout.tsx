@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, deliveryQuote, isToken, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
-import { allergensIn, asPriced, lines, MAX_ORDER_PENCE, offSale, orderLines, sameDish, total } from "@/lib/basket";
+import { allergensIn, billAllergens, asPriced, lines, MAX_ORDER_PENCE, offSale, orderLines, sameDish, total } from "@/lib/basket";
 import { billRows } from "@/lib/bill";
 import { amountLabel, formatPence, gap, labelled, primaryName, secondaryName, signedPence } from "@/lib/format";
 import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
@@ -236,6 +236,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // A line taken out stays a moment, closing, so the lines under it move up and do not jump.
   const rows = useLeaving(order, (line) => line.key);
   const allergens = allergensIn(order, menu.items);
+  // The dishes nobody has filled in, by name, and whether all of the order has none of the 14 (DAN-211, text 55).
+  const toSay = billAllergens(order, menu.items);
+  const notGiven = toSay.blank.map((dish) => primaryName(dish.nameEn, dish.nameZh, locale));
   // The groups the customer confirms for this order (DAN-69): each one that is on, and asked on every order or carried by something in it.
   const carriedNow = useMemo(() => carriedIn(order, menu.items), [order, menu.items]);
   const asked = useMemo(() => applying(constraintGroups, carriedNow), [constraintGroups, carriedNow]);
@@ -1709,11 +1712,22 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               {refusedAt("checks", "pt-6")}
               {constraintGroups.map((group) => {
                 const asks = asked.includes(group);
+                // A shop that asks only where something is ticked does not ask for a blank dish: it is named all the same,
+                // with no tick (DAN-211, text 55).
+                const tells = !asks && group.id === ALLERGENS_GROUP && group.on && notGiven.length > 0;
                 return (
-                  <Collapse key={group.id} open={asks} inert={!asks || undefined}>
+                  <Collapse key={group.id} open={asks || tells} inert={!(asks || tells) || undefined}>
+                    {tells ? (
+                      <div className="pt-6" data-testid="allergens-not-given">
+                        <h3 className="type-sub">{t("allergenCheckTitle")}</h3>
+                        <AllergenWords names={[]} blank={notGiven} none={false} />
+                      </div>
+                    ) : null}
                     {asks ? (
                       <GroupCheck
                         group={group}
+                        blank={notGiven}
+                        none={toSay.none}
                         names={group.id === ALLERGENS_GROUP ? allergens.map((allergen) => t(ALLERGEN_KEY[allergen])) : namesIn(group, carriedNow, locale)}
                         checked={!unticked.includes(group.id)}
                         // Ticked before, and there is something new to read since.
@@ -2118,20 +2132,13 @@ function PayButton({ icon, title, hint, testId, disabled, onClick }: { icon: Cho
 }
 
 /**
- * One group the customer confirms (DAN-69): what in the order it is about, on
- * the bill, and one box for the tick. Allergens keep their own words; a shop's
- * own group says its own. `again`: it was ticked, and something new to read
- * has come with the order since (`stillTicked`). `missing`: the customer went
- * on without it.
+ * What is said of the order's allergens: those listed, and beside them the dishes that are not filled in. Where nothing
+ * is listed or blank, whether the shop has checked it all (DAN-211, text 55), which a cloud from before does not say.
  */
-function GroupCheck({ group, names, checked, again, missing, onChange }: { group: ConstraintGroup; names: string[]; checked: boolean; again: boolean; missing: boolean; onChange: (on: boolean) => void }) {
+function AllergenWords({ names, blank, none }: { names: string[]; blank: string[]; none: boolean }) {
   const { t, locale } = useI18n();
-  const isAllergens = group.id === ALLERGENS_GROUP;
-  const problemId = `confirm-${group.id}-problem`;
-  const says = checked ? null : again ? t("confirmAgain") : missing ? t(isAllergens ? "needConfirm" : "needConfirmGroup") : null;
   return (
-    <div className="pt-6" data-testid={isAllergens ? "allergen-check" : `constraint-check-${group.id}`} data-constraint={group.id}>
-      <h3 className="type-sub">{isAllergens ? t("allergenCheckTitle") : nameOf(group, locale)}</h3>
+    <>
       {names.length ? (
         <ul className="mt-2 flex flex-wrap gap-1.5">
           {names.map((entry) => (
@@ -2140,8 +2147,43 @@ function GroupCheck({ group, names, checked, again, missing, onChange }: { group
             </li>
           ))}
         </ul>
-      ) : isAllergens ? (
-        <p className="mt-1.5 text-ink-soft">{t("allergenCheckNone")}</p>
+      ) : null}
+      {blank.length ? (
+        <p className="mt-1.5 text-ink-soft" data-testid="bill-not-filled">
+          {t("noneGivenFor").replace("{names}", blank.join(locale === "zh-Hant" ? "、" : ", "))}
+        </p>
+      ) : names.length ? null : (
+        <p className="mt-1.5 text-ink-soft">{t(none ? "billNoneOf14" : "allergenCheckNone")}</p>
+      )}
+    </>
+  );
+}
+
+/**
+ * One group the customer confirms (DAN-69): what in the order it is about, on
+ * the bill, and one box for the tick. Allergens keep their own words; a shop's
+ * own group says its own. `again`: it was ticked, and something new to read
+ * has come with the order since (`stillTicked`). `missing`: the customer went
+ * on without it.
+ */
+function GroupCheck({ group, names, blank, none, checked, again, missing, onChange }: { group: ConstraintGroup; names: string[]; blank: string[]; none: boolean; checked: boolean; again: boolean; missing: boolean; onChange: (on: boolean) => void }) {
+  const { t, locale } = useI18n();
+  const isAllergens = group.id === ALLERGENS_GROUP;
+  const problemId = `confirm-${group.id}-problem`;
+  const says = checked ? null : again ? t("confirmAgain") : missing ? t(isAllergens ? "needConfirm" : "needConfirmGroup") : null;
+  return (
+    <div className="pt-6" data-testid={isAllergens ? "allergen-check" : `constraint-check-${group.id}`} data-constraint={group.id}>
+      <h3 className="type-sub">{isAllergens ? t("allergenCheckTitle") : nameOf(group, locale)}</h3>
+      {isAllergens ? (
+        <AllergenWords names={names} blank={blank} none={none} />
+      ) : names.length ? (
+        <ul className="mt-2 flex flex-wrap gap-1.5">
+          {names.map((entry) => (
+            <li key={entry} className="rounded-small bg-accent-tint px-3 py-1 font-medium text-accent-tint-ink">
+              {entry}
+            </li>
+          ))}
+        </ul>
       ) : null}
       <label className="mt-2.5 flex cursor-pointer items-center gap-4 tile p-4">
         <span className="min-w-0 flex-1">{isAllergens ? t("allergenConfirm") : sentenceOf(group, locale)}</span>

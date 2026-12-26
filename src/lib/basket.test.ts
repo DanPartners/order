@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, allergenState, billAllergens, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -359,5 +359,58 @@ describe("what an open sheet still has chosen (DAN-279)", () => {
     const options = [group("size", "one", "regular", "small"), group("extras", "any", "egg")];
     expect(choicesNow({ options }, ["large", "cheese", "egg"])).toEqual(["regular", "egg"]);
     expect(choicesNow({ options }, ["small"])).toEqual(["small"]);
+  });
+});
+
+describe("none of the 14, or not filled in (DAN-211, text 55)", () => {
+  const listed = dish(1, 390, { allergens: ["eggs"], noAllergens: false });
+  const none = dish(2, 310, { noAllergens: true });
+  const blank = dish(3, 420, { noAllergens: false });
+  const unsaid = dish(4, 420);
+  const set = (parts: MenuItem[], extra: Partial<MenuItem> = {}) => dish(100, 990, { kind: "set", includes: parts.map((part) => ({ number: part.number, qty: 1 })), noAllergens: false, ...extra });
+  const said = (item: MenuItem, items: MenuItem[]) => {
+    const state = allergenState(item, [...items, item]);
+    return { allergens: state.allergens, blank: state.blank.map((each) => each.number), none: state.none };
+  };
+
+  it("reads a dish by itself: what it lists, none, not filled in, or a cloud that does not say", () => {
+    expect(said(listed, [])).toEqual({ allergens: ["eggs"], blank: [], none: false });
+    expect(said(none, [])).toEqual({ allergens: [], blank: [], none: true });
+    expect(said(blank, [])).toEqual({ allergens: [], blank: [3], none: false });
+    expect(said(unsaid, [])).toEqual({ allergens: [], blank: [], none: false });
+  });
+
+  it("reads a set meal from its parts, whatever is said of the set", () => {
+    const parts = [listed, none, blank];
+    for (const own of [{}, { noAllergens: true }]) {
+      expect(said(set([listed, none], own), parts)).toEqual({ allergens: ["eggs"], blank: [], none: false });
+      expect(said(set([listed, blank], own), parts)).toEqual({ allergens: ["eggs"], blank: [3], none: false });
+      expect(said(set([none, blank], own), parts)).toEqual({ allergens: [], blank: [3], none: false });
+      expect(said(set([listed, none, blank], own), parts)).toEqual({ allergens: ["eggs"], blank: [3], none: false });
+      expect(said(set([none], own), parts)).toEqual({ allergens: [], blank: [], none: true });
+    }
+    expect(said(set([blank]), parts)).toEqual({ allergens: [], blank: [3], none: false });
+    expect(said(set([listed]), parts)).toEqual({ allergens: ["eggs"], blank: [], none: false });
+    // A dish of the set that is not on the menu: what it contains is not known.
+    expect(said(set([none, unsaid]), [none])).toEqual({ allergens: [], blank: [], none: false });
+  });
+
+  it("names the blank dishes of a bill once, and says none of the 14 only of a bill that is all checked", () => {
+    const choice = (id: string, extra: object) => ({ id, nameEn: id, nameZh: id, pricePence: 0, allergens: [], ...extra });
+    const sauced = dish(5, 500, { noAllergens: true, options: [{ id: "sauce", nameEn: "Sauce", nameZh: "醬", kind: "any", choices: [choice("blank", { noAllergens: false }), choice("none", { noAllergens: true })] }] });
+    const meal = set([none, blank]);
+    const menu = [listed, none, blank, unsaid, sauced, meal];
+    const bill = (...entries: ReturnType<typeof entry>[]) => {
+      const answer = billAllergens(lines(entries, menu), menu);
+      return { blank: answer.blank.map((each) => each.number), none: answer.none };
+    };
+    expect(bill(entry(2, 2))).toEqual({ blank: [], none: true });
+    expect(bill(entry(2, 1), entry(3, 1))).toEqual({ blank: [3], none: false });
+    expect(bill(entry(3, 1), entry(100, 1), entry(1, 1))).toEqual({ blank: [3], none: false });
+    expect(bill(entry(2, 1), entry(4, 1))).toEqual({ blank: [], none: false });
+    expect(bill(entry(5, 1, ["none"]))).toEqual({ blank: [], none: true });
+    // A choice not filled in does not make the dish blank, and the bill does not call it checked.
+    expect(bill(entry(5, 1, ["blank"]))).toEqual({ blank: [], none: false });
+    expect(bill()).toEqual({ blank: [], none: false });
   });
 });

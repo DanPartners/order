@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { allergensOf, choicesNow, firstChoices, MAX_QTY, unitWithExtras, withParts, offSale } from "@/lib/basket";
+import { allergenState, choicesNow, firstChoices, MAX_QTY, notFilled, unitWithExtras, withParts, offSale } from "@/lib/basket";
 import { carried, carriedBy, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, labelled, plusPence } from "@/lib/format";
 import { growFrom, shrinkInto } from "@/lib/grow";
@@ -62,6 +62,8 @@ export function DishChooser({
   menu,
   dishAddons,
   canAdd = true,
+  atTable = false,
+  phone,
   from = null,
   onAdd,
   onClose,
@@ -72,6 +74,10 @@ export function DishChooser({
   dishAddons: Addon[];
   /** False for an item sold out, or a shop not taking orders now: it can be looked at, not added. */
   canAdd?: boolean;
+  /** The guest is at a table: whom to ask about allergens is the staff there, not the shop by phone. */
+  atTable?: boolean;
+  /** The shop's phone number, or none. */
+  phone: string;
   /** What was pressed: on a wide screen the sheet opens out of its card and closes back into it, and it has the keyboard again after. */
   from?: HTMLElement | null;
   onAdd: (choice: { options: string[]; addons: string[]; qty: number }) => void;
@@ -139,7 +145,10 @@ export function DishChooser({
   // The dishes of a set meal. One taken off the menu is not here, and what it contains is not known.
   const [, ...parts] = withParts(item, menu?.items ?? []);
   const allKnown = item.includes.every((include) => parts.some((part) => part.number === include.number));
-  const allergens = allergensOf(item, menu?.items ?? []);
+  // None of the 14, or not filled in (DAN-211, text 55): each ends with who to ask, a member of staff at a table.
+  const { allergens, blank, none } = allergenState(item, menu?.items ?? []);
+  const saysAllergens = allergens.length > 0 || blank.length > 0 || allKnown;
+  const thenAsk = (sentence: string, ask: "askTraces" | "askAllergens") => `${sentence}${zh ? "" : " "}${atTable ? t("askStaffFirst") : t(ask).replace("{phone}", phone.replaceAll(" ", "\u00a0"))}`;
   const labels = ownLabels(carriedBy(item, menu?.items ?? []), constraintGroups, locale);
   // "2 × Sweet & sour pork" / 「咕嚕肉 ×2」, with no break between the number and its ×. One of a dish has no number.
   const included = (part: MenuItem) => {
@@ -229,9 +238,9 @@ export function DishChooser({
             </div>
 
             {/* With a dish of a set not known, "No listed allergens" could be untrue: nothing is said of the allergens then. */}
-            {allergens.length || allKnown || labels.length ? (
+            {saysAllergens || labels.length ? (
               <div data-testid="chooser-allergens">
-                {allergens.length || allKnown ? (
+                {saysAllergens ? (
                   <>
                     <p className="type-label text-ink-soft">{t("allergens")}</p>
                     {allergens.length ? (
@@ -242,7 +251,17 @@ export function DishChooser({
                           </li>
                         ))}
                       </ul>
-                    ) : (
+                    ) : null}
+                    {blank.length ? (
+                      // A set meal names its blank dishes beside what the others list.
+                      <p className={allergens.length ? "mt-1.5" : "mt-0.5"} data-testid="chooser-not-filled">
+                        {thenAsk(item.includes.length ? t("noneGivenFor").replace("{names}", blank.map((part) => named(part.nameEn, part.nameZh, refs.item(part.id)).primary).join(zh ? "、" : ", ")) : t("notFilled"), "askAllergens")}
+                      </p>
+                    ) : none ? (
+                      <p className="mt-0.5" data-testid="chooser-none">
+                        {thenAsk(t("noneOf14"), "askTraces")}
+                      </p>
+                    ) : allergens.length ? null : (
                       <p className="mt-0.5">{t("noAllergens")}</p>
                     )}
                   </>
@@ -281,6 +300,11 @@ export function DishChooser({
                         {option.allergens.length > 0 ? (
                           <span className="mt-0.5 block text-[0.8125rem] leading-snug text-ink-soft" data-testid={`choice-allergens-${option.id}`}>
                             {labelled(t("allergens"), option.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · "), locale)}
+                          </span>
+                        ) : null}
+                        {notFilled(option) ? (
+                          <span className="mt-0.5 block text-[0.8125rem] leading-snug text-ink-soft" data-testid={`choice-not-filled-${option.id}`}>
+                            {t("noneGivenFor").replace("{names}", optionName.primary)}
                           </span>
                         ) : null}
                         {ownLabels(carried(option), constraintGroups, locale).map((carriedGroup) => (

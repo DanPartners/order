@@ -279,6 +279,36 @@ export function allergensIn(basketLines: BasketLine[], items: MenuItem[]): Aller
   return [...found].sort();
 }
 
+/** A dish or a choice nobody has filled in: it lists no allergen, and the shop has not said it has none (DAN-211, text 55). */
+export const notFilled = (thing: { allergens: Allergen[]; noAllergens?: boolean }) => thing.allergens.length === 0 && thing.noAllergens === false;
+
+/**
+ * What is known of a dish's allergens (DAN-211, text 55). A set meal is read from the dishes it includes, whatever is said
+ * of the set itself: `blank` names those nobody has filled in, and `none`, "none of the 14", is never true while one of
+ * them is blank or is not on the menu. A cloud from before says neither.
+ */
+export function allergenState(item: MenuItem, items: MenuItem[]): { allergens: Allergen[]; blank: MenuItem[]; none: boolean } {
+  const allergens = allergensOf(item, items);
+  const dishes = item.includes.length === 0 ? [item] : withParts(item, items).slice(1);
+  const allHere = item.includes.every((include) => dishes.some((dish) => dish.number === include.number));
+  return { allergens, blank: dishes.filter(notFilled), none: allergens.length === 0 && allHere && dishes.every((dish) => dish.noAllergens === true) };
+}
+
+/**
+ * The same of a bill: the blank dishes, each once, and whether all of it has been checked and has none of the 14. A choice
+ * taken that is not filled in makes no dish blank, but the bill does not call it checked.
+ */
+export function billAllergens(basketLines: BasketLine[], items: MenuItem[]): { blank: MenuItem[]; none: boolean } {
+  const states = basketLines.map((line) => allergenState(line.item, items));
+  return {
+    blank: [...new Map(states.flatMap((state) => state.blank).map((dish) => [dish.id, dish])).values()],
+    none:
+      basketLines.length > 0 &&
+      states.every((state) => state.none) &&
+      basketLines.every((line) => line.choices.every((choice) => choice.noAllergens === true || choice.allergens.length > 0)),
+  };
+}
+
 /**
  * The basket as an order asks for it. `explicit`: the shop has options or
  * add-ons, so each line says exactly how it is taken. A shop with neither
