@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { knowsWaits, loadOrder } from "./api";
-import { bankWord } from "./payment-stand";
+import { bankWord, doubted } from "./payment-stand";
 
 /** While the page leans on the shop's word about a payment, the shop is asked this often. */
 export const ASK_SHOP_EVERY_MS = 10_000;
@@ -10,7 +10,8 @@ export const ASK_SHOP_EVERY_MS = 10_000;
 /**
  * The shop's word on whether the bank has a waiting payment (`paymentAtBank`,
  * DAN-262), as the order's page keeps it. `hear`: what an answer said, where
- * nothing said wipes nothing.
+ * nothing said wipes nothing. `doubt`: the money may have moved since, so a
+ * "no" heard until now is dropped.
  *
  * The order is followed, but with the live channel open nothing asks for it
  * again, and the cloud asks Stripe only when somebody asks. So while `asking`,
@@ -19,14 +20,18 @@ export const ASK_SHOP_EVERY_MS = 10_000;
  */
 export function useBankWord() {
   const [said, setSaid] = useState<boolean | null>(null);
-  // Goes up with each thing heard: an answer to a question put before then is not taken.
+  // Goes up with each thing heard or doubted: an answer to a question put before then is not taken.
   const turn = useRef(0);
   const hear = useCallback((word: boolean | null | undefined) => {
     if (typeof word !== "boolean") return;
     turn.current += 1;
     setSaid((was) => bankWord(was, word));
   }, []);
-  return { said, hear, turn };
+  const doubt = useCallback(() => {
+    turn.current += 1;
+    setSaid(doubted);
+  }, []);
+  return { said, hear, doubt, turn };
 }
 
 export function useAskShopAboutBank(token: string, { turn, hear }: ReturnType<typeof useBankWord>, asking: boolean, atOnce: boolean) {

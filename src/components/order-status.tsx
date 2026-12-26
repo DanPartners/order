@@ -118,7 +118,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
 
   // Whether the bank has the payment, as the shop last said (DAN-262).
   const bankSays = useBankWord();
-  const { hear } = bankSays;
+  const { hear, doubt } = bankSays;
 
   // The bill's copy of the order has been taken: a later visit starts from the shop's word alone.
   useEffect(() => dropHanded(), []);
@@ -199,10 +199,15 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
   const canPay = Boolean(shop.stripePublishableKey);
   const stand = tookIt ? "checking" : card ? paymentStand(payment.intent, canPay, payment.faulted, bankSays.said) : null;
-  // Where the shop says the bank has it and Stripe has not told the page the same, or there is no key to ask Stripe with,
-  // the shop is asked until it says otherwise.
-  const leans = stand === "working" && !(canPay && payment.intent?.status === "processing");
-  useAskShopAboutBank(token, bankSays, Boolean(card) && leans, true);
+  // A "no" from before Stripe said the bank has it is of the past.
+  useEffect(() => {
+    if (payment.intent?.status === "processing") doubt();
+  }, [payment.intent, doubt]);
+  // Where the page's own question to Stripe cannot settle it, the shop is asked: with no key, after a fault, and where the
+  // shop says the bank has it and Stripe has not told the page the same. Not at once after a fault: the try may still be on
+  // its way to Stripe.
+  const leans = stand === "no_card" || stand === "unsure" || (stand === "working" && !(canPay && payment.intent?.status === "processing"));
+  useAskShopAboutBank(token, bankSays, Boolean(card) && leans, stand !== "unsure");
   // The one clock for Stripe's form: from when the page wants one until one is ready, whatever it waits for in between.
   const [formReady, setFormReady] = useState(false);
   const formWait = useFormWait((stand === "form" || stand === "refused") && !formReady);
@@ -338,7 +343,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
             ) : stand === "no_card" ? (
               <section className="space-y-4 card p-5">
                 <Notice tone="strong" data-testid="payment-no_card">
-                  {t(another ? "orderNoCardAnother" : "orderNoCard")}
+                  {/* "Nothing was charged" only where the shop has asked Stripe and heard that it was not (DAN-262). */}
+                  {t(bankSays.said === false ? (another ? "orderNoCardNotChargedAnother" : "orderNoCardNotCharged") : another ? "orderNoCardAnother" : "orderNoCard")}
                 </Notice>
                 {another ? (
                   <>
@@ -397,9 +403,14 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                       onPaying={(on) => {
                         setTrying(on);
                         if (on) wayBack.forget();
+                        // Whatever the shop said of the bank before this try, or during it, says nothing after it (DAN-262).
+                        doubt();
                         payment.paying(on);
                       }}
-                      onUnsure={payment.unsure}
+                      onUnsure={() => {
+                        doubt();
+                        payment.unsure();
+                      }}
                       onState={(state) => {
                         setFormReady(state.ready);
                         setFormPaying(state.paying);

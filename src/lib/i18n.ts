@@ -308,6 +308,8 @@ const en = {
   payRefused: "The payment did not go through. Nothing was charged. Please try again.",
   orderNoCard: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way, or call the shop.",
   orderNoCardAnother: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Pay another way, or call the shop.",
+  orderNoCardNotCharged: "Card payment is not available right now. Nothing was charged. Please order again and pay another way, or call the shop.",
+  orderNoCardNotChargedAnother: "Card payment is not available right now. Nothing was charged. Pay another way, or call the shop.",
   errCardForm: "The card form did not load. Check your connection, then open this page again.",
   errPayLimited: "Too many tries. Wait a few minutes, then try again.",
   keepLink: "Keep this page to follow your order. The link is private to you.",
@@ -835,6 +837,8 @@ const zhHant: { [K in CopyKey]: string } = {
   payRefused: "付款未能完成，沒有扣款。請再試一次。",
   orderNoCard: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式，或致電店舖。",
   orderNoCardAnother: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請改用其他付款方式，或致電店舖。",
+  orderNoCardNotCharged: "現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式，或致電店舖。",
+  orderNoCardNotChargedAnother: "現在未能用卡付款，沒有扣款。請改用其他付款方式，或致電店舖。",
   errCardForm: "付款表格未能載入。請檢查網絡連線，然後重新打開本頁。",
   errPayLimited: "嘗試次數太多，請等幾分鐘再試。",
   keepLink: "保留這一頁可以跟進訂單。這個連結只屬於你。",
@@ -1168,6 +1172,8 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     changeDisagree: "If you did not agree to this, ask at the shop.",
     orderNoCard: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way.",
     orderNoCardAnother: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Pay another way.",
+    orderNoCardNotCharged: "Card payment is not available right now. Nothing was charged. Please order again and pay another way.",
+    orderNoCardNotChargedAnother: "Card payment is not available right now. Nothing was charged. Pay another way.",
   },
   "zh-Hant": {
     unreachable: "未能連接店舖。請檢查網絡，或到店舖查詢。",
@@ -1186,6 +1192,8 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     changeDisagree: "如你並未同意，請到店舖查詢。",
     orderNoCard: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。",
     orderNoCardAnother: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請改用其他付款方式。",
+    orderNoCardNotCharged: "現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式。",
+    orderNoCardNotChargedAnother: "現在未能用卡付款，沒有扣款。請改用其他付款方式。",
   },
 };
 

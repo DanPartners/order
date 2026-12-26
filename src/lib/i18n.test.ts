@@ -68,6 +68,17 @@ describe("a shop with no phone number (DAN-273)", () => {
     expect(copyFor("zh-Hant", true).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。");
   });
 
+  it("says nothing was charged there once the shop's word is that the bank does not have it (DAN-262)", () => {
+    expect(copyFor("en", false).orderNoCardNotCharged).toBe("Card payment is not available right now. Nothing was charged. Please order again and pay another way, or call the shop.");
+    expect(copyFor("en", true).orderNoCardNotCharged).toBe("Card payment is not available right now. Nothing was charged. Please order again and pay another way.");
+    expect(copyFor("en", false).orderNoCardNotChargedAnother).toBe("Card payment is not available right now. Nothing was charged. Pay another way, or call the shop.");
+    expect(copyFor("en", true).orderNoCardNotChargedAnother).toBe("Card payment is not available right now. Nothing was charged. Pay another way.");
+    expect(copyFor("zh-Hant", false).orderNoCardNotCharged).toBe("現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式，或致電店舖。");
+    expect(copyFor("zh-Hant", true).orderNoCardNotCharged).toBe("現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式。");
+    expect(copyFor("zh-Hant", false).orderNoCardNotChargedAnother).toBe("現在未能用卡付款，沒有扣款。請改用其他付款方式，或致電店舖。");
+    expect(copyFor("zh-Hant", true).orderNoCardNotChargedAnother).toBe("現在未能用卡付款，沒有扣款。請改用其他付款方式。");
+  });
+
   // The button that calls is not drawn without a number. The words for booking a table are not this ticket's.
   it("has a twin for every sentence that says to call the shop", () => {
     const button = ["call", "callShop"];

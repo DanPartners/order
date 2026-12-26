@@ -1164,7 +1164,8 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
       await look("page-form");
       await pausedByStripe(page, told);
       await page.reload();
-      await expect(page.getByTestId("payment-no_card")).toContainText(language === "en" ? "Not paid? Pay another way." : "如未付款，請改用其他付款方式");
+      // With or without "Nothing was charged" before it: which, hangs on when the cloud last asked Stripe (DAN-262).
+      await expect(page.getByTestId("payment-no_card")).toContainText(language === "en" ? "Pay another way." : "請改用其他付款方式");
       await expect(page.getByTestId("new-order")).toHaveCount(0);
       await look("page-no-card");
       await another(page).click();

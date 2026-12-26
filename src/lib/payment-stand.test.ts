@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankWord, paymentStand } from "./payment-stand";
+import { bankWord, doubted, paymentStand } from "./payment-stand";
 
 const refusal = { type: "card_error", message: "Your card was declined." };
 
@@ -79,6 +79,27 @@ describe("what stands on an order's page once the shop has said whether the bank
 
   it("is checked, not the bank's, once Stripe has told the page it is paid", () => {
     expect(paymentStand({ status: "succeeded" }, true, false, true)).toBe("checking");
+    expect(paymentStand({ status: "succeeded" }, false, false, false)).toBe("checking");
+  });
+
+  it("keeps what the page's own question said of the bank while the page can still ask", () => {
+    expect(paymentStand({ status: "processing" }, true, false, false)).toBe("working");
+  });
+
+  it("goes by the shop's no once the page can ask no more", () => {
+    expect(paymentStand({ status: "processing" }, false, false, false)).toBe("no_card");
+    expect(paymentStand(null, false, true, false)).toBe("no_card");
+  });
+
+  it("goes by the shop's no after a fault that Stripe has not answered: a way to pay is still needed", () => {
+    expect(paymentStand(null, true, true, false)).toBe("refused");
+  });
+
+  it("changes nothing with a no where nothing was claimed", () => {
+    expect(paymentStand(null, true, false, false)).toBe("form");
+    expect(paymentStand(open, true, false, false)).toBe("form");
+    expect(paymentStand(refused, true, false, false)).toBe("refused");
+    expect(paymentStand(null, false, false, false)).toBe("no_card");
   });
 });
 
@@ -91,5 +112,11 @@ describe("the shop's word on the bank as the page keeps it (DAN-262)", () => {
     expect(bankWord(false, true)).toBe(true);
     expect(bankWord(true, false)).toBe(false);
     expect(bankWord(null, false)).toBe(false);
+  });
+
+  it("loses a no, and only a no, once the money may have moved since", () => {
+    expect(doubted(false)).toBe(null);
+    expect(doubted(true)).toBe(true);
+    expect(doubted(null)).toBe(null);
   });
 });
