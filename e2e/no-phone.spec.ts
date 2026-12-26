@@ -69,8 +69,8 @@ const refuse = (page: Page, asked: string, code: string) =>
 
 const WORDS = {
   number: {
-    // The rice is not filled in, and the bill names it (DAN-211, text 55).
-    none: ["No allergens are given for: Plain rice.", "以下項目未有致敏原資料：白飯。"],
+    // The rice is not filled in, and the check says whom to ask (DAN-211, text 55).
+    none: [`Some allergens are not given. Ask before you order: ${PHONE}.`, `部分致敏原資料未有提供。點餐前請先查詢：${PHONE}。`],
     confirm: ["I have checked the allergens. If I have an allergy, I will call the shop before ordering.", "我已查看致敏原。如有過敏，我會在點餐前致電店舖。"],
     tooLarge: ["For an order this size, please call the shop.", "這麼大的訂單，請致電店舖。"],
     busy: ["The shop has a lot of orders waiting. Try again in a few minutes, or call the shop.", "店舖現在很多訂單。請幾分鐘後再試，或致電店舖。"],
@@ -82,7 +82,7 @@ const WORDS = {
     ranOut: ["The shop did not confirm this bank transfer in time, so the order was not made. If you did pay, call the shop.", "店舖未能在時限內確認這筆銀行轉賬，所以訂單沒有成立。如你已付款，請致電店舖。"],
   },
   noNumber: {
-    none: ["No allergens are given for: Plain rice.", "以下項目未有致敏原資料：白飯。"],
+    none: ["Some allergens are not given. Ask the shop before you order.", "部分致敏原資料未有提供。點餐前請先向店舖查詢。"],
     confirm: ["I have checked the allergens. If I have an allergy, I will ask at the shop before ordering.", "我已查看致敏原。如有過敏，我會在點餐前到店舖查詢。"],
     tooLarge: ["For an order this size, please ask at the shop.", "這麼大的訂單，請到店舖查詢。"],
     busy: ["The shop has a lot of orders waiting. Try again in a few minutes, or ask at the shop.", "店舖現在很多訂單。請幾分鐘後再試，或到店舖查詢。"],

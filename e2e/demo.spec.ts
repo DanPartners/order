@@ -107,7 +107,7 @@ test.describe("the demo shops", () => {
     await page.getByTestId("choose-1").click();
     const sheet = page.getByTestId("dish-chooser");
     await expect(sheet.getByRole("img", { name: "Original Osaka" })).toHaveAttribute("src", /\/shops\/demo\/images\/[0-9a-f]{64}\/large\.jpg$/);
-    await expect(sheet.getByTestId("chooser-allergens")).toContainText("Gluten");
+    await expect(sheet.getByTestId("chooser-allergens")).toContainText("Cereals containing gluten");
     await sheet.getByTestId("choice-eight").check();
     // The price is said once, on the button: for one, then for two.
     await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£8.50");

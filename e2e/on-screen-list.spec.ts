@@ -100,7 +100,8 @@ async function phone(page: Page, language: Language, { wallet, at }: { wallet?: 
 const step = (page: Page) => page.getByTestId("checkout-step");
 const tick = (page: Page) => page.getByTestId("allergen-confirm");
 const own = (page: Page) => page.getByTestId(`constraint-confirm-${group}`);
-const listed = (page: Page, check: "allergen" | "own") => page.getByTestId(check === "allergen" ? "allergen-check" : `constraint-check-${group}`).getByRole("listitem");
+/** What is on a tag: under an item for its allergens, or of the shop's own group. */
+const listed = (page: Page, check: "allergen" | "own") => page.getByTestId(check === "allergen" ? "allergen-item" : `constraint-check-${group}`).getByRole("listitem");
 const openBill = async (page: Page) => {
   await page.getByTestId("basket-bar").click();
   await expect(step(page)).toHaveAttribute("data-step", "order");

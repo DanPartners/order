@@ -1,5 +1,6 @@
 "use client";
 
+import { lawName } from "./format";
 import { useNoShopPhone } from "./shop-phone";
 import { chooseLocal, useLocal, type Locale } from "./storage";
 import type { Allergen } from "./types";
@@ -41,14 +42,27 @@ const en = {
   setIncludes: "Includes",
   allergens: "Allergens",
   noAllergens: "No listed allergens",
-  // None of the 14, or not filled in (DAN-211, text 55): the legal review's words, which a solicitor has not read. Each once.
+  // None of the 14, or not filled in (DAN-211, text 55): the legal review's words.
   noneOf14: "The shop has checked this item and has none of the 14 allergens to declare. This is not a free-from or gluten-free claim.",
   askTraces: "If you have an allergy, ask the shop about traces before you order: {phone}.",
   notFilled: "The shop has not filled in the allergens for this item.",
   askAllergens: "Ask before you order: {phone}.",
   askStaffFirst: "Ask a member of staff before you order.",
   noneGivenFor: "No allergens are given for: {names}.",
-  billNoneOf14: "The shop has checked these items: none of the 14 allergens to declare. If you have an allergy, ask about traces.",
+  choicesCanAdd: "What you choose below can add allergens.",
+  // The check before ordering goes item by item (DAN-309), and says what to do about it once, under them all.
+  itemNoneOf14: "The shop has checked this item: none of the 14 allergens to declare.",
+  someNotGiven: "Some allergens are not given.",
+  noneNoClaim: "None to declare is not a free-from or gluten-free claim.",
+  askTracesToo: "If you have an allergy, ask about traces too.",
+  // Each line of an order sent, on its page and its bill (DAN-308), after "Allergens:". The words of the bill Dan emails.
+  keptNone: "Checked by the shop, none of the 14 to declare",
+  keptNotGiven: "Not given by the shop",
+  keptNotGivenFor: "Not given by the shop for {names}",
+  askBeforeEating: "Some allergens are not given. Ask the shop before eating: {phone}.",
+  askBeforeEatingTable: "Some allergens are not given. Ask a member of staff before eating.",
+  askAboutTraces: "If you have an allergy, ask the shop about traces: {phone}.",
+  askAboutTracesTable: "If you have an allergy, ask a member of staff about traces.",
   item: "item",
   items: "items",
   yourOrder: "Your order",
@@ -62,6 +76,7 @@ const en = {
   allergenCheckTitle: "Allergens in this order",
   allergenCheckNone: "None of these items list an allergen. If you have an allergy, call the shop before ordering.",
   allergenConfirm: "I have checked the allergens. If I have an allergy, I will call the shop before ordering.",
+  allergenConfirmTable: "I have checked the allergens. If I have an allergy, I will ask a member of staff before ordering.",
   yourDetails: "Your details",
   name: "Name",
   phone: "Phone number",
@@ -443,7 +458,7 @@ const en = {
   noteDidNotGo: "Your order had already gone, without your note. Tell the staff: {note}.",
   errGeneric: "That did not work. Try again, or call the shop.",
   allergenCelery: "Celery",
-  allergenGluten: "Gluten",
+  allergenGluten: "Cereals containing gluten",
   allergenCrustaceans: "Crustaceans",
   allergenEggs: "Eggs",
   allergenFish: "Fish",
@@ -455,7 +470,7 @@ const en = {
   allergenPeanuts: "Peanuts",
   allergenSesame: "Sesame",
   allergenSoya: "Soya",
-  allergenSulphites: "Sulphites",
+  allergenSulphites: "Sulphur dioxide and sulphites",
   menuEmptyTitle: "The menu is on its way",
   menuEmptyLede: "This shop is still setting up. Look again soon.",
   // Menus by time of day (DAN-166): what is served now, and what came off an order when its hours ended.
@@ -703,7 +718,18 @@ const zhHant: { [K in CopyKey]: string } = {
   askAllergens: "點餐前請先查詢：{phone}。",
   askStaffFirst: "點餐前請先向員工查詢。",
   noneGivenFor: "以下項目未有致敏原資料：{names}。",
-  billNoneOf14: "店舖已核對這些項目，並無 14 種法定致敏原中任何須申報的成分。如有過敏，請查詢微量致敏原。",
+  choicesCanAdd: "以下選擇可能會帶來致敏原。",
+  itemNoneOf14: "店舖已核對此項目，並無 14 種法定致敏原中任何須申報的成分。",
+  someNotGiven: "部分致敏原資料未有提供。",
+  noneNoClaim: "沒有須申報的致敏原，並不代表不含致敏原或無麩質。",
+  askTracesToo: "如有過敏，亦請查詢微量致敏原。",
+  keptNone: "店舖已核對，並無 14 種法定致敏原中任何須申報的成分",
+  keptNotGiven: "店舖未有提供",
+  keptNotGivenFor: "店舖未有提供{names}的致敏原資料",
+  askBeforeEating: "部分致敏原資料未有提供，食用前請先向店舖查詢：{phone}。",
+  askBeforeEatingTable: "部分致敏原資料未有提供，食用前請先向員工查詢。",
+  askAboutTraces: "如有過敏，請向店舖查詢微量致敏原：{phone}。",
+  askAboutTracesTable: "如有過敏，請向員工查詢微量致敏原。",
   item: "項目",
   items: "項目",
   yourOrder: "你的訂單",
@@ -717,6 +743,7 @@ const zhHant: { [K in CopyKey]: string } = {
   allergenCheckTitle: "這張訂單的致敏原",
   allergenCheckNone: "這些項目沒有列出致敏原。如有過敏，請在點餐前致電店舖。",
   allergenConfirm: "我已查看致敏原。如有過敏，我會在點餐前致電店舖。",
+  allergenConfirmTable: "我已查看致敏原。如有過敏，我會在點餐前向員工查詢。",
   yourDetails: "你的資料",
   name: "姓名",
   phone: "電話號碼",
@@ -1086,7 +1113,7 @@ const zhHant: { [K in CopyKey]: string } = {
   noteDidNotGo: "你的訂單早前已送出，但沒有附上這個備註，請直接告訴員工：{note}。",
   errGeneric: "未能完成。請再試，或致電店舖。",
   allergenCelery: "芹菜",
-  allergenGluten: "麩質",
+  allergenGluten: "含麩質穀物",
   allergenCrustaceans: "甲殼類",
   allergenEggs: "蛋",
   allergenFish: "魚",
@@ -1098,7 +1125,7 @@ const zhHant: { [K in CopyKey]: string } = {
   allergenPeanuts: "花生",
   allergenSesame: "芝麻",
   allergenSoya: "大豆",
-  allergenSulphites: "二氧化硫",
+  allergenSulphites: "二氧化硫及亞硫酸鹽",
   menuEmptyTitle: "餐牌即將推出",
   menuEmptyLede: "店舖仍在準備中，請稍後再來。",
   servedUntil: "{name}供應至 {time}",
@@ -1191,13 +1218,13 @@ const zhHant: { [K in CopyKey]: string } = {
   demoTableClosed: "這張示範枱已關。",
   demoTableClosedSit: "這張示範枱已關。你可以在下面再開一張。",
   demoMoves: "示範店的管理介面會推進這張訂單。沒有人開啟時，約 1\u00a0分鐘內會自動推進。",
-  demoSeeAsShop: "從店舖一方查看這張訂單：開啟示範店舖的管理介面，親手推進它。那裡不會顯示姓名、電話號碼、地址及備註。沒有人開啟示範管理介面時，訂單約一分鐘內會自動推進；有人開啟時，則要在管理介面親手推進。",
+  demoSeeAsShop: "從店舖一方查看這張訂單：開啟示範店的管理介面，親手推進它。那裡不會顯示姓名、電話號碼、地址及備註。沒有人開啟示範管理介面時，訂單約一分鐘內會自動推進；有人開啟時，則要在管理介面親手推進。",
   demoOpenDashboard: "開啟店舖管理介面",
   demoNewTab: "在新分頁開啟",
   demoTitle: "示範",
   demoCardNote: "這是示範：不需要輸入卡資料，也不會扣款。",
-  demoNoSale: "示範店舖不會真正出售商品，亦不會收費。",
-  demoDetails: "這是示範店舖，請勿輸入真實姓名、電話、地址或備註。",
+  demoNoSale: "示範店不會真正出售商品，亦不會收費。",
+  demoDetails: "這是示範店，請勿輸入真實姓名、電話、地址或備註。",
   demoDetailsHow: "我們如何使用你的資料",
   payAmount: "支付 {amount}",
   payToSend: "付款後，訂單便會送到店舖。",
@@ -1255,7 +1282,7 @@ const zhHant: { [K in CopyKey]: string } = {
   bookEmailHint: "訂座確認會寄到這裡，附有查看或取消訂座的連結。",
   bookNote: "備註（選填）",
   bookNoteHint: "例如需要兒童高椅，或慶祝生日。",
-  bookPrivacy: "{shop} 會用您的資料處理訂座，Dan 會以電郵向您發出確認。",
+  bookPrivacy: "{shop} 會用你的資料處理訂座，Dan 會以電郵向你發出確認。",
   bookButton: "訂座",
   bookBusy: "正在訂座…",
   bookPickTime: "請選擇時間。",
@@ -1286,7 +1313,7 @@ const zhHant: { [K in CopyKey]: string } = {
   bookAnother: "再訂一張枱",
   errSlotTaken: "該時間剛剛已被訂走，請另選時間。",
   errAlreadyBooked: "這個電話號碼在該時段已有訂座，請另選時間。",
-  bookIfYours: "如果是您的訂座，請查看電郵。",
+  bookIfYours: "如果是你的訂座，請查看電郵。",
   bookMaybeMade: "訂座可能已經成功。再次訂座前，請先查看電郵。",
   errBookingsFull: "今天的網上訂座已滿，請致電訂座。",
   errBookingsOff: "現時不接受網上訂座，請致電訂座。",
@@ -1296,7 +1323,7 @@ const zhHant: { [K in CopyKey]: string } = {
   errBadBooking: "請檢查資料後再試。",
 };
 
-export const ALLERGEN_KEY: Record<Allergen, CopyKey> = {
+const ALLERGEN_KEY: Record<Allergen, CopyKey> = {
   celery: "allergenCelery",
   gluten: "allergenGluten",
   crustaceans: "allergenCrustaceans",
@@ -1398,6 +1425,9 @@ export const loadErrorKey = (code: string): CopyKey => (code === "rate_limited" 
 /** The copy in each language. Every shop has the same words (Menu, Item, Items, Being prepared), written into it. */
 export const COPY: Record<Locale, { [K in CopyKey]: string }> = { en, "zh-Hant": zhHant };
 
+/** One of the 14 by the name the law gives it (`lawName`). */
+export const allergenName = (allergen: Allergen, locale: Locale) => lawName({ nameEn: en[ALLERGEN_KEY[allergen]], nameZh: zhHant[ALLERGEN_KEY[allergen]] }, locale);
+
 /**
  * What a shop with no phone number says instead (DAN-273): none of its
  * sentences may tell the customer to call. A new sentence that says to call
@@ -1412,6 +1442,8 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     allergenCheckNone: "None of these items list an allergen. If you have an allergy, ask at the shop before ordering.",
     askTraces: "Ask the shop before you order.",
     askAllergens: "Ask the shop before you order.",
+    askBeforeEating: "Some allergens are not given. Ask the shop before eating.",
+    askAboutTraces: "If you have an allergy, ask the shop about traces.",
     allergenConfirm: "I have checked the allergens. If I have an allergy, I will ask at the shop before ordering.",
     myDetailsErrFixed: "The details on this order are needed for it. Ask at the shop to change them.",
     orderNoAnswer: "We cannot show your order just now. Your order is not lost. Try another connection, or ask at the shop.",
@@ -1453,6 +1485,8 @@ export const NO_PHONE: Record<Locale, { [K in CopyKey]?: string }> = {
     allergenCheckNone: "這些項目沒有列出致敏原。如有過敏，請在點餐前到店舖查詢。",
     askTraces: "點餐前請先向店舖查詢。",
     askAllergens: "點餐前請先向店舖查詢。",
+    askBeforeEating: "部分致敏原資料未有提供，食用前請先向店舖查詢。",
+    askAboutTraces: "如有過敏，請向店舖查詢微量致敏原。",
     allergenConfirm: "我已查看致敏原。如有過敏，我會在點餐前到店舖查詢。",
     myDetailsErrFixed: "這張訂單需要這些資料。如要更改，請到店舖查詢。",
     orderNoAnswer: "暫時未能顯示你的訂單。訂單並沒有遺失。請轉用其他網絡，或到店舖查詢。",

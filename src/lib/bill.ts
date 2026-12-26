@@ -1,7 +1,7 @@
-import { formatDateTime, formatPence, orderLabel, primaryName, signedPence } from "./format";
+import { formatDateTime, formatPence, gap, labelled, lawName, orderLabel, primaryName, signedPence } from "./format";
 import type { CopyKey } from "./i18n";
 import { promoRate } from "./promo";
-import type { OnlineWay, PublicOrder, Shop } from "./types";
+import type { KeptAllergens, OnlineWay, PricedLine, PublicOrder, Shop } from "./types";
 
 /**
  * A customer's bill (RK, 30 Nov 2026, DAN-66), as the order page shows it,
@@ -12,8 +12,18 @@ import type { OnlineWay, PublicOrder, Shop } from "./types";
  * online through Dan, with the way it was paid (DAN-244), and since DAN-118 for one the shop marked Paid
  * at the shop, so paying at the counter reads as paying online does. A bank
  * transfer has no such part.
+ *
+ * It gives the allergens again (DAN-308), as the law asks where food is
+ * ordered at a distance: under each item what the shop kept with the order,
+ * and once under the total whom to ask.
  */
-export type BillRow = { label: string; notes: string[]; amount: string };
+export type BillRow = {
+  label: string;
+  notes: string[];
+  amount: string;
+  /** The allergens the shop kept with an item. `ask`: some are not given. Null where it kept none: it sells no food, or the order is not sent yet. */
+  allergens?: { words: string; ask: boolean } | null;
+};
 
 export type BillModel = {
   shopName: string;
@@ -29,6 +39,8 @@ export type BillModel = {
   rows: BillRow[];
   totalLabel: string;
   total: string;
+  /** Whom to ask, where the shop has not given some allergens, or has none to declare for an item. */
+  advice: string | null;
   /** Said only while the order is unpaid. Null once it is paid. */
   notProof: string | null;
   payment: { title: string; method: string; amountLabel: string; amount: string; refunded: string | null } | null;
@@ -99,6 +111,34 @@ export function toPayAtCounter(order: Pick<PublicOrder, "payment" | "status" | "
 type Words = (key: CopyKey) => string;
 
 /**
+ * What is said of an item's allergens, in the words of the bill Dan emails: those listed, then what is not given, by name.
+ * An item with nothing at all filled in does not repeat its own.
+ */
+function allergensOnBill(line: Pick<PricedLine, "nameEn" | "nameZh" | "allergens">, locale: string, t: Words): BillRow["allergens"] {
+  if (!line.allergens) return null;
+  const { listed, notGivenFor } = line.allergens;
+  const zh = locale === "zh-Hant";
+  const said = listed.length > 0 ? [listed.map((each) => lawName(each, locale)).join(zh ? "、" : ", ")] : [];
+  const itself = listed.length === 0 && notGivenFor.length === 1 && notGivenFor[0].nameEn === line.nameEn && notGivenFor[0].nameZh === line.nameZh;
+  if (itself) said.push(t("keptNotGiven"));
+  else if (notGivenFor.length > 0) {
+    const names = notGivenFor.map((each) => primaryName(each.nameEn, each.nameZh, locale));
+    said.push(t("keptNotGivenFor").replace("{names}", zh ? `「${names.join("」、「")}」` : names.join(", ")));
+  }
+  return { words: labelled(t("allergens"), said.length > 0 ? said.join(zh ? "。" : ". ") : t("keptNone"), locale), ask: notGivenFor.length > 0 };
+}
+
+/** Whom to ask about them, once for the whole order: a member of staff at a table, or the shop. Nothing where all are listed. */
+function adviceOnBill(kept: KeptAllergens[], phone: string, atTable: boolean, locale: string, t: Words): string | null {
+  const someNotGiven = kept.some((each) => each.notGivenFor.length > 0);
+  const someNone = kept.some((each) => each.listed.length === 0 && each.notGivenFor.length === 0);
+  if (!someNotGiven && !someNone) return null;
+  const ask = someNotGiven ? t(atTable ? "askBeforeEatingTable" : "askBeforeEating") : t(atTable ? "askAboutTracesTable" : "askAboutTraces");
+  // The number stays whole.
+  return `${ask.replace("{phone}", phone.trim().replaceAll(" ", "\u00a0"))}${someNotGiven && someNone ? `${gap(locale)}${t("askTracesToo")}` : ""}`;
+}
+
+/**
  * What a bill lists, as the shop worked it out: each item, then the shop's charges and discounts, the promo code and the
  * delivery fee, so the rows add up to the total. The same on the bill as above the button that places the order (DAN-286).
  */
@@ -112,6 +152,7 @@ export function billRows(billed: Pick<PublicOrder, "lines" | "addons" | "promo" 
     ],
     // An older cloud does not say what the line comes to: the items alone.
     amount: formatPence(line.totalPence ?? line.unitPricePence * line.qty),
+    allergens: allergensOnBill(line, locale, t),
   }));
   for (const addon of billed.addons ?? []) rows.push({ label: name(addon.nameEn, addon.nameZh), notes: [], amount: signedPence(addon.amountPence) });
   // The promo code, after the shop's charges and discounts, off the food only (DAN-67).
@@ -141,6 +182,7 @@ export function billModel(shop: Pick<Shop, "name" | "nameZh" | "address" | "city
     rows: billRows(order, locale, t),
     totalLabel: t("total"),
     total: formatPence(order.totalPence),
+    advice: adviceOnBill(order.lines.flatMap((line) => line.allergens ?? []), shop.phone, order.fulfilment === "eat_in", locale, t),
     // Only while unpaid: once paid, the slip does not say it is not proof of payment. The words of the bill Dan emails (DAN-293).
     notProof: order.payment.status === "paid" ? null : t(toPayAtCounter(order) ? "billNotPaid" : "billNotProof"),
     payment: order.payment.free && !((order.paidPence ?? 0) > 0)

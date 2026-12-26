@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
 import { cloudCommand, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
@@ -28,9 +28,6 @@ const entry = { nameEn: "18+", nameZh: "18+" };
 
 let shop: CloudShop;
 let group: { id: string; entries: { id: string }[] };
-/** The allergen check on or off; the shop's own group stays. */
-const checkAllergens = (request: APIRequestContext, on: boolean) =>
-  owner(request, shop.token, SAVE_GROUPS, { g: [{ id: "allergens", on }, { ...ageLimit, id: group.id, entries: [{ ...entry, id: group.entries[0].id }] }] });
 
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
@@ -90,8 +87,8 @@ const WORDS = {
     // Plain rice is not filled in (DAN-211, text 55), and this shop has no phone number.
     blank: "The shop has not filled in the allergens for this item. Ask the shop before you order.",
     named: "No allergens are given for: Plain rice.",
-    all: ["Crustaceans", "Eggs", "Gluten"],
-    toast: ["Crustaceans", "Gluten"],
+    all: ["Cereals containing gluten", "Crustaceans", "Eggs"],
+    toast: ["Cereals containing gluten", "Crustaceans"],
     age: "Age limit: 18+",
     ownGroup: "Age limit",
   },
@@ -103,62 +100,59 @@ const WORDS = {
     none: "沒有列出致敏原",
     blank: "店舖尚未填寫此項目的致敏原資料。點餐前請先向店舖查詢。",
     named: "以下項目未有致敏原資料：白飯。",
-    all: ["甲殼類", "蛋", "麩質"],
-    toast: ["甲殼類", "麩質"],
+    all: ["含麩質穀物 Cereals containing gluten", "甲殼類 Crustaceans", "蛋 Eggs"],
+    toast: ["含麩質穀物 Cereals containing gluten", "甲殼類 Crustaceans"],
     age: "年齡限制：18+",
     ownGroup: "年齡限制",
   },
 } as const;
 
-for (const check of [true, false]) {
-  for (const locale of ["en", "zh-Hant"] as const) {
-    test(`a set's row and sheet say what its dishes contain, in ${locale}, with the allergen check ${check ? "on" : "off"}`, async ({ page, request }) => {
-      await checkAllergens(request, check);
-      const words = WORDS[locale];
-      await freshMenu(page);
-      if (locale === "zh-Hant") await page.locator('[data-language="zh-Hant"]').click();
+for (const locale of ["en", "zh-Hant"] as const) {
+  test(`a set's row and sheet say what its dishes contain, in ${locale}`, async ({ page }) => {
+    const words = WORDS[locale];
+    await freshMenu(page);
+    if (locale === "zh-Hant") await page.locator('[data-language="zh-Hant"]').click();
 
-      // The row's sign, and the shop's own group: on a set as on a dish.
-      await expect(page.getByTestId("allergens-101")).toHaveText(words.heading);
-      await expect(page.getByTestId("constraints-101")).toHaveText(words.age);
-      await expect(page.getByTestId("allergens-103")).toHaveText(words.heading);
-      // Nothing it is known to have lists anything.
-      await expect(page.getByTestId("allergens-102")).toHaveCount(0);
-      await expect(page.getByTestId("constraints-102")).toHaveCount(0);
-      if (check) await pictures(page, `row-set-${locale}`, () => page.getByTestId("dish-101").evaluate((row) => row.scrollIntoView({ block: "center", behavior: "instant" })));
-      if (check) await pictures(page, `row-missing-${locale}`, () => page.getByTestId("dish-103").evaluate((row) => row.scrollIntoView({ block: "center", behavior: "instant" })));
+    // The row's sign, and the shop's own group: on a set as on a dish.
+    await expect(page.getByTestId("allergens-101")).toHaveText(words.heading);
+    await expect(page.getByTestId("constraints-101")).toHaveText(words.age);
+    await expect(page.getByTestId("allergens-103")).toHaveText(words.heading);
+    // Nothing it is known to have lists anything.
+    await expect(page.getByTestId("allergens-102")).toHaveCount(0);
+    await expect(page.getByTestId("constraints-102")).toHaveCount(0);
+    await pictures(page, `row-set-${locale}`, () => page.getByTestId("dish-101").evaluate((row) => row.scrollIntoView({ block: "center", behavior: "instant" })));
+    await pictures(page, `row-missing-${locale}`, () => page.getByTestId("dish-103").evaluate((row) => row.scrollIntoView({ block: "center", behavior: "instant" })));
 
-      await open(page, 101);
-      await expect(chooser(page).getByText(words.includes, { exact: true })).toBeVisible();
-      await expect(allergens(page).getByRole("listitem")).toHaveText([...words.all]);
-      await expect(allergens(page)).toContainText(words.age);
-      await expect(chooser(page).getByText(words.none)).toHaveCount(0);
-      if (check) await pictures(page, `sheet-set-${locale}`, () => allergens(page).scrollIntoViewIfNeeded());
-      await shut(page);
+    await open(page, 101);
+    await expect(chooser(page).getByText(words.includes, { exact: true })).toBeVisible();
+    await expect(allergens(page).getByRole("listitem")).toHaveText([...words.all]);
+    await expect(allergens(page)).toContainText(words.age);
+    await expect(chooser(page).getByText(words.none)).toHaveCount(0);
+    await pictures(page, `sheet-set-${locale}`, () => allergens(page).scrollIntoViewIfNeeded());
+    await shut(page);
 
-      // One dish not filled in, the other off the menu: the first is named, and nothing says the set has none.
-      await open(page, 102);
-      await expect(chooser(page).getByText(words.some, { exact: true })).toBeVisible();
-      await expect(allergens(page)).toContainText(words.named);
-      await expect(chooser(page).getByText(words.none)).toHaveCount(0);
-      if (check) await pictures(page, `sheet-missing-none-${locale}`, async () => {});
-      await shut(page);
+    // One dish not filled in, the other off the menu: the first is named, and nothing says the set has none.
+    await open(page, 102);
+    await expect(chooser(page).getByText(words.some, { exact: true })).toBeVisible();
+    await expect(allergens(page)).toContainText(words.named);
+    await expect(chooser(page).getByText(words.none)).toHaveCount(0);
+    await pictures(page, `sheet-missing-none-${locale}`, async () => {});
+    await shut(page);
 
-      // A dish off the menu beside one that lists some and one that lists none: the others are named.
-      await open(page, 103);
-      await expect(chooser(page).getByText(words.rest, { exact: true })).toBeVisible();
-      await expect(allergens(page).getByRole("listitem")).toHaveText([...words.toast]);
-      await expect(allergens(page)).toContainText(words.named);
-      await expect(chooser(page).getByText(words.none)).toHaveCount(0);
-      if (check) await pictures(page, `sheet-missing-some-${locale}`, () => allergens(page).scrollIntoViewIfNeeded());
-      await shut(page);
+    // A dish off the menu beside one that lists some and one that lists none: the others are named.
+    await open(page, 103);
+    await expect(chooser(page).getByText(words.rest, { exact: true })).toBeVisible();
+    await expect(allergens(page).getByRole("listitem")).toHaveText([...words.toast]);
+    await expect(allergens(page)).toContainText(words.named);
+    await expect(chooser(page).getByText(words.none)).toHaveCount(0);
+    await pictures(page, `sheet-missing-some-${locale}`, () => allergens(page).scrollIntoViewIfNeeded());
+    await shut(page);
 
-      // A dish alone that is not filled in says so.
-      await open(page, 12);
-      await expect(allergens(page)).toContainText(words.blank);
-      await shut(page);
-    });
-  }
+    // A dish alone that is not filled in says so.
+    await open(page, 12);
+    await expect(allergens(page)).toContainText(words.blank);
+    await shut(page);
+  });
 }
 
 /** The set of the finding, added from its sheet, on the bill's check. */
@@ -170,13 +164,14 @@ async function setOnTheCheck(page: Page) {
 }
 
 for (const locale of ["en", "zh-Hant"] as const) {
-  test(`the bill names what the set's sheet does, and no other, in ${locale}`, async ({ page, request }) => {
-    await checkAllergens(request, true);
+  test(`the bill names what the set's sheet does, and no other, in ${locale}`, async ({ page }) => {
     const words = WORDS[locale];
     await freshMenu(page);
     if (locale === "zh-Hant") await page.locator('[data-language="zh-Hant"]').click();
     await setOnTheCheck(page);
-    await expect(page.getByTestId("allergen-check").getByRole("listitem")).toHaveText([...words.all]);
+    const set = page.getByTestId("allergen-item");
+    await expect(set).toHaveCount(1);
+    await expect(set.getByRole("listitem")).toHaveText([...words.all]);
     // The shop's own group beside them, and no third thing to confirm.
     const own = page.getByTestId(`constraint-check-${group.id}`);
     await expect(own.getByRole("heading")).toHaveText(words.ownGroup);
@@ -187,7 +182,6 @@ for (const locale of ["en", "zh-Hant"] as const) {
   test(`a set sent from a table carries its sign under "Order again", in ${locale}`, async ({ page, request }) => {
     const staff = <T,>(query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
     const SETTINGS = "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }";
-    await checkAllergens(request, true);
     await staff(SETTINGS, { s: serving("table") });
     try {
       const tableId = `t${locale.toLowerCase().replace(/\W/g, "")}${Date.now()}`;

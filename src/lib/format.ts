@@ -18,6 +18,9 @@ export function primaryName(nameEn: string, nameZh: string, locale: string) {
   return (locale === "zh-Hant" ? nameZh : nameEn) || nameEn || nameZh;
 }
 
+/** An allergen's name: the law's, always in English, and on a page in Chinese with the Chinese before it on the same line (DAN-309). */
+export const lawName = ({ nameEn, nameZh }: { nameEn: string; nameZh: string }, locale: string) => (locale === "zh-Hant" ? `${nameZh}\u00a0${nameEn}` : nameEn);
+
 /** The name in the other language. Empty when there is only one name. */
 export function secondaryName(nameEn: string, nameZh: string, locale: string) {
   if (nameEn === nameZh || !nameEn || !nameZh) return "";

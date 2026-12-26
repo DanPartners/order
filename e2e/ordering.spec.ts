@@ -50,7 +50,7 @@ async function checkout(page: Page, payWith: "card" | "at_shop" | "bank_transfer
   // Then what it contains, a note, and a button for each way to pay (RK, 23 Dec 2026), in that order. None goes on without the tick.
   await expect(shown).toHaveAttribute("data-step", "check");
   await expect(page.getByTestId("checkout-progress")).toHaveText("Step 2 of 3");
-  await expect(page.getByTestId("allergen-check")).toContainText("Gluten");
+  await expect(page.getByTestId("allergen-check")).toContainText("Cereals containing gluten");
   await expect(page.getByTestId("checkout-method").getByRole("heading")).toHaveText("Select a payment method");
   const tops = await Promise.all(["allergen-check", "note", "checkout-method"].map(async (id) => (await page.getByTestId(id).boundingBox())!.y));
   expect(tops).toEqual([...tops].sort((a, b) => a - b));

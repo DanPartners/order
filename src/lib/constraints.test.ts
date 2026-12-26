@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { allergensGroup, applying, carried, carriedBy, carriedIn, carriedOf, namesIn, normalizeGroups, onScreen, ownLabels, sentenceOf, stillTicked, type ConstraintGroup } from "./constraints";
-import type { MenuItem, OptionChoice } from "./types";
+import { allergensGroup, applying, carried, carriedBy, carriedIn, carriedOf, namesIn, normalizeGroups, onScreen, ownLabels, sentenceOf, stillTicked, toRead, type ConstraintGroup } from "./constraints";
+import type { Addon, MenuItem, OptionChoice } from "./types";
 
 const legal: ConstraintGroup = {
   id: "g-legal",
@@ -27,12 +27,22 @@ describe("what an order carries", () => {
     const set = item(3, { kind: "set", includes: [{ number: 2, qty: 1 }] });
     const refs = carriedIn(
       [
-        { item: wine, choices: [] },
-        { item: set, choices: [choice("gift", ["g-legal/e-knife"])] },
+        { item: wine, choices: [], extras: [] },
+        { item: set, choices: [choice("gift", ["g-legal/e-knife"])], extras: [] },
       ],
       [wine, bread, set],
     );
     expect(refs.sort()).toEqual(["allergens/gluten", "allergens/sulphites", "g-legal/e-18", "g-legal/e-knife"]);
+  });
+
+  it("counts what the extras bring (DAN-310): it is asked, and sent as on the screen", () => {
+    const extra = (more: Partial<Addon>): Addon => ({ id: "x", nameEn: "X", nameZh: "", scope: "item", level: "item", targets: ["item-2"], kind: "fixed", value: 50, auto: false, required: false, ...more });
+    const bread = item(2, { allergens: ["gluten"] });
+    const cheese = extra({ allergens: ["milk"], constraints: ["allergens/milk"] });
+    const rum = extra({ allergens: [], constraints: ["g-legal/e-18"] });
+    expect(carriedIn([{ item: bread, choices: [], extras: [cheese, rum] }], [bread]).sort()).toEqual(["allergens/gluten", "allergens/milk", "g-legal/e-18"]);
+    // Money off is no food, and a cloud from before says nothing of any.
+    expect(carriedIn([{ item: bread, choices: [], extras: [{ ...cheese, value: -50 }, extra({})] }], [bread])).toEqual(["allergens/gluten"]);
   });
 });
 
@@ -49,7 +59,7 @@ describe("what a set meal carries, on its page and its row (DAN-211, text 69)", 
     const wine = item(1, { soldOut: true, allergens: ["sulphites"], constraints: ["allergens/sulphites", "g-legal/e-18"] });
     const set = item(3, { kind: "set", includes: [{ number: 1, qty: 1 }, { number: 1, qty: 2 }] });
     expect(carriedBy(set, [wine, set])).toEqual(["allergens/sulphites", "g-legal/e-18"]);
-    expect(carriedIn([{ item: set, choices: [] }], [wine, set])).toEqual(["allergens/sulphites", "g-legal/e-18"]);
+    expect(carriedIn([{ item: set, choices: [], extras: [] }], [wine, set])).toEqual(["allergens/sulphites", "g-legal/e-18"]);
   });
 });
 
@@ -122,6 +132,27 @@ describe("the list that was on the screen goes with the tick (DAN-211, text 81)"
   it("is empty where nothing was listed: an allergen added since is then not confirmed", () => {
     expect(onScreen(groups.slice(0, 1), { allergens: [] })).toEqual([]);
     expect(onScreen([], {})).toEqual([]);
+  });
+});
+
+describe("what the shop has not given is read before the tick too (DAN-309)", () => {
+  const rows = (...names: string[]) => names.map((nameEn) => ({ allergens: { listed: [], notGivenFor: [{ nameEn, nameZh: "" }], known: true } }));
+  const allergens = allergensGroup();
+  const milk = ["allergens/milk", "g-legal/e-18"];
+
+  it("so a tick comes off for something added since with nothing filled in, and stands with it off again", () => {
+    const before = toRead(allergens, milk, rows("Curry"));
+    expect(stillTicked(before, toRead(allergens, milk, rows("Curry", "Curry")))).toBe(true);
+    expect(stillTicked(before, toRead(allergens, milk, rows("Curry", "Plain rice")))).toBe(false);
+    expect(stillTicked(before, toRead(allergens, milk, []))).toBe(true);
+  });
+
+  it("is of the allergens alone: a tick on a group of the shop's own stands", () => {
+    expect(toRead(legal, milk, rows("Curry"))).toEqual(["g-legal/e-18"]);
+  });
+
+  it("and is never sent to the shop, which knows it", () => {
+    expect(onScreen([allergens, legal], { allergens: toRead(allergens, milk, rows("Curry", "三/四")), "g-legal": toRead(legal, milk, rows("Curry")) })).toEqual(milk);
   });
 });
 
