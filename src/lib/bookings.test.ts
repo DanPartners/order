@@ -77,6 +77,8 @@ describe("Book a table (DAN-157)", () => {
     expect(cancelRefusalKey("bad_booking", "booked")).toBe("errGeneric");
     // Cancelled after all: the card says it.
     expect(cancelRefusalKey("unreachable", "cancelled")).toBeNull();
+    // Staff seated it or marked it missed, and it could not be loaded again: said all the same.
+    expect(cancelRefusalKey("wrong_state", "booked")).toBe("bookingNotCancellable");
   });
 
   it("finds what the guest still has to give before Book, as the cloud checks it", () => {
@@ -105,6 +107,9 @@ describe("Book a table (DAN-157)", () => {
     expect(bookingErrorKey("booking_gone")).toBe("errBookingGone");
     expect(bookingErrorKey("too_late")).toBe("errTooLate");
     expect(bookingErrorKey("bad_booking")).toBe("errBadBooking");
+    // A time the shop no longer offers is not a mistake in what the guest typed (DAN-211, text 53).
+    expect(COPY.en[bookingErrorKey("time_not_offered")]).toBe("This time is no longer offered. Choose another.");
+    expect(COPY["zh-Hant"][bookingErrorKey("time_not_offered")]).toBe("此時段已不再提供，請另選時間。");
     expect(bookingErrorKey("unreachable")).toBe("unreachable");
     expect(bookingErrorKey("something_new")).toBe("errGeneric");
   });

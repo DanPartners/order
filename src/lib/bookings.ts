@@ -1,3 +1,4 @@
+import { unknownField } from "./api-error";
 import { call } from "./api";
 import { COPY, errorKey, type CopyKey } from "./i18n";
 import type { Locale } from "./storage";
@@ -27,6 +28,11 @@ export type PublicBooking = {
   cancelledBy: "guest" | "staff" | null;
   /** Booked, and its start has not come. */
   canCancel: boolean;
+  /**
+   * The last email about it has not gone (DAN-211, text 53). Asked of Book
+   * only, and missing from an older cloud.
+   */
+  emailFailed?: boolean;
 };
 
 export type BookTableInput = {
@@ -51,12 +57,25 @@ export async function getBookingTimes(day: string, party: number): Promise<strin
   return (await call<{ bookingTimes: string[] }>("query BookingTimes($day: String!, $party: Int!) { bookingTimes(day: $day, party: $party) }", { day, party })).bookingTimes;
 }
 
+/**
+ * Whether the cloud says of a new booking that its email did not go (DAN-211,
+ * text 53). A cloud from before refuses the field before it books anything, and
+ * is asked again without it.
+ */
+let saysEmail = true;
+
 /** Books, confirmed at once. Answers the booking and the token for its page. `slot_taken`: the time went meanwhile. */
 export async function bookTable(input: BookTableInput): Promise<{ token: string; booking: PublicBooking }> {
-  return (await call<{ bookTable: { token: string; booking: PublicBooking } }>(
-    `mutation BookTable($input: BookTableInput!) { bookTable(input: $input) { token booking { ${BOOKING} } } }`,
-    { input },
-  )).bookTable;
+  try {
+    return (await call<{ bookTable: { token: string; booking: PublicBooking } }>(
+      `mutation BookTable($input: BookTableInput!) { bookTable(input: $input) { token booking { ${BOOKING}${saysEmail ? " emailFailed" : ""} } } }`,
+      { input },
+    )).bookTable;
+  } catch (error) {
+    if (!saysEmail || !unknownField(error) || !(error as Error).message.includes('"emailFailed"')) throw error;
+    saysEmail = false;
+    return bookTable(input);
+  }
 }
 
 /** The booking a guest's link opens. `booking_gone` when the link no longer works. */
@@ -160,6 +179,7 @@ export const REFUSALS: Record<string, CopyKey> = {
   booking_gone: "errBookingGone",
   too_late: "errTooLate",
   bad_booking: "errBadBooking",
+  time_not_offered: "errTimeNotOffered",
 };
 
 /** The words for a refusal from the booking API; anything else as the rest of the site says it. */
@@ -174,7 +194,8 @@ export function bookingErrorKey(code: string): CopyKey {
  */
 export function cancelRefusalKey(code: string, state: BookingState): CopyKey | null {
   if (state === "cancelled") return null;
-  if (state !== "booked") return "bookingNotCancellable";
+  // `wrong_state`: staff seated it or marked it missed, also where it could not be loaded again to show it.
+  if (state !== "booked" || code === "wrong_state") return "bookingNotCancellable";
   return code === "bad_booking" ? "errGeneric" : bookingErrorKey(code);
 }
 

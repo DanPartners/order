@@ -58,13 +58,14 @@ type Answer<T> = { key: string; attempt: number; found: T | null; failed: string
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : "error");
 
 /**
- * The code of a refused asking or Book. A `bad_booking` may be a party the
- * shop no longer takes online, so the shop is read again first: the page then
- * decides by the largest party it gives now, never by the code (DAN-211, text 53).
+ * The code of a refused asking or Book. `party_too_large`, or `bad_booking`
+ * from a cloud from before it, may be a party the shop no longer takes online,
+ * so the shop is read again first: the page then decides by the largest party
+ * it gives now, never by the code (DAN-211, text 53).
  */
 async function refusedWith(error: unknown): Promise<string> {
   const code = codeOf(error);
-  if (code === "bad_booking") await reloadShop();
+  if (code === "party_too_large" || code === "bad_booking") await reloadShop();
   return code;
 }
 
@@ -278,11 +279,10 @@ function BookTable({ shop }: { shop: Shop }) {
       if (code === "unreachable") setUnanswered(true);
       // Too large a party, found here at the foot: the words are by the box at the top, so they are brought into view and said.
       if (party > (shopNow()?.bookings?.largestParty ?? party)) setMissed((was) => was + 1);
-      // The time went meanwhile: the day's times again, and the days, as one may now be full.
-      if (code === "slot_taken") {
-        setPicked(null);
-        setRound((was) => was + 1);
-      }
+      // The time went meanwhile, or the shop offers it no more: the day's times again, and the days, as one may now be
+      // full or closed. A party now too large has both asked for again too.
+      if (code === "slot_taken" || code === "time_not_offered") setPicked(null);
+      if (code === "slot_taken" || code === "time_not_offered" || code === "party_too_large") setRound((was) => was + 1);
     } finally {
       setBusy(false);
     }
@@ -548,7 +548,13 @@ function BookedView({ shop, booked, today, onAnother, path }: { shop: Shop; book
             </p>
           ) : null}
         </div>
-        <Notice tone="ok">{t("bookedEmail").replace("{email}", booked.email)}</Notice>
+        {booking.emailFailed ? (
+          <Notice tone="warn" data-testid="booked-email-failed">
+            {t("bookedEmailFailed")}
+          </Notice>
+        ) : (
+          <Notice tone="ok">{t("bookedEmail").replace("{email}", booked.email)}</Notice>
+        )}
         <Link
           href={path(`/booking/${booked.token}`)}
           prefetch={false}

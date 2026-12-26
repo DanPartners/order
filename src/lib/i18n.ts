@@ -630,6 +630,7 @@ const en = {
   bookedTitle: "You’re booked",
   bookedNumber: "Booking {n}",
   bookedEmail: "Your email is on its way to {email}.",
+  bookedEmailFailed: "We could not send your email. Open your booking below and keep the page: it is your link to see or cancel it.",
   bookedLink: "See or cancel your booking",
   bookingTitle: "Your booking",
   bookingLoading: "Opening your booking…",
@@ -656,6 +657,7 @@ const en = {
   errBookingGone: "This booking link no longer works. Use the link in your latest email, or call us.",
   errTooLate: "The booking time has come, so it cannot be cancelled online. Call us.",
   errBadBooking: "Check your details and try again.",
+  errTimeNotOffered: "This time is no longer offered. Choose another.",
 } as const;
 
 export type CopyKey = keyof typeof en;
@@ -1268,6 +1270,7 @@ const zhHant: { [K in CopyKey]: string } = {
   bookedTitle: "訂座成功",
   bookedNumber: "訂座 {n}",
   bookedEmail: "確認電郵正寄往 {email}。",
+  bookedEmailFailed: "未能寄出確認電郵。請開啟下方的訂座頁並保留，以便查看或取消訂座。",
   bookedLink: "查看或取消訂座",
   bookingTitle: "你的訂座",
   bookingLoading: "正在開啟你的訂座…",
@@ -1294,6 +1297,7 @@ const zhHant: { [K in CopyKey]: string } = {
   errBookingGone: "這個訂座連結已失效，請使用最新電郵中的連結，或致電。",
   errTooLate: "訂座時間已到，無法在網上取消，請致電。",
   errBadBooking: "請檢查資料後再試。",
+  errTimeNotOffered: "此時段已不再提供，請另選時間。",
 };
 
 export const ALLERGEN_KEY: Record<Allergen, CopyKey> = {

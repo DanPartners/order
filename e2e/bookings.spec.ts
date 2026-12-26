@@ -295,6 +295,30 @@ test("a time that has just gone says so and shows the times again", async ({ bro
   await expect(second.getByTestId("booked")).toContainText(tomorrowAt("17:00"));
 });
 
+test("a time the shop no longer offers is said so, and the times on offer now are shown (DAN-211, text 53)", async ({ page, request }) => {
+  const shop = await bookingShop(request, "hours", [{ id: "t1", name: "1", seats: 2 }]);
+  await openBooking(page, shop);
+  await fillBooking(page, { name: "Ann Lee", phone: "07700 900123", email: "ann@e2e.example" });
+  // The hours end earlier while the guest types.
+  await owner(request, shop.token, SETTINGS, { i: { ...RULES, hours: RULES.hours.map((period) => ({ ...period, to: "17:00" })) } });
+  await page.getByTestId("book-submit").click();
+
+  const error = page.getByTestId("book-error");
+  await expect(error).toHaveText("This time is no longer offered. Choose another.");
+  await expect(page.getByTestId("book-time").filter({ hasText: /^17:00$/ })).toBeVisible();
+  await expect(page.getByTestId("book-time").filter({ hasText: /^19:00$/ })).toHaveCount(0);
+  await expect(page.getByTestId("book-day")).toHaveValue(tomorrow());
+  await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
+  await lookAtFoot(page, "book-time-not-offered");
+  await page.locator('[data-language="zh-Hant"]').click();
+  await expect(error).toHaveText("此時段已不再提供，請另選時間。");
+  await page.locator('[data-language="en"]').click();
+
+  await page.getByTestId("book-time").filter({ hasText: /^17:00$/ }).click();
+  await page.getByTestId("book-submit").click();
+  await expect(page.getByTestId("booked")).toContainText(tomorrowAt("17:00"));
+});
+
 test("the day a guest picked fills up while they type: it stays, says Full, and no other day is taken", async ({ page, request }) => {
   const shop = await bookingShop(request, "fills", [{ id: "t1", name: "1", seats: 2 }], SHORT);
   await openBooking(page, shop);
