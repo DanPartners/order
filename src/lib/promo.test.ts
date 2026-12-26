@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COPY, type CopyKey } from "./i18n";
-import { billOf, codeTyped, formatDay, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, UNCHECKED } from "./promo";
+import { billOf, codeTyped, formatDay, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED } from "./promo";
 
 const en = (key: CopyKey) => COPY.en[key];
 const zh = (key: CopyKey) => COPY["zh-Hant"][key];
@@ -113,5 +113,25 @@ describe("a code left in the box as the customer goes on (DAN-211, text 27)", ()
     expect(isSaid({ ...off, reason: UNCHECKED }, "LEAF10", bill)).toBe(false);
     expect(promoRefusalText({ code: UNCHECKED, details: {} }, en, "en", null)).toBe("The price could not be worked out. Check your connection and try again.");
     expect(promoRefusalText({ code: UNCHECKED, details: {} }, zh, "zh-Hant", null)).toBe("未能計算價錢。請檢查網絡後再試。");
+  });
+});
+
+describe("a code that came off (DAN-211, text 27)", () => {
+  const bill = billOf([{ number: 1, qty: 1 }], "delivery", []);
+  const changed = billOf([{ number: 1, qty: 1 }], "collection", []);
+  const off = { typed: "PICKUP", reason: "promo_wrong_way", bill };
+
+  it("is tried again once the way or the dishes change, while it is still the one in the box", () => {
+    expect(triesAgain(off, "PICKUP", changed)).toBe(true);
+    expect(triesAgain(off, "PICKUP", billOf([{ number: 1, qty: 2 }], "delivery", []))).toBe(true);
+    for (const reason of ["promo_below_minimum", "promo_paused", "promo_used_by_you", UNCHECKED]) expect(triesAgain({ ...off, reason }, "PICKUP", changed), reason).toBe(true);
+    expect(triesAgain(off, "PICKUP", bill)).toBe(false);
+    expect(triesAgain(off, "TEN10", changed)).toBe(false);
+    expect(triesAgain(off, "", changed)).toBe(false);
+    expect(triesAgain(null, "PICKUP", changed)).toBe(false);
+  });
+
+  it("is not tried again by itself where the shop does not know it, or too many were tried", () => {
+    for (const reason of ["promo_unknown", "rate_limited"]) expect(triesAgain({ ...off, reason }, "PICKUP", changed), reason).toBe(false);
   });
 });

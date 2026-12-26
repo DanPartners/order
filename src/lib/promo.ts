@@ -47,6 +47,15 @@ export function isSaid(off: PromoOff | null, typed: string, bill: string): boole
   return off !== null && off.typed === typed && off.bill === bill && off.reason !== UNCHECKED;
 }
 
+/**
+ * Whether a code that came off is tried again by itself: it is still the one in the box, and the way or the dishes have
+ * changed, so what was said of it may no longer be so. Not one the shop does not know, or one refused for too many tries:
+ * only "Apply" or "Continue" tries those.
+ */
+export function triesAgain(off: PromoOff | null, typed: string, bill: string): off is PromoOff {
+  return off !== null && off.typed === typed && off.bill !== bill && off.reason !== "promo_unknown" && off.reason !== "rate_limited";
+}
+
 /** A refusal about the code itself, or the tries at codes from here. */
 export function isPromoRefusal(code: string): boolean {
   return code.startsWith("promo_");

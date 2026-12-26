@@ -175,3 +175,52 @@ for (const language of ["en", "zh"] as const) {
     await expect(step(page)).toHaveAttribute("data-step", "check");
   });
 }
+
+for (const language of ["en", "zh"] as const) {
+  test(`a code that came off for delivery is on again on collection, with no press (${language}) (DAN-211, text 27)`, async ({ page }) => {
+    await network(page);
+    await billWith(page, [1], language);
+    await type(page, "pickup");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£2.36");
+    await page.getByTestId("way-delivery").check();
+    await expect(said(page)).toHaveText(WORDS[language].notDelivery);
+    await page.getByTestId("way-collection").check();
+    await expect(applied(page)).toHaveText("PICKUP");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£2.36");
+    await expect(said(page)).toHaveCount(0);
+  });
+
+  test(`a code that came off for too little food is on again once there is enough, also after going on and back (${language}) (DAN-211, text 27)`, async ({ page }) => {
+    await network(page);
+    await billWith(page, [1, 81], language);
+    await type(page, "leaf10");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£1.57");
+    await line(page, 81, "Remove one").click();
+    await expect(said(page)).toHaveText(WORDS[language].minimum);
+    await goOn(page);
+    await expect(step(page)).toHaveAttribute("data-step", "check");
+    await back(page);
+    await line(page, 1, "Add").click();
+    await expect(applied(page)).toHaveText("LEAF10");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£2.36");
+    await expect(said(page)).toHaveCount(0);
+  });
+}
+
+test("a code the shop does not know is not tried again by itself; \"Continue\" tries it again for a changed bill (DAN-211, text 27)", async ({ page }) => {
+  const here = await network(page);
+  await billWith(page, [1]);
+  await type(page, "nope42");
+  await expect(said(page)).toHaveText(WORDS.en.unknown);
+  await line(page, 1, "Add").click();
+  await expect(page.getByTestId("checkout-total")).toHaveText("£23.60");
+  await page.waitForTimeout(1500);
+  expect(here.asked).toEqual(["NOPE42"]);
+  await expect(said(page)).toHaveText(WORDS.en.unknown);
+  await goOn(page);
+  await expect.poll(() => here.asked.length).toBe(2);
+  await expect(said(page)).toHaveText(WORDS.en.unknown);
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await goOn(page);
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+});

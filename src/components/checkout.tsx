@@ -23,7 +23,7 @@ import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
 import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
-import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, UNCHECKED } from "@/lib/promo";
+import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED } from "@/lib/promo";
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
@@ -368,6 +368,16 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // A refusal from the shop when the order was sent, and the part of a page it is said at: where it is put right (DAN-76, DAN-218).
   // `short`: what it named (DAN-261). `said`: the note has named the dish it was about, so its own line says no more.
   const [refused, setRefused] = useState<{ code: string; at: Part | null; short?: StockRefusal | null; said?: boolean; menu?: Menu } | null>(null);
+  // A code that came off is tried again once the way or the dishes change: what was said of it may no longer be so
+  // (DAN-211, text 27). Not while somebody else has the table's cart, which they are sending.
+  const retried = !promo && !isPlaced && !locked && wanted.length > 0 && triesAgain(promoOff, codeTyped(promoText), billNow) ? promoOff.typed : null;
+  useEffect(() => {
+    if (!retried) return;
+    setPromoNote(null);
+    // Nor do the words stand that a refused send left by the button.
+    setRefused((before) => (before && isPromoRefusal(before.code) ? null : before));
+    setPromo(retried);
+  }, [retried, setPromo, setPromoNote]);
   // The note that names what came off the order says a "no longer served" refusal better than its own line would.
   const goneNow = useGone();
   const namedGone = Boolean(refused?.short && goneItself(refused.short) && goneNow.some((item) => item.number === refused.short?.item.number));
