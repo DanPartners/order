@@ -25,7 +25,8 @@ export const stripeLocale = (locale: Locale) => (locale === "zh-Hant" ? ("zh-HK"
 export const walletButtons = (elements: StripeElements) =>
   elements.create("expressCheckout", {
     paymentMethods: { applePay: "auto", googlePay: "auto", link: "never", paypal: "never", amazonPay: "never", klarna: "never" },
-    buttonType: { applePay: "plain", googlePay: "plain" },
+    // With the word "Buy": the button places the order and pays for it, and has to say so (DAN-286).
+    buttonType: { applePay: "buy", googlePay: "buy" },
     buttonTheme: { applePay: "black", googlePay: "black" },
     buttonHeight: 52,
     // Every button there is, one to a row. Stripe takes "never" only with no limit on the rows, and with one draws no button at all.

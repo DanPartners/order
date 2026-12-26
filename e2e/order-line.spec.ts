@@ -38,7 +38,7 @@ const STATES: { name: string; order: Record<string, unknown>; en: string; zh: st
   { name: "pay-at-counter", order: { status: "new", payment: { method: "at_shop", status: "due" } }, en: "Pay at the counter", zh: "到櫃檯付款" },
   { name: "received", order: { status: "new", payment: paid }, en: "Received", zh: "已收到" },
   { name: "being-prepared", order: { status: "preparing", payment: paid }, en: "Being prepared", zh: "準備中" },
-  { name: "ready", order: { status: "ready", payment: paid }, en: "Ready", zh: "已做好" },
+  { name: "ready", order: { status: "ready", payment: paid }, en: "Ready", zh: "已準備好" },
   { name: "ready-for-a-table", order: { status: "ready", fulfilment: "eat_in", table: "1", payment: paid }, en: "On its way", zh: "正送來" },
   { name: "delivery-on-its-way", order: { status: "ready", fulfilment: "delivery", payment: paid }, en: "On its way", zh: "送餐中" },
 ];
@@ -61,7 +61,7 @@ async function menu(page: Page, now: () => Record<string, unknown>) {
 
 const speak = (page: Page, language: string) => page.getByRole("button", { name: language === "en" ? "EN" : "中文", exact: true }).click();
 
-/** What is wrong with the line as it stands: words cut, broken or under "Follow it". And how many lines the state takes. */
+/** What is wrong with the line as it stands: words cut, broken or under "Follow order". And how many lines the state takes. */
 const read = (page: Page) =>
   page.getByTestId("your-order").evaluate((row) => {
     const wrong: string[] = [];
@@ -82,7 +82,7 @@ const read = (page: Page) =>
         for (const rect of range.getClientRects()) {
           tops.add(Math.round(rect.top));
           if (rect.right > box.right + 1 || rect.right > document.documentElement.clientWidth + 1) wrong.push(`${part} runs out of the row: ${text}`);
-          if (rect.left < follow.right - 1 && rect.right > follow.left + 1 && rect.top < follow.bottom - 1 && rect.bottom > follow.top + 1) wrong.push(`${part} runs into "Follow it": ${text}`);
+          if (rect.left < follow.right - 1 && rect.right > follow.left + 1 && rect.top < follow.bottom - 1 && rect.bottom > follow.top + 1) wrong.push(`${part} runs into "Follow order": ${text}`);
         }
         // A word of Latin letters stays on one line.
         for (const word of text.matchAll(/[A-Za-z0-9#]+/g)) {
@@ -94,7 +94,7 @@ const read = (page: Page) =>
       if (part === "your-order-state") lines = tops.size;
     }
     if (box.right > document.documentElement.clientWidth + 1) wrong.push("the row runs off the screen");
-    if (follow.right > box.right + 1 || follow.left < box.left - 1) wrong.push('"Follow it" runs out of the row');
+    if (follow.right > box.right + 1 || follow.left < box.left - 1) wrong.push('"Follow order" runs out of the row');
     return { wrong, lines, height: Math.round(box.height), sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
   });
 

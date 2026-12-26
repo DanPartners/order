@@ -50,7 +50,7 @@ export function useLargeText(): boolean {
 /**
  * Rolling words (the kit's `Roll`) hold the width they measured when they
  * last changed. When the text size changes under them they keep that width,
- * and a word is cut off at it: "Live", "Save receipt" (found on the order
+ * and a word is cut off at it: "Live", "Save bill" (found on the order
  * page, 21 Dec 2026). So whenever Large text is switched on or off each lets
  * its width go, and is as wide as its word, until the word next changes.
  * It is not measured here: with Reduce Motion on, the site's rule makes every

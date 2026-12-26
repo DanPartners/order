@@ -5,7 +5,6 @@ import { ApiError, notifyMe, pushKey } from "@/lib/api";
 import { useI18n, type CopyKey } from "@/lib/i18n";
 import { allow, forget, isOn, thisBrowser } from "@/lib/notify";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
-import { Roll } from "@/stageshow/kit/motion/Roll";
 import { Button, Hint, Notice } from "./ui";
 
 /**
@@ -95,8 +94,8 @@ export function NotifyMe({ token, waiting, over }: { token: string; waiting: boo
                 </Collapse>
                 {stage === "blocked" ? null : (
                   <div className="mt-4 grid grid-cols-1">
-                    <Button type="button" variant="ink" disabled={stage === "asking"} onClick={() => void turnOn()} data-testid="notify-allow">
-                      <Roll variant="fade">{stage === "asking" ? t("notifyAsking") : t("notifyAllow")}</Roll>
+                    <Button type="button" variant="ink" busy={stage === "asking"} working={t("notifyAsking")} onClick={() => void turnOn()} data-testid="notify-allow">
+                      {t("notifyAllow")}
                     </Button>
                   </div>
                 )}

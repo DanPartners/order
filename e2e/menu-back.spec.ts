@@ -64,7 +64,7 @@ test("the search finds a dish however it is typed, and says what to do when it f
     await expect(page.locator('main li[data-testid^="dish-"]'), words).toHaveCount(1);
   }
   await search(page, "lasagne");
-  await expect(page.getByTestId("search-none")).toHaveText("Nothing on the menu matches. Try another word, or close the search to see the whole menu.");
+  await expect(page.getByTestId("search-none")).toHaveText("Nothing on the menu matches “lasagne”. Try another word, or close the search to see the whole menu.");
 });
 
 for (const how of ["the keyboard's search key", "the button beside the box"]) {

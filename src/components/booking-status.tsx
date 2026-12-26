@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ApiError } from "@/lib/api";
 import { bookingErrorKey, bookingLabel, bookingWhen, cancelMyBooking, cancelRefusalKey, getBooking, isBookingToken, londonDay, type PublicBooking } from "@/lib/bookings";
 import { primaryName } from "@/lib/format";
@@ -14,6 +15,7 @@ import { people } from "./book-table";
 import { buttonClass } from "./button-style";
 import { BACK } from "./page-transition";
 import { ShopFrame } from "./shop-frame";
+import { CallNumber } from "./text-link";
 import { ArrowIcon, Button, Notice } from "./ui";
 
 export function BookingStatusScreen() {
@@ -45,6 +47,12 @@ function BookingStatus({ shop }: { shop: Shop }) {
   const [booking, setBooking] = useState<PublicBooking | null>(null);
   const [problem, setProblem] = useState<string | null>(isBookingToken(token) ? null : "booking_gone");
   const [asking, setAsking] = useState(false);
+  const card = useRef<HTMLElement>(null);
+  /** Asked, or left as it is: the question and the button take each other's place, and the keyboard goes along, never to the answer that cancels. */
+  const ask = (on: boolean) => {
+    flushSync(() => setAsking(on));
+    card.current?.querySelector<HTMLElement>(on ? "[data-testid=booking-cancel-no]" : "[data-testid=booking-cancel]")?.focus({ preventScroll: true });
+  };
   // "Try again" is out while the shop is asked (DAN-211, text 53).
   const [retrying, setRetrying] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -151,7 +159,7 @@ function BookingStatus({ shop }: { shop: Shop }) {
   const where = [shop.address, shop.city].filter(Boolean).join(", ");
   return (
     <div className="arrive mx-auto max-w-read space-y-4 pb-10">
-      <section className="card space-y-4 p-6" aria-labelledby="booking-title" data-testid="booking-status" data-state={booking.state}>
+      <section ref={card} className="card space-y-4 p-6" aria-labelledby="booking-title" data-testid="booking-status" data-state={booking.state}>
         <div>
           <h1 id="booking-title" className="type-page">
             {t("bookingTitle")}
@@ -167,9 +175,7 @@ function BookingStatus({ shop }: { shop: Shop }) {
           {where ? <p>{where}</p> : null}
           {shop.phone ? (
             <p>
-              <a className="underline-offset-4 hover:underline" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
-                {shop.phone}
-              </a>
+              <CallNumber phone={shop.phone} />
             </p>
           ) : null}
         </div>
@@ -183,23 +189,30 @@ function BookingStatus({ shop }: { shop: Shop }) {
         </Collapse>
 
         {booking.canCancel ? (
-          asking ? (
+          <div>
+            <Collapse open={asking}>
+              {asking ? (
             <div className="space-y-3 tile p-4" data-testid="booking-cancel-sure">
               <p className="type-sub">{t("bookingCancelSure")}</p>
               <div className="flex flex-wrap gap-3">
-                <Button variant="ink" onClick={() => void cancel()} disabled={busy} data-testid="booking-cancel-yes">
-                  {busy ? t("bookingCancelling") : t("bookingCancelYes")}
+                <Button variant="ink" onClick={() => void cancel()} busy={busy} working={t("bookingCancelling")} data-testid="booking-cancel-yes">
+                  {t("bookingCancelYes")}
                 </Button>
-                <Button variant="line" onClick={() => setAsking(false)} disabled={busy}>
+                <Button variant="line" onClick={() => ask(false)} disabled={busy} data-testid="booking-cancel-no">
                   {t("bookingKeep")}
                 </Button>
               </div>
             </div>
-          ) : (
-            <Button variant="line" onClick={() => setAsking(true)} data-testid="booking-cancel">
-              {t("bookingCancel")}
-            </Button>
-          )
+              ) : null}
+            </Collapse>
+            <Collapse open={!asking}>
+              {asking ? null : (
+                <Button variant="line" onClick={() => ask(true)} data-testid="booking-cancel">
+                  {t("bookingCancel")}
+                </Button>
+              )}
+            </Collapse>
+          </div>
         ) : null}
       </section>
       <div className="flex flex-wrap gap-3">

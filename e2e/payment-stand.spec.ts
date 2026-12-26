@@ -15,13 +15,13 @@ test.setTimeout(90_000);
 
 const WORKING = {
   en: "Your bank is still working on this payment. Do not pay again: this page changes by itself when it is done.",
-  zh: "銀行仍在處理這筆付款。請勿再次付款，完成後本頁會自動更新。",
+  zh: "銀行仍在處理這筆付款。請勿再次付款，完成後這一頁會自動更新。",
 };
 const CHECKING = { en: "We are checking your payment. Do not pay again.", zh: "正在核對你的付款，請勿重複付款。" };
-const REFUSED = { en: "The payment did not go through. Nothing was charged. Please try again.", zh: "付款未能完成，沒有扣款。請再試一次。" };
+const REFUSED = { en: "The payment did not go through. Nothing was charged. Try again.", zh: "付款未能完成，沒有扣款。請再試一次。" };
 const UNSURE = {
   en: "We are checking whether this payment went through. Do not pay again: this page updates by itself.",
-  zh: "正在確認這次付款是否成功。請勿再次付款，本頁會自動更新。",
+  zh: "正在確認這次付款是否成功。請勿再次付款，這一頁會自動更新。",
 };
 const refusal = { status: "requires_payment_method", last_payment_error: { type: "card_error", message: "Your card was declined." } };
 
@@ -939,11 +939,11 @@ test("a card being typed stays when the language changes and when the shop is re
 // This shop takes payment at the counter too, so the order can be given up for it (DAN-211, text 05).
 const NO_CARD = {
   en: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Pay another way, or call the shop.",
-  zh: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請改用其他付款方式，或致電店舖。",
+  zh: "現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請改用其他付款方式，或致電店舖。",
 };
 const NO_CARD_NO_PHONE = {
   en: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Pay another way.",
-  zh: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請改用其他付款方式。",
+  zh: "現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請改用其他付款方式。",
 };
 
 /**

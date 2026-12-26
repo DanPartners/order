@@ -22,13 +22,16 @@ import {
 } from "@/lib/bookings";
 import { primaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
+import { showProblem } from "@/lib/show-problem";
 import type { Shop } from "@/lib/types";
 import { reloadShop, shopNow } from "@/lib/use-shop";
 import { useSitePath } from "@/lib/use-site-path";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { buttonClass } from "./button-style";
+import { DetailsUse } from "./details-use";
 import { BACK } from "./page-transition";
 import { ShopFrame } from "./shop-frame";
+import { CallNumber } from "./text-link";
 import { ArrowIcon, Button, Field, Hint, Kicker, Label, Notice, TickIcon } from "./ui";
 
 export function BookTableScreen() {
@@ -99,6 +102,7 @@ function BookTable({ shop }: { shop: Shop }) {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
+  const form = useRef<HTMLFormElement>(null);
   // A press of Book that got no answer may have booked (DAN-211, text 57). Kept until a booking is made here; nothing on the phone.
   const [unanswered, setUnanswered] = useState(false);
   // Presses of Book with no time to send (DAN-211, text 53): each one brings what is missing into view and has it said again.
@@ -235,17 +239,24 @@ function BookTable({ shop }: { shop: Shop }) {
   const marked = missed > 0;
   const problems = bookingProblems({ start, name, phone, email, note });
   const show = (field: "name" | "phone" | "email" | "note") => (tried && problems.includes(field) ? t(PROBLEM_COPY[field]) : null);
+  const noTime = tried && !start && Boolean(times?.length);
   const shopName = primaryName(shop.name, shop.nameZh, locale);
   // A party too large is said by the box itself, not as a refusal at the foot.
   const said = off ? "bookings_off" : tooMany ? null : refusal;
-  const more = shop.phone ? t("bookMore").replace("{n}", String(largest)).replace("{phone}", shop.phone) : t("bookMoreCall").replace("{n}", String(largest));
+  const more = shop.phone ? t("bookMore").replace("{n}", String(largest)).replace("{phone}", shop.phone.replaceAll(" ", "\u00a0")) : t("bookMoreCall").replace("{n}", String(largest));
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setTried(true);
     // Switched off, there is nothing missing to show: the words that say why stand beside the button (DAN-211, text 53).
     if (!start && !off) setMissed((was) => was + 1);
-    if (busy || problems.length > 0 || !start) return;
+    if (busy) return;
+    if (problems.length > 0 || !start) {
+      // The first field that is wrong, or the times where one has only to be chosen, has the keyboard (DAN-303). What could not
+      // be loaded, or cannot be had, is brought into view by `missed`.
+      if (start || times?.length) showProblem(form.current);
+      return;
+    }
     setBusy(true);
     setRefusal(null);
     try {
@@ -278,7 +289,7 @@ function BookTable({ shop }: { shop: Shop }) {
   }
 
   return (
-    <form className="arrive mx-auto max-w-form space-y-4 pb-6" onSubmit={submit} noValidate data-testid="book-form">
+    <form className="arrive mx-auto max-w-form space-y-4 pb-6" ref={form} onSubmit={submit} noValidate data-testid="book-form">
       <header className="px-1 pb-2">
         <Kicker>{shopName}</Kicker>
         <h1 className="mt-1 type-page">{t("bookTitle")}</h1>
@@ -293,7 +304,7 @@ function BookTable({ shop }: { shop: Shop }) {
             aria-invalid={tooMany && marked ? true : undefined}
             aria-describedby={tooMany ? "book-party-too-many" : undefined}
             id="book-party"
-            className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
+            className="mt-1.5 field min-h-12 cursor-pointer text-lg"
             value={tooMany ? "" : party}
             onChange={(event) => {
               // The refusal that found the party too large goes with it.
@@ -350,7 +361,7 @@ function BookTable({ shop }: { shop: Shop }) {
                   ref={day || noneFree ? undefined : setMissing}
                   aria-invalid={marked && !day && !noneFree ? true : undefined}
                   id="book-day"
-                  className="mt-1.5 field min-h-12 cursor-pointer text-lg outline-none"
+                  className="mt-1.5 field min-h-12 cursor-pointer text-lg"
                   value={day ?? ""}
                   onChange={(event) => {
                     setPickedDay(event.target.value);
@@ -390,7 +401,7 @@ function BookTable({ shop }: { shop: Shop }) {
         )}
 
         {entry && !entry.full && timesNow?.failed !== "bookings_off" ? (
-          <fieldset>
+          <fieldset aria-describedby={noTime ? "book-time-problem" : undefined}>
             <legend className="type-label text-ink-soft">{t("bookTime")}</legend>
             {timesNow?.failed ? (
               <NotLoaded ref={setMissing} missed={missed} words={t("bookTimesFailed")} asking={timesNow.attempt !== timesTry} onRetry={() => setTimesTry((was) => was + 1)} testId="book-times-failed" />
@@ -430,9 +441,9 @@ function BookTable({ shop }: { shop: Shop }) {
               </div>
             )}
             <div ref={times?.length ? setMissing : undefined}>
-              <Collapse open={tried && !start && Boolean(times?.length)}>
-                {tried && !start && times?.length ? (
-                  <p key={missed} role={marked ? "alert" : undefined} className="pt-1.5 type-hint font-medium text-bad-ink" data-testid="book-pick">
+              <Collapse open={noTime}>
+                {noTime ? (
+                  <p key={missed} id="book-time-problem" role={marked ? "alert" : undefined} className="pt-1.5 type-hint font-medium text-bad-ink" data-testid="book-pick">
                     {t("bookPickTime")}
                   </p>
                 ) : null}
@@ -481,11 +492,9 @@ function BookTable({ shop }: { shop: Shop }) {
             </div>
           ) : null}
         </Collapse>
-        <p className="px-1 type-hint text-ink-soft" data-testid="book-privacy">
-          {t("bookPrivacy").replace("{shop}", shopName)}
-        </p>
-        <Button type="submit" variant="accent" className="w-full" disabled={busy} data-testid="book-submit">
-          {busy ? t("bookBusy") : t("bookButton")}
+        <DetailsUse booking className="px-1" />
+        <Button type="submit" variant="accent" className="w-full" busy={busy} working={t("bookBusy")} data-testid="book-submit">
+          {t("bookButton")}
         </Button>
       </div>
     </form>
@@ -535,9 +544,7 @@ function BookedView({ shop, booked, today, onAnother, path }: { shop: Shop; book
           {where ? <p>{where}</p> : null}
           {shop.phone ? (
             <p>
-              <a className="underline-offset-4 hover:underline" href={`tel:${shop.phone.replace(/\s/g, "")}`}>
-                {shop.phone}
-              </a>
+              <CallNumber phone={shop.phone} />
             </p>
           ) : null}
         </div>

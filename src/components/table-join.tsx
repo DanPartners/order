@@ -41,6 +41,8 @@ function TableJoin({ shop }: { shop: Shop }) {
   const again = useCallback(() => {
     if (!asking.current) setAttempt((count) => count + 1);
   }, []);
+  // Asked for by hand, and not answered yet.
+  const [byHand, setByHand] = useState(false);
 
   useEffect(() => {
     let stale = false;
@@ -69,6 +71,7 @@ function TableJoin({ shop }: { shop: Shop }) {
         if (why) {
           wait.current = was?.why === why ? { why, since: was.since, tries: was.tries + 1 } : { why, since: Date.now(), tries: 1 };
           setWaiting(why);
+          setByHand(false);
           setAnswered((count) => count + 1);
           return;
         }
@@ -113,7 +116,16 @@ function TableJoin({ shop }: { shop: Shop }) {
         </Button>
       ) : (
         <div className="flex flex-col items-center gap-3">
-          <Button variant={waiting === "staff" ? "line" : "accent"} onClick={again} data-testid="table-wait-retry">
+          <Button
+            variant={waiting === "staff" ? "line" : "accent"}
+            busy={byHand}
+            working={t("checking")}
+            onClick={() => {
+              setByHand(true);
+              again();
+            }}
+            data-testid="table-wait-retry"
+          >
             {t("retry")}
           </Button>
           {waiting !== "staff" && collects ? (

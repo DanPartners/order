@@ -9,11 +9,11 @@ import { useFormWait } from "./stripe-wait";
 import type { Shop } from "./types";
 
 /**
- * Stripe's form for the checkout, fetched before it is shown (DAN-242): from
- * the first time it is `wanted` (the bill is open, with something on it to
- * pay by card), Stripe.js is loaded and Stripe is asked which ways to pay the
- * shop accepts, so they are ready when the customer comes to pay. It is kept
- * from then on, and follows the total, the language and the shop's colours.
+ * Stripe's form for the checkout (DAN-242): from the first time it is `wanted`
+ * (the customer has come to pay online, DAN-286), Stripe.js is loaded and
+ * Stripe is asked which ways to pay the shop accepts. Not before, as Stripe
+ * then learns of a customer who may never pay through it. It is kept from
+ * then on, and follows the total, the language and the shop's colours.
  * `amountPence`: nothing while the bill is being worked out again, and the
  * form keeps the amount it has.
  *

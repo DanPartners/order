@@ -168,4 +168,11 @@ test("a party moved to another table goes on where it was, and is told", async (
   await again.goto(at(6));
   await expect(again.getByTestId("table-name")).toContainText("6");
   expect(net.joins).toBe(1);
+  // Moved back with the bill down: the message keeps its button once the bill is up, which shuts what is behind it.
+  await owner(request, shop.token, 'mutation { moveParty(from: "6", to: "5") { to } }');
+  await expect(again.getByTestId("party-moved")).toContainText("Your party has moved to table 5.", { timeout: 10_000 });
+  await again.getByTestId("basket-bar").click();
+  await again.getByTestId("party-moved-close").click({ timeout: 5_000 });
+  await expect(again.getByTestId("party-moved")).toHaveCount(0);
+  await expect(again.getByTestId("checkout-line")).toHaveCount(1);
 });
