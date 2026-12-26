@@ -55,7 +55,8 @@ test.beforeAll(async ({ playwright }) => {
   await staff(request, "mutation($id: ID!) { publishMenuImport(id: $id) { id } }", { id: importMenuCsv.id });
   const { catalog } = await staff<{ catalog: { items: { id: string; number: number }[] } }>(request, "{ catalog { items { id number } } }");
   for (const item of catalog.items) ids.set(item.number, item.id);
-  const tables = Array.from({ length: 24 }, (_, at) => ({ id: `tsold${Date.now()}${at}`, name: String(at + 1), areaId: null }));
+  // More than the tests sit down at in one run: a table used twice still has the first test's dishes.
+  const tables = Array.from({ length: 48 }, (_, at) => ({ id: `tsold${Date.now()}${at}`, name: String(at + 1), areaId: null }));
   await staff(request, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables } });
   const { tableCodes } = await staff<{ tableCodes: { tableId: string; code: string }[] }>(request, "{ tableCodes { tableId code } }");
   cards = tables.map((table) => tableCodes.find((entry) => entry.tableId === table.id)!.code);
