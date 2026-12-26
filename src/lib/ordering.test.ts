@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { deliveryFeeFor, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import { addressTooLong, noteLength, deliveryFeeFor, deliveryHint, detailProblems, detailsOptional, heldAfterClose, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import { formatPence } from "./format";
+import { COPY, type CopyKey } from "./i18n";
 import type { Ordering, PublicOrder } from "./types";
 
 const basic: Ordering = {
@@ -203,5 +205,64 @@ describe("when an order's page reads the shop again (DAN-211, text 71)", () => {
     expect(readsShopAgain(order("new", "bank_transfer"))).toBe(false);
     expect(readsShopAgain(order("new", "at_shop", "due", "delivery"))).toBe(false);
     expect(readsShopAgain(null)).toBe(false);
+  });
+});
+
+describe("what delivery costs and asks for, in the choice of it (DAN-211, text 29)", () => {
+  const en = (ordering: Partial<Ordering>) => deliveryHint({ ...basic, delivery: true, ...ordering }, (key: CopyKey) => COPY.en[key], formatPence, "en");
+  const zh = (ordering: Partial<Ordering>) => deliveryHint({ ...basic, delivery: true, ...ordering }, (key: CopyKey) => COPY["zh-Hant"][key], formatPence, "zh-Hant");
+
+  it("says the charge and the minimum where there are any", () => {
+    expect(en({ deliveryFeePence: 250, deliveryMinimumPence: 1500 })).toBe("Brought to your door. Delivery £2.50 · Delivery orders start at £15.00");
+  });
+
+  it("leaves a minimum of nothing out, and says no charge as free delivery", () => {
+    expect(en({ deliveryFeePence: 250, deliveryMinimumPence: 0 })).toBe("Brought to your door. Delivery £2.50");
+    expect(en({ deliveryFeePence: 0, deliveryMinimumPence: null })).toBe("Brought to your door. Free delivery");
+    expect(en({ deliveryFeePence: null, deliveryMinimumPence: 1500 })).toBe("Brought to your door. Free delivery · Delivery orders start at £15.00");
+    expect(zh({ deliveryFeePence: 0, deliveryMinimumPence: 0 })).toBe("送到府上。免運費");
+  });
+
+  it("does the same for a courier, whose charge is not known yet", () => {
+    const uber = { deliveryQuoted: true } as const;
+    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: null })).toBe("Brought by an Uber courier. The fee depends on your address.");
+    expect(en({ ...uber, deliveryMinimumPence: 1500, deliveryFreeOverPence: 3000 })).toBe("Brought by an Uber courier. The fee depends on your address. Delivery orders start at £15.00 · Free delivery for food of £30.00 or more");
+    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: 3000 })).toBe("Brought by an Uber courier. The fee depends on your address. Free delivery for food of £30.00 or more");
+    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: 0 })).toBe("Brought by an Uber courier. The fee depends on your address. Free delivery");
+  });
+});
+
+describe("a delivery address longer than the shop takes (DAN-211, text 29)", () => {
+  it("is counted as the shop counts it: its characters, with the spaces run together", () => {
+    expect(addressTooLong("a".repeat(120))).toBe(false);
+    expect(addressTooLong("a".repeat(121))).toBe(true);
+    expect(addressTooLong(`  ${"a".repeat(60)}     ${"b".repeat(59)}  `)).toBe(false);
+    expect(addressTooLong("𠮷".repeat(120))).toBe(false);
+    expect(addressTooLong("𠮷".repeat(121))).toBe(true);
+    expect(addressTooLong("")).toBe(false);
+  });
+});
+
+describe("how long the note is (DAN-211, text 29)", () => {
+  it("is counted as the shop counts it: its characters, without the spaces around it", () => {
+    expect(noteLength("")).toBe(0);
+    expect(noteLength(`  ${"a".repeat(200)}  `)).toBe(200);
+    expect(noteLength("𠮷".repeat(200))).toBe(200);
+  });
+});
+
+describe("after a table closed under a phone (DAN-274)", () => {
+  it("adds nothing until the guest scans again or presses Order for collection", () => {
+    expect(heldAfterClose(basic, true)).toBe(true);
+    expect(heldAfterClose(basic, false)).toBe(false);
+  });
+
+  it("holds while the shop takes nothing too, so nothing comes back by itself when it opens", () => {
+    expect(heldAfterClose({ ...basic, open: false }, true)).toBe(true);
+    expect(heldAfterClose({ ...basic, acceptingOrders: false }, true)).toBe(true);
+  });
+
+  it("holds nothing where there is no such button to press: a shop that delivers and does not collect", () => {
+    expect(heldAfterClose({ ...basic, collection: false, delivery: true }, true)).toBe(false);
   });
 });

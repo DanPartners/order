@@ -146,7 +146,7 @@ test("a card order whose answer is lost is paid for on Square on the second pres
   const before = Object.keys((await taken(request)).payments).length;
   const pay = page.getByTestId("send-order");
   await pay.click();
-  await expect(page.getByText("The shop could not be reached.")).toBeVisible();
+  await expect(page.getByText("We could not hear back from the shop.")).toBeVisible();
   // The shop is waiting for its payment, and nothing was charged.
   expect(Object.keys((await taken(request)).payments)).toHaveLength(before);
   await expect(pay).toHaveAttribute("data-state", "idle");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, allergenState, billAllergens, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, allergenState, billAllergens, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, roomFor, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -412,5 +412,29 @@ describe("none of the 14, or not filled in (DAN-211, text 55)", () => {
     // A choice not filled in does not make the dish blank, and the bill does not call it checked.
     expect(bill(entry(5, 1, ["blank"]))).toEqual({ blank: [], none: false });
     expect(bill()).toEqual({ blank: [], none: false });
+  });
+});
+
+describe("room for more of a dish (DAN-211, text 29)", () => {
+  const dishAt = (number: number) => ({ number, options: [], addons: [] });
+  const thirty: Basket = Array.from({ length: MAX_LINES }, (_, at) => ({ number: 200 + at, qty: 1, options: [], addons: [] }));
+
+  it("is what is left of 20 on the line it would join", () => {
+    expect(roomFor([], dishAt(81))).toEqual({ left: 20, full: null });
+    expect(roomFor([{ ...dishAt(81), qty: 18 }], dishAt(81))).toEqual({ left: 2, full: null });
+    expect(roomFor([{ ...dishAt(81), qty: 20 }], dishAt(81))).toEqual({ left: 0, full: "line" });
+    // The same dish taken another way is a line of its own.
+    expect(roomFor([{ ...dishAt(81), qty: 20 }], { number: 81, options: ["large"], addons: [] })).toEqual({ left: 20, full: null });
+  });
+
+  it("is none for a dish that needs a line of its own once there are 30, and as it was for one that has a line", () => {
+    expect(roomFor(thirty, dishAt(81))).toEqual({ left: 0, full: "order" });
+    expect(roomFor(thirty, dishAt(200))).toEqual({ left: 19, full: null });
+  });
+
+  it("at a table is counted on this guest's own lines, and the 30 lines on everybody's", () => {
+    const others: Basket = [{ ...dishAt(81), qty: 20 }];
+    expect(roomFor(others, dishAt(81), [])).toEqual({ left: 20, full: null });
+    expect(roomFor(thirty, dishAt(200), [])).toEqual({ left: 0, full: "order" });
   });
 });

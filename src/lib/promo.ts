@@ -25,6 +25,37 @@ export function promoCodeOf(typed: string): string | null {
   return /^[A-Z0-9]{3,20}$/i.test(code) ? code.toUpperCase() : null;
 }
 
+/** What a code is remembered by: itself, however it was typed, or what was typed where it cannot be a code. */
+export const codeTyped = (typed: string): string => promoCodeOf(typed) ?? typed.trim();
+
+/** The bill a code was tried on: what is on it, and how it is had (DAN-211, text 27). */
+export function billOf(lines: QuoteInput["lines"], way: string | null | undefined, addons: string[] = []): string {
+  return JSON.stringify([lines, way ?? null, addons]);
+}
+
+/** The reason a code is not on the bill where the shop was never heard: no refusal of the shop's. */
+export const UNCHECKED = "unchecked";
+
+/** The code the shop, or a lost line, last kept off the bill, why, and on which bill. */
+export type PromoOff = { typed: string; reason: string; bill: string };
+
+/**
+ * Whether the customer has been told why the code in the box is not on this bill: "Continue" then goes on without it. A
+ * code the shop was never heard about is tried again.
+ */
+export function isSaid(off: PromoOff | null, typed: string, bill: string): boolean {
+  return off !== null && off.typed === typed && off.bill === bill && off.reason !== UNCHECKED;
+}
+
+/**
+ * Whether a code that came off is tried again by itself: it is still the one in the box, and the way or the dishes have
+ * changed, so what was said of it may no longer be so. Not one the shop does not know, or one refused for too many tries:
+ * only "Apply" or "Continue" tries those.
+ */
+export function triesAgain(off: PromoOff | null, typed: string, bill: string): off is PromoOff {
+  return off !== null && off.typed === typed && off.bill !== bill && off.reason !== "promo_unknown" && off.reason !== "rate_limited";
+}
+
 /** A refusal about the code itself, or the tries at codes from here. */
 export function isPromoRefusal(code: string): boolean {
   return code.startsWith("promo_");
@@ -59,6 +90,7 @@ export function promoRefusalText(refusal: PromoRefusal, t: (key: CopyKey) => str
   if (code === "promo_below_minimum" && typeof details.minPence === "number") return t("promoMinimum").replace("{amount}", formatPence(details.minPence));
   if (code === "promo_wrong_way" && way) return t("promoWrongWay").replace("{way}", t(WAY_WORDS[way]));
   if (code === "rate_limited") return t("errPromoTries");
+  if (code === UNCHECKED) return t("priceFailed");
   const key = errorKey(code);
   return key === "errGeneric" && isPromoRefusal(code) ? t("errPromoUnknown") : t(key);
 }

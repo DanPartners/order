@@ -10,12 +10,14 @@ import { readLocal, type Locale } from "@/lib/storage";
 import { loadErrorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { DAN_SITE, sitePath } from "@/lib/site";
-import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, tableToTry, useSeat, useTableNotice } from "@/lib/table";
+import { adoptTableFromAddress, backToLeftSeat, dropSeat, followTable, leaveSeat, mendAddress, sayMoved, seatClosed, seatNow, setTableNotice, tableNoticeCopy, tableToTry, tableWords, useLeftSeat, useMovedTo, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop, reloadShop } from "@/lib/use-shop";
+import { useAnswer } from "@/lib/checkout-answers";
 import { CallShop } from "./no-answer";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
 import { offerFor } from "@/lib/ordering";
+import { forgetOld } from "@/lib/send-key";
 import { largeTextApplies, orderingAtTable } from "@/lib/table-menu";
 import { useMedia } from "@/lib/use-media";
 import { photoUrl } from "@/lib/api";
@@ -29,9 +31,9 @@ import { DemoRibbon, DemoTable } from "./demo";
 import { buttonClass } from "./button-style";
 import { BACK } from "./page-transition";
 import { SiteFoot } from "./site-foot";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
-import { Button, LinkButton, Notice, Segment, Segmented } from "./ui";
+import { Button, IconButton, LinkButton, Notice, Segment, Segmented } from "./ui";
 
 /** Gives the frame a screen's own words for the browser's tab, or takes them back. */
 const OwnTitle = createContext<(title: string | null) => void>(() => undefined);
@@ -78,8 +80,14 @@ export function ShopFrame({
   const seat = useSeat();
   const table = seat?.name ?? null;
   const tableNotice = useTableNotice();
+  const movedTo = useMovedTo();
+  const leftSeat = useLeftSeat();
   const toTry = tableNotice && typeof window !== "undefined" ? tableToTry(tableNotice, window.location.search) : null;
   const offer = state.status === "ready" ? offerFor(state.shop.ordering, table, seat?.status === "paying") : null;
+  // The delivery chosen on the bill has stopped, and the bill says that the order is now for collection, and why
+  // (DAN-277): "ordering for collection now" (DAN-274) is not said beside it.
+  const [chosenWay] = useAnswer("way");
+  const switchedToCollection = chosenWay === "delivery" && offer !== null && !offer.ways.includes("delivery");
   // Menus by time of day (DAN-166): open, with nothing served at this time. The menu says when ordering starts again.
   const nothingServed = state.status === "ready" && nothingServedNow(state.menu);
   const ordering = !offer
@@ -112,14 +120,25 @@ export function ShopFrame({
   const [looking, setLooking] = useState(false);
   const hideBar = phone && barHidden;
 
+  // An order's key left on the phone past its time goes as soon as a page of the shop is loaded (DAN-211, text 76).
+  useEffect(() => forgetOld(), []);
+
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
   useEffect(() => {
-    void adoptTableFromAddress(window.location.search);
+    // The page a card opens decides about the phone's seat itself (DAN-211, text 60).
+    if (!joining) void adoptTableFromAddress(window.location.search);
+  }, [joining]);
+
+  // Back can bring up the address of a table the party was moved from (DAN-211, text 52).
+  useEffect(() => {
+    const arrived = () => window.setTimeout(mendAddress);
+    window.addEventListener("popstate", arrived);
+    return () => window.removeEventListener("popstate", arrived);
   }, []);
 
   // The table is followed live: paid or closed, the phone goes back to the first screen (its order's own page stays). Its calls to
   // staff come with it (DAN-132), and its shared cart (DAN-136).
-  const seatToken = seat?.token ?? null;
+  const seatToken = joining ? null : (seat?.token ?? null);
   useEffect(() => {
     if (!seatToken) {
       clearTableCalls();
@@ -136,7 +155,8 @@ export function ShopFrame({
         seatClosed();
         clearTableCalls();
         clearTableCart();
-        if (!home && !pathname?.startsWith("/order/")) router.replace(sitePath("/"));
+        // An order's own page stays (DAN-274). On order.dan.partners the address starts with the shop's name.
+        if (!home && !pathname?.startsWith(sitePath("/order/"))) router.replace(sitePath("/"));
       },
     });
   }, [seatToken, home, pathname, router]);
@@ -242,6 +262,19 @@ export function ShopFrame({
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2 focus:shadow-float">
         {t("skip")}
       </a>
+      {/* The party was moved (DAN-211, text 52): said over whatever the guest is at, the bill and a payment too, until read. */}
+      {movedTo && seat ? (
+        <div className="fixed inset-x-0 top-0 z-[70] px-clear-4 pt-[max(0.5rem,env(safe-area-inset-top))]" data-over-stays data-testid="party-moved">
+          <div className="mx-auto flex max-w-form items-center gap-3 rounded-field bg-ink py-2 pr-2 pl-4 text-paper shadow-float">
+            <p className="min-w-0 flex-1 font-semibold" role="alert">
+              {t("partyMoved").replace("{name}", movedTo)}
+            </p>
+            <IconButton label={t("close")} onClick={() => sayMoved(null)} className="border border-paper/40" data-testid="party-moved-close">
+              <X aria-hidden className="size-5" strokeWidth={2.25} />
+            </IconButton>
+          </div>
+        </div>
+      ) : null}
       {/* Whether it is a demo is known once the shop has loaded: the strip opens its own space then, and the page moves down with it. */}
       <Collapse open={demo} solid className="grid-cols-1">
         {demo ? <DemoRibbon /> : null}
@@ -339,15 +372,18 @@ export function ShopFrame({
           <div className="mb-4" data-testid="not-ordering" data-reason={offer.reason}>
             <Notice tone="warn">
               {t(
-                offer.reason === "paused"
-                  ? "shopClosedNow"
-                  : offer.reason === "table_off"
-                    ? "tableOff"
-                    : offer.reason === "table_only"
-                      ? "tableOnly"
-                      : offer.reason === "table_paying"
-                        ? "tablePaying"
-                        : "notTakingOrders",
+                tableWords(
+                  offer.reason === "paused"
+                    ? "shopClosedNow"
+                    : offer.reason === "table_off"
+                      ? "tableOff"
+                      : offer.reason === "table_only"
+                        ? "tableOnly"
+                        : offer.reason === "table_paying"
+                          ? "tablePaying"
+                          : "notTakingOrders",
+                  seat !== null,
+                ),
               )}
             </Notice>
             {/* Waiting for it to open (DAN-277): nothing polls, so the page looks when asked. */}
@@ -366,7 +402,8 @@ export function ShopFrame({
                 {t("lookAgain")}
               </Button>
             ) : null}
-            {offer.reason === "closed" && state.status === "ready" && state.shop.phone ? (
+            {/* Not at a table, where a member of staff takes the order (DAN-274). */}
+            {offer.reason === "closed" && seat === null && state.status === "ready" && state.shop.phone ? (
               <div className="mt-2">
                 <CallShop phone={state.shop.phone} />
               </div>
@@ -401,6 +438,19 @@ export function ShopFrame({
             ) : null}
           </div>
         ) : null}
+        {/* After "Not at a table?": said, with the way back to the table and its bill (DAN-274). */}
+        {state.status === "ready" && leftSeat && !seat && !tableNotice && !joining && offer?.open && offer.ways.includes("collection") ? (
+          <div className="mb-4 flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3" data-testid="left-table">
+            {switchedToCollection ? null : (
+              <Notice tone="ok" className="w-full sm:w-auto sm:flex-1">
+                {t("collectingNow")}
+              </Notice>
+            )}
+            <Button variant="line" onClick={backToLeftSeat} data-testid="back-to-table">
+              {t("backToTable").replace("{name}", leftSeat.name)}
+            </Button>
+          </div>
+        ) : null}
         {/* A demo with tables has no card to scan (RK, 17 Dec 2026): the cloud seats the visitor at a table nobody is at. */}
         {demoTableOffered ? <DemoTable /> : null}
         {offer?.open && offer.reason === "table_off" ? (
@@ -408,16 +458,16 @@ export function ShopFrame({
             <Notice tone="warn" className="sm:flex-1">
               {t("tableOff")}{gap(locale)}{t("tableOffCollection")}
             </Notice>
-            <Button variant="line" onClick={() => setSeat(null)}>
+            <Button variant="line" onClick={dropSeat}>
               {t("collectionOnly")}
             </Button>
           </div>
         ) : null}
         {/* Call staff (DAN-132) on pages other than the menu: in reach at the bottom, and only while ordering at a table. The menu puts it beside the bill. */}
         {state.status === "ready" && seatToken && atTable && !home ? <CallStaff token={seatToken} dock /> : null}
-        {state.status === "ready" && table && offer?.ways.includes("eat_in") && (offer.ways.length > 1 || state.shop.ordering.collection) ? (
+        {state.status === "ready" && table && !joining && offer?.ways.includes("eat_in") && (offer.ways.length > 1 || state.shop.ordering.collection) ? (
           <div className="mb-4">
-            <LinkButton className="text-sm" onClick={() => setSeat(null)} data-testid="not-at-table">
+            <LinkButton className="text-sm" onClick={leaveSeat} data-testid="not-at-table">
               {t("notAtTable")}
             </LinkButton>
           </div>

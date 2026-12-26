@@ -908,6 +908,11 @@ html[data-large-text] {
   bottom: auto;
 }
 
+/* A + or - that did not take is said under its dish on the open bill (DAN-211, text 60): not here as well. */
+:root:has(.bill-sheet[data-state="open"]) .cart-note[data-line] {
+  display: none;
+}
+
 :root:has(.cart-note):has(.call-dock) .call-dock {
   bottom: calc(var(--bill-peek, 0px) + var(--cart-note, 3.5rem) + 1.5rem + env(safe-area-inset-bottom));
 }

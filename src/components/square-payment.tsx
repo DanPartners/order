@@ -19,7 +19,8 @@ const ASK_EVERY_MS = 4000;
 const ASK_FOR_MS = 120_000;
 
 /** The page's own way to press Pay on Square's card form, where the button is not the form's (`payRef`). */
-export type SquarePay = { pay: () => void };
+/** `pay` settles once Square's part is over: paid, refused, or stopped before the order was asked for. */
+export type SquarePay = { pay: () => Promise<void> };
 
 /**
  * Square's own payment form, for a shop that takes cards on Square (DAN-98).
@@ -266,9 +267,9 @@ export function SquarePayment({
   }
 
   /** Pay: with the card typed in Square's form. */
-  function payByCard() {
+  async function payByCard() {
     const form = card.current;
-    if (form) void pay(() => form.tokenize(verificationFor({ ...customer, totalPence: amountPence })));
+    if (form) await pay(() => form.tokenize(verificationFor({ ...customer, totalPence: amountPence })));
   }
   useImperativeHandle(payRef, () => ({ pay: payByCard }));
 
@@ -313,7 +314,7 @@ export function SquarePayment({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        payByCard();
+        void payByCard();
       }}
       data-testid="square-payment"
     >

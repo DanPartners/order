@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { primaryName } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
+import { tableWords } from "@/lib/table";
 import { dropCartProblem, useCartProblem } from "@/lib/table-cart";
 import { useExit } from "@/lib/use-exit";
 import { CloseIcon, IconButton, Notice } from "./ui";
@@ -54,9 +55,9 @@ export function CartProblemNote() {
   const words =
     add && named
       ? t(named).replace("{dish}", () => dish).replace("{which}", () => `${add.number} ${dish}`)
-      : t(code === "cart_changed" ? "cartChangedRetry" : errorKey(code));
+      : t(code === "cart_changed" ? "cartChangedRetry" : tableWords(errorKey(code), true));
   return (
-    <div ref={note} data-leaving={leaving || undefined} inert={leaving || undefined} className="cart-note rise fixed inset-x-4 z-[46] mx-auto max-w-md">
+    <div ref={note} data-line={shown.line || undefined} data-leaving={leaving || undefined} inert={leaving || undefined} className="cart-note rise fixed inset-x-4 z-[46] mx-auto max-w-md">
       <div className="flex items-center gap-2 rounded-tile bg-card p-1.5 shadow-float">
         {/* A new element for each, so a screen reader hears it once each time. */}
         <Notice key={shown.id} tone="alert" className="min-w-0 flex-1" data-testid="cart-problem">

@@ -39,6 +39,25 @@ describe("following a table on a cloud from before the ids or the reason (DAN-26
     expect(channels[2].stopped).toBe(true);
   });
 
+  it("asks for less each time the channel is refused: without the code and charges, then where the table is, then the reason, and no more (DAN-211, texts 52 and 83)", async () => {
+    const stop = await follow();
+    expect(channels[0].query).toContain("name status tableId key code");
+    expect(channels[0].query).toContain("nameZh reason }");
+    expect(channels[0].query).toContain("addonsSet");
+    channels[0].onRefused("error");
+    expect(channels[1].query).not.toContain("addonsSet");
+    expect(channels[1].query).toContain("tableId");
+    channels[1].onRefused("error");
+    expect(channels[2].query).not.toContain("tableId");
+    expect(channels[2].query).toContain("nameZh reason }");
+    channels[2].onRefused("error");
+    expect(channels[3].query).toContain("takenOff { number itemId nameEn nameZh }");
+    channels[3].onRefused("error");
+    expect(channels).toHaveLength(4);
+    stop();
+    expect(channels[3].stopped).toBe(true);
+  });
+
   it("does not ask again for a refusal of another kind", async () => {
     await follow();
     channels[0].onRefused("unauthorized");

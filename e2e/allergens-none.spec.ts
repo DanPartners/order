@@ -25,12 +25,12 @@ const NONE_OF_14 = {
 };
 const NONE = {
   phone: { en: `${NONE_OF_14.en} If you have an allergy, ask the shop about traces before you order: ${PHONE}.`, zh: `${NONE_OF_14.zh}如有過敏，點餐前請先向店舖查詢微量致敏原：${PHONE}。` },
-  table: { en: `${NONE_OF_14.en} Ask a member of staff before you order.`, zh: `${NONE_OF_14.zh}點餐前請先向店員查詢。` },
+  table: { en: `${NONE_OF_14.en} Ask a member of staff before you order.`, zh: `${NONE_OF_14.zh}點餐前請先向員工查詢。` },
   noPhone: { en: `${NONE_OF_14.en} Ask the shop before you order.`, zh: `${NONE_OF_14.zh}點餐前請先向店舖查詢。` },
 };
 const BLANK = {
   phone: { en: `The shop has not filled in the allergens for this item. Ask before you order: ${PHONE}.`, zh: `店舖尚未填寫此項目的致敏原資料。點餐前請先查詢：${PHONE}。` },
-  table: { en: "The shop has not filled in the allergens for this item. Ask a member of staff before you order.", zh: "店舖尚未填寫此項目的致敏原資料。點餐前請先向店員查詢。" },
+  table: { en: "The shop has not filled in the allergens for this item. Ask a member of staff before you order.", zh: "店舖尚未填寫此項目的致敏原資料。點餐前請先向員工查詢。" },
   noPhone: { en: "The shop has not filled in the allergens for this item. Ask the shop before you order.", zh: "店舖尚未填寫此項目的致敏原資料。點餐前請先向店舖查詢。" },
 };
 const NOT_GIVEN = { en: "No allergens are given for: Chicken curry.", zh: "以下項目未有致敏原資料：咖喱雞。" };

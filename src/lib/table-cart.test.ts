@@ -234,6 +234,14 @@ describe("giving a table's payment up (DAN-211, text 05)", () => {
     expect(await giveUp()).toEqual({ kind: "paid", order: { status: "accepted" } });
   });
 
+  it("says that the table is closed, or has a new code (DAN-274)", async () => {
+    for (const code of ["table_closed", "table_code_old"]) {
+      refusing(code);
+      expect(await giveUp(), code).toEqual({ kind: "closed" });
+    }
+    expect(loadOrder).not.toHaveBeenCalled();
+  });
+
   it("says when the time to pay ran out", async () => {
     for (const code of ["not_paying", "already_paid"]) {
       refusing(code);
@@ -493,6 +501,135 @@ describe("a dish on the table's cart stays the dish that was chosen (DAN-211, te
     expect(soldOutUnder("tok", sent("rice"))).toBeNull();
     // With its id: the note about it was perhaps closed before, and is remembered by that.
     expect(soldOutUnder("tok", sent("newer"))).toEqual({ number: 81, itemId: "newer" });
+  });
+});
+
+describe("+ and - on the bill, tapped faster than the shop answers (DAN-211, text 60)", () => {
+  const sent = () => call.mock.calls.filter(([query]) => String(query).includes("setTableCartLine")).map(([, variables]) => (variables as { qty: number; version: number }).qty);
+  const set = (version: number, qty: number, more: ReturnType<typeof line>[] = []) => ({ setTableCartLine: answer(version, [...(qty ? [line("l1", 81, qty)] : []), ...more]) });
+
+  it("counts two taps before the first answer as two", async () => {
+    const { setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockResolvedValueOnce(set(2, 2)).mockResolvedValueOnce(set(3, 3));
+    await Promise.all([tapTableCartLine("tok", "l1", 1, 1, 20), tapTableCartLine("tok", "l1", 1, 1, 20)]);
+    expect(sent()).toEqual([2, 3]);
+  });
+
+  it("drops the taps still waiting when one is refused, says it under the dish, and counts from the shop's number again", async () => {
+    const { lineProblemCopy, setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockRejectedValueOnce(new ApiError("unreachable", "no")).mockResolvedValueOnce({ table: answer(1) });
+    const first = tapTableCartLine("tok", "l1", 1, 1, 20);
+    const second = tapTableCartLine("tok", "l1", 1, 1, 20);
+    await expect(first).rejects.toMatchObject({ code: "unreachable" });
+    await second;
+    expect(sent()).toEqual([2]);
+    expect(lineProblemCopy("unreachable")).toBe("lineNotChanged");
+    expect(lineProblemCopy("cart_changed")).toBe("cartChangedRetry");
+    call.mockResolvedValueOnce(set(2, 2));
+    await tapTableCartLine("tok", "l1", 1, 1, 20);
+    expect(sent()).toEqual([2, 2]);
+  });
+
+  it("says nothing of a change the shop took when only its answer was lost", async () => {
+    const { heldLineProblems, setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockRejectedValueOnce(new ApiError("unreachable", "no")).mockResolvedValueOnce({ table: answer(2, [line("l1", 81, 2)]) });
+    await expect(tapTableCartLine("tok", "l1", 1, 1, 20)).rejects.toMatchObject({ code: "unreachable" });
+    expect(heldLineProblems()).toEqual({ l1: "unreachable" });
+    await vi.waitFor(() => expect(heldLineProblems()).toEqual({}));
+  });
+
+  it("does not undo a change somebody else made while a tap waited", async () => {
+    const { setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    let answerFirst!: (value: unknown) => void;
+    call.mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)));
+    const first = tapTableCartLine("tok", "l1", 1, 1, 20);
+    const second = tapTableCartLine("tok", "l1", 1, 1, 20);
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(1));
+    // A friend's change arrives on the live line before the first answer.
+    setTableCart("tok", answer(3, [line("l1", 81, 7)]));
+    answerFirst(set(2, 2));
+    await first;
+    await expect(second).rejects.toMatchObject({ code: "cart_changed" });
+    expect(sent()).toEqual([2]);
+  });
+
+  it("counts on top of what this phone added meanwhile, and stops at the largest number and at none", async () => {
+    const { addToTableCart, setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockResolvedValueOnce({ addToTableCart: answer(2, [line("l1", 81, 2)]) }).mockResolvedValueOnce(set(3, 1));
+    await Promise.all([addToTableCart("tok", { number: 81, options: [], addons: [] }, 1), tapTableCartLine("tok", "l1", -1, 1, 20)]);
+    // The - was one fewer than the line had when its turn came.
+    expect(sent()).toEqual([1]);
+    call.mockClear();
+    await tapTableCartLine("tok", "l1", 1, 20, 20);
+    expect(call).not.toHaveBeenCalled();
+    call.mockResolvedValueOnce(set(4, 0));
+    await Promise.all([tapTableCartLine("tok", "l1", -1, 1, 20), tapTableCartLine("tok", "l1", -1, 1, 20), tapTableCartLine("tok", "l1", 1, 1, 20)]);
+    expect(sent()).toEqual([0]);
+  });
+});
+
+describe("the code and the charges of a table's bill are the table's (DAN-211, text 83)", () => {
+  const extras = { promoCode: { code: "LUNCH10", by: ana }, addons: ["box"], addonsSet: [{ id: "service", ticked: false, by: ben }], promoTakenOff: null };
+  const withExtras = (version: number, more: Record<string, unknown> = {}, cartLines = [line("l1", 81, 1)]) => ({ you: ana, cart: { ...answer(version, cartLines).cart, ...extras, ...more } });
+
+  it("reads what the shop keeps on the cart, and nothing from a cloud that keeps none", async () => {
+    const { cartFields, readCart } = await cartModule();
+    expect(cartFields()).toContain("promoCode { code by { number name } } addons addonsSet { id ticked by { number name } } promoTakenOff { code reason }");
+    expect(readCart("tok", withExtras(1))!.extras).toEqual({ code: { code: "LUNCH10", by: ana }, ticked: ["box"], set: [{ id: "service", ticked: false, by: ben }], promoOff: null });
+    expect(readCart("tok", withExtras(2, { promoCode: null, promoTakenOff: { code: "LUNCH10", reason: "promo_ended" } }))!.extras).toMatchObject({ code: null, promoOff: { code: "LUNCH10", reason: "promo_ended" } });
+    expect(readCart("tok", answer(1))!.extras).toBeUndefined();
+  });
+
+  it("asks a cloud that keeps none again without them, and keeps asking why a dish came off", async () => {
+    const { cartFields, reloadTableCart } = await cartModule();
+    call.mockRejectedValueOnce(new ApiError("error", 'Unknown field "promoCode" on type "TableCart".'));
+    call.mockResolvedValue({ table: answer(2) });
+    await reloadTableCart("tok");
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(cartFields()).not.toContain("addonsSet");
+    expect(cartFields()).toContain("reason");
+  });
+
+  it("sends only what was changed, at the version this phone saw", async () => {
+    const { setTableCart, setTableCartExtras } = await cartModule();
+    setTableCart("tok", withExtras(3));
+    call.mockResolvedValue({ setTableCartExtras: withExtras(4) });
+    await setTableCartExtras("tok", { promoCode: "" });
+    expect(call.mock.calls[0][0]).toContain("setTableCartExtras(token: $token, version: $version, addons: $addons, promoCode: $promoCode)");
+    expect(call.mock.calls[0][1]).toEqual({ token: "tok", version: 3, promoCode: "" });
+  });
+
+  it("reads the bill again when somebody else changed it first", async () => {
+    const { setTableCart, setTableCartExtras } = await cartModule();
+    setTableCart("tok", withExtras(3));
+    call.mockRejectedValueOnce(new ApiError("cart_changed", "changed"));
+    call.mockResolvedValue({ table: withExtras(5) });
+    await expect(setTableCartExtras("tok", { addons: [] })).rejects.toMatchObject({ code: "cart_changed" });
+    expect(call.mock.calls[1][0]).toContain("query Table");
+  });
+
+  it("counts another guest's code or tick as a change to the order, and not a code the shop took off", async () => {
+    const { cartSays, othersDid, readCart, setTableCart } = await cartModule();
+    const says = (more: Record<string, unknown>) => cartSays(readCart("tok", withExtras(1, more))!);
+    expect(says({ promoCode: null })).not.toBe(says({}));
+    expect(says({ addons: [] })).not.toBe(says({}));
+    setTableCart("tok", withExtras(1));
+    setTableCart("tok", withExtras(2, { addons: [] }));
+    expect(othersDid("tok").changes).toBe(1);
+    setTableCart("tok", withExtras(3, { addons: [], promoCode: null, promoTakenOff: { code: "LUNCH10", reason: "promo_ended" } }));
+    expect(othersDid("tok").changes).toBe(1);
+  });
+
+  it("does not say a dish was taken off a cart that had none", async () => {
+    const { othersDid, setTableCart } = await cartModule();
+    setTableCart("tok", withExtras(1, {}, []));
+    setTableCart("tok", withExtras(2, { promoCode: null }, []));
+    expect(othersDid("tok").emptied).toBe(false);
   });
 });
 

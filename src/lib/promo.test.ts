@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COPY, type CopyKey } from "./i18n";
-import { formatDay, isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "./promo";
+import { billOf, codeTyped, formatDay, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED } from "./promo";
 
 const en = (key: CopyKey) => COPY.en[key];
 const zh = (key: CopyKey) => COPY["zh-Hant"][key];
@@ -90,5 +90,52 @@ describe("promo codes at checkout (DAN-67)", () => {
     expect(sameOrder(bill, { ...bill, lines: [{ number: 1, qty: 2 }] })).toBe(false);
     expect(sameOrder(bill, { ...bill, addons: [] })).toBe(false);
     expect(sameOrder({ lines: [] }, { lines: [], addons: [] })).toBe(true);
+  });
+});
+
+describe("a code left in the box as the customer goes on (DAN-211, text 27)", () => {
+  const bill = billOf([{ number: 1, qty: 1 }], "collection", []);
+  const off = { typed: "LEAF10", reason: "promo_below_minimum", bill };
+
+  it("is the code however it was typed, and what was typed where it cannot be a code", () => {
+    expect(codeTyped(" leaf 10 ")).toBe("LEAF10");
+    expect(codeTyped("ＬＥＡＦ１０")).toBe("LEAF10");
+    expect(codeTyped(" ab ")).toBe("ab");
+    expect(codeTyped("  ")).toBe("");
+  });
+
+  it("has been said of this bill once the shop has refused it for it, and not of a changed one or of another code", () => {
+    expect(isSaid(off, "LEAF10", bill)).toBe(true);
+    expect(isSaid(null, "LEAF10", bill)).toBe(false);
+    expect(isSaid(off, "TEN10", bill)).toBe(false);
+    expect(isSaid(off, "LEAF10", billOf([{ number: 1, qty: 2 }], "collection", []))).toBe(false);
+    expect(isSaid(off, "LEAF10", billOf([{ number: 1, qty: 1 }], "delivery", []))).toBe(false);
+    expect(isSaid(off, "LEAF10", billOf([{ number: 1, qty: 1 }], "collection", ["bag"]))).toBe(false);
+  });
+
+  it("has not been said where the shop never heard of it: the next press tries it", () => {
+    expect(isSaid({ ...off, reason: UNCHECKED }, "LEAF10", bill)).toBe(false);
+    expect(promoRefusalText({ code: UNCHECKED, details: {} }, en, "en", null)).toBe("The price could not be worked out. Check your connection and try again.");
+    expect(promoRefusalText({ code: UNCHECKED, details: {} }, zh, "zh-Hant", null)).toBe("未能計算價錢。請檢查網絡後再試。");
+  });
+});
+
+describe("a code that came off (DAN-211, text 27)", () => {
+  const bill = billOf([{ number: 1, qty: 1 }], "delivery", []);
+  const changed = billOf([{ number: 1, qty: 1 }], "collection", []);
+  const off = { typed: "PICKUP", reason: "promo_wrong_way", bill };
+
+  it("is tried again once the way or the dishes change, while it is still the one in the box", () => {
+    expect(triesAgain(off, "PICKUP", changed)).toBe(true);
+    expect(triesAgain(off, "PICKUP", billOf([{ number: 1, qty: 2 }], "delivery", []))).toBe(true);
+    for (const reason of ["promo_below_minimum", "promo_paused", "promo_used_by_you", UNCHECKED]) expect(triesAgain({ ...off, reason }, "PICKUP", changed), reason).toBe(true);
+    expect(triesAgain(off, "PICKUP", bill)).toBe(false);
+    expect(triesAgain(off, "TEN10", changed)).toBe(false);
+    expect(triesAgain(off, "", changed)).toBe(false);
+    expect(triesAgain(null, "PICKUP", changed)).toBe(false);
+  });
+
+  it("is not tried again by itself where the shop does not know it, or too many were tried", () => {
+    for (const reason of ["promo_unknown", "rate_limited"]) expect(triesAgain({ ...off, reason }, "PICKUP", changed), reason).toBe(false);
   });
 });

@@ -27,8 +27,8 @@ export function useOver(sheet: React.RefObject<HTMLElement | null>, on: boolean,
       // Beside the page itself are only other makers' frames: they are shut under a sheet that stands there too, and not under the bill.
       if (at !== element && at.parentElement === document.body) break;
       for (const beside of at.parentElement.children) {
-        // The dim behind a sheet is a way to close it.
-        if (beside === at || beside.hasAttribute("inert") || beside.classList.contains("bill-dim")) continue;
+        // The dim behind a sheet is a way to close it. What says over every sheet (that the party was moved) keeps its button.
+        if (beside === at || beside.hasAttribute("inert") || beside.hasAttribute("data-over-stays") || beside.classList.contains("bill-dim")) continue;
         beside.setAttribute("inert", "");
         shut.push(beside);
       }

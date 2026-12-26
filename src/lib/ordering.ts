@@ -1,5 +1,8 @@
+import { gap } from "./format";
 import { ordinary } from "./full-width";
 import { toPayAtCounter } from "./bill";
+import type { CopyKey } from "./i18n";
+import { fill } from "./money";
 import type { Ordering, PublicOrder, Shop } from "./types";
 
 export type Way = "eat_in" | "collection" | "delivery";
@@ -37,6 +40,17 @@ export function offerFor(ordering: Ordering, table: string | null, paying = fals
   if (ordering.delivery) ways.push("delivery");
   // Only table ordering is on: order by scanning a table's code.
   return ways.length ? { open: true, reason: null, ways } : { open: false, reason: "table_only", ways: [] };
+}
+
+/**
+ * Whether nothing is added after a table closed under the phone (DAN-274), until the guest scans again or presses
+ * "Order for collection": their next dish would go to the shop without its table. Not where a shop that is taking
+ * orders does not collect, as there is no such button to press there.
+ */
+export function heldAfterClose(ordering: Ordering, closed: boolean): boolean {
+  if (!closed) return false;
+  const offer = offerFor(ordering, null);
+  return !offer.open || offer.ways.includes("collection");
 }
 
 export type PayWay = "card" | "at_shop" | "bank_transfer";
@@ -138,6 +152,37 @@ export function deliveryFeeFor(ordering: Ordering, quoteFeePence: number | null,
   if (ordering.deliveryFreeOverPence != null && foodPence >= ordering.deliveryFreeOverPence) return 0;
   return quoteFeePence;
 }
+
+/**
+ * What delivery costs and asks for, under the choice of it. A minimum of nothing is not said, and no charge is said as
+ * free delivery, never as £0.00 (DAN-211, text 29). A courier's charge is not known until the address is.
+ */
+export function deliveryHint(ordering: Ordering, t: (key: CopyKey) => string, money: (pence: number) => string, locale: string): string {
+  const minimum = (ordering.deliveryMinimumPence ?? 0) > 0 ? fill(t("minimumOrder"), { amount: money(ordering.deliveryMinimumPence ?? 0) }) : "";
+  if (ordering.deliveryQuoted) {
+    const over = ordering.deliveryFreeOverPence;
+    const free = over == null ? "" : over > 0 ? fill(t("freeDeliveryOver"), { amount: money(over) }) : t("freeDelivery");
+    return [t("wayUberHint"), [minimum, free].filter(Boolean).join(" · ")].filter(Boolean).join(gap(locale));
+  }
+  const fee = ordering.deliveryFeePence ?? 0;
+  const charge = fee > 0 ? `${t("deliveryFee")} ${money(fee)}` : t("freeDelivery");
+  return `${t("wayDeliveryHint")}${gap(locale)}${[charge, minimum].filter(Boolean).join(" · ")}`;
+}
+
+/** The most letters the shop takes in an address (DAN-211, text 29). */
+export const MAX_ADDRESS = 120;
+
+/** The most letters the shop takes in a note. */
+export const MAX_NOTE = 200;
+
+/** Characters as the shop counts them: one that takes two halves in the browser is one. */
+export const lettersIn = (text: string): number => [...text].length;
+
+/** Whether the shop would refuse the address as too long: it counts it with the spaces run together. */
+export const addressTooLong = (address: string): boolean => lettersIn(address.trim().split(/\s+/).join(" ")) > MAX_ADDRESS;
+
+/** How long the note is as the shop counts it: without the spaces around it. */
+export const noteLength = (note: string): number => lettersIn(note.trim());
 
 /** A UK postcode, roughly, as the server checks it, once any full-width letters are ordinary ones (DAN-211, text 27). */
 export function postcodeLooksRight(value: string): boolean {

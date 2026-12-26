@@ -321,6 +321,11 @@ export type PublicOrder = {
   clientSecret: string | null;
   /** True while a Square card payment is waiting (DAN-98). Missing from an older cloud. */
   squarePayment?: boolean;
+  /**
+   * For a card order that waits (DAN-262): whether the bank has the payment. False only where Stripe was asked for that
+   * very answer. Null when not known now, and for every other order. Missing from an older cloud.
+   */
+  paymentAtBank?: boolean | null;
   payBy: string | null;
   /** The Uber courier bringing it, once booked. */
   courier?: { status: string; trackingUrl: string; dropoffEta: string } | null;
@@ -355,8 +360,16 @@ export type PlaceOrderInput = {
   phone: string;
   notes: string;
   lines: OrderLineInput[];
-  /** The bill add-ons ticked. Left out: the ones ticked to begin with. Required ones apply either way. */
+  /**
+   * The bill add-ons ticked. Left out: the ones ticked to begin with. Required ones apply either way. With `tableCart`,
+   * and `promoCode` left out too: the ones ticked on the table's bill (DAN-211, text 83).
+   */
   addons?: string[];
+  /**
+   * The total on the screen: the shop refuses the order (`total_changed`) rather than place it at another (DAN-277; at a
+   * table's bill DAN-211, text 83). Left out by card away from a table, where it is asked before anything is charged.
+   */
+  expectedTotalPence?: number;
   payWith: PayWith;
   allergensConfirmed: boolean;
   /** The groups of constraints the customer ticked, by id (DAN-69). Left out for a cloud from before them. */
@@ -383,8 +396,6 @@ export type PlaceOrderInput = {
   deliveryQuote?: string;
   /** A promo code (DAN-67), checked again as the order is sent. A bill it takes to £0 is a free order, whichever way to pay was chosen. */
   promoCode?: string;
-  /** The total on the screen: the shop refuses the order (`total_changed`) rather than place it at another (DAN-277). */
-  expectedTotalPence?: number;
 };
 
 /** A phone at a table (DAN-136): Guest 1 for the first to join, and so on, with the first name it gave, or none. */

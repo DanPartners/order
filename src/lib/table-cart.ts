@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { call, loadOrder } from "./api";
 import { ApiError, unknownField } from "./api-error";
 import { DISH_ID, sameDish, sameWay, type DishRef, type Basket } from "./basket";
+import { errorKey, type CopyKey } from "./i18n";
 import type { OffReason, TakenOffItem } from "./serving";
 import { shopKey } from "./site";
 import type { PublicOrder, TableGuest } from "./types";
@@ -28,6 +29,19 @@ export type CartLine = { id: string; number: number; itemId?: string; qty: numbe
 
 /** Who sent the table's last order, and its number (none while its card payment is still to be made). */
 export type CartSent = { by: TableGuest; number: number | null; at: string };
+
+/**
+ * What the table's bill has beside its dishes (DAN-211, text 83), the same on
+ * every phone: the promo code and who put it there, the ids of the optional
+ * bill add-ons ticked now, those a guest ticked or took off, and a code that
+ * came off by itself, with the shop's reason.
+ */
+export type CartExtras = {
+  code: { code: string; by: TableGuest } | null;
+  ticked: string[];
+  set: { id: string; ticked: boolean; by: TableGuest }[];
+  promoOff: { code: string; reason: string } | null;
+};
 
 /** The table's cart as this phone (`token`) sees it, and who this phone is there. */
 export type TableCart = {
@@ -57,29 +71,53 @@ export type TableCart = {
    * keeps the list for ten minutes, or until the cart is sent.
    */
   takenOff: TakenOffItem[];
+  /** None from a cloud that keeps them on no cart: each phone then has its own code and ticks. */
+  extras?: CartExtras;
   you: TableGuest | null;
 };
 
 /*
- * Why a dish came off (DAN-261), and the id of the dish of a line (DAN-211,
- * text 81), are newer than the rest. A cloud that does not know one refuses the
- * whole question, so it is asked again without it, and not asked for it again
- * until the phone has left the table.
+/*
+ * The code and the charges of the table's bill (DAN-211, text 83), the id of
+ * the dish of a line (text 81) and why a dish came off (DAN-261) are newer than
+ * the rest. A cloud that does not know a field refuses the whole question, so it
+ * is asked again without it, and not asked for it again until the phone has left
+ * the table.
  */
 let asksReason = true;
 let asksId = true;
+let asksExtras = true;
 
 /** What the cloud is asked for, with the table, to know the cart. */
 export const cartFields = () => {
   const id = asksId ? " itemId" : "";
-  return `you { number name } cart { version lines { id number${id} qty options addons by { number name } } sending { number name } paying paymentAtBank refused lastSent { by { number name } number at } takenOff { number${id} nameEn nameZh${asksReason ? " reason" : ""} } }`;
+  return `you { number name } cart { version lines { id number${id} qty options addons by { number name } } sending { number name } paying paymentAtBank refused lastSent { by { number name } number at } takenOff { number${id} nameEn nameZh${asksReason ? " reason" : ""} }${asksExtras ? " promoCode { code by { number name } } addons addonsSet { id ticked by { number name } } promoTakenOff { code reason }" : ""} }`;
 };
 
-/** The cloud refused the question for a field of the cart that it names and does not have: it is left out from now on. */
-export function askWithout(message: string | undefined) {
-  const field = /^Unknown field "(\w+)" on type "TableCart(?:Line|TakenOff)"/.exec(message ?? "")?.[1];
-  if (field === "itemId") asksId = false;
-  if (field === "reason") asksReason = false;
+/** The field of the cart's lines that the cloud's refusal names, where it names one. */
+const namedCartField = (message = "") => /^Unknown field "(\w+)" on type "TableCart(?:Line|TakenOff)"/.exec(message)?.[1];
+export const namesCartField = (message?: string) => namedCartField(message) !== undefined;
+
+/**
+ * The cloud refused `asked` for a field it does not have. True when it is now
+ * asked for less, and worth putting again. `message`: the cloud's words, where
+ * the call gives them.
+ */
+export function askForLess(asked: string, message = ""): boolean {
+  // Another question was refused meanwhile: already asked for less.
+  if (cartFields() !== asked) return true;
+  const named = namedCartField(message);
+  if (named === "itemId") {
+    if (!asksId) return false;
+    asksId = false;
+  }
+  // A cloud without the reason is from before the code and the charges too.
+  else if (asksReason && message.includes('"TableCartTakenOff"')) asksReason = asksExtras = false;
+  else if (named) return false;
+  else if (asksExtras) asksExtras = false;
+  else if (asksReason) asksReason = false;
+  else return false;
+  return true;
 }
 
 /** A dish's id as the cloud gives it, or none: an older cloud, or a line from before ids whose number is nobody's. */
@@ -104,6 +142,29 @@ function guestFrom(value: unknown): TableGuest | null {
 }
 
 const choices = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && CHOICE.test(id)).slice(0, 40) : []);
+
+const ADDON = /^[A-Za-z0-9_-]{1,64}$/;
+
+function extrasFrom(raw: Record<string, unknown>): { extras?: CartExtras } {
+  // Not answered: a cloud from before, or one asked without them.
+  if (!Array.isArray(raw.addons)) return {};
+  const object = (value: unknown) => (value && typeof value === "object" ? (value as Record<string, unknown>) : null);
+  const promo = object(raw.promoCode);
+  const by = guestFrom(promo?.by);
+  const off = object(raw.promoTakenOff);
+  return {
+    extras: {
+      code: promo && by && typeof promo.code === "string" ? { code: promo.code.slice(0, 20), by } : null,
+      ticked: raw.addons.filter((id): id is string => typeof id === "string" && ADDON.test(id)),
+      set: (Array.isArray(raw.addonsSet) ? raw.addonsSet : []).flatMap((entry: unknown) => {
+        const one = object(entry);
+        const who = guestFrom(one?.by);
+        return one && who && typeof one.id === "string" && ADDON.test(one.id) ? [{ id: one.id, ticked: one.ticked === true, by: who }] : [];
+      }),
+      promoOff: off && typeof off.code === "string" && typeof off.reason === "string" ? { code: off.code.slice(0, 20), reason: off.reason } : null,
+    },
+  };
+}
 
 /** The cloud's answer, keeping only what this site knows. Null when it has no cart: the table is closed. */
 export function readCart(token: string, table: { you?: unknown; cart?: unknown }): TableCart | null {
@@ -142,6 +203,7 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
     refused: Array.isArray(raw.refused) ? raw.refused.filter((number): number is number => Number.isInteger(number) && (number as number) > 0) : [],
     lastSent: sent && sentBy ? { by: sentBy, number: Number.isInteger(sent.number) ? (sent.number as number) : null, at: typeof sent.at === "string" ? sent.at : "" } : null,
     takenOff,
+    ...extrasFrom(raw),
     you: guestFrom(table.you),
   };
 }
@@ -171,7 +233,8 @@ let held: TableCart | null = null;
  * A change to the table's cart that did not take, to be said (DAN-279). Every one is a new one (`id`), so that the same
  * failure is said again the next time. `add`: the dish that was to be added.
  */
-export type CartProblem = { id: number; code: string; add?: { key: string; number: number; nameEn: string; nameZh: string } };
+/** `line`: from a + or - of a line, which an open bill says under the dish itself (DAN-211, text 60). */
+export type CartProblem = { id: number; code: string; line?: boolean; add?: { key: string; number: number; nameEn: string; nameZh: string } };
 let problem: CartProblem | null = null;
 let problems = 0;
 
@@ -245,14 +308,19 @@ const own = new Set<number>();
 let asking = 0;
 let unjudged: { was: TableCart; next: TableCart }[] = [];
 
-/** What is on a cart, in one line: the same for the same dishes, taken the same way, whatever numbers they have now. */
-export const cartSays = (cart: TableCart) => JSON.stringify(cart.lines.map(({ id, number, itemId, qty, options, addons }) => [id, itemId ?? number, qty, options, addons]));
+/** What is on a cart, in one line: the same for the same dishes, taken the same way, whatever numbers they have now, with the same code and charges. */
+export const cartSays = (cart: TableCart) => {
+  const dishes = cart.lines.map(({ id, number, itemId, qty, options, addons }) => [id, itemId ?? number, qty, options, addons]);
+  return JSON.stringify(cart.extras ? [...dishes, [cart.extras.code?.code ?? "", cart.extras.ticked]] : dishes);
+};
 
 function judge({ was, next }: { was: TableCart; next: TableCart }) {
   let theirs = false;
   for (let version = was.version + 1; version <= next.version; version += 1) theirs ||= !own.has(version);
   if (!theirs || cartSays(was) === cartSays(next) || next.lastSent?.at !== was.lastSent?.at || next.takenOff.length > was.takenOff.length) return;
-  others = { changes: others.changes + 1, before: cartSays(was), emptied: next.lines.length === 0 };
+  // A code the shop took off is nobody's change: the bill says it in its own words (DAN-211, text 83).
+  if (next.extras?.promoOff && !was.extras?.promoOff) return;
+  others = { changes: others.changes + 1, before: cartSays(was), emptied: next.lines.length === 0 && was.lines.length > 0 };
 }
 
 /**
@@ -310,10 +378,48 @@ export function soldOutUnder(token: string, sent: Basket): DishRef | null {
   return gone ? { number: gone.number, ...(gone.itemId ? { itemId: gone.itemId } : {}) } : null;
 }
 
+/*
+ * The + and - on the bill that the shop has not answered yet, by line (DAN-211,
+ * text 60). `ask`: the last number asked for, which the next tap counts on
+ * from. `has`: what the line holds as far as this phone's own changes go; if it
+ * holds anything else when a tap's turn comes, somebody else was first.
+ */
+type Taps = { ask: number; has: number; waiting: number };
+const taps = new Map<string, Taps>();
+
+/** Why a line's last change did not take, by line, said under its dish until it is tapped again. */
+let lineProblems: Readonly<Record<string, string>> = {};
+const NO_PROBLEMS: Readonly<Record<string, string>> = {};
+
+function sayLineProblem(lineId: string, code: string | null) {
+  if (code === null && !lineProblems[lineId]) return;
+  const next = { ...lineProblems };
+  if (code) next[lineId] = code;
+  else delete next[lineId];
+  lineProblems = next;
+  tell();
+}
+
+export const heldLineProblems = () => lineProblems;
+
+/** What was said of a dish that is off the bill goes once the bill is changed again. */
+function dropGoneProblems(token: string) {
+  for (const id of Object.keys(lineProblems)) if (!qtyOf(token, id)) sayLineProblem(id, null);
+}
+
+export function useLineProblems(): Readonly<Record<string, string>> {
+  return useSyncExternalStore(subscribe, () => lineProblems, () => NO_PROBLEMS);
+}
+
+const qtyOf = (token: string, lineId: string) => (held?.token === token ? held.lines.find((line) => line.id === lineId)?.qty ?? 0 : 0);
+
 /** Forgets the table's cart: the phone has left the table. */
 export function clearTableCart() {
   asksReason = true;
   asksId = true;
+  asksExtras = true;
+  taps.clear();
+  lineProblems = NO_PROBLEMS;
   doubts.clear();
   out.clear();
   waiting = NONE_OUT;
@@ -395,8 +501,8 @@ export function useCartProblem(): CartProblem | null {
 
 export const cartProblem = () => problem;
 
-export function sayCartProblem(code: string, add?: CartProblem["add"]) {
-  problem = { code, id: ++problems, ...(add ? { add } : {}) };
+export function sayCartProblem(code: string, add?: CartProblem["add"], line?: boolean) {
+  problem = { code, id: ++problems, ...(add ? { add } : {}), ...(line ? { line } : {}) };
   tell();
 }
 
@@ -432,17 +538,18 @@ const TABLE = () => `query Table($token: String!) { table(token: $token) { statu
 const ADD = () => `mutation Add($token: String!, $version: Int!, $line: CreateOrderLine!) { addToTableCart(token: $token, version: $version, line: $line) { ${cartFields()} } }`;
 const SET = () => `mutation Set($token: String!, $version: Int!, $lineId: String!, $qty: Int!) { setTableCartLine(token: $token, version: $version, lineId: $lineId, qty: $qty) { ${cartFields()} } }`;
 const NAME = () => `mutation Name($token: String!, $name: String!) { nameTableGuest(token: $token, name: $name) { ${cartFields()} } }`;
+const EXTRAS = () => `mutation Extras($token: String!, $version: Int!, $addons: [String!], $promoCode: String) { setTableCartExtras(token: $token, version: $version, addons: $addons, promoCode: $promoCode) { ${cartFields()} } }`;
 const CANCEL = () => `mutation Back($token: String!) { cancelTablePayment(token: $token) { ${cartFields()} } }`;
 
-/** Puts a question about the cart. One refused for a field the cloud does not have did nothing, so it is safe to put again. */
+/** Puts a question about the cart. One refused for a newer field did nothing, so it is safe to put again. */
 async function ask<T>(query: () => string, variables: Record<string, unknown>, limitMs?: number): Promise<T> {
-  const asked = query();
-  try {
-    return await (limitMs === undefined ? call<T>(asked, variables) : call<T>(asked, variables, { limitMs }));
-  } catch (error) {
-    if (unknownField(error)) askWithout((error as ApiError).message);
-    if (query() === asked) throw error;
-    return ask<T>(query, variables, limitMs);
+  for (;;) {
+    const asked = cartFields();
+    try {
+      return await (limitMs === undefined ? call<T>(query(), variables) : call<T>(query(), variables, { limitMs }));
+    } catch (error) {
+      if (!(error instanceof ApiError) || !unknownField(error) || !askForLess(asked, error.message)) throw error;
+    }
   }
 }
 
@@ -473,8 +580,19 @@ export function addToTableCart(token: string, line: AddLine, qty: number): Promi
   count(key, 1);
   return inTurn(async () => {
     const send = async (version: number) => {
+      const before = [...taps.keys()].map((id) => [id, qtyOf(token, id)] as const);
       const data = await ask<{ addToTableCart: Answer }>(ADD, { token, version, line: { number: line.number, ...(line.itemId ? { itemId: line.itemId } : {}), qty, options: line.options, addons: line.addons } });
       setTableCart(token, data.addToTableCart, true);
+      dropGoneProblems(token);
+      // What this phone added to a line it is still counting is counted too.
+      for (const [id, had] of before) {
+        const tap = taps.get(id);
+        const more = qtyOf(token, id) - had;
+        if (tap) {
+          tap.ask += more;
+          tap.has += more;
+        }
+      }
     };
     if (earlier) {
       await refresh(token);
@@ -510,16 +628,94 @@ export function addToTableCart(token: string, line: AddLine, qty: number): Promi
  * now, for the guest to look again.
  */
 export function setTableCartLine(token: string, lineId: string, qty: number): Promise<void> {
-  count(lineId, 1);
+  return inTurn(() => sendLine(token, lineId, qty));
+}
+
+async function sendLine(token: string, lineId: string, qty: number): Promise<void> {
+  try {
+    const data = await ask<{ setTableCartLine: Answer }>(SET, { token, version: versionFor(token), lineId, qty });
+    setTableCart(token, data.setTableCartLine, true);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "cart_changed") await refresh(token).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** What is said under a dish whose + or - did not take, from the code the shop gave. */
+export const lineProblemCopy = (code: string): CopyKey =>
+  code === "cart_changed" ? "cartChangedRetry" : code === "unreachable" || code === "error" ? "lineNotChanged" : errorKey(code);
+
+/**
+ * One tap on + (`by` 1) or - (-1) beside a line that shows `shown` (DAN-211,
+ * text 60). It counts on from the last number asked for, so two taps before the
+ * first answer make two. A tap that is refused drops those still waiting on its
+ * line, says why under the dish, and the count starts again from the shop's
+ * number. Nothing is repeated by itself. Once a line's last one is asked off,
+ * a further tap on it has nothing to count.
+ */
+export function tapTableCartLine(token: string, lineId: string, by: number, shown: number, most: number): Promise<void> {
+  let line = taps.get(lineId);
+  const from = line ? line.ask : shown;
+  const qty = Math.min(most, Math.max(0, from + by));
+  if ((line && line.ask === 0) || qty === from) return Promise.resolve();
+  if (!line) {
+    line = { ask: shown, has: shown, waiting: 0 };
+    taps.set(lineId, line);
+  }
+  const mine = line;
+  mine.ask = qty;
+  mine.waiting += 1;
+  // One more or one fewer than the line holds when this tap's turn comes, whatever an add has put on it by then.
+  const step = qty - from;
+  sayLineProblem(lineId, null);
+  dropGoneProblems(token);
+  return inTurn(async () => {
+    let asked: number | null = null;
+    // Dropped with the one before it, or the phone has left the table.
+    if (taps.get(lineId) !== mine) return;
+    try {
+      // Somebody else was first: theirs is not undone unseen, as for a single tap.
+      if (qtyOf(token, lineId) !== mine.has) throw new ApiError("cart_changed", "Someone at your table changed the order.");
+      asked = Math.min(most, Math.max(0, mine.has + step));
+      await sendLine(token, lineId, asked);
+      mine.has = asked;
+      mine.waiting -= 1;
+      if (mine.waiting === 0) taps.delete(lineId);
+    } catch (error) {
+      taps.delete(lineId);
+      const code = error instanceof ApiError ? error.code : "error";
+      sayLineProblem(lineId, code);
+      // What the shop has now, for the count to start from. It may have taken the change and only its answer was lost:
+      // then nothing is said of it.
+      if (code === "unreachable" || code === "error") {
+        void reloadTableCart(token).then(
+          () => {
+            if (asked !== null && qtyOf(token, lineId) === asked) sayLineProblem(lineId, null);
+          },
+          () => undefined,
+        );
+      }
+      throw error;
+    }
+  });
+}
+
+/**
+ * Sets the code or the ticked charges of the table's bill, for every phone
+ * there (DAN-211, text 83). `addons`: all the optional ones to be ticked.
+ * `promoCode`: empty takes it off. What is left out stays. A code the shop
+ * refuses is not kept. A cart that moved on refuses it, as for a line.
+ */
+export function setTableCartExtras(token: string, change: { addons?: string[]; promoCode?: string }): Promise<void> {
   return inTurn(async () => {
     try {
-      const data = await ask<{ setTableCartLine: Answer }>(SET, { token, version: versionFor(token), lineId, qty });
-      setTableCart(token, data.setTableCartLine, true);
+      const data = await ask<{ setTableCartExtras: Answer }>(EXTRAS, { token, version: versionFor(token), ...change });
+      setTableCart(token, data.setTableCartExtras, true);
     } catch (error) {
       if (error instanceof ApiError && error.code === "cart_changed") await refresh(token).catch(() => undefined);
       throw error;
     }
-  }).finally(() => count(lineId, -1));
+  });
 }
 
 /** The first name this phone's guest goes by at the table; empty to be "Guest 2" again. */
@@ -559,12 +755,14 @@ export function whyNotStopped(error: unknown): "bank" | "failed" {
 /**
  * What giving a table's payment up came to: the cart is back; the time to pay
  * had run out; the payment had gone through, with its order where that could
- * be read; or nothing was given up, and why. `ended`: no payment waits.
+ * be read; the table is closed, or has a new code (DAN-274); or nothing was
+ * given up, and why. `ended`: no payment waits.
  */
 export type TableGaveUp =
   | { kind: "back" }
   | { kind: "lapsed" }
   | { kind: "paid"; order: PublicOrder | null }
+  | { kind: "closed" }
   | { kind: "kept"; why: "bank" | "failed"; ended: boolean };
 
 /**
@@ -582,6 +780,7 @@ export async function giveUpTablePayment(table: string, order: string | null): P
   } catch (error) {
     const reread = reloadTableCart(table).catch(() => undefined);
     const code = error instanceof ApiError ? error.code : "error";
+    if (code === "table_closed" || code === "table_code_old") return { kind: "closed" };
     const ended = code === "already_paid" || code === "not_paying";
     const now = ended && order ? await loadOrder(order).catch(() => null) : null;
     if (now?.status === "expired") return { kind: "lapsed" };

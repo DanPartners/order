@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { allergenState, choicesNow, firstChoices, MAX_QTY, notFilled, unitWithExtras, withParts, offSale } from "@/lib/basket";
+import { allergenState, choicesNow, firstChoices, notFilled, unitWithExtras, withParts, offSale, type Room } from "@/lib/basket";
 import { carried, carriedBy, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, labelled, plusPence } from "@/lib/format";
 import { growFrom, shrinkInto } from "@/lib/grow";
@@ -65,6 +65,7 @@ export function DishChooser({
   atTable = false,
   phone,
   from = null,
+  room,
   onAdd,
   onClose,
 }: {
@@ -74,12 +75,14 @@ export function DishChooser({
   dishAddons: Addon[];
   /** False for an item sold out, or a shop not taking orders now: it can be looked at, not added. */
   canAdd?: boolean;
-  /** The guest is at a table: whom to ask about allergens is the staff there, not the shop by phone. */
+  /** The guest is at a table: whom to ask about allergens is the staff there, not the shop by phone, and the 30 lines are the table's order. */
   atTable?: boolean;
   /** The shop's phone number, or none. */
   phone: string;
   /** What was pressed: on a wide screen the sheet opens out of its card and closes back into it, and it has the keyboard again after. */
   from?: HTMLElement | null;
+  /** How many more of the dish taken this way the order takes. */
+  room: (choice: { options: string[]; addons: string[] }) => Room;
   onAdd: (choice: { options: string[]; addons: string[]; qty: number }) => void;
   onClose: () => void;
 }) {
@@ -134,6 +137,10 @@ export function DishChooser({
     if (one) return setOptions([...others, choiceId]);
     setOptions(options.includes(choiceId) ? options.filter((id) => id !== choiceId) : [...options, choiceId]);
   };
+  // Held to what the order still takes of the dish taken this way (DAN-211, text 29).
+  const { left, full } = room({ options, addons });
+  const count = Math.max(1, Math.min(qty, left));
+  const limit = full === "order" ? t(atTable ? "errCartFull" : "errBasketFull") : full === "line" || count >= left ? t("lineFull") : null;
   const chosen = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
   // With its extras, as the bill will have it. None where one of them is a percentage.
   const unit = unitWithExtras(chosen, dishAddons, addons);
@@ -190,7 +197,8 @@ export function DishChooser({
         onSubmit={(event) => {
           event.preventDefault();
           if (!canAdd) return shut();
-          onAdd({ options, addons, qty });
+          if (full) return;
+          onAdd({ options, addons, qty: count });
           shut();
         }}
       >
@@ -364,25 +372,30 @@ export function DishChooser({
         </div>
 
         <div className="relative bg-card px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-dock">
+          {canAdd && limit ? (
+            <p className="mb-2 type-hint font-medium text-accent-ink" role="status" data-testid="chooser-limit">
+              {limit}
+            </p>
+          ) : null}
           {canAdd ? (
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5">
-                <QtyButton label={t("remove")} disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
+                <QtyButton label={t("remove")} disabled={count <= 1} onClick={() => setQty(Math.max(1, count - 1))}>
                   <MinusIcon />
                 </QtyButton>
                 {/* As the price: it rolls once the sheet is open and there is a figure to measure (DAN-303). */}
-                <span className="w-8 text-center font-display text-xl tabular-nums">{opened ? <Figure value={String(qty)} live testId="chooser-qty" /> : qty}</span>
-                <QtyButton label={t("add")} tone="accent" disabled={qty >= MAX_QTY} onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
+                <span className="w-8 text-center font-display text-xl tabular-nums">{opened ? <Figure value={String(count)} live testId="chooser-qty" /> : count}</span>
+                <QtyButton label={t("add")} tone="accent" disabled={count >= left} onClick={() => setQty(count + 1)}>
                   <PlusIcon />
                 </QtyButton>
               </span>
-              <Button type="submit" variant="accent" className={`min-w-0 flex-1 text-base whitespace-nowrap ${unit === null ? "" : "justify-between"}`} data-testid="chooser-add">
+              <Button type="submit" disabled={Boolean(full)} variant="accent" className={`min-w-0 flex-1 text-base whitespace-nowrap ${unit === null ? "" : "justify-between"}`} data-testid="chooser-add">
                 {/* On a narrow phone the short word, so the price is never cut off. */}
                 <span className="min-[360px]:hidden">{t("add")}</span>
                 <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
                 {unit === null ? null : (
                   <span className="tabular-nums" data-testid="chooser-add-price">
-                    {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
+                    {opened ? <Roll>{formatPence(unit * count)}</Roll> : formatPence(unit * count)}
                   </span>
                 )}
               </Button>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiBase, call, deliveryQuote, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints, knowsSendKeys, giveUpPayment } from "./api";
+import { ApiError, apiBase, call, deliveryQuote, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, sentOrder, setMyDetails, shopName, knowsConstraints, knowsSendKeys, giveUpPayment } from "./api";
 
 function fake(body: unknown, status = 200) {
   const seen: { url: string; init: RequestInit }[] = [];
@@ -53,6 +53,29 @@ describe("public API client", () => {
     expect(orderFields()).not.toContain("wait {");
     // Placing an order never asks for it: the order's own page does.
     expect(orderFields(false)).not.toContain("wait {");
+  });
+
+  it("asks whether the bank has the payment (DAN-262), and asks again without it when the cloud is from before", async () => {
+    // A copy of the module of its own: what an older cloud refuses is not asked for again, here or by any later test.
+    vi.resetModules();
+    const fresh = await import("./api");
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    const current = fake({ data: { order: { number: null, paymentAtBank: false } } });
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: current.fetchImpl, ...where })).paymentAtBank).toBe(false);
+    expect(String(current.seen[0].init.body)).toContain("paymentAtBank");
+    // Never asked of an order as it is placed: that answer is always null.
+    expect(fresh.orderFields(false)).not.toContain("paymentAtBank");
+    const before: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      before.push(query);
+      const body = query.includes("paymentAtBank") ? { errors: [{ message: 'Unknown field "paymentAtBank" on type "PublicOrder"' }] } : { data: { order: { number: 3 } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older, ...where })).number).toBe(3);
+    expect(before).toHaveLength(2);
+    expect(before[1]).not.toContain("paymentAtBank");
+    expect(fresh.orderFields()).not.toContain("paymentAtBank");
   });
 
   it("asks for the customer's own phone and whether their details can still be added (DAN-165)", async () => {
@@ -926,5 +949,30 @@ describe("whether a dish has none of the 14, on a cloud from before it (DAN-211,
     expect(seen[0]).toContain("pricePence allergens constraints noAllergens } }");
     expect(seen[1]).toContain(" shortSets {");
     expect(loaded.menu.items[0].id).toBe("item-81");
+  });
+});
+
+/** DAN-211, text 76: whether the shop has the order this key sent. */
+describe("the question about an order that had no answer", () => {
+  const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+  const key = `${"a".repeat(32)}-${"b".repeat(14)}`;
+
+  it("sends the key in the body alone, and answers with the order or with nothing", async () => {
+    const there = fake({ data: { sentOrder: { token: "t", order: { number: 3 } } } });
+    expect(await sentOrder(key, { fetchImpl: there.fetchImpl, ...where })).toEqual({ token: "t", order: { number: 3 } });
+    expect(there.seen[0].url).not.toContain(key);
+    const body = JSON.parse(String(there.seen[0].init.body)) as { query: string; variables: unknown };
+    expect(body.query).toContain("sentOrder(sendKey: $sendKey)");
+    expect(body.variables).toEqual({ sendKey: key });
+    expect(await sentOrder(key, { fetchImpl: fake({ data: { sentOrder: null } }).fetchImpl, ...where })).toBeNull();
+  });
+
+  it("is nothing on a cloud from before the question, and fails where there is no answer", async () => {
+    const older = fake({ errors: [{ message: 'Unknown field "sentOrder" on type "PublicQuery".' }] });
+    expect(await sentOrder(key, { fetchImpl: older.fetchImpl, ...where })).toBeNull();
+    const down = () => Promise.reject(new TypeError("offline"));
+    await expect(sentOrder(key, { fetchImpl: down, ...where })).rejects.toMatchObject({ code: "unreachable" });
+    const busy = fake({ errors: [{ message: "Too many.", extensions: { code: "rate_limited" } }] });
+    await expect(sentOrder(key, { fetchImpl: busy.fetchImpl, ...where })).rejects.toMatchObject({ code: "rate_limited" });
   });
 });

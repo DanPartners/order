@@ -4,7 +4,7 @@ import { Info, Menu as MenuIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { countOf, dishOf, extrasFor, leastPrice, lines, listsAllergens, MAX_QTY, plain, plainLineOf, offSale, refOf } from "@/lib/basket";
+import { countOf, dishOf, extrasFor, leastPrice, lines, listsAllergens, plain, plainLineOf, offSale, refOf } from "@/lib/basket";
 import { addKey, useCartWaiting } from "@/lib/table-cart";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
@@ -20,9 +20,9 @@ import { menuHead } from "@/lib/menu-head";
 import { menuSlices, orderingAtTable, tableLine } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
-import { useSeat } from "@/lib/table";
+import { useSeat, useTableClosed } from "@/lib/table";
 import { useExit } from "@/lib/use-exit";
-import { useOrderBasket } from "@/lib/use-order-basket";
+import { useOrderBasket, useOrderingHeld } from "@/lib/use-order-basket";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Addon, Category, Menu, MenuItem, Serving, ServingNext, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
@@ -85,7 +85,9 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   // Browsing stays open; adding items only when this visit can order
   // (a table the shop does not take orders from must first switch to collection, and a table whose bill is out takes nothing new).
   const offer = offerFor(shop.ordering, seat?.name ?? null, seat?.status === "paying");
-  const canOrder = offer.open && offer.reason !== "table_off";
+  // Nothing either after the table closed under the phone, until the guest scans again or asks for collection (DAN-274).
+  const held = useOrderingHeld();
+  const canOrder = !held && offer.open && offer.reason !== "table_off";
   const atTable = orderingAtTable(offer.ways);
   const [query, setQuery] = useState("");
   // The phone's Back, for a dish, the search and the bill (DAN-211, text 30).
@@ -102,6 +104,13 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   // The open sheet's dish as the menu has it now (DAN-279): one that has left the menu or its hours is not to be added.
   const listedNow = choosing ? dishOf(menu.items, refOf(choosing.item)) : undefined;
   const sheetItem = choosing ? (listedNow && !listedNow.notServed ? listedNow : { ...choosing.item, soldOut: true }) : null;
+  // The table closed under an open dish: it shuts, so that the words at the top are seen (DAN-274).
+  const closed = useTableClosed();
+  const [wasClosed, setWasClosed] = useState(closed);
+  if (wasClosed !== closed) {
+    setWasClosed(closed);
+    if (closed) setChoosing(null);
+  }
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
@@ -207,6 +216,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
           phone={shop.phone}
           onClose={() => setChoosing(null)}
           onAdd={(choice) => ordering.add({ ...refOf(sheetItem), options: choice.options, addons: choice.addons }, choice.qty)}
+          room={(choice) => ordering.room({ ...refOf(sheetItem), ...choice })}
         />
       ) : null}
     </div>
@@ -683,6 +693,7 @@ function Dish({
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   const ordering = useOrderBasket();
+  const held = useOrderingHeld();
   const [failed, setFailed] = useState(false);
   const [added, setAdded] = useState(false);
   const groups = item.options ?? [];
@@ -703,6 +714,8 @@ function Dish({
     setHad(null);
     if (qty > had) setAdded(true);
   }
+  // 20 of the dish as it comes are on the order already, or it has 30 lines and this would be another (DAN-211, text 29).
+  const full = asks ? null : ordering.room(plain(item)).full;
   // The bill prints what was added (DAN-114): nothing flies to it.
   const addOne = () => {
     ordering.add(plain(item), 1);
@@ -722,8 +735,9 @@ function Dish({
   // Sold out, or a set meal short of a dish (DAN-261): shown and not added, alike.
   const off = offSale(item);
   const soldOut = off ? <span className="block rounded-small bg-ink px-3 py-1 type-tag whitespace-nowrap text-paper">{t("soldOut")}</span> : null;
+  // Off, and looking it, after the table closed under the phone; where nothing can be ordered at all there is none.
   const plus =
-    off || !canOrder ? null : simple && qty > 0 ? (
+    off || (!canOrder && !held) ? null : simple && qty > 0 && !held ? (
       <span className="pointer-events-auto relative z-10 inline-flex items-center gap-1" data-testid={`stepper-${item.number}`}>
         <QtyButton label={labelled(t("remove"), label, locale)} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
           <MinusIcon className="size-4" />
@@ -734,7 +748,7 @@ function Dish({
             <Roll>{String(qty)}</Roll>
           </span>
         </span>
-        <QtyButton label={labelled(t("add"), label, locale)} tone="accent" className="size-10" disabled={qty >= MAX_QTY} busy={adding} working={t("sending")} onClick={addOne} data-testid={`more-${item.number}`}>
+        <QtyButton label={labelled(t("add"), label, locale)} tone="accent" className="size-10" disabled={full === "line"} busy={adding} working={t("sending")} onClick={full === "order" ? (event) => onChoose(event.currentTarget) : addOne} data-testid={`more-${item.number}`}>
           {added ? <TickIcon className="size-4" /> : <PlusIcon className="size-4" />}
         </QtyButton>
       </span>
@@ -742,11 +756,12 @@ function Dish({
       <QtyButton
         label={labelled(t(asks ? "choose" : "add"), label, locale)}
         tone="accent"
-        disabled={!asks && qty >= MAX_QTY}
+        disabled={held || full === "line"}
         busy={adding}
         working={t("sending")}
         className={added ? "add-confirm" : ""}
-        onClick={asks ? (event) => onChoose(event.currentTarget) : addOne}
+        // With the order's 30 lines used, the dish opens and says why it cannot be added.
+        onClick={asks || full === "order" ? (event) => onChoose(event.currentTarget) : addOne}
         data-testid={asks ? `choose-${item.number}` : `add-${item.number}`}
         data-added={added || undefined}
       >
@@ -779,6 +794,13 @@ function Dish({
       </span>
     ) : null;
 
+  const most =
+    full === "line" && canOrder && !off ? (
+      <p className="type-hint text-ink-soft" data-testid={`limit-${item.number}`}>
+        {t("lineFull")}
+      </p>
+    ) : null;
+
   // − qty + is on the card in place of the +.
   const stepping = simple && qty > 0 && !off && canOrder;
 
@@ -805,6 +827,8 @@ function Dish({
             {off ? soldOut : plus}
           </div>
         </article>
+        {/* Under the whole row, from the name's edge: beside the control there is no room for a sentence. */}
+        {most ? <div className="-mt-2 pb-4 pl-10">{most}</div> : null}
       </li>
     );
   }
@@ -839,6 +863,7 @@ function Dish({
               moved, and a second tap where it was would otherwise open the item's sheet. */}
           <div className={`mt-auto pt-2 ${stepping ? "pointer-events-auto" : ""}`}>
             {mark ? <p className="mb-1">{mark}</p> : null}
+            {most ? <div className="mb-1">{most}</div> : null}
             <div className={`flex items-end justify-between gap-x-2 gap-y-1.5 ${stepping ? "flex-wrap" : ""}`}>
               <span className={`min-w-0 pb-2 font-display text-[1.0625rem] leading-tight ${off ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
                 {price}
@@ -904,7 +929,8 @@ function AgainCard({
   const price = menuPrice(item, t);
   const addAgain = (event: React.MouseEvent<HTMLElement>) => {
     if (!canOrder) return;
-    if (asks && plainAgain) onChoose(event.currentTarget);
+    // A dish the order takes no more of opens, and says why (DAN-211, text 29).
+    if ((asks && plainAgain) || ordering.room({ ...refOf(item), options: dish.options, addons: dish.addons }).full) onChoose(event.currentTarget);
     else ordering.add({ ...refOf(item), options: dish.options, addons: dish.addons }, 1);
   };
   return (

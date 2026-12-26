@@ -44,16 +44,13 @@ const OLD_NAMES: Record<"en" | "zh-Hant", RegExp> = {
 const SAID_PLEASE: CopyKey[] = ["errTooLarge", "errPromoTries", "demoDetails"];
 /** Three sentences about a demo that the legal review wrote: their Chinese stays as it was written, 示範店舖 with it. */
 const LEGAL_DEMO: CopyKey[] = ["demoSeeAsShop", "demoNoSale", "demoDetails"];
-/** The legal review's sentence about allergens at a table stays as it was written too, 店員 with it (DAN-211, text 55). */
-const LEGAL_STAFF: CopyKey[] = ["askStaffFirst"];
 
 describe("one name for one thing (DAN-301)", () => {
   it("has no name that was given up", () => {
     for (const locale of ["en", "zh-Hant"] as const) {
       for (const noPhone of [false, true]) {
         for (const [key, text] of Object.entries(copyFor(locale, noPhone))) {
-          const kept = LEGAL_DEMO.includes(key as CopyKey) ? "示範店舖" : LEGAL_STAFF.includes(key as CopyKey) ? "店員" : null;
-          expect(kept ? text.replaceAll(kept, "") : text, key).not.toMatch(OLD_NAMES[locale]);
+          expect(LEGAL_DEMO.includes(key as CopyKey) ? text.replaceAll("示範店舖", "") : text, key).not.toMatch(OLD_NAMES[locale]);
         }
       }
     }
@@ -124,6 +121,17 @@ describe("a shop with no phone number (DAN-273)", () => {
     expect(copyFor("en", true).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Order again and pay another way.");
     expect(copyFor("zh-Hant", false).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請重新點餐並選擇其他付款方式，或致電店舖。");
     expect(copyFor("zh-Hant", true).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。");
+  });
+
+  it("says nothing was charged there once the shop's word is that the bank does not have it (DAN-262)", () => {
+    expect(copyFor("en", false).orderNoCardNotCharged).toBe("Card payment is not available right now. Nothing was charged. Order again and pay another way, or call the shop.");
+    expect(copyFor("en", true).orderNoCardNotCharged).toBe("Card payment is not available right now. Nothing was charged. Order again and pay another way.");
+    expect(copyFor("en", false).orderNoCardNotChargedAnother).toBe("Card payment is not available right now. Nothing was charged. Pay another way, or call the shop.");
+    expect(copyFor("en", true).orderNoCardNotChargedAnother).toBe("Card payment is not available right now. Nothing was charged. Pay another way.");
+    expect(copyFor("zh-Hant", false).orderNoCardNotCharged).toBe("現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式，或致電店舖。");
+    expect(copyFor("zh-Hant", true).orderNoCardNotCharged).toBe("現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式。");
+    expect(copyFor("zh-Hant", false).orderNoCardNotChargedAnother).toBe("現在未能用卡付款，沒有扣款。請改用其他付款方式，或致電店舖。");
+    expect(copyFor("zh-Hant", true).orderNoCardNotChargedAnother).toBe("現在未能用卡付款，沒有扣款。請改用其他付款方式。");
   });
 
   // The button that calls is not drawn without a number, and nor is the line under an order on its way (DAN-211, text 31).
@@ -219,5 +227,33 @@ describe("a dish whose number moved (DAN-211, text 81)", () => {
   it("says that the menu has changed, in both languages", () => {
     expect(COPY.en[errorKey("menu_changed")]).toBe("The menu has changed. Check your order and try again.");
     expect(COPY["zh-Hant"][errorKey("menu_changed")]).toBe("餐牌已更改。請檢查訂單後再試。");
+  });
+});
+
+describe("the bill says what is missing, and what is too much (DAN-211, text 29)", () => {
+  const says = (key: CopyKey, en: string, zh: string) => {
+    expect(COPY.en[key], key).toBe(en);
+    expect(COPY["zh-Hant"][key], key).toBe(zh);
+  };
+
+  it("that an address is too long, and where directions go", () => {
+    says("addressLong", "Up to 120\u00a0letters. Go back one step to put directions in the note for the shop.", "最多 120\u00a0個字。指示請返回上一步，寫在給店舖的備註。");
+  });
+
+  it("that the note is full, and names nobody to call where there is no number", () => {
+    says("noteFull", "The note is full (200\u00a0letters). For anything more, call the shop.", "備註已滿（最多 200\u00a0字）。如需補充，請致電店舖。");
+    expect(copyFor("en", true).noteFull).toBe("The note is full (200\u00a0letters).");
+    expect(copyFor("zh-Hant", true).noteFull).toBe("備註已滿（最多 200\u00a0字）。");
+  });
+
+  it("that 20 of a dish and 30 lines are the most", () => {
+    says("lineFull", "20 is the most online. For more, call the shop.", "網上每款最多 20\u00a0份。如需更多，請致電店舖。");
+    expect(copyFor("en", true).lineFull).toBe("20 is the most online.");
+    expect(copyFor("zh-Hant", true).lineFull).toBe("網上每款最多 20\u00a0份。");
+    says("errBasketFull", "Your order has 30\u00a0lines, the most it takes. Send it, then add more.", "你的訂單已有 30\u00a0行，已達上限。請先送出，再加入其他項目。");
+  });
+
+  it("how much more food a delivery needs", () => {
+    says("deliveryShort", "Add {short} more food for delivery. The {minimum} minimum is without the delivery charge.", "外送最低消費為 {minimum}（不包括運費），還差 {short}。");
   });
 });

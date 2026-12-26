@@ -13,8 +13,9 @@ import { formatPence, formatTime, gap, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
 import { askForWays, canPayAnotherWay } from "@/lib/give-up";
-import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
+import { offerFor, paidBeforeStart, readsShopAgain } from "@/lib/ordering";
 import { paymentStand } from "@/lib/payment-stand";
+import { useAskShopAboutBank, useBankWord } from "@/lib/use-bank-word";
 import { usePaymentIntent } from "@/lib/use-payment-intent";
 import { useFormWait } from "@/lib/stripe-wait";
 import { useSeat } from "@/lib/table";
@@ -30,6 +31,7 @@ import { States } from "@/stageshow/kit/motion/States";
 import { Bill } from "./bill";
 import { buttonClass } from "./button-style";
 import { DemoNote } from "./demo";
+import { MissedNote } from "./missed-note";
 import { MyDetails } from "./my-details";
 import { callHref, CallShop, NoAnswer } from "./no-answer";
 import { GiveBack, OrderChanges } from "./order-money";
@@ -121,6 +123,9 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Whether it was still to pay at the counter: the phone buzzes once the shop marks it Paid (DAN-118).
   const wasToPay = useRef<boolean | null>(null);
 
+  // Whether the bank has the payment, as the shop last said (DAN-262).
+  const bankSays = useBankWord();
+  const { hear, fromFollower, doubt } = bankSays;
   // Collected (DAN-211, text 31): the live line has ended, so until then the shop is asked whether the order was put
   // back. Followed afresh when it was (`round`).
   const [askUntil, setAskUntil] = useState<number | null>(null);
@@ -174,13 +179,14 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           navigator.vibrate?.(30);
         }
         setOrder(next);
+        fromFollower(next.paymentAtBank);
         setProblem(null);
       },
       onStatus: setConnection,
       onNoAnswer: setNoAnswer,
       onRefused: (code) => setProblem(code),
     });
-  }, [token, round]);
+  }, [token, round, fromFollower]);
 
   // Collected and still to be paid at the shop is followed live to the end, so there is nothing to ask beside it.
   const gone = live?.status === "completed" && !(live.payment.method === "at_shop" && live.payment.status === "due");
@@ -218,7 +224,17 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Stripe has paused gives no key to ask or to pay with, and the page says so.
   const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
-  const stand = tookIt ? "checking" : card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted) : null;
+  const canPay = Boolean(shop.stripePublishableKey);
+  const stand = tookIt ? "checking" : card ? paymentStand(payment.intent, canPay, payment.faulted, bankSays.said) : null;
+  // A "no" from before Stripe said the bank has it is of the past.
+  useEffect(() => {
+    if (payment.intent?.status === "processing") doubt();
+  }, [payment.intent, doubt]);
+  // Where the page's own question to Stripe cannot settle it, the shop is asked: with no key, after a fault, and where the
+  // shop says the bank has it and Stripe has not told the page the same. Not at once after a fault: the try may still be on
+  // its way to Stripe.
+  const leans = stand === "no_card" || stand === "unsure" || (stand === "working" && !(canPay && payment.intent?.status === "processing"));
+  useAskShopAboutBank(token, bankSays, Boolean(card) && leans, stand !== "unsure");
   // The one clock for Stripe's form: from when the page wants one until one is ready, whatever it waits for in between.
   const [formReady, setFormReady] = useState(false);
   const formWait = useFormWait((stand === "form" || stand === "refused") && !formReady);
@@ -243,8 +259,11 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const atBank = wayBack.said === "payAtBank";
   const { ask } = payment;
   useEffect(() => {
-    if (atBank) ask();
-  }, [atBank, ask]);
+    if (!atBank) return;
+    // The shop's own word, whatever it said before.
+    hear(true);
+    ask();
+  }, [atBank, ask, hear]);
   // The bank has answered: what was said of going back is of the past.
   const working = stand === "working";
   const { forget } = wayBack;
@@ -316,6 +335,16 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const whomToAsk = over || order.status === "awaiting_payment" ? null : atTable ? "table" : shop.phone ? "call" : null;
   // "Pay another way" (DAN-211, text 05), and why the order was not given up where that was tried.
   const another = !tookIt && canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
+  // A second round from where the guest sits (DAN-211, text 60): from the moment the order is sent, while the phone is at a
+  // table that takes orders, or whose bill is on its way, which the menu says.
+  const offer = seat ? offerFor(shop.ordering, seat.name, seat.status === "paying") : null;
+  const sent = order.status !== "awaiting_payment" || Boolean(order.bankTransfer);
+  const orderMore = atTable && sent && offer && (offer.reason === "table_paying" || offer.ways.includes("eat_in")) ? (
+    <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")} data-testid="order-more">
+      {t("orderMore")}
+      <ArrowIcon />
+    </Link>
+  ) : null;
   const notStopped = wayBack.said ? (
     <Notice tone="alert" data-testid="pay-failed">
       {t(wayBack.said)}
@@ -325,6 +354,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const photo = order.lines.map((line) => photoUrl(menu.items.find((item) => item.number === line.number)?.photo, "thumb")).find(Boolean) ?? null;
   return (
     <div className="mx-auto max-w-read pb-10" data-testid="order-status" data-status={order.status} data-payment={order.payment.status} {...HERE}>
+      <MissedNote token={token} order={order} />
+
       {/* The shop cannot be asked: what is under this is what it said last (DAN-259). */}
       <Collapse open={noAnswer && !over} className="grid-cols-1">
         {noAnswer && !over ? (
@@ -356,7 +387,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
             ) : stand === "no_card" ? (
               <section className="space-y-4 card p-5">
                 <Notice tone="strong" data-testid="payment-no_card">
-                  {t(another ? "orderNoCardAnother" : "orderNoCard")}
+                  {/* "Nothing was charged" only where the shop has asked Stripe and heard that it was not (DAN-262). */}
+                  {t(bankSays.said === false ? (another ? "orderNoCardNotChargedAnother" : "orderNoCardNotCharged") : another ? "orderNoCardAnother" : "orderNoCard")}
                 </Notice>
                 {another ? (
                   <>
@@ -415,9 +447,14 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                       onPaying={(on) => {
                         setTrying(on);
                         if (on) wayBack.forget();
+                        // Whatever the shop said of the bank before this try, or during it, says nothing after it (DAN-262).
+                        doubt();
                         payment.paying(on);
                       }}
-                      onUnsure={payment.unsure}
+                      onUnsure={() => {
+                        doubt();
+                        payment.unsure();
+                      }}
                       onState={(state) => {
                         setFormReady(state.ready);
                         setFormPaying(state.paying);
@@ -588,6 +625,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
 
       <GiveBack order={order} />
 
+      {orderMore && !over ? <div className="mt-4">{orderMore}</div> : null}
+
       {delivering && order.status !== "cancelled" ? (
         <div className="mt-4 empty:hidden">
           <Courier courier={order.courier ?? null} />
@@ -629,10 +668,12 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={over} className="grid-cols-1">
         {over ? (
           <div className="pt-4">
-            <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")}>
-              {t("orderAgain")}
-              <ArrowIcon />
-            </Link>
+            {orderMore ?? (
+              <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")}>
+                {t("orderAgain")}
+                <ArrowIcon />
+              </Link>
+            )}
           </div>
         ) : null}
       </Collapse>
