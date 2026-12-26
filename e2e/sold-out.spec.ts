@@ -734,6 +734,10 @@ test("at a table where a friend is paying, a dish gone from the menu holds the f
   await offMenu(request, 42);
   await page.reload();
   await expect(lineRows(page)).toHaveCount(1);
+  // Whether the bill is still up after that hangs on which came first, the page or the table's cart: opened where it is down.
+  const bill = page.getByTestId("bill");
+  if ((await bill.getAttribute("data-bill-state")) === "peek") await openBill(page);
+  await expect(bill).toHaveAttribute("data-bill-state", "open");
   await expect(page.getByTestId("checkout-total")).toHaveText("…");
   await expect(onward).toBeDisabled();
   await pictures(page, "table-held-first-en", onward);
