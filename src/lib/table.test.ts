@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COPY, errorKey, loadErrorKey } from "./i18n";
-import { adoptTableFromAddress, backToLeftSeat, closedUnder, leaveSeat, leftSeat, nextTableTry, seatAddress, seatClosed, seatFrom, setSeat, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, tableWords, withoutOldTable, type Seat } from "./table";
+import { adoptTableFromAddress, backToLeftSeat, closedNow, closedUnder, leaveSeat, leftSeat, nextTableTry, seatAddress, seatClosed, seatFrom, setSeat, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, tableWords, withoutOldTable, type Seat } from "./table";
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), call }));
@@ -167,6 +167,24 @@ describe("a table that closed under the phone (DAN-274)", () => {
     expect(closedUnder("closed", true)).toBe(false);
     expect(closedUnder("table_code_old", false)).toBe(false);
     expect(closedUnder(null, false)).toBe(false);
+  });
+
+  it("stays so when the next card scanned is refused, until the guest asks for collection or sits down", () => {
+    setSeat(seat);
+    seatClosed();
+    expect(closedNow()).toBe(true);
+    setTableNotice("table_code_old");
+    expect(closedNow()).toBe(true);
+    // "Order for collection" takes the notice away.
+    setTableNotice(null);
+    expect(closedNow()).toBe(false);
+
+    setSeat(seat);
+    expect(closedNow()).toBe(false);
+    // A card refused where no table had closed under the phone holds nothing.
+    setSeat(null);
+    setTableNotice("table_code_old");
+    expect(closedNow()).toBe(false);
   });
 
   it("takes the table out of the page's address, and keeps the rest of it", () => {

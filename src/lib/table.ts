@@ -247,13 +247,18 @@ export function useLeftSeat(): Seat | null {
   return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? null : leftSeat()), () => null);
 }
 
-/** Whether the phone is at no table because the one it was at closed (DAN-274). */
-export const closedUnder = (notice: TableNotice | null, seated: boolean): boolean => !seated && (notice === "closed" || notice === "table_closed");
+/**
+ * Whether the phone is at no table because the one it was at closed (DAN-274). `before`: a table did close under this
+ * phone and it has not sat down since, so a card it scanned after, and the shop refused, leaves it as it was.
+ */
+export const closedUnder = (notice: TableNotice | null, seated: boolean, before = false): boolean =>
+  !seated && notice !== null && (before || notice === "closed" || notice === "table_closed");
+
+/** The same, of this phone as it is now. */
+export const closedNow = (): boolean => closedUnder(readNotice(), read() !== null, readClosedLink() !== null);
 
 export function useTableClosed(): boolean {
-  const seat = useSeat();
-  const notice = useTableNotice();
-  return closedUnder(notice, seat !== null);
+  return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? false : closedNow()), () => false);
 }
 
 /**
