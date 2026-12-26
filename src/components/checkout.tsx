@@ -284,13 +284,28 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   }, [menu]);
   const [answer, setAnswer] = useAnswer("priced");
   const [attempt, setAttempt] = useState(0);
+  // A press on Pay is being seen to, by the page or by Square's form, which is taking the payment.
+  const [sending, setBusy] = useState(false);
+  const [squarePaying, setSquarePaying] = useState(false);
+  // From that press until the order is paid or given back the price is not asked again, and an answer on its way is
+  // dropped: the order may hold the code's one use by then, and the shop would say it has been used (DAN-211, text 27).
   // An order that is placed is the shop's to work out: its code is used by the order itself.
-  const isPlaced = unpaid !== null;
+  const priceHeld = unpaid !== null || sending || squarePaying;
+  const wasHeld = useRef(false);
   // The shop refuses to price a cart that someone else has and that has a dish it cannot take now: the last answer still fits it (DAN-261).
   const unaskable = locked && (partial || order.some((line) => offSale(line.item) || line.item.notServed));
   useEffect(() => {
     // Only while the bill is up on this phone (DAN-260): at a table every phone would ask at each dish, and one Wi-Fi counts as one.
-    if (!quoteKey || isPlaced || !billOpen || unaskable) return;
+    if (priceHeld) {
+      wasHeld.current = true;
+      return;
+    }
+    if (!quoteKey || !billOpen || unaskable) return;
+    // Let go after a send that did not go through, an answer the page already has for this bill stands.
+    const letGo = wasHeld.current;
+    wasHeld.current = false;
+    const had = readAnswers().priced;
+    if (letGo && had?.key === quoteKey && had.quote) return;
     let stale = false;
     // A moment's wait, so three quick taps on "+" ask once.
     const timer = window.setTimeout(() => {
@@ -337,7 +352,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [quoteKey, attempt, isPlaced, billOpen, unaskable, setAnswer, setPromo, setPromoNote, setPromoOff]);
+  }, [quoteKey, attempt, priceHeld, billOpen, unaskable, setAnswer, setPromo, setPromoNote, setPromoOff]);
   const payWays = kept ? kept.payWays : way ? payWaysFor(ordering, way) : [];
   // The shop's answer for the bill as it is now.
   const exact = quoteKey && answer?.key === quoteKey ? answer : null;
@@ -370,7 +385,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const [refused, setRefused] = useState<{ code: string; at: Part | null; short?: StockRefusal | null; said?: boolean; menu?: Menu } | null>(null);
   // A code that came off is tried again once the way or the dishes change: what was said of it may no longer be so
   // (DAN-211, text 27). Not while somebody else has the table's cart, which they are sending.
-  const retried = !promo && !isPlaced && !locked && wanted.length > 0 && triesAgain(promoOff, codeTyped(promoText), billNow) ? promoOff.typed : null;
+  const retried = !promo && !priceHeld && !locked && wanted.length > 0 && triesAgain(promoOff, codeTyped(promoText), billNow) ? promoOff.typed : null;
   useEffect(() => {
     if (!retried) return;
     setPromoNote(null);
@@ -397,11 +412,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setWasEmpty(emptyNow);
     if (!emptyNow) setRefused(null);
   }
-  const [sending, setBusy] = useState(false);
   // The card form, Stripe's or Square's, is on the page and can be used; and why its payment did not go through, or was not taken (DAN-242).
   const [cardReady, setCardReady] = useState(false);
-  // Square's form is taking the payment; and how the bill's button presses its Pay.
-  const [squarePaying, setSquarePaying] = useState(false);
+  // How the bill's button presses Square's Pay.
   const square = useRef<SquarePay>(null);
   // Kept with the answers: a card can be refused while the tablet is being turned, and the checkout drawn again says so (DAN-211, text 28).
   const [failed, setFailed] = useAnswer("payFailed");

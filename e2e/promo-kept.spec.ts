@@ -224,3 +224,53 @@ test("a code the shop does not know is not tried again by itself; \"Continue\" t
   await goOn(page);
   await expect(step(page)).toHaveAttribute("data-step", "check");
 });
+
+for (const language of ["en", "zh"] as const) {
+  test(`with the phone number typed last and Pay pressed at once, the price is not asked again and nothing is said of the code (${language}) (DAN-211, text 27)`, async ({ page }) => {
+    const here = await network(page);
+    await billWith(page, [1], language);
+    await type(page, "once");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£1.18");
+    await toCheck(page);
+    await page.getByTestId("pay-at_shop").click();
+    await expect(step(page)).toHaveAttribute("data-step", "pay");
+    // The last step takes no press in its first half second (DAN-263).
+    await page.waitForTimeout(700);
+    await page.locator("#name").fill("Dev Patel");
+    await page.locator("#phone").fill(`07700 900${200 + Math.floor(Math.random() * 700)}`);
+    here.slowOrder = 3_000;
+    const before = here.asked.length;
+    await page.getByTestId("send-order").click();
+    await page.waitForTimeout(1_800);
+    expect(here.asked.length).toBe(before);
+    await expect(page.getByTestId("promo-dropped")).toHaveCount(0);
+    await expect(said(page)).toHaveCount(0);
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+  });
+}
+
+/** Ten wrong codes typed from one address, as somebody else on the same Wi-Fi would. */
+async function tenWrongCodes(request: APIRequestContext, caller: string) {
+  const { catalog } = await owner<{ catalog: { items: { number: number }[] } }>(request, shop.token, "{ catalog { items { number } } }");
+  const data = { query: "query($i: QuoteInput!) { quote(input: $i) { totalPence } }", variables: { i: { lines: [{ number: catalog.items[0].number, qty: 1 }], promoCode: "GUESS", fulfilment: "collection" } } };
+  const headers = { "do-connecting-ip": caller, origin: "http://localhost:3001" };
+  for (let at = 0; at < 10; at += 1) {
+    const answer = await request.post(`${cloud}/graphql?shop=${shop.address}`, { headers, data });
+    expect(await answer.json()).toMatchObject({ errors: [{ extensions: { code: "promo_unknown" } }] });
+  }
+}
+
+test("an order with a good code goes through after others on the same Wi-Fi typed ten wrong ones (DAN-211, text 27)", async ({ page, request }) => {
+  const here = await network(page);
+  await billWith(page, [1]);
+  await type(page, "ten10");
+  await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£1.18");
+  await tenWrongCodes(request, here.caller);
+  await toCheck(page);
+  await page.getByTestId("pay-at_shop").click();
+  await page.waitForTimeout(700);
+  await page.locator("#name").fill("Dev Patel");
+  await page.locator("#phone").fill(`07700 900${200 + Math.floor(Math.random() * 700)}`);
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+});
