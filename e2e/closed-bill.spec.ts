@@ -21,7 +21,7 @@ const WORDS = {
     closed: "Not taking online orders",
     kept: "We keep your dishes on this phone. Order when the shop opens again.",
     total: "Total",
-    add: "Add",
+    add: "Add: ",
     soldOut: "Just sold out, so taken off your order: 81 Egg fried rice.",
     // What each line reads, on the first step and on the closed shop's bill.
     lines: [
@@ -32,8 +32,8 @@ const WORDS = {
   zh: {
     closed: "暫停網上點餐",
     kept: "你選的項目會保留在這部手機。店舖恢復接單後，便可送出訂單。",
-    total: "總數",
-    add: "加入",
+    total: "總額",
+    add: "加入：",
     soldOut: "剛剛沽清，已從你的訂單移除：81 蛋炒飯。",
     lines: [
       { name: LONG.zh, more: [LONG.en, "特辣"], qty: "1", price: "£12.40" },
@@ -164,7 +164,7 @@ for (const language of LANGUAGES) {
     await choose(page, 77, "hot");
     await choose(page, 81, "large");
     await page.getByTestId("basket-bar").click();
-    await page.getByTestId("checkout-line").nth(1).getByRole("button", { name: `${words.add}: 81` }).click();
+    await page.getByTestId("checkout-line").nth(1).getByRole("button", { name: `${words.add}81` }).click();
     await firstStep(page, language);
     const photo = (await page.getByTestId("checkout-line").first().locator("img").getAttribute("src"))!;
 
@@ -198,8 +198,11 @@ for (const language of LANGUAGES) {
     // Beside the menu on a wide screen too.
     await page.setViewportSize({ width: 1280, height: 720 });
     await expect(list).toBeVisible();
-    await page.getByTestId("kept-total").scrollIntoViewIfNeeded();
-    await expect(page.getByTestId("kept-total")).toBeInViewport();
+    // The bill is drawn anew beside the menu, so the total may be another element a moment later.
+    await expect(async () => {
+      await page.getByTestId("kept-total").scrollIntoViewIfNeeded({ timeout: 1_000 });
+      await expect(page.getByTestId("kept-total")).toBeInViewport({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
     if (process.env.DAN_PICTURES) await page.screenshot({ path: `${process.env.DAN_PICTURES}/closed-${language}-wide.png` });
     await page.setViewportSize({ width: 390, height: 844 });
 
@@ -238,19 +241,20 @@ for (const language of LANGUAGES) {
   });
 }
 
-test("a closed shop's bill says no total where a dish kept on this phone cannot be listed (DAN-211, text 70)", async ({ page, request }) => {
+test("a closed shop's bill names a dish whose size is offered no more, and its total is of the ones left (DAN-211, text 70; DAN-279)", async ({ page, request }) => {
   await onAPhone(page);
   await menu(page, "en");
   await choose(page, 77, "hot");
   await choose(page, 81, "large");
   await setOpen(request, false);
-  // The size chosen is not offered any more, so the line cannot be drawn.
+  // The size chosen is not offered any more, so the dish comes off the order.
   await options(request, 81, { ...SIZE, choices: SIZE.choices.slice(0, 1) });
   await page.goto(`/${shop.address}`);
   await page.getByTestId("basket-bar").click();
   await expect(held(page)).toContainText(WORDS.en.kept);
+  await expect(held(page).getByTestId("taken-off")).toHaveText("Egg fried rice has changed, so it was taken off your order. Choose it again.");
   await expect(held(page).getByTestId("kept-qty")).toHaveCount(1);
-  await expect(page.getByTestId("kept-total")).toHaveCount(0);
+  await expect(page.getByTestId("kept-total")).toHaveText(/^Total\s*£12\.40$/);
 });
 
 // A guard only: an empty order says it is empty before the closed bill is reached.

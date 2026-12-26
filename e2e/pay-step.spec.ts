@@ -335,7 +335,14 @@ test.describe("Stripe or Square out of reach", () => {
     // The owner switches cards off with the page open: the cloud refuses the order, and no payment was asked of Square.
     await owner(request, shop.token, SAVE, { s: takes({ inPerson: false, card: false, bankTransfer: true }), b: BANK });
     await send(page).click();
-    await refusedWith(page, sent, TRY_AGAIN.en);
+    // The shop is read again, and the customer chooses from the ways there are now (DAN-277).
+    await expect(step(page)).toHaveAttribute("data-step", "check");
+    await expect(page.getByTestId("pay-changed")).toHaveText("The shop has changed how you can pay. Choose again.");
+    await expect(page.getByTestId("pay-changed")).toBeInViewport();
+    await expect(page.getByTestId("checkout-refused")).toHaveCount(0);
+    await expect(page.getByTestId("pay-card")).toHaveCount(0);
+    await expect(page.getByTestId("pay-bank_transfer")).toBeVisible();
+    expect(sent.orders).toBe(1);
   });
 });
 

@@ -272,11 +272,14 @@ test("a shop with no phone number is not to be called about a full note or 20 of
   await owner(request, shop.token, SHOP, { p: { phone: PHONE_NUMBER } });
 });
 
+/** The tables of the tests below. One with guests at it stays on the plan (DAN-211, text 32). */
+const laid: { id: string; name: string; areaId: null }[] = [];
 for (const language of ["en", "zh"] as const) {
   test(`at a table the bill's peeking bar says all of a long refusal, on as many lines as it takes (${language}) (DAN-211, text 29)`, async ({ page, request, browser }) => {
     await owner(request, shop.token, SAVE, { s: { ...settings(250, 1500), table: true } });
     const table = `tlimit${Date.now()}${language}`;
-    await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables: [{ id: table, name: "1", areaId: null }] } });
+    laid.push({ id: table, name: String(laid.length + 1), areaId: null });
+    await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables: laid } });
     const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
     const card = `/${shop.address}/t/${tableCodes.find((entry) => entry.tableId === table)!.code}`;
     // This phone stops hearing from the table, so its bill is behind when its guest presses.

@@ -127,6 +127,8 @@ test("an order the shop turns down is said to every phone at the table, until ea
   await speak(other.page, "zh");
   await expect(refused(other.page)).toHaveText(`店舖未能接訂單 ${first}，請向員工查詢。`);
   await pictures(other.page, "other-phone");
+  // The phone keeps its language when the page is loaded again (DAN-231): the rest is read in English.
+  await speak(other.page, "en");
 
   // Closed, it stays closed after a reload, and the note that the order was sent does not come back.
   await other.page.getByTestId("table-refused-close").click();

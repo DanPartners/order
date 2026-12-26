@@ -277,6 +277,7 @@ test("the phone's wallet sends the order and pays for it, with the card form lef
   await toPay(page);
   const before = (await mine(request)).length;
   const wallet = page.getByTestId("wallet-buttons").getByRole("button");
+  await expect(wallet).toBeVisible();
   await decline(page, "Your bank refused it.");
   await wallet.click();
   await expect(page.getByTestId("pay-failed")).toHaveText("Your bank refused it.");
