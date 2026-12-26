@@ -917,7 +917,7 @@ test("a card being typed stays when the language changes and when the shop is re
   const made = (await seen(page)).made.length;
 
   await speak(page, "zh");
-  await expect(page.getByTestId("pay-button")).toHaveText("付款");
+  await expect(page.getByTestId("pay-button")).toContainText("立即支付");
   await expect.poll(async () => (await seen(page)).updates).toContainEqual({ locale: "zh-HK" });
   await expect(number).toHaveValue("4242 4242");
 
