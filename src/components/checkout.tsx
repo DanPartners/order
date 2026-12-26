@@ -1503,9 +1503,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               <Collapse open={belowMinimum}>
                 {belowMinimum ? (
                   <div className="pt-3" data-testid="below-minimum">
-                    <Notice tone="alert">
-                      {t("minimumOrder")} {formatPence(minimum)}
-                    </Notice>
+                    {/* How much more, held against the food before any code (DAN-211, text 29). */}
+                    <Notice tone="alert">{t("deliveryShort").replace("{short}", formatPence(minimum - foodBefore)).replace("{minimum}", formatPence(minimum))}</Notice>
                   </div>
                 ) : null}
               </Collapse>

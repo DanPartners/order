@@ -116,3 +116,14 @@ describe("a shop with no phone number (DAN-273)", () => {
     }
   });
 });
+
+describe("the bill says what is missing, and what is too much (DAN-211, text 29)", () => {
+  const says = (key: CopyKey, en: string, zh: string) => {
+    expect(COPY.en[key], key).toBe(en);
+    expect(COPY["zh-Hant"][key], key).toBe(zh);
+  };
+
+  it("how much more food a delivery needs", () => {
+    says("deliveryShort", "Add {short} more food for delivery. The {minimum} minimum is without the delivery charge.", "外送最低消費為 {minimum}（不包括運費），還差 {short}。");
+  });
+});
