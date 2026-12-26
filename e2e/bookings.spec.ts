@@ -225,7 +225,8 @@ test("a guest books a table and cancels it from the booking page", async ({ page
   await page.getByTestId("book-table").click();
   await expect(page).toHaveURL(new RegExp(`/${shop.address}/book$`));
   await expect(page.getByTestId("book-form")).toBeVisible();
-  await expect(page.getByTestId("book-party").locator("option")).toHaveCount(8);
+  // The owner's largest party online is 8, and the biggest table seats 4: no more than that is offered (DAN-211, text 24).
+  await expect(page.getByTestId("book-party").locator("option")).toHaveCount(4);
   await expect(page.getByTestId("book-privacy")).toContainText(`${shop.name} uses your details to manage your booking. Dan emails you the confirmation. How your details are used`);
   await expect(page.getByTestId("book-privacy").getByRole("link")).toHaveAttribute("href", "https://www.dan.partners/privacy/#order");
 
@@ -571,16 +572,22 @@ test("a cancel refused because staff marked the booking seated says so, and show
 });
 
 test("a party that no day has a table for is told so, and whom to call, and Book says it again", async ({ page, request }) => {
-  // Tables of 2 and 4, and the largest party online left at 8: every day is full for six (DAN-211, text 24).
-  const shop = await bookingShop(request, "small", [
-    { id: "t1", name: "1", seats: 2 },
-    { id: "t2", name: "2", seats: 4 },
-  ]);
+  // One day to book, and its only table for four is taken: every day is full for four (DAN-211, text 24).
+  const shop = await bookingShop(
+    request,
+    "small",
+    [
+      { id: "t1", name: "1", seats: 2 },
+      { id: "t2", name: "2", seats: 4 },
+    ],
+    { ...SHORT, daysAhead: 1, closed: [daysOn(0)] },
+  );
+  await staffBooks(request, shop, "18:00", 4);
   await openBooking(page, shop);
   const line = page.getByTestId("book-none-free");
   await expect(page.getByTestId("book-time").first()).toBeVisible();
   await expect(line).toHaveCount(0);
-  await page.getByTestId("book-party").selectOption("6");
+  await page.getByTestId("book-party").selectOption("4");
 
   // A shop with no phone number: nothing says to call.
   await expect(line).toHaveText("No free table on any day for this many people.");
@@ -591,7 +598,7 @@ test("a party that no day has a table for is told so, and whom to call, and Book
 
   await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
   await page.reload();
-  await page.getByTestId("book-party").selectOption("6");
+  await page.getByTestId("book-party").selectOption("4");
   await expect(line).toContainText("No free table on any day for this many people. Call us.");
   await expect(line.getByRole("link", { name: "0118 496 0123" })).toHaveAttribute("href", "tel:01184960123");
   await look(page, "form-none-free");
@@ -622,9 +629,11 @@ test("a party that no day has a table for is told so, and whom to call, and Book
 });
 
 test("a guest whose Book got no answer presses again and has the one booking, also after a reload", async ({ page, request }) => {
+  // A table more than the two guests take, so that 19:00 can still be chosen again after each.
   const shop = await bookingShop(request, "lost", [
     { id: "t1", name: "1", seats: 2 },
     { id: "t2", name: "2", seats: 2 },
+    { id: "t3", name: "3", seats: 2 },
   ]);
   // The booking reaches the cloud, and its answer is dropped on the way back (DAN-211, text 57).
   let lose = true;
@@ -1231,11 +1240,13 @@ test.describe("asking again, midnight out of sight, and the date line (DAN-211, 
           return [part.text, at - part.from] as const;
         };
         const range = document.createRange();
-        range.setStart(...point(all.lastIndexOf(words)));
-        range.setEnd(...point(all.lastIndexOf(words) + words.length - 1));
+        // The space in them does not break: it is looked for as a plain one.
+        const at = all.replaceAll("\u00a0", " ").lastIndexOf(words);
+        range.setStart(...point(at));
+        range.setEnd(...point(at + words.length - 1));
         const last = document.createRange();
-        last.setStart(...point(all.lastIndexOf(words) + words.length - 1));
-        last.setEnd(...point(all.lastIndexOf(words) + words.length));
+        last.setStart(...point(at + words.length - 1));
+        last.setEnd(...point(at + words.length));
         const widths: number[] = [];
         for (let width = 300; width >= 100; width -= 2) {
           (node as HTMLElement).style.width = `${width}px`;
