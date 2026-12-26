@@ -266,15 +266,19 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     if ((!stamp && !ended) || !placed) return;
     const still = prefersStill();
     const go = window.setTimeout(
-      () => {
-        const order = latest.current ?? placed.order;
-        handOver(placed.token, order);
-        const paper = wide ? slip.current : sheet.current;
-        if (!still && paper) liftSlip(paper, wide ? null : dim.current);
-        setLeaving(true);
-        clearStep();
-        router.push(sitePath(`/order/${placed.token}`), { transitionTypes: FORWARD });
-      },
+      () =>
+        // Not while the browser is still on its way back over the bill's steps: a bill put down as its basket emptied
+        // does that, and the arrival would take the order's page away again. With no stamp there is no second of waiting
+        // in which it arrives first (DAN-276).
+        onceArrived(() => {
+          const order = latest.current ?? placed.order;
+          handOver(placed.token, order);
+          const paper = wide ? slip.current : sheet.current;
+          if (!still && paper) liftSlip(paper, wide ? null : dim.current);
+          setLeaving(true);
+          clearStep();
+          router.push(sitePath(`/order/${placed.token}`), { transitionTypes: FORWARD });
+        }),
       !stamp ? 0 : still ? 700 : 1000,
     );
     return () => window.clearTimeout(go);

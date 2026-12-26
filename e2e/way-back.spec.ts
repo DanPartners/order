@@ -218,6 +218,43 @@ async function refuseCard(page: Page) {
   await expect(page.getByTestId("pay-failed")).toBeVisible();
 }
 
+test("sent again after its answer was lost, the order the shop has since turned down opens with no stamp, and the next starts afresh", async ({ browser, request }) => {
+  const one = await customer(browser);
+  const before = await orderIds(request);
+  // The order reaches the shop, and its answer never reaches the phone.
+  let lost = false;
+  await one.page.route(`${cloud}/graphql**`, async (route) => {
+    if (lost || !(route.request().postData() ?? "").includes("placeOrder(")) return route.fallback();
+    lost = true;
+    await route.fetch({ headers: { ...route.request().headers(), "do-connecting-ip": caller() } });
+    await route.abort("connectionreset");
+  });
+  await one.page.goto(`/${shop.address}`);
+  await addRice(one.page);
+  await one.page.getByTestId("basket-bar").click();
+  await writeNote(one.page, "Blue door");
+  await toPay(one.page, { payWith: "at_shop", name: "Dev Patel", phone: "07700 900123" });
+  await one.page.getByTestId("send-order").click();
+  let id: string | undefined;
+  await expect.poll(async () => (id = (await orderIds(request)).find((other) => !before.includes(other))), { timeout: 10_000 }).toBeDefined();
+  await reject(request, id!);
+  await expect(one.page.getByTestId("send-order")).toBeEnabled();
+  await expect(one.page).not.toHaveURL(/\/order\//);
+  await one.page.getByTestId("send-order").click();
+  await turnedDown(one.page);
+  expect((await orderIds(request)).length, "no second order").toBe(before.length + 1);
+  await startsAfresh(one.page, "sent again");
+  await asksForTheNameAgain(one.page);
+  await one.context.close();
+});
+
+/** At the counter, the new order asks for a name again, and has none. */
+async function asksForTheNameAgain(page: Page) {
+  await toPay(page, { payWith: "at_shop" });
+  await expect(page.getByLabel("Name")).toHaveValue("");
+  await expect(page.getByLabel("Phone number")).toHaveValue("");
+}
+
 test("'Pay another way' finds the payment went through and the order turned down: its page, no stamp, and the next starts afresh", async ({ browser, request }) => {
   const one = await customer(browser);
   await toTheCard(one.page, "en", "Blue door");
