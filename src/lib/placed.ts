@@ -19,6 +19,15 @@ export function notePlaced(token: string) {
   noteLatest(token, Date.now(), true);
 }
 
+/** Whether this order was placed in this tab: the word the checkout left there (`notePlaced`). A link opened anywhere else has none. */
+export function placedHere(token: string): boolean {
+  try {
+    return window.sessionStorage.getItem(PLACED_KEY) === token;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The order this tab has just made a payment for (DAN-259), until the shop
  * has it: after a reload too, the shop is asked every few seconds.

@@ -172,8 +172,8 @@ export async function cardPaid(request: APIRequestContext, shop: CloudShop) {
 }
 
 /**
- * Stands in for Stripe.js on a page. Every checkout of a shop that takes cards asks Stripe what it accepts before
- * the customer comes to pay (DAN-242), so a spec that opens one never reaches the real Stripe, however it pays.
+ * Stands in for Stripe.js on a page. The checkout of a shop that takes cards asks Stripe what it accepts as the
+ * customer comes to pay online (DAN-242, DAN-286), so a spec that pays there never reaches the real Stripe.
  */
 export const standInStripe = (page: Page) =>
   page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: STRIPE_STUB }));
@@ -196,6 +196,9 @@ export async function loseAnswers(page: Page, caller: string, times = 1) {
   });
   return sent;
 }
+
+/** Waits until Stripe (`STRIPE_STUB`) is on the page: it is asked for once the customer comes to pay online, and not before (DAN-286). */
+export const stripeThere = (page: Page) => page.waitForFunction(() => "stubStripe" in window);
 
 /** Waits until the page has asked Stripe (`STRIPE_STUB`) for a payment, so that the shop's latest payment is this order's. */
 export const cardAsked = (page: Page, times = 1) =>
@@ -238,7 +241,8 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
  * client secret). A test that wants a payment refused sets
  * `window.stubStripe.decline` to Stripe's words for it. One that wants the
  * bank to take its time sets `window.stubStripe.hold`: the payment is answered
- * once the test calls `window.stubStripe.release()`. One that wants a phone
+ * once the test calls `window.stubStripe.release()`. One that wants the call
+ * itself to fail sets `window.stubStripe.reject`. One that wants a phone
  * with a wallet sets `window.stubWallet` before the page loads (`true` is
  * Google Pay, "applePay" Apple Pay): the wallet's button is there, and its sheet
  * is agreed to as soon as the page lets it open, or, with
@@ -247,9 +251,16 @@ export async function refundSettled(request: APIRequestContext, shop: CloudShop,
  * sets `window.stubStripe.checks`: an empty card number is refused.
  * One that wants Stripe's form not to load sets `window.stubBroken`: Stripe says
  * so and destroys it, after which it cannot be put on a page.
+ * How the payment stands, when the page asks (`retrievePaymentIntent`, DAN-262),
+ * is `window.stubIntent`: a payment intent's `status` and `last_payment_error`,
+ * "error" (Stripe answers with one), "never" (it does not answer) or "held" (it
+ * answers once the test calls `window.stubStripe.answer(intent)`). Unless set,
+ * nobody has tried to pay. Each question's secret is kept in `asked`. One that
+ * wants Stripe's form never to come sets `window.stubSilent`: it is put on the
+ * page once the test calls `window.stubStripe.arrive()`.
  */
 export const STRIPE_STUB = `
-window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], decline: null, hold: false, sheet: null, checks: false };
+window.stubStripe = window.stubStripe || { opened: [], made: [], updates: [], submits: 0, confirms: [], wallet: [], asked: [], decline: null, declineType: null, hold: false, reject: false, sheet: null, checks: false };
 window.Stripe = function (key, options) {
   var seen = window.stubStripe;
   seen.opened.push({ key: key, options: options || null });
@@ -288,6 +299,12 @@ window.Stripe = function (key, options) {
                 setTimeout(function () { dead = true; tell("loaderror", { error: { message: "stood in for" } }); }, 10);
                 return;
               }
+              // Stripe's form that says nothing at all (DAN-262): until the test calls seen.arrive().
+              if (window.stubSilent && type === "payment") {
+                var self = this;
+                seen.arrive = function () { window.stubSilent = false; self.mount(element); };
+                return;
+              }
               form = document.createElement("div");
               if (type === "payment") {
                 form.setAttribute("data-testid", "stub-card-form");
@@ -310,14 +327,17 @@ window.Stripe = function (key, options) {
                 pay.type = "button";
                 pay.textContent = "Stand-in wallet";
                 pay.onclick = function () {
-                  tell("click", {
+                  var sheet = {
                     reject: function () { seen.wallet.push("rejected"); },
                     resolve: function () {
                       seen.wallet.push("opened");
                       seen.agree = function () { tell("confirm", { paymentFailed: function () { seen.wallet.push("failed"); } }); };
                       if (seen.sheet !== "held") seen.agree();
                     },
-                  });
+                  };
+                  // As Stripe: where the page does not listen for the press, the sheet opens by itself.
+                  if ((heard.click || []).length) tell("click", sheet);
+                  else sheet.resolve();
                 };
                 form.appendChild(pay);
               }
@@ -331,9 +351,18 @@ window.Stripe = function (key, options) {
     },
     confirmPayment: function (asked) {
       seen.confirms.push(asked.clientSecret || null);
-      var answer = function () { return seen.decline ? { error: { type: "card_error", message: seen.decline } } : { paymentIntent: { status: "succeeded" } }; };
-      if (seen.hold) return new Promise(function (done) { seen.release = function () { done(answer()); }; });
-      return Promise.resolve(answer());
+      var answer = function () { if (seen.reject) throw new Error("stood in for"); return seen.decline ? { error: { type: seen.declineType || "card_error", message: seen.decline } } : { paymentIntent: { status: "succeeded" } }; };
+      if (seen.hold) return new Promise(function (done, fail) { seen.release = function () { try { done(answer()); } catch (error) { fail(error); } }; });
+      return new Promise(function (done) { done(answer()); });
+    },
+    // How the payment stands (DAN-262): nobody has tried, unless the test sets window.stubIntent.
+    retrievePaymentIntent: function (secret) {
+      seen.asked.push(secret);
+      var intent = window.stubIntent || { status: "requires_payment_method" };
+      if (intent === "never") return new Promise(function () {});
+      if (intent === "held") return new Promise(function (done) { seen.answer = function (said) { done({ paymentIntent: said }); }; });
+      if (intent === "error") return Promise.resolve({ error: { type: "api_error", message: "stood in for" } });
+      return Promise.resolve({ paymentIntent: intent });
     },
   };
 };

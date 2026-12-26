@@ -5,7 +5,7 @@
  * its colour under the pointer, one step darker, never grey (DAN-114).
  */
 const SHAPE =
-  "press inline-flex min-h-[3.375rem] cursor-pointer items-center justify-center gap-2 rounded-control px-6 text-center font-display text-[1.0625rem] leading-tight disabled:cursor-not-allowed disabled:border-transparent disabled:bg-tint-2 disabled:text-ink-soft";
+  "press [--press:0.98] inline-flex min-h-[3.375rem] cursor-pointer items-center justify-center gap-2 rounded-control px-6 text-center font-display text-[1.0625rem] leading-tight disabled:cursor-not-allowed disabled:border-transparent disabled:bg-tint-2 disabled:text-ink-soft aria-busy:cursor-default";
 
 const FILL = {
   ink: "bg-ink text-paper hover:bg-ink-deep",
@@ -27,5 +27,5 @@ export function buttonClass(variant: ButtonVariant = "ink", className = ""): str
  * room from what it sits beside (DAN-189).
  */
 export function pillClass(className = ""): string {
-  return `press inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-control border border-edge bg-card px-3.5 text-sm font-medium text-ink hover:bg-card-tint disabled:cursor-not-allowed disabled:opacity-40 ${className}`;
+  return `press inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-control border border-edge bg-card px-3.5 text-sm font-medium text-ink hover:bg-card-tint disabled:cursor-not-allowed disabled:opacity-40 aria-busy:cursor-default ${className}`;
 }

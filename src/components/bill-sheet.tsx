@@ -4,23 +4,28 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { count, lines, total } from "@/lib/basket";
 import { billNext, numberOnBill } from "@/lib/bill";
-import { clearAnswers, holdAnswers, sentAs, setAnswer } from "@/lib/checkout-answers";
+import { clearAnswers, holdAnswers, sentAs, setAnswer, useAnswer } from "@/lib/checkout-answers";
+import { waysAreAsked, waysShown } from "@/lib/give-up";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, orderLabel, primaryName, signedPence } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { handOver } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
+import { withSum } from "@/lib/order-button";
 import { promoRate } from "@/lib/promo";
 import { liftSlip } from "@/lib/slip";
-import type { Way } from "@/lib/ordering";
+import { deliveryFeeFor, offerFor, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PublicOrder, Shop } from "@/lib/types";
 import { backToStep, clearStep, goToStep, isStepName, putDown, replaceStep, useStepName } from "@/lib/use-checkout-step";
-import { onceArrived } from "@/lib/history-back";
+import { goingBackItself, onceArrived } from "@/lib/history-back";
 import { useGiveUp } from "@/lib/use-give-up";
 import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
+import { useSeat } from "@/lib/table";
 import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
+import { useOver } from "@/lib/use-over";
+import { reloadShop } from "@/lib/use-shop";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { States } from "@/stageshow/kit/motion/States";
@@ -72,10 +77,29 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const you = table?.cart?.you ?? null;
   // Another guest is paying for the table's cart (DAN-145): the bill says who, even peeking under the menu.
   const payingBy = table?.cart?.paying && table.cart.sending && !sameGuest(table.cart.sending, you) ? table.cart.sending : null;
-  const rows = lines(basket, menu.items, menu.addons);
-  const items = count(rows);
+  // At a table the shop's cart is what is sent: the bill has every dish of it, whatever this phone's menu says (DAN-261).
+  const held = table !== null;
+  const rows = lines(basket, menu.items, menu.addons, held);
+  // One that the menu cannot draw is counted all the same: the bill is up, and says so.
+  const items = held ? basket.reduce((sum, entry) => sum + entry.qty, 0) : count(rows);
   // Where the shop has add-ons the bill is the shop's to work out, at the checkout: no figure here that could be wrong.
-  const sum = menu.addons.length === 0 ? total(rows) : null;
+  // Nor where a dish of the table's cart cannot be drawn.
+  const food = menu.addons.length === 0 && !(held && rows.length < basket.length) ? total(rows) : null;
+  // A delivery's fee is in the figure (DAN-286): from the first item where the shop only delivers, as nobody can leave it
+  // out, and once delivery is chosen where there is a choice. A courier's price is not known before the address is.
+  const seat = useSeat();
+  const [chosenWay] = useAnswer("way");
+  const { ways } = offerFor(shop.ordering, seat?.name ?? null, seat?.status === "paying");
+  const delivered = ways.includes("delivery") && (ways.length === 1 || chosenWay === "delivery");
+  const fee = delivered && food ? (deliveryFeeFor(shop.ordering, null, food) ?? 0) : 0;
+  const sum = food === null ? null : food + fee;
+  // The cart has a dish that this page's menu cannot draw, or calls sold out or not served: the menu is older than the
+  // cart, and is read again, once for each cart the shop gives (DAN-261).
+  const behind = held && (rows.length < basket.length || rows.some((line) => line.item.soldOut || line.item.notServed));
+  const version = table?.cart?.version;
+  useEffect(() => {
+    if (behind) void reloadShop();
+  }, [behind, version]);
   const named = useStepName();
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [stamp, setStamp] = useState<"paid" | "sent" | null>(null);
@@ -94,13 +118,20 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const [number, setNumber] = useState<number | null>(null);
   // Each checkout is its own: one left with a payment not made (the bill closed, or a table's payment given up) is not carried into the next.
   const [visit, setVisit] = useState(0);
+  // The order was refused for what an earlier one of this phone's may hold: that stays to be read, though the only dish
+  // went with it (DAN-211, text 05).
+  const [saying, setSaying] = useState(false);
+  // A payment is going through at Stripe or Square. Kept here: a turned tablet draws the checkout anew meanwhile.
+  const [goingThrough, setGoingThrough] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLDivElement>(null);
   const slip = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const has = rows.length > 0 || placed !== null;
+  // On a phone, what there is to say is up only while the bill is: put down and then emptied, no bar stays for it.
+  const has = items > 0 || placed !== null || (saying && (wide || isStepName(named)));
+  const onlySaying = saying && items === 0 && placed === null;
   const state = !has ? "away" : wide || leaving || isStepName(named) ? "open" : "peek";
   const opened = useRef(false);
 
@@ -110,6 +141,29 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     opened.current = true;
     if (!isStepName(named)) replaceStep("order");
   }, [startOpen, named]);
+
+  // Up only to say why: one press of the phone's Back is enough to be done with it, however many steps led there.
+  useEffect(() => {
+    if (wide || !onlySaying) return;
+    const popped = () => {
+      if (!goingBackItself()) setSaying(false);
+    };
+    window.addEventListener("popstate", popped);
+    return () => window.removeEventListener("popstate", popped);
+  }, [wide, onlySaying]);
+
+  // Come to from an order's page that has just given its order up (DAN-211, text 05): the bill comes up as from the menu,
+  // and the checkout takes it on to the ways to pay. Put down before that, it is left where the customer put it.
+  const toWays = useRef<"unasked" | "asked" | "up">("unasked");
+  useEffect(() => {
+    if (!waysAreAsked()) return;
+    if (!has || (toWays.current === "up" && !isStepName(named))) waysShown();
+    else if (isStepName(named)) toWays.current = "up";
+    else if (toWays.current === "unasked") {
+      toWays.current = "asked";
+      goToStep("order");
+    }
+  }, [has, named]);
 
   // Nothing left on the bill and nothing placed: it goes down, and its step leaves the address, beside the menu too
   // (DAN-276). There, at a table, not before the shared cart has been read: until then nobody knows it is empty.
@@ -123,13 +177,15 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     // A card payment left for later is paid from the order's own page; the menu leads back to it.
     setPlaced(null);
     setTaken(false);
+    setSaying(false);
+    setGoingThrough(false);
     // Once an order is placed, the next checkout has a card form of its own, and says nothing of what was typed in this one.
     if (placed) {
       setAnswer("cardTyped", false);
       setVisit((n) => n + 1);
     }
     putDown();
-  }, [placed]);
+  }, [placed, setSaying, setGoingThrough]);
 
   // Up on a phone: the menu under it stays where it is, and Escape closes it (the wallet's sheet takes its own Escape).
   useEffect(() => {
@@ -146,6 +202,13 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       root.style.overflow = was;
     };
   }, [wide, state, closeBill]);
+
+  // It has the page to itself then, and the keyboard: on the bill as a whole, so that its name is read out and the next stop is its first control.
+  const over = !wide && state === "open";
+  useOver(sheet, over, () => sheet.current?.querySelector<HTMLElement>('[data-testid="basket-bar"]'));
+  useEffect(() => {
+    if (over) sheet.current?.focus({ preventScroll: true });
+  }, [over]);
 
   const onPlaced = useCallback((next: Placed) => {
     sentAs(next.token);
@@ -248,7 +311,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     if (billNext(order) === "page") setEnded(true);
     else setStamp(order.payment.status === "paid" ? "paid" : "sent");
   }, []);
-  const wayBack = useGiveUp({ placed, onBack: backToWays, onShow: showPlaced, onTaken });
+  const wayBack = useGiveUp({ placed, lapsed, onBack: backToWays, onShow: showPlaced, onTaken });
 
   // A table order that has gone to the shop: its dishes can be ordered again during this sitting.
   useEffect(() => {
@@ -292,12 +355,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const [seen, setSeen] = useState(basket);
   const [ticker, setTicker] = useState<{ text: string; id: number; on: boolean; alert?: boolean } | null>(null);
   if (seen !== basket) {
-    const before = new Map(lines(seen, menu.items, menu.addons).map((line) => [line.key, line.qty]));
+    const before = new Map(lines(seen, menu.items, menu.addons, held).map((line) => [line.key, line.qty]));
     const grew = rows.find((line) => line.qty > (before.get(line.key) ?? 0));
     setSeen(basket);
     if (grew) {
       const by = grew.entry.by && !sameGuest(grew.entry.by, you) ? ` · ${guestLabel(grew.entry.by, t("guestN"))}` : "";
-      setTicker({ text: `+ ${grew.qty - (before.get(grew.key) ?? 0)} × ${primaryName(grew.item.nameEn, grew.item.nameZh, locale)}${by}`, id: (ticker?.id ?? 0) + 1, on: true });
+      setTicker({ text: `+ ${grew.qty - (before.get(grew.key) ?? 0)}\u00a0×\u00a0${primaryName(grew.item.nameEn, grew.item.nameZh, locale)}${by}`, id: (ticker?.id ?? 0) + 1, on: true });
     }
   }
   // A change to the table's cart that did not take: said in the same place, a little longer.
@@ -342,7 +405,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
 
   // Beside the menu, what the bill holds changes its height: empty, an order, each step of the checkout, a placed one.
   // It eases to the new height, so its foot travels to its place and the menu's column is never jolted.
-  const holds = placed ? "placed" : rows.length > 0 ? "order" : "empty";
+  const holds = placed ? "placed" : items > 0 ? "order" : "empty";
   const height = useRef(0);
   useLayoutEffect(() => {
     const element = panel.current;
@@ -433,6 +496,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const billSum = placed ? placed.order.totalPence : sum;
   const counted = `${billItems} ${t(billItems === 1 ? "item" : "items")}`;
   const label = `${t("yourBill")} · ${counted}`;
+  const peekHint = !placed && fee > 0 ? t("billWithDelivery").replace("{amount}", formatPence(fee)) : t("billPeekHint");
   // Whose bill it is, and that it is not sent yet, or its number once it is (DAN-211, text 78): awaited only while a payment
   // is. An empty bill is only the shop's. Where the two do not fit, it is the shop's name that is cut.
   const given = placed ? numberOnBill({ ...placed.order, number }, stamp === "paid") : null;
@@ -453,7 +517,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
           {billItems > 0 ? (
             <>
               {" · "}
-              <Roll>{counted}</Roll>
+              <Roll className="tabular-nums">{counted}</Roll>
             </>
           ) : null}
         </span>
@@ -468,7 +532,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                   {t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN")))}
                 </span>
               ) : (
-                total ? <span className="block truncate">{t("billPeekHint")}</span> : about
+                total ? <span className="block truncate">{peekHint}</span> : about
               ),
               added: (
                 <span key={ticker?.id} className={`ticker block truncate font-medium ${ticker?.alert ? "text-bad-ink" : "text-accent-ink"}`} role={ticker?.alert ? "alert" : undefined} data-testid={ticker?.alert ? "cart-problem" : "bill-ticker"}>
@@ -493,7 +557,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       key={visit}
       shop={shop}
       menu={menu}
-      bill={{ open: state === "open", over: !wide, seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll, wayBack }}
+      bill={{ open: state === "open", over: !wide, seen: wide || state === "open", scroller, onPlaced, placed, stamp, lapsed, taken, unheard, onTaken, onBack: backToBill, onPaidAfterAll: paidAfterAll, wayBack, onSaying: setSaying, goingThrough, onGoingThrough: setGoingThrough }}
     />
   );
   const stamped = stamp ? (
@@ -527,6 +591,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       <div
         ref={sheet}
         className="bill-sheet"
+        tabIndex={-1}
         data-state={state}
         data-bottom-bar={state === "peek" || undefined}
         inert={state === "away" || undefined}
@@ -549,9 +614,9 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                   <span className="block" inert={up || undefined}>
                     <button
                       type="button"
-                      className="relative block w-full cursor-pointer text-left after:absolute after:-inset-x-5 after:-top-3 after:-bottom-2"
+                      className="relative block w-full cursor-pointer text-left after:transition-colors after:duration-150 active:after:bg-tint-2 active:after:duration-75 after:absolute after:-inset-x-5 after:-top-3 after:-bottom-2"
                       aria-expanded={false}
-                      aria-label={[label, payingBy ? t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN"))) : t("billPeekHint"), billSum === null ? "" : formatPence(billSum)].filter(Boolean).join(", ")}
+                      aria-label={[label, payingBy ? t("cartPayingBy").replace("{name}", guestLabel(payingBy, t("guestN"))) : peekHint, billSum === null ? "" : formatPence(billSum)].filter(Boolean).join(", ")}
                       onClick={() => {
                         // A drag that ended here is not a tap.
                         if (dragged.current) {
@@ -699,7 +764,7 @@ function PayingView({
       </Collapse>
       <BillFoot total={formatPence(order.totalPence)} data-testid="bill-foot">
         <BillButton type="submit" form={toPay ? formId : undefined} state={timeUp ? "idle" : state} disabled={timeUp} done={t(stamp === "sent" ? "stampSent" : "stampPaid")} data-testid="pay-button">
-          {t("payNow")} {formatPence(order.totalPence)}
+          {withSum(t("payNowSum"), formatPence(order.totalPence))}
         </BillButton>
       </BillFoot>
     </>

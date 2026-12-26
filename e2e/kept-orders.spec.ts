@@ -296,7 +296,7 @@ test("a shop with no number has no such line; at a table it says to ask a member
   expect(await spills(page)).toEqual([]);
   await pictures(page, "late-table");
   await speak(page, "zh");
-  await expect(late(page)).toHaveText("等了很久，或想更改、取消訂單？請問店員。");
+  await expect(late(page)).toHaveText("等了很久，或想更改、取消訂單？請向員工查詢。");
 });
 
 test("an order to be paid at the counter shows no time until it is paid", async ({ page, request }) => {

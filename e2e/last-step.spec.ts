@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { pressDown, toCheck, toPay } from "./checkout";
-import { cardAsked, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, stripeThere, type CloudShop } from "./cloud-shop";
 
 /**
  * The last step of the checkout (DAN-211, text 44), against a real Dan cloud
@@ -54,7 +54,10 @@ test.beforeAll(async ({ playwright }) => {
 type Stub = { wallet: string[]; confirms: unknown[]; sheet: string | null; checks: boolean; hold: boolean; decline: string | null; agree: () => void; release: () => void };
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe: Stub }).stubStripe);
 const agree = (page: Page) => page.evaluate(() => (window as unknown as { stubStripe: Stub }).stubStripe.agree());
-const set = (page: Page, what: Partial<Stub>) => page.evaluate((change) => void Object.assign((window as unknown as { stubStripe: Stub }).stubStripe, change), what);
+const set = async (page: Page, what: Partial<Stub>) => {
+  await stripeThere(page);
+  await page.evaluate((change) => void Object.assign((window as unknown as { stubStripe: Stub }).stubStripe, change), what);
+};
 
 /** A phone of its own, on an address of its own. Gives how many orders it has sent. */
 async function phone(page: Page, { size = PHONE, wallet }: { size?: typeof PHONE; wallet?: "applePay" | "googlePay" } = {}) {
@@ -112,19 +115,19 @@ async function holdQuotes(page: Page) {
 
 const TOTAL_NOW = {
   en: (sum: string) => `The total is now ${sum}. Nothing has been charged. If that is right, press Pay.`,
-  zh: (sum: string) => `總額現在是 ${sum}，尚未扣款。如無問題，請按「付款」。`,
+  zh: (sum: string) => `總額現在是 ${sum}，尚未扣款。如無問題，請按「立即支付」。`,
 };
 /** Where the button sends the order and takes no payment, it is named by its own words. */
 const TOTAL_NOW_SEND = {
-  en: (sum: string) => `The total is now ${sum}. If that is right, press Send order.`,
-  zh: (sum: string) => `總額現在是 ${sum}。如無問題，請按「送出訂單」。`,
+  en: (sum: string) => `The total is now ${sum}. If that is right, press Place order.`,
+  zh: (sum: string) => `總額現在是 ${sum}。如無問題，請按「落單」。`,
 };
 const CHANGED = {
   en: (sum: string) => `Someone at your table changed the order. It is now ${sum}.`,
   zh: (sum: string) => `同枱有人更改了訂單，現在是 ${sum}。`,
 };
 const SEE = { en: "See the order", zh: "查看訂單" };
-const EMPTIED = { en: "Someone at your table took the last item off the bill.", zh: "同枱有人移除了帳單上最後一項。" };
+const EMPTIED = { en: "Someone at your table took the last item off the bill.", zh: "同枱有人移除了賬單上最後一項。" };
 
 for (const [language, table] of [["en", 1], ["zh", 2]] as const) {
   test(`a friend adds a dish while the wallet's sheet is open: no order is placed, and the page says the new total (${language})`, async ({ page, browser }) => {
@@ -182,6 +185,8 @@ for (const [name, table, size, payWith, language, says] of [
     await toPay(page, { payWith });
     await expect(page.getByTestId("checkout-total")).toHaveText("£3.90");
     if (payWith === "card") await page.getByLabel("Stand-in card number").fill("4242424242424242");
+    // A press in the first half second of the step is not taken (DAN-263).
+    await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
     await pressDown(page, "send-order");
     await add(ben, 81);
     await expect(page.getByTestId("table-changed").or(page.getByTestId("pay-failed")).first()).toBeVisible();
@@ -192,7 +197,8 @@ for (const [name, table, size, payWith, language, says] of [
     await expect(page.getByTestId("pay-failed")).toHaveText(says[language]("£7.80"));
     await page.waitForTimeout(500);
     expect(sent.orders).toBe(0);
-    expect((await seen(page)).confirms).toHaveLength(0);
+    // Not paying online, Stripe need not be on the page at all.
+    expect(((await seen(page)) as Stub | undefined)?.confirms ?? []).toHaveLength(0);
     // Agreed to: it goes, once.
     await page.getByTestId("send-order").click();
     if (payWith === "card") await cardAsked(page);
@@ -364,7 +370,7 @@ for (const [language, wallet, size] of [["en", undefined, PHONE], ["en", "appleP
   });
 }
 
-test("Pay by the keyboard's own key on a small phone: the keyboard goes, and the message is in sight even while there is room for little else", async ({ page }) => {
+test("Pay pressed with a field still open on a small phone: the keyboard goes, and the message is in sight even while there is room for little else", async ({ page }) => {
   await phone(page, { size: SMALL, wallet: "applePay" });
   await page.goto(`/${shop.address}`);
   await add(page, 81);
@@ -379,7 +385,11 @@ test("Pay by the keyboard's own key on a small phone: the keyboard goes, and the
   await expect(page.getByTestId("send-order")).toBeEnabled();
   // A browser that makes the page smaller for its keyboard.
   await page.setViewportSize({ width: 320, height: 320 });
-  await page.locator("#phone").press("Enter");
+  // The return key sends nothing on this step (DAN-263). Pay is pressed with the field left open, as by a browser that
+  // leaves the focus there on a tap of a button, once the step takes a press.
+  await expect(page.getByTestId("send-order")).toHaveCSS("pointer-events", "auto");
+  await page.locator("#phone").focus();
+  await page.getByTestId("send-order").dispatchEvent("click");
   await expect(page.getByTestId("pay-fill-in")).toHaveText("Fill in your payment details. Or use Apple Pay.");
   await expect(page.getByTestId("pay-fill-in")).toBeInViewport({ ratio: 1 });
   await page.waitForTimeout(500);
@@ -401,7 +411,7 @@ for (const [language, table, which] of [["en", 3, "plain"], ["zh", 4, "plain"], 
     await add(page, 81);
     await page.getByTestId("basket-bar").click();
     // Their own change, on the first step, brings no such line.
-    await page.getByTestId("checkout-line").getByRole("button", { name: /^(Remove one|減一份): 81$/ }).click();
+    await page.getByTestId("checkout-line").getByRole("button", { name: /^(Remove one: |減一份：)81$/ }).click();
     await expect(page.getByTestId("checkout-total")).toHaveText(one);
     await toPay(page);
     const line = page.getByTestId("table-changed");
@@ -530,5 +540,5 @@ test("a card form made anew while it was hidden says that the card has to be typ
   await toCheck(page);
   await toPay(page);
   await expect(page.getByLabel("Stand-in card number")).toHaveValue("");
-  await expect(page.getByTestId("card-again")).toHaveText("The card form has loaded again. Please type your card again.");
+  await expect(page.getByTestId("card-again")).toHaveText("The payment form has loaded again. Enter your card details again.");
 });

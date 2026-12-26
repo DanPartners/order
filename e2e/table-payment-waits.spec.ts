@@ -1,13 +1,14 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cloud, cloudShopOn, cloudShopSkip, fakeStripe, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cloud, cloudShopOn, cloudShopSkip, fakeStripe, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
 /**
  * A table's bill while a card payment for it waits (DAN-211, texts 05 and 26):
  * why the payment could not be given up, the line every phone at the table
  * reads while the bank is still working on it, and the two ways on for the
- * guest whose payment waits. On a shop of the spec's own in a local Dan cloud,
+ * guest whose payment waits; and what a guest reads where the payment had gone
+ * through after all. On a shop of the spec's own in a local Dan cloud,
  * with Stripe.js and Stripe stood in for. Each test has a table and caller
  * addresses of its own. DAN_PICTURES names a folder for pictures.
  */
@@ -19,19 +20,21 @@ const WORDS = {
     button: "EN",
     waiting: "Your payment for this order is still waiting.",
     carryOn: "Carry on paying",
-    change: "Change the order",
+    change: "Change order",
     back: "Back to the bill",
     atBank: "Your bank is still working on this payment. It may still go through: wait a moment before you pay again.",
     notStopped: "We could not stop the payment just now. Try again in a moment.",
+    wentThrough: "Your payment went through, so the order is with the shop.",
   },
   zh: {
     button: "中文",
     waiting: "這張單正等待你付款。",
     carryOn: "繼續付款",
     change: "修改訂單",
-    back: "返回帳單",
+    back: "返回賬單",
     atBank: "銀行仍在處理這筆付款，可能仍會成功，請稍候，不要重複付款。",
     notStopped: "暫時未能停止這筆付款，請稍後再試。",
+    wentThrough: "你已付款，訂單已送到店舖。",
   },
 };
 type Language = keyof typeof WORDS;
@@ -148,12 +151,15 @@ async function look(page: Page, name: string, shown: string) {
 for (const language of ["en", "zh"] as const) {
   const words = WORDS[language];
 
-  test(`after a refused card the bill says the payment waits, with Carry on paying first and Change the order second (${language})`, async ({ page, request }) => {
+  test(`after a refused card the bill says the payment waits, with Carry on paying first and Change order second (${language})`, async ({ page, request }) => {
     await sitDown(page, await layTable(request), language);
     await refused(page);
     await closedAndOpened(page);
     await expect(note(page).locator("p")).toHaveText(words.waiting);
     await expect(note(page).locator("a, button")).toHaveText([words.carryOn, words.change]);
+    // Carrying on is the main button, the red one.
+    await expect(carryOn(page)).toHaveClass(/(^| )bg-accent( |$)/);
+    await expect(change(page)).not.toHaveClass(/(^| )bg-accent( |$)/);
     await look(page, `waits-step1-${language}`, "cart-you-paying");
     await toCheck(page);
     await expect(page.getByTestId("pay-card")).toBeDisabled();
@@ -166,9 +172,9 @@ for (const language of ["en", "zh"] as const) {
     await expect(page).toHaveURL(new RegExp(`/order/${token}$`));
     await expect(page.getByTestId("stub-card-form")).toBeVisible({ timeout: 15_000 });
 
-    // Change the order: the payment is given up, and the ways to pay work again.
+    // Change order: the payment is given up, and the ways to pay work again.
     await page.goBack();
-    if (!(await page.getByTestId("checkout-step").isVisible())) await openBill(page);
+    await expect(page.getByTestId("checkout-step")).toBeVisible();
     await change(page).click();
     await expect(note(page)).toHaveCount(0);
     await toCheck(page);
@@ -186,11 +192,13 @@ for (const language of ["en", "zh"] as const) {
       await openBill(other.page);
       await expect(atBank(other.page)).toHaveCount(0);
 
-      // Change the order.
+      // Change order.
       await stripeSays(request, "processing");
       await change(page).click();
       await expect(atBank(page)).toHaveText(words.atBank);
       await expect(atBank(other.page)).toHaveText(words.atBank);
+      // The note says the payment still waits, not that it could not be stopped.
+      await expect(note(page).locator("p")).toHaveText(words.waiting);
       await look(page, `bank-payer-${language}`, "cart-at-bank");
       await look(other.page, `bank-other-${language}`, "cart-at-bank");
 
@@ -214,6 +222,7 @@ for (const language of ["en", "zh"] as const) {
       await expect(page.getByText(words.atBank).filter({ visible: true })).toHaveCount(1);
       await expect(page.getByTestId("pay-back-to-bill")).toHaveText(words.back);
       await expect(page.getByTestId("pay-back-to-bill")).toBeEnabled();
+      await expect(page.getByTestId("pay-back-failed")).toHaveCount(0);
       await expect(atBank(other.page)).toHaveText(words.atBank);
       await look(page, `bank-under-the-card-${language}`, "pay-table-back");
       await stripeSays(request, "");
@@ -250,7 +259,19 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
-test("a phone that no longer knows the waiting order shows only Change the order; opening another order does not lose it", async ({ page, request }) => {
+/** The bill opened from the menu once the page has had the shop's answer about the order it keeps: only "Change order". */
+async function onlyChange(page: Page, menu: string, keeps: string) {
+  const answered = page.waitForResponse((response) => (response.request().postData() ?? "").includes(keeps));
+  await page.goto(menu);
+  await openBill(page);
+  await expect(note(page)).toBeVisible();
+  await (await answered).finished();
+  // And a moment for the page to have drawn what it heard.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
+}
+
+test("a phone that no longer knows the waiting order shows only Change order; opening another order does not lose it", async ({ page, request, browser }) => {
   const path = await layTable(request);
   await sitDown(page, path);
   // The menu's own address: the card's link would take the phone to the table again, as another guest.
@@ -281,15 +302,26 @@ test("a phone that no longer knows the waiting order shows only Change the order
   }, waiting);
   await page.goto(earlier);
   await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
-  expect(await keptOrder(page)).toBe(waiting);
-  await page.goto(menu);
-  await openBill(page);
-  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.carryOn, WORDS.en.change]);
+  expect(await keptOrder(page)).not.toBe(waiting);
+  await onlyChange(page, menu, await keptOrder(page));
+
+  // Another table's order that waits for its payment too, opened by its link: carrying on would pay somebody else's bill.
+  const other = await secondPhone(browser, await layTable(request));
+  try {
+    await refused(other.page);
+    const theirs = await keptOrder(other.page);
+    await page.goto(`/${shop.address}/order/${theirs}`);
+    await expect(page.getByTestId("stub-card-form")).toBeVisible({ timeout: 15_000 });
+    expect(await keptOrder(page)).toBe(theirs);
+    await onlyChange(page, menu, theirs);
+  } finally {
+    await other.context.close();
+  }
   await change(page).click();
   await expect(note(page)).toHaveCount(0);
 });
 
-test("a payment that goes through as the guest presses Change the order opens the order", async ({ page, request }) => {
+test("a payment that goes through as the guest presses Change order opens the order", async ({ page, request }) => {
   await sitDown(page, await layTable(request));
   await refused(page);
   const token = await keptOrder(page);
@@ -300,3 +332,181 @@ test("a payment that goes through as the guest presses Change the order opens th
   await expect(page).toHaveURL(new RegExp(`/order/${token}$`), { timeout: 15_000 });
   await expect(page.getByTestId("order-number")).toBeVisible({ timeout: 15_000 });
 });
+
+/** The phone's live channel, which can be made to say nothing more, as on a line that has dropped it. Set before the page is opened. */
+async function liveChannel(page: Page) {
+  const channel = { quiet: false };
+  await page.routeWebSocket(/\/graphql\/ws/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (!channel.quiet) socket.send(message);
+    });
+  });
+  return channel;
+}
+
+for (const language of ["en", "zh"] as const) {
+  const words = WORDS[language];
+
+  test(`a payment that had gone through is said on a phone that no longer knows the order, though the bill has gone (${language})`, async ({ page, request }) => {
+    await sitDown(page, await layTable(request), language);
+    await refused(page);
+    await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("dan.latest")).forEach((key) => localStorage.removeItem(key)));
+    await page.goto(`/${shop.address}`);
+    await openBill(page);
+    await expect(note(page).locator("a, button")).toHaveText([words.change]);
+    await stripeSays(request, "succeeded");
+    await change(page).click();
+    const said = page.getByTestId("cart-paid-note");
+    await expect(said.locator("p")).toHaveText(words.wentThrough, { timeout: 15_000 });
+    await expect(page.getByTestId("checkout-step")).toHaveCount(0);
+    await look(page, `paid-and-forgotten-${language}`, "cart-paid-note");
+    await said.getByTestId("cart-sent-close").click();
+    await expect(said).toHaveCount(0);
+  });
+}
+
+test("a payment that had gone through opens the order's page where the order cannot be read just then", async ({ page, request }) => {
+  await sitDown(page, await layTable(request));
+  await refused(page);
+  const token = await keptOrder(page);
+  await closedAndOpened(page);
+  await expect(carryOn(page)).toBeVisible();
+  // The line drops the question about the order, until its page asks.
+  let dropped = 0;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (page.url().includes("/order/") || !(route.request().postData() ?? "").includes("query Order(")) return route.fallback();
+    dropped += 1;
+    await route.abort("connectionreset");
+  });
+  await stripeSays(request, "succeeded");
+  await change(page).click();
+  await expect(page).toHaveURL(new RegExp(`/order/${token}$`), { timeout: 15_000 });
+  await expect(page.getByTestId("order-number")).toBeVisible({ timeout: 15_000 });
+  expect(dropped).toBeGreaterThan(0);
+});
+
+test("a payment that had gone through opens the order's page though the emptied bill is still on its way down", async ({ page, request }) => {
+  await sitDown(page, await layTable(request));
+  await refused(page);
+  const token = await keptOrder(page);
+  await closedAndOpened(page);
+  await expect(carryOn(page)).toBeVisible();
+  // One order of events, held to: the cart is read as paid and the emptied bill asks the browser to go back over its
+  // entry of the history; only then does the question about the order fail; and only after that does the browser arrive.
+  await page.evaluate(() => {
+    const go = window.history.go.bind(window.history);
+    const send = window.fetch.bind(window);
+    let asked: (entries?: number) => void = () => undefined;
+    const goingBack = new Promise<number | undefined>((done) => (asked = done));
+    let gone = false;
+    window.history.go = (entries) => asked(entries);
+    window.fetch = async (input, init) => {
+      if (window.location.pathname.includes("/order/") || !String(init?.body).includes("query Order(")) return send(input, init);
+      const entries = await goingBack;
+      if (!gone) window.setTimeout(() => go(entries), 0);
+      gone = true;
+      throw new TypeError("Failed to fetch");
+    };
+    window.addEventListener("popstate", () => Object.assign(window, { arrivedBack: true }), { once: true });
+  });
+  await stripeSays(request, "succeeded");
+  await change(page).click();
+  await page.waitForFunction(() => (window as unknown as { arrivedBack?: boolean }).arrivedBack);
+  await expect(page).toHaveURL(new RegExp(`/order/${token}$`), { timeout: 15_000 });
+  await expect(page.getByTestId("order-number")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a payment whose time has run out puts the dishes back on the bill from the note, with nothing said to have failed", async ({ page, request }) => {
+  const channel = await liveChannel(page);
+  await sitDown(page, await layTable(request));
+  await refused(page);
+  await keptOrder(page);
+  await closedAndOpened(page);
+  // Ended at the shop, as a payment whose time ran out is, without this page hearing of it.
+  channel.quiet = true;
+  const seat = await page.evaluate(() => (JSON.parse(Object.entries(sessionStorage).find(([key]) => key.includes("dan.customer.seat"))![1]) as { token: string }).token);
+  const ended = await request.post(`${cloud}/graphql?shop=${shop.address}`, {
+    headers: { origin: "http://localhost:3001", "do-connecting-ip": "10.113.0.2" },
+    data: { query: "mutation($t: String!) { cancelTablePayment(token: $t) { cart { paying } } }", variables: { t: seat } },
+  });
+  expect((await ended.json()) as unknown).toMatchObject({ data: { cancelTablePayment: { cart: { paying: false } } } });
+  await expect(note(page)).toBeVisible();
+  await change(page).click();
+  await expect(note(page)).toHaveCount(0);
+  await expect(page.getByText(WORDS.en.notStopped)).toHaveCount(0);
+  await toCheck(page);
+  await expect(page.getByTestId("pay-card")).toBeEnabled();
+});
+
+for (const language of ["en", "zh"] as const) {
+  const words = WORDS[language];
+
+  test(`while the card is being taken, the payer's own phone says that the bank is still working (${language})`, async ({ page, request }) => {
+    await sitDown(page, await layTable(request), language);
+    await page.getByTestId("add-81").click();
+    await openBill(page);
+    await toPay(page);
+    await expect(page.getByTestId("stub-card-form")).toBeVisible();
+    await page.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
+    await page.getByTestId("send-order").click();
+    await cardAsked(page);
+    const token = await keptOrder(page);
+    try {
+      await stripeSays(request, "processing");
+      // The shop asks Stripe at most every few seconds for an order: asked until it has heard.
+      await expect(async () => {
+        await shopAsks(request, token);
+        await expect(atBank(page)).toHaveText(words.atBank, { timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+      await expect(page.getByText(words.atBank).filter({ visible: true })).toHaveCount(1);
+      await look(page, `bank-while-taken-${language}`, "cart-at-bank");
+    } finally {
+      await stripeSays(request, "");
+    }
+  });
+}
+
+test("the bank's line goes by itself on a phone whose live channel is down", async ({ page, request }) => {
+  const channel = await liveChannel(page);
+  await sitDown(page, await layTable(request));
+  await refused(page);
+  const token = await keptOrder(page);
+  try {
+    await stripeSays(request, "processing");
+    channel.quiet = true;
+    await page.getByTestId("pay-back-to-bill").click();
+    const back = page.getByTestId("pay-table-back");
+    await expect(back.getByText(WORDS.en.atBank)).toBeVisible();
+    await stripeSays(request, "");
+    // The cart is asked for again every 30 seconds while the line is up.
+    await expect(async () => {
+      await shopAsks(request, token);
+      await expect(back.getByText(WORDS.en.atBank)).toHaveCount(0, { timeout: 2_000 });
+    }).toPass({ timeout: 50_000 });
+  } finally {
+    await stripeSays(request, "");
+  }
+});
+
+for (const language of ["en", "zh"] as const) {
+  const words = WORDS[language];
+
+  test(`a bill that cannot be sent just now still says that the bank is working (${language})`, async ({ page, request }) => {
+    await sitDown(page, await layTable(request), language);
+    await refused(page);
+    await closedAndOpened(page);
+    const { floorPlan } = await owner<{ floorPlan: { tables: { id: string }[] } }>(request, shop.token, "{ floorPlan { tables { id name } } }");
+    try {
+      await stripeSays(request, "processing");
+      await change(page).click();
+      await expect(atBank(page)).toHaveText(words.atBank);
+      // Staff show the table its bill: it takes no new orders, and the guest's own bill is held. The table laid last is this test's.
+      await owner(request, shop.token, "mutation($t: String!) { setTablePaying(tableId: $t, paying: true) { __typename } }", { t: floorPlan.tables.at(-1)!.id });
+      await expect(page.getByTestId("checkout-held").getByTestId("cart-at-bank")).toHaveText(words.atBank, { timeout: 15_000 });
+      await look(page, `bank-on-a-held-bill-${language}`, "cart-at-bank");
+    } finally {
+      await stripeSays(request, "");
+    }
+  });
+}

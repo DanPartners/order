@@ -100,7 +100,7 @@ const WORDS = {
     none: "沒有列出致敏原",
     all: ["甲殼類", "蛋", "麩質"],
     toast: ["甲殼類", "麩質"],
-    age: "年齡限制: 18+",
+    age: "年齡限制：18+",
     ownGroup: "年齡限制",
   },
 } as const;

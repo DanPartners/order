@@ -98,8 +98,8 @@ describe("calls from a table (DAN-132)", () => {
   });
 
   it("has the words for a call nobody has answered, in English and Chinese", () => {
-    expect(COPY.en.callUnanswered).toBe("Nobody has come yet? Please ask a member of staff.");
-    expect(COPY["zh-Hant"].callUnanswered).toBe("還沒有人來？請直接叫店員。");
+    expect(COPY.en.callUnanswered).toBe("Nobody has come yet? Ask a member of staff.");
+    expect(COPY["zh-Hant"].callUnanswered).toBe("還沒有人來？請直接找員工。");
   });
 
   it("has words for every call, in English and Chinese", () => {

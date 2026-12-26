@@ -125,7 +125,7 @@ function KeptLine({ shop, token, doneAt, hold, many, first, onSilent }: LineProp
   return (
     <Collapse open={show} className="grid-cols-1">
       {show ? (
-        <div className={first ? "" : many ? "pt-1" : "pt-2"}>
+        <div className={many && !first ? "pt-1" : "pt-2"}>
           <OrderLine href={path(`/order/${token}`)} shop={shop} order={order} many={many} onClose={close} />
         </div>
       ) : null}

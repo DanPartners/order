@@ -28,6 +28,8 @@ function TableJoin() {
   const [waiting, setWaiting] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [answered, setAnswered] = useState(0);
+  // Asked for by hand, and not answered yet.
+  const [asking, setAsking] = useState(false);
   // Since when. Read when a try fails: once waiting, a busy moment is waited out too.
   const waited = useRef<number | null>(null);
 
@@ -51,6 +53,7 @@ function TableJoin() {
         if (why === "table_not_open" || (waited.current !== null && ["rate_limited", "unreachable"].includes(why))) {
           waited.current ??= Date.now();
           setWaiting(true);
+          setAsking(false);
           setAnswered((count) => count + 1);
           return;
         }
@@ -81,7 +84,16 @@ function TableJoin() {
     <div className="mx-auto max-w-form space-y-stack py-6 text-center" data-testid="table-waiting">
       <Notice tone="warn">{t("tableWaitStaff")}</Notice>
       <p className="type-hint text-ink-soft">{t("tableWaitAuto")}</p>
-      <Button variant="line" onClick={() => setAttempt((count) => count + 1)} data-testid="table-wait-retry">
+      <Button
+        variant="line"
+        busy={asking}
+        working={t("checking")}
+        onClick={() => {
+          setAsking(true);
+          setAttempt((count) => count + 1);
+        }}
+        data-testid="table-wait-retry"
+      >
         {t("retry")}
       </Button>
     </div>
