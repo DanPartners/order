@@ -314,7 +314,7 @@ for (const language of LANGUAGES) {
     await page.getByTestId("checkout-next").click();
     await page.getByTestId("checkout-back").click();
     await expect(refused(page)).toHaveText(WORDS[language].left);
-    await lineRows(page).getByRole("button", { name: /: 81$/ }).first().click();
+    await lineRows(page).getByRole("button", { name: /[:：] ?81$/ }).first().click();
     await expect(refused(page)).toHaveCount(0);
     await expect(lineRows(page).locator("[data-short]")).toHaveCount(0);
     await toPay(page, { payWith: "at_shop" });
@@ -335,7 +335,7 @@ for (const language of LANGUAGES) {
     await expect(page.getByRole("alert").filter({ hasText: WORDS[language].setSold })).toBeInViewport();
     await expect(lineRows(page)).toHaveCount(2);
     await pictures(page, `set-sold-${language}`, page.getByRole("alert").filter({ hasText: WORDS[language].setSold }));
-    await lineRows(page).getByRole("button", { name: /: 100$/ }).first().click();
+    await lineRows(page).getByRole("button", { name: /[:：] ?100$/ }).first().click();
     await expect(page.getByText(WORDS[language].setSold)).toHaveCount(0);
     await toPay(page, { payWith: "at_shop" });
     await page.getByTestId("send-order").click();
@@ -382,11 +382,11 @@ test("one rice and three sets where two rice are left: the guest is led out with
   await expect(refused(page)).toHaveText(WORDS.en.left);
   // Both lines have rice in them.
   await expect(lineRows(page).locator("[data-short]")).toHaveCount(2);
-  await lineRows(page).getByRole("button", { name: /: 81$/ }).first().click();
+  await lineRows(page).getByRole("button", { name: /[:：] ?81$/ }).first().click();
   // The sets alone still want three: said still, at once, with their line marked.
   await expect(refused(page)).toHaveText(WORDS.en.left);
   await expect(lineRows(page).locator("[data-short]")).toHaveCount(1);
-  await lineRows(page).getByRole("button", { name: /: 100$/ }).first().click();
+  await lineRows(page).getByRole("button", { name: /[:：] ?100$/ }).first().click();
   await expect(refused(page)).toHaveCount(0);
   await toPay(page, { payWith: "at_shop" });
   await page.getByTestId("send-order").click();
@@ -603,7 +603,7 @@ test("at a table, a dish with some left and a set short of a dish stay, with the
   await expect(refused(page)).toHaveText(WORDS.en.left);
   await expect(lineRows(page)).toHaveCount(1);
   await expect(lineRows(page).locator("[data-short]")).toHaveCount(1);
-  await lineRows(page).getByRole("button", { name: /: 81$/ }).first().click();
+  await lineRows(page).getByRole("button", { name: /[:：] ?81$/ }).first().click();
   await expect(refused(page)).toHaveCount(0);
   await count(request, 81, null);
   // A set whose dish has sold out stays too: only the guest takes it off.
@@ -797,7 +797,7 @@ for (const language of LANGUAGES) {
     // It keeps this phone's menu's word for it, and no more of it is added from here.
     const beef = line(page, words.beef);
     await expect.soft(beef.getByTestId("line-sold-out")).toHaveText(SOLD_TAG[language]);
-    await expect.soft(beef.getByRole("button", { name: /: 42$/ }).last()).toBeDisabled();
+    await expect.soft(beef.getByRole("button", { name: /[:：] ?42$/ }).last()).toBeDisabled();
     await pictures(page, `table-stale-${language}`, lineRows(page).first());
     await page.getByTestId("checkout-next").click();
     for (const each of [words.soya, words.eggs]) await expect.soft(page.getByTestId("allergen-check")).toContainText(each);
@@ -1011,9 +1011,9 @@ for (const language of LANGUAGES) {
     await expect(words).toHaveText(WORDS[language].setSold);
     await expect(lineRows(page)).toHaveCount(2);
     // It cannot be made, so it can be taken off and no more of it added.
-    await expect(lineRows(page).getByRole("button", { name: /: 100$/ }).first()).toBeEnabled();
-    await expect(lineRows(page).getByRole("button", { name: /: 100$/ }).last()).toBeDisabled();
-    await expect(lineRows(page).getByRole("button", { name: /: 11$/ }).last()).toBeEnabled();
+    await expect(lineRows(page).getByRole("button", { name: /[:：] ?100$/ }).first()).toBeEnabled();
+    await expect(lineRows(page).getByRole("button", { name: /[:：] ?100$/ }).last()).toBeDisabled();
+    await expect(lineRows(page).getByRole("button", { name: /[:：] ?11$/ }).last()).toBeEnabled();
     await pictures(page, `set-step1-${language}`, words);
     // The reading this press asks for is answered first: one that came after the dish was back would take the words away early.
     const read = page.waitForResponse((response) => (response.request().postData() ?? "").includes("query Shop"));
@@ -1040,7 +1040,7 @@ test("a set meal with a dish off the menu is shown as sold out, and says at step
   await expect(card(page, 100).getByTestId("in-order-100")).toBeVisible();
   await openBill(page);
   await expect(page.getByTestId("set-short").getByRole("alert")).toHaveText(WORDS.en.setOff);
-  await lineRows(page).getByRole("button", { name: /: 100$/ }).first().click();
+  await lineRows(page).getByRole("button", { name: /[:：] ?100$/ }).first().click();
   await expect(lineRows(page)).toHaveCount(0);
 });
 
@@ -1259,8 +1259,8 @@ test("a dish taken off the menu between two visits comes off the order on the ne
   await add(page, 81);
   await offMenu(request, 42);
   await page.reload();
-  // A name the menu has no longer: said without it.
-  await expect(note(page)).toHaveText("Something in your order is no longer available, so it was taken off.");
+  // The menu has its name no longer: it is named as the order kept it (DAN-279).
+  await expect(note(page)).toHaveText("No longer available, so taken off your order: 42 Crispy chilli beef.");
   await expect.poll(() => kept(page)).toEqual([81]);
   await patch(request, 42, { draft: false });
   await page.reload();
@@ -1329,7 +1329,7 @@ test("the refusal of a delivery's price goes with the set it was about", async (
   await expect(step(page)).toHaveAttribute("data-step", "order");
   await expect(page.getByTestId("set-short").getByRole("alert")).toHaveText(WORDS.en.setSold);
   expect(prices).toBe(1);
-  await lineRows(page).getByRole("button", { name: /: 100$/ }).first().click();
+  await lineRows(page).getByRole("button", { name: /[:：] ?100$/ }).first().click();
   await expect(lineRows(page)).toHaveCount(1);
   await toCheck(page);
   await page.getByTestId("pay-card").click();

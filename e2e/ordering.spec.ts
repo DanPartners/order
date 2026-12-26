@@ -634,9 +634,10 @@ test("an order's page notices that the shop now wants the money first, with no r
     await expect(page.getByTestId("order-status")).toHaveAttribute("data-status", "preparing", { timeout: 10_000 });
     const accepted = reads;
     await page.clock.fastForward("02:00");
+    // Coming back still reads the shop once, as on every page (DAN-277).
     await visibility("visible");
     await page.waitForTimeout(500);
-    expect(reads).toBe(accepted);
+    expect(reads).toBe(accepted + 1);
     await call(request, "mutation($t: String!) { closeTable(tableId: $t) }", { t: tableId });
   } finally {
     await tablePaysAtEnd(request, true);

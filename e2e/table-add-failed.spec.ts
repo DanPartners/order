@@ -145,8 +145,10 @@ for (const language of LANGUAGES) {
     await expect.poll(() => held !== null).toBe(true);
     const other = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
     await sit(other, seat, language);
+    // The other phone's dish is on the order before this phone's change is let go.
+    const landed = other.waitForResponse((answer) => (answer.request().postData() ?? "").includes("addToTableCart"));
     await add(other).click();
-    await expect(other.getByTestId("qty-81").or(other.getByTestId("in-order-81")).first()).toBeAttached();
+    await landed;
     await held!.fallback();
     await expect(note(page)).toHaveText(CHANGED[language]);
     await other.context().close();

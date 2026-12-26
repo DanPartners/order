@@ -87,6 +87,9 @@ const WORDS = {
     rest: "Includes: Prawn toast, Plain rice",
     heading: "Allergens",
     none: "No listed allergens",
+    // Plain rice is not filled in (DAN-211, text 55), and this shop has no phone number.
+    blank: "The shop has not filled in the allergens for this item. Ask the shop before you order.",
+    named: "No allergens are given for: Plain rice.",
     all: ["Crustaceans", "Eggs", "Gluten"],
     toast: ["Crustaceans", "Gluten"],
     age: "Age limit: 18+",
@@ -98,6 +101,8 @@ const WORDS = {
     rest: "包括：蝦多士、白飯",
     heading: "致敏原",
     none: "沒有列出致敏原",
+    blank: "店舖尚未填寫此項目的致敏原資料。點餐前請先向店舖查詢。",
+    named: "以下項目未有致敏原資料：白飯。",
     all: ["甲殼類", "蛋", "麩質"],
     toast: ["甲殼類", "麩質"],
     age: "年齡限制：18+",
@@ -131,10 +136,10 @@ for (const check of [true, false]) {
       if (check) await pictures(page, `sheet-set-${locale}`, () => allergens(page).scrollIntoViewIfNeeded());
       await shut(page);
 
-      // One dish listing nothing, the other off the menu: nothing is said of allergens, not even a bare heading.
+      // One dish not filled in, the other off the menu: the first is named, and nothing says the set has none.
       await open(page, 102);
       await expect(chooser(page).getByText(words.some, { exact: true })).toBeVisible();
-      await expect(allergens(page)).toHaveCount(0);
+      await expect(allergens(page)).toContainText(words.named);
       await expect(chooser(page).getByText(words.none)).toHaveCount(0);
       if (check) await pictures(page, `sheet-missing-none-${locale}`, async () => {});
       await shut(page);
@@ -143,13 +148,14 @@ for (const check of [true, false]) {
       await open(page, 103);
       await expect(chooser(page).getByText(words.rest, { exact: true })).toBeVisible();
       await expect(allergens(page).getByRole("listitem")).toHaveText([...words.toast]);
+      await expect(allergens(page)).toContainText(words.named);
       await expect(chooser(page).getByText(words.none)).toHaveCount(0);
       if (check) await pictures(page, `sheet-missing-some-${locale}`, () => allergens(page).scrollIntoViewIfNeeded());
       await shut(page);
 
-      // A dish alone that lists none still says so.
+      // A dish alone that is not filled in says so.
       await open(page, 12);
-      await expect(allergens(page)).toContainText(words.none);
+      await expect(allergens(page)).toContainText(words.blank);
       await shut(page);
     });
   }
