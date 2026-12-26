@@ -37,7 +37,7 @@ export function keyOf(entry: Taken): string {
   return `${entry.itemId ?? entry.number}|${[...entry.options].sort().join(",")}|${[...entry.addons].sort().join(",")}`;
 }
 
-const sameWay = (a: string[], b: string[]) => [...a].sort().join(",") === [...b].sort().join(",");
+export const sameWay = (a: string[], b: string[]) => [...a].sort().join(",") === [...b].sort().join(",");
 
 /** A dish as it comes, with nothing chosen. */
 export const plain = (item: Pick<MenuItem, "number" | "id">): Taken => ({ ...refOf(item), options: [], addons: [] });

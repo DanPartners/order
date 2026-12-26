@@ -22,7 +22,7 @@ import { useFreshStep } from "@/lib/fresh-step";
 import { clearTakenOff, forgetUnsent, markUnsent, sayTakenOff } from "@/lib/taken-off";
 import { seatClosed, setSeat, useSeat } from "@/lib/table";
 import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
-import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, soldOutUnder, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
+import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, useCartWaiting, sameGuest, sayWentThrough, soldOutUnder, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
@@ -158,6 +158,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // At a table, the table's shared cart (DAN-136): anyone there changes any line, and whoever sends it sends it all.
   const now = useOrderBasket();
   const { change } = now;
+  // A line with a change on its way: its + waits (DAN-279).
+  const cartOut = useCartWaiting();
   // An order sent and being paid here (DAN-242): the page stays as it was when it was sent, so Stripe's form, and what was
   // typed in it, stay too. The basket itself is empty by then, and the table's cart is the shop's.
   const kept = unpaid?.here ?? null;
@@ -1430,7 +1432,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                                   <Figure value={String(qty)} live testId="line-qty" />
                                 </span>
                                 {/* A dish sold out, or a set that cannot be made, is to be taken off, not added to (DAN-261). */}
-                                <QtyButton label={labelled(t("add"), String(item.number), locale)} tone="accent" className="size-10" disabled={locked || offSale(item)} onClick={() => change(entry, 1)}>
+                                <QtyButton label={labelled(t("add"), String(item.number), locale)} tone="accent" className="size-10" disabled={locked || offSale(item)} busy={entry.id ? cartOut.has(entry.id) : undefined} working={t("sending")} onClick={() => change(entry, 1)}>
                                   <PlusIcon className="size-4" />
                                 </QtyButton>
                               </span>

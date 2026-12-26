@@ -2,10 +2,10 @@
 
 import { useMemo } from "react";
 import { ApiError } from "./api-error";
-import { add, MAX_QTY, type Basket, type BasketEntry } from "./basket";
+import { add, MAX_QTY, type Basket, type BasketEntry, dishOf } from "./basket";
 import { useLocal, writeLocal } from "./storage";
 import { seatClosed, setSeat, useSeat } from "./table";
-import { addToTableCart, basketOf, sayCartProblem, setTableCartLine, useTableCart, type TableCart } from "./table-cart";
+import { addToTableCart, basketOf, sayCartProblem, setTableCartLine, useTableCart, type TableCart, addKey, dropCartProblem, type CartProblem } from "./table-cart";
 import { reloadShop, useShop } from "./use-shop";
 
 type Taken = Pick<BasketEntry, "number" | "itemId" | "options" | "addons">;
@@ -53,24 +53,27 @@ export function useOrderBasket(): OrderBasket {
     };
   }
 
-  const refused = (error: unknown) => {
+  const refused = (error: unknown, add?: CartProblem["add"]) => {
     const code = error instanceof ApiError ? error.code : "error";
     afterRefusal(code);
     // The table closed or has a new key: the phone is no longer at it. Its bill is out: it takes nothing new.
     if (code === "table_closed" || code === "table_code_old") seatClosed();
     if (code === "table_paying") setSeat({ ...seat, status: "paying" });
-    sayCartProblem(code);
+    sayCartProblem(code, add);
   };
   return {
     basket: shared,
     table: { token, cart },
     add: (taken, qty) => {
-      sayCartProblem(null);
-      addToTableCart(token, { number: taken.number, itemId: taken.itemId, options: [...taken.options], addons: [...taken.addons] }, qty).catch(refused);
+      const line = { number: taken.number, itemId: taken.itemId, options: [...taken.options], addons: [...taken.addons] };
+      const key = addKey(line);
+      const dish = state.status === "ready" ? dishOf(state.menu.items, taken) : undefined;
+      // This dish's own note goes as it is tried again; another's stays its time.
+      dropCartProblem(key);
+      addToTableCart(token, line, qty).catch((error) => refused(error, dish && { key, nameEn: dish.nameEn, nameZh: dish.nameZh ?? dish.nameEn }));
     },
     change: (entry, by) => {
       if (!entry.id) return;
-      sayCartProblem(null);
       setTableCartLine(token, entry.id, Math.min(MAX_QTY, Math.max(0, entry.qty + by))).catch(refused);
     },
   };

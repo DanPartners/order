@@ -8,7 +8,7 @@ import { clearAnswers, holdAnswers, sentAs, setAnswer, useAnswer } from "@/lib/c
 import { waysAreAsked, waysShown } from "@/lib/give-up";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, orderLabel, primaryName, signedPence } from "@/lib/format";
-import { errorKey, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { handOver } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
 import { withSum } from "@/lib/order-button";
@@ -23,7 +23,7 @@ import { prefersStill } from "@/lib/use-media";
 import { rememberSitting } from "@/lib/sitting";
 import { withDishIds } from "@/lib/table-menu";
 import { useSeat } from "@/lib/table";
-import { guestLabel, sameGuest, useCartProblem } from "@/lib/table-cart";
+import { guestLabel, sameGuest } from "@/lib/table-cart";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { useOver } from "@/lib/use-over";
 import { reloadShop } from "@/lib/use-shop";
@@ -355,7 +355,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   // What was just added, printed on the bill for a moment. The words stay while they fade. At a table, what another guest
   // added says who (DAN-136).
   const [seen, setSeen] = useState(basket);
-  const [ticker, setTicker] = useState<{ text: string; id: number; on: boolean; alert?: boolean } | null>(null);
+  const [ticker, setTicker] = useState<{ text: string; id: number; on: boolean } | null>(null);
   if (seen !== basket) {
     const before = new Map(lines(seen, menu.items, menu.addons, held).map((line) => [line.key, line.qty]));
     const grew = rows.find((line) => line.qty > (before.get(line.key) ?? 0));
@@ -365,19 +365,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       setTicker({ text: `+ ${grew.qty - (before.get(grew.key) ?? 0)}\u00a0×\u00a0${primaryName(grew.item.nameEn, grew.item.nameZh, locale)}${by}`, id: (ticker?.id ?? 0) + 1, on: true });
     }
   }
-  // A change to the table's cart that did not take: said in the same place, a little longer.
-  const problem = useCartProblem();
-  const [told, setTold] = useState<number | null>(null);
-  if (problem && problem.id !== told) {
-    setTold(problem.id);
-    setTicker({ text: t(problem.code === "cart_changed" ? "cartChangedRetry" : errorKey(problem.code)), id: (ticker?.id ?? 0) + 1, on: true, alert: true });
-  }
   const tick = ticker?.on ? ticker.id : null;
   useEffect(() => {
     if (tick === null) return;
-    const timer = window.setTimeout(() => setTicker((now) => (now && now.id === tick ? { ...now, on: false } : now)), ticker?.alert ? 4500 : 1900);
+    const timer = window.setTimeout(() => setTicker((now) => (now && now.id === tick ? { ...now, on: false } : now)), 1900);
     return () => window.clearTimeout(timer);
-  }, [tick, ticker?.alert]);
+  }, [tick]);
 
   // Beside the menu the bill is as tall as the screen has room for below it, so its foot (the total, the way on) is
   // never under the screen's edge: at the top of the page the bill starts lower than it sits once the page is scrolled.
@@ -537,7 +530,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
                 total ? <span className="block truncate">{peekHint}</span> : about
               ),
               added: (
-                <span key={ticker?.id} className={`ticker block truncate font-medium ${ticker?.alert ? "text-bad-ink" : "text-accent-ink"}`} role={ticker?.alert ? "alert" : undefined} data-testid={ticker?.alert ? "cart-problem" : "bill-ticker"}>
+                <span key={ticker?.id} className="ticker block truncate font-medium text-accent-ink" data-testid="bill-ticker">
                   {ticker?.text}
                 </span>
               ),

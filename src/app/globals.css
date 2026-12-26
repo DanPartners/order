@@ -893,6 +893,29 @@ html[data-large-text] {
   padding-bottom: calc(10rem + env(safe-area-inset-bottom));
 }
 
+/* What did not take at a table (DAN-279), at the foot: above the peeking bill and any note there, with Call staff above it.
+   Over an open bill on a phone it is at the top, clear of the bill's own buttons. */
+.cart-note {
+  bottom: calc(var(--bill-peek, 0px) + 0.75rem + env(safe-area-inset-bottom));
+}
+
+:root:has(.foot-note) .cart-note {
+  bottom: calc(var(--foot-note, 4.75rem) + 1.75rem + env(safe-area-inset-bottom));
+}
+
+:root:has(.bill-sheet[data-state="open"]) .cart-note {
+  top: calc(0.75rem + env(safe-area-inset-top));
+  bottom: auto;
+}
+
+:root:has(.cart-note):has(.call-dock) .call-dock {
+  bottom: calc(var(--bill-peek, 0px) + var(--cart-note, 3.5rem) + 1.5rem + env(safe-area-inset-bottom));
+}
+
+:root:has(.cart-note):has(.foot-note) .call-dock {
+  bottom: calc(var(--foot-note, 4.75rem) + var(--cart-note, 3.5rem) + 2.5rem + env(safe-area-inset-bottom));
+}
+
 /* A call nobody has answered adds its line to the dock (DAN-211, text 54): the foot keeps room for it, and for calls on three rows. */
 :root:has(.call-dock[data-late]) .site-footer {
   padding-bottom: calc(13rem + env(safe-area-inset-bottom));

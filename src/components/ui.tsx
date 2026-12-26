@@ -199,19 +199,21 @@ export function QtyButton({
   label,
   tone = "ink",
   className = "",
+  busy,
+  working,
   children,
+  onClick,
   ...props
-}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type" | "aria-label"> & { label: string; tone?: "ink" | "accent" }) {
+}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type" | "aria-label"> & { label: string; tone?: "ink" | "accent" } & Waiting) {
   const fill = tone === "accent" ? "bg-accent text-on-accent hover:bg-accent-deep" : "bg-ink text-paper hover:bg-ink-deep";
   return (
     <button
       type="button"
       aria-label={label}
       {...props}
+      {...waits({ busy, working }, { children, onClick }, 16)}
       className={`press grid size-control shrink-0 cursor-pointer place-items-center rounded-full ${fill} disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${className}`}
-    >
-      {children}
-    </button>
+    />
   );
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { call, loadOrder } from "./api";
 import { ApiError, unknownField } from "./api-error";
-import { DISH_ID, sameDish, type DishRef, type Basket } from "./basket";
+import { DISH_ID, sameDish, sameWay, type DishRef, type Basket } from "./basket";
 import type { OffReason, TakenOffItem } from "./serving";
 import { shopKey } from "./site";
 import type { PublicOrder, TableGuest } from "./types";
@@ -167,7 +167,57 @@ let readNote: Read | null | undefined;
 
 const listeners = new Set<() => void>();
 let held: TableCart | null = null;
-let problem: { code: string; id: number } | null = null;
+/**
+ * A change to the table's cart that did not take, to be said (DAN-279). Every one is a new one (`id`), so that the same
+ * failure is said again the next time. `add`: the dish that was to be added.
+ */
+export type CartProblem = { id: number; code: string; add?: { key: string; nameEn: string; nameZh: string } };
+let problem: CartProblem | null = null;
+let problems = 0;
+
+/** A dish taken one way: what an add puts on the cart. */
+export type AddLine = { number: number; itemId?: string; options: string[]; addons: string[] };
+export const addKey = (line: AddLine) => [line.itemId ?? `#${line.number}`, [...line.options].sort().join(","), [...line.addons].sort().join(",")].join("|");
+
+/** How many of these this phone's own guest has on the cart. */
+const mineOf = (line: AddLine) =>
+  (held?.lines ?? []).filter((each) => sameGuest(each.by, held?.you) && sameDish(each, line) && sameWay(each.options, line.options) && sameWay(each.addons, line.addons)).reduce((sum, each) => sum + each.qty, 0);
+
+/** An add with no answer: `from` were on the cart when it went. */
+type Doubt = { token: string; line: AddLine; from: number; qty: number };
+const landed = (doubt: Doubt) => held?.token === doubt.token && mineOf(doubt.line) >= doubt.from + doubt.qty;
+/** Those not on the cart when it was read since: each may still arrive (DAN-279). */
+const doubts = new Map<string, Doubt>();
+
+/** An add that has arrived after all is no longer said to have failed. */
+function settle() {
+  for (const [key, doubt] of doubts) {
+    if (!landed(doubt)) continue;
+    doubts.delete(key);
+    if (problem?.add?.key === key) problem = null;
+  }
+}
+
+/** The changes still on their way, by what was pressed: its button waits, and takes no second press (DAN-279). */
+const out = new Map<string, number>();
+const NONE_OUT: ReadonlySet<string> = new Set();
+let waiting = NONE_OUT;
+
+function count(key: string, by: number) {
+  const next = (out.get(key) ?? 0) + by;
+  if (next > 0) out.set(key, next);
+  else out.delete(key);
+  waiting = new Set(out.keys());
+  tell();
+}
+
+/** The adds (`addKey`) and the lines (their ids) with a change on its way. */
+export const useCartWaiting = () => useSyncExternalStore(subscribe, () => waiting, () => NONE_OUT);
+
+/** An answer that never came, or that was not the shop's: what was asked may have been done. */
+const unanswered = (error: unknown) => !(error instanceof ApiError) || error.code === "unreachable" || error.code === "error";
+/** How long the cart is waited for after an add with no answer, before the dish is called not added. */
+const LOOK_MS = 4_000;
 /** The table this phone gave a payment up at and found it had gone through, not knowing its order (DAN-211, text 05). */
 let wentThrough: string | null = null;
 
@@ -218,6 +268,7 @@ export function setTableCart(token: string, table: { you?: unknown; cart?: unkno
   const was = held && held.token === token ? held : null;
   if (was && next.version < was.version) return;
   held = next;
+  settle();
   // Said until it is closed, or somebody adds to the cart again.
   if (wentThrough === token && was && next.version > was.version && next.lines.length > 0) wentThrough = null;
   if (was && !mine) {
@@ -263,6 +314,9 @@ export function soldOutUnder(token: string, sent: Basket): DishRef | null {
 export function clearTableCart() {
   asksReason = true;
   asksId = true;
+  doubts.clear();
+  out.clear();
+  waiting = NONE_OUT;
   if (!held && !problem && !wentThrough) return;
   held = null;
   problem = null;
@@ -334,13 +388,22 @@ export function useOthersDid(token: string | null): OthersDid {
   return useSyncExternalStore(subscribe, () => othersDid(token), () => NOTHING_DONE);
 }
 
-/** Why the last change from this phone did not take: a code the cloud sent. Each is a new one (`id`), said for a moment. */
-export function useCartProblem(): { code: string; id: number } | null {
+/** Why the last change from this phone did not take: a code the cloud sent. */
+export function useCartProblem(): CartProblem | null {
   return useSyncExternalStore(subscribe, () => problem, () => null);
 }
 
-export function sayCartProblem(code: string | null) {
-  problem = code ? { code, id: (problem?.id ?? 0) + 1 } : null;
+export const cartProblem = () => problem;
+
+export function sayCartProblem(code: string, add?: CartProblem["add"]) {
+  problem = { code, id: ++problems, ...(add ? { add } : {}) };
+  tell();
+}
+
+/** The note is closed, or has had its time (`id`); or what it was about is being tried again (`key`). */
+export function dropCartProblem(which: number | string) {
+  if (!problem || (typeof which === "number" ? problem.id !== which : problem.add?.key !== which)) return;
+  problem = null;
   tell();
 }
 
@@ -372,22 +435,22 @@ const NAME = () => `mutation Name($token: String!, $name: String!) { nameTableGu
 const CANCEL = () => `mutation Back($token: String!) { cancelTablePayment(token: $token) { ${cartFields()} } }`;
 
 /** Puts a question about the cart. One refused for a field the cloud does not have did nothing, so it is safe to put again. */
-async function ask<T>(query: () => string, variables: Record<string, unknown>): Promise<T> {
+async function ask<T>(query: () => string, variables: Record<string, unknown>, limitMs?: number): Promise<T> {
   const asked = query();
   try {
-    return await call<T>(asked, variables);
+    return await (limitMs === undefined ? call<T>(asked, variables) : call<T>(asked, variables, { limitMs }));
   } catch (error) {
     if (unknownField(error)) askWithout((error as ApiError).message);
     if (query() === asked) throw error;
-    return ask<T>(query, variables);
+    return ask<T>(query, variables, limitMs);
   }
 }
 
 type Answer = { you?: unknown; cart?: unknown };
 
-/** The cart as the shop has it now. */
-async function refresh(token: string): Promise<number> {
-  const data = await ask<{ table: Answer | null }>(TABLE, { token });
+/** The cart as the shop has it now. `limitMs`: how long it is waited for, where that is not as long as any question. */
+async function refresh(token: string, limitMs?: number): Promise<number> {
+  const data = await ask<{ table: Answer | null }>(TABLE, { token }, limitMs);
   if (data.table) setTableCart(token, data.table);
   return versionFor(token);
 }
@@ -398,21 +461,47 @@ const versionFor = (token: string) => (held && held.token === token ? held.versi
  * Adds to the table's cart: a dish, how it is taken, how many. Adding never
  * undoes anyone's change, so a cart that moved on meanwhile is read again
  * and the same add is made once more, on top of it.
+ *
+ * With no answer the cart is read before the dish is called not added, and
+ * read again before the same dish is sent again: one press answered late is
+ * never two dishes (DAN-279).
  */
-export function addToTableCart(token: string, line: { number: number; itemId?: string; options: string[]; addons: string[] }, qty: number): Promise<void> {
+export function addToTableCart(token: string, line: AddLine, qty: number): Promise<void> {
+  const key = addKey(line);
+  const before = doubts.get(key);
+  const earlier = before?.token === token ? before : null;
+  count(key, 1);
   return inTurn(async () => {
     const send = async (version: number) => {
       const data = await ask<{ addToTableCart: Answer }>(ADD, { token, version, line: { number: line.number, ...(line.itemId ? { itemId: line.itemId } : {}), qty, options: line.options, addons: line.addons } });
       setTableCart(token, data.addToTableCart, true);
     };
-    const version = held && held.token === token ? held.version : await refresh(token);
-    try {
-      await send(version);
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.code !== "cart_changed") throw error;
-      await send(await refresh(token));
+    if (earlier) {
+      await refresh(token);
+      if (landed(earlier)) return;
+      doubts.delete(key);
     }
-  });
+    const version = held && held.token === token ? held.version : await refresh(token);
+    let from = mineOf(line);
+    try {
+      try {
+        await send(version);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "cart_changed") throw error;
+        const now = await refresh(token);
+        if (earlier && landed(earlier)) return;
+        from = mineOf(line);
+        await send(now);
+      }
+    } catch (error) {
+      if (!unanswered(error)) throw error;
+      const attempt = { token, line, from, qty };
+      await refresh(token, LOOK_MS).catch(() => undefined);
+      if (landed(attempt)) return;
+      doubts.set(key, attempt);
+      throw error;
+    }
+  }).finally(() => count(key, -1));
 }
 
 /**
@@ -421,6 +510,7 @@ export function addToTableCart(token: string, line: { number: number; itemId?: s
  * now, for the guest to look again.
  */
 export function setTableCartLine(token: string, lineId: string, qty: number): Promise<void> {
+  count(lineId, 1);
   return inTurn(async () => {
     try {
       const data = await ask<{ setTableCartLine: Answer }>(SET, { token, version: versionFor(token), lineId, qty });
@@ -429,7 +519,7 @@ export function setTableCartLine(token: string, lineId: string, qty: number): Pr
       if (error instanceof ApiError && error.code === "cart_changed") await refresh(token).catch(() => undefined);
       throw error;
     }
-  });
+  }).finally(() => count(lineId, -1));
 }
 
 /** The first name this phone's guest goes by at the table; empty to be "Guest 2" again. */

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { countOf, dishOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf, offSale, refOf } from "@/lib/basket";
+import { addKey, useCartWaiting } from "@/lib/table-cart";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
 import { formatPence, labelled, primaryName, secondaryName } from "@/lib/format";
@@ -28,6 +29,7 @@ import { BillSheet, useBillOpen } from "./bill-sheet";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { CallStaff } from "./call-staff";
+import { CartProblemNote } from "./cart-problem-note";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
@@ -180,6 +182,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
       {atTable && seat?.token && !wide ? <CallStaff token={seat.token} dock /> : null}
       {/* Once another guest at the table has sent its order, where the bill was. */}
       <TableSentNote />
+      <CartProblemNote />
       {/* What the shop would not take from this table (DAN-276), and what came off the order when its hours ended (DAN-166).
           The bill says both while it is up, and beside the menu on a wide screen. */}
       {wide || checkingOut ? null : (
@@ -684,10 +687,20 @@ function Dish({
   const photo = failed ? null : photoUrl(item.photo, "thumb");
   const price = menuPrice(item, t);
   const simple = !asks && Boolean(line);
+  // At a table an add is out until the shop answers: the + waits and takes no second press (DAN-279).
+  const out = useCartWaiting();
+  const adding = ordering.table && !asks ? out.has(addKey(plain(item))) : undefined;
+  // At a table the tick waits for the shop's answer, so that a dish that did not arrive is never ticked (DAN-279).
+  const [had, setHad] = useState<number | null>(null);
+  if (had !== null && !adding) {
+    setHad(null);
+    if (qty > had) setAdded(true);
+  }
   // The bill prints what was added (DAN-114): nothing flies to it.
   const addOne = () => {
     ordering.add(plain(item), 1);
-    setAdded(true);
+    if (ordering.table) setHad(qty);
+    else setAdded(true);
   };
   const takeOne = () => {
     if (ordering.table && line?.id) ordering.change(line, -1);
@@ -714,22 +727,24 @@ function Dish({
             <Roll>{String(qty)}</Roll>
           </span>
         </span>
-        <QtyButton label={labelled(t("add"), label, locale)} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
+        <QtyButton label={labelled(t("add"), label, locale)} tone="accent" className="size-10" disabled={qty >= MAX_QTY} busy={adding} working={t("sending")} onClick={addOne} data-testid={`more-${item.number}`}>
           {added ? <TickIcon className="size-4" /> : <PlusIcon className="size-4" />}
         </QtyButton>
       </span>
     ) : (
-      <button
-        type="button"
-        aria-label={labelled(t(asks ? "choose" : "add"), label, locale)}
+      <QtyButton
+        label={labelled(t(asks ? "choose" : "add"), label, locale)}
+        tone="accent"
         disabled={!asks && qty >= MAX_QTY}
-        className={`press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${added ? "add-confirm" : ""}`}
+        busy={adding}
+        working={t("sending")}
+        className={added ? "add-confirm" : ""}
         onClick={asks ? (event) => onChoose(event.currentTarget) : addOne}
         data-testid={asks ? `choose-${item.number}` : `add-${item.number}`}
         data-added={added || undefined}
       >
         {added ? <TickIcon className="size-5" /> : <PlusIcon className="size-5" />}
-      </button>
+      </QtyButton>
     );
 
   const mark = listsAllergens(item, items) ? (

@@ -548,3 +548,92 @@ describe("an order of this sitting that the shop turned down or cancelled (DAN-2
     expect(sentToSay(readCart("tok", table({ lastSent: { ...sent, number: null }, refused: [1] }))!)).toEqual({ ...sent, number: null });
   });
 });
+
+describe("a dish added on weak Wi-Fi (DAN-279)", () => {
+  const rice = { number: 81, itemId: "item-81", options: [], addons: [] };
+  const lost = () => new ApiError("unreachable", "The shop could not be reached.");
+  const table = (version: number, cartLines: ReturnType<typeof line>[]) => ({ table: answer(version, cartLines) });
+  const added = (version: number, cartLines: ReturnType<typeof line>[]) => ({ addToTableCart: answer(version, cartLines) });
+  // Of the same copy of the module as the cart's, which earlier tests may have loaded anew.
+  const changed = async () => new (await import("./api-error")).ApiError("cart_changed", "The order changed.");
+  const sends = () => call.mock.calls.filter(([query]) => String(query).includes("addToTableCart")).length;
+
+  it("says every failure anew, also the same one again", async () => {
+    const { sayCartProblem, dropCartProblem, cartProblem } = await cartModule();
+    sayCartProblem("cart_full");
+    const first = cartProblem()!.id;
+    dropCartProblem(first);
+    expect(cartProblem()).toBeNull();
+    sayCartProblem("cart_full");
+    expect(cartProblem()!.id).not.toBe(first);
+  });
+
+  it("is not called failed when the cart read since has it", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1, []));
+    call.mockRejectedValueOnce(lost()).mockResolvedValueOnce(table(2, [line("l1", 81, 1)]));
+    await expect(addToTableCart("tok", rice, 1)).resolves.toBeUndefined();
+    expect(sends()).toBe(1);
+  });
+
+  it("counts only this guest's own, as they were taken", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1, []));
+    call.mockRejectedValueOnce(lost()).mockResolvedValueOnce(table(2, [line("l1", 81, 1, ben)]));
+    await expect(addToTableCart("tok", rice, 1)).rejects.toMatchObject({ code: "unreachable" });
+  });
+
+  it("is not sent a second time once the first has arrived late", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1, []));
+    call.mockRejectedValueOnce(lost()).mockResolvedValueOnce(table(1, []));
+    await expect(addToTableCart("tok", rice, 1)).rejects.toBeInstanceOf(ApiError);
+    call.mockResolvedValueOnce(table(2, [line("l1", 81, 1)]));
+    await addToTableCart("tok", rice, 1);
+    expect(sends()).toBe(1);
+  });
+
+  it("is sent again when the cart still has none of it, and not twice if the first lands in between", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1, []));
+    call.mockRejectedValueOnce(lost()).mockResolvedValueOnce(table(1, []));
+    await expect(addToTableCart("tok", rice, 1)).rejects.toBeInstanceOf(ApiError);
+    call
+      .mockResolvedValueOnce(table(1, []))
+      .mockRejectedValueOnce(await changed())
+      .mockResolvedValueOnce(table(2, [line("l1", 81, 1)]));
+    await addToTableCart("tok", rice, 1);
+    expect(sends()).toBe(2);
+  });
+
+  it("is not sent when the cart cannot be read first", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1, []));
+    call.mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost());
+    await expect(addToTableCart("tok", rice, 1)).rejects.toBeInstanceOf(ApiError);
+    call.mockRejectedValueOnce(lost());
+    await expect(addToTableCart("tok", rice, 1)).rejects.toBeInstanceOf(ApiError);
+    expect(sends()).toBe(1);
+  });
+
+  it("takes its note back when it turns up", async () => {
+    const { addToTableCart, addKey, sayCartProblem, setTableCart, cartProblem } = await cartModule();
+    setTableCart("tok", answer(1, []));
+    call.mockRejectedValueOnce(lost()).mockResolvedValueOnce(table(1, []));
+    await expect(addToTableCart("tok", rice, 1)).rejects.toBeInstanceOf(ApiError);
+    sayCartProblem("unreachable", { key: addKey(rice), nameEn: "Boiled rice", nameZh: "白飯" });
+    setTableCart("tok", answer(2, [line("l1", 81, 1)]));
+    expect(cartProblem()).toBeNull();
+  });
+
+  it("adds on top of a cart that moved on, as before", async () => {
+    const { addToTableCart, setTableCart } = await cartModule();
+    setTableCart("tok", answer(1, []));
+    call
+      .mockRejectedValueOnce(await changed())
+      .mockResolvedValueOnce(table(2, []))
+      .mockResolvedValueOnce(added(3, [line("l1", 81, 1)]));
+    await addToTableCart("tok", rice, 1);
+    expect(sends()).toBe(2);
+  });
+});
