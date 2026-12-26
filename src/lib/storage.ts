@@ -58,12 +58,40 @@ export function readLocal(): Local {
   return snapshot();
 }
 
+/** A write was refused: what is in storage is then behind what is in memory, and is not read back. */
+let unkept = false;
+
 function keep(key: string, value: unknown) {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Kept in memory for this visit.
+    unkept = true;
   }
+}
+
+/** The bill as it is kept now, which another tab of this shop may have written since this one looked (DAN-279). */
+function keptBasket(mine: Basket): Basket {
+  if (unkept) return mine;
+  try {
+    const record = window.localStorage.getItem(shopKey(LANGUAGE_KEYS.shop));
+    return record === null ? mine : parse((JSON.parse(record) as Partial<Local> | null)?.basket);
+  } catch {
+    return mine;
+  }
+}
+
+/** Takes over the bill another tab has written, and only the bill: each tab keeps its own language. */
+function takeOver() {
+  if (!cache) return;
+  const basket = keptBasket(cache.basket);
+  if (JSON.stringify(basket) === JSON.stringify(cache.basket)) return;
+  cache = { ...cache, basket };
+  for (const listener of listeners) listener();
+}
+
+function otherTab(event: StorageEvent) {
+  if (event.key === null || event.key === shopKey(LANGUAGE_KEYS.shop)) takeOver();
 }
 
 function write(next: Kept) {
@@ -82,14 +110,27 @@ export function writeLocal(patch: Partial<Pick<Local, "basket">>) {
 /** A tap on the language switch: the choice at this shop, and the one the next shop starts in (DAN-231). */
 export function chooseLocal(locale: Locale, reading: MenuLanguage | null) {
   keep(LANGUAGE_KEYS.last, { locale, reading });
-  write({ ...snapshot(), locale, reading, chosen: true });
+  const now = snapshot();
+  // With the bill as it is kept now: a tab never writes an older one over it (DAN-279).
+  write({ ...now, basket: keptBasket(now.basket), locale, reading, chosen: true });
 }
 
-function subscribe(listener: () => void) {
+/** Told when the language or the bill changes, here or (the bill) in another tab. */
+export function subscribeLocal(listener: () => void) {
+  if (listeners.size === 0) {
+    window.addEventListener("storage", otherTab);
+    // A page brought back from the browser's memory has heard nothing while it was away.
+    window.addEventListener("pageshow", takeOver);
+  }
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    window.removeEventListener("storage", otherTab);
+    window.removeEventListener("pageshow", takeOver);
+  };
 }
 
 export function useLocal(): Local {
-  return useSyncExternalStore(subscribe, snapshot, () => EMPTY);
+  return useSyncExternalStore(subscribeLocal, snapshot, () => EMPTY);
 }
