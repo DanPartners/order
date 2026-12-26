@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiBase, call, deliveryQuote, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, setMyDetails, shopName, knowsConstraints, knowsSendKeys, giveUpPayment } from "./api";
+import { ApiError, apiBase, call, deliveryQuote, graphqlUrl, isToken, loadOrder, loadShop, notifyMe, orderFields, placeOrder, paySquareOrder, pushKey, quote, sentOrder, setMyDetails, shopName, knowsConstraints, knowsSendKeys, giveUpPayment } from "./api";
 
 function fake(body: unknown, status = 200) {
   const seen: { url: string; init: RequestInit }[] = [];
@@ -780,5 +780,30 @@ describe("a request that gets no answer", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(seen).toEqual({ code: "unreachable" });
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+/** DAN-211, text 76: whether the shop has the order this key sent. */
+describe("the question about an order that had no answer", () => {
+  const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+  const key = `${"a".repeat(32)}-${"b".repeat(14)}`;
+
+  it("sends the key in the body alone, and answers with the order or with nothing", async () => {
+    const there = fake({ data: { sentOrder: { token: "t", order: { number: 3 } } } });
+    expect(await sentOrder(key, { fetchImpl: there.fetchImpl, ...where })).toEqual({ token: "t", order: { number: 3 } });
+    expect(there.seen[0].url).not.toContain(key);
+    const body = JSON.parse(String(there.seen[0].init.body)) as { query: string; variables: unknown };
+    expect(body.query).toContain("sentOrder(sendKey: $sendKey)");
+    expect(body.variables).toEqual({ sendKey: key });
+    expect(await sentOrder(key, { fetchImpl: fake({ data: { sentOrder: null } }).fetchImpl, ...where })).toBeNull();
+  });
+
+  it("is nothing on a cloud from before the question, and fails where there is no answer", async () => {
+    const older = fake({ errors: [{ message: 'Unknown field "sentOrder" on type "PublicQuery".' }] });
+    expect(await sentOrder(key, { fetchImpl: older.fetchImpl, ...where })).toBeNull();
+    const down = () => Promise.reject(new TypeError("offline"));
+    await expect(sentOrder(key, { fetchImpl: down, ...where })).rejects.toMatchObject({ code: "unreachable" });
+    const busy = fake({ errors: [{ message: "Too many.", extensions: { code: "rate_limited" } }] });
+    await expect(sentOrder(key, { fetchImpl: busy.fetchImpl, ...where })).rejects.toMatchObject({ code: "rate_limited" });
   });
 });

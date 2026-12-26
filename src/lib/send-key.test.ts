@@ -158,7 +158,6 @@ describe("the key an order is sent with", () => {
     const key = cartKey("tok", 4, NOW);
     expect((await page(local)).unansweredCart("tok", NOW + 1000)).toBe(4);
     expect(unansweredCart("other", NOW)).toBeNull();
-    expect(unansweredCart("tok", NOW + 4 * HOUR)).toBeNull();
     // Nor is the table's token on the phone for longer than its seat.
     expect([...local.values()].join()).not.toContain("tok");
     // Refused: nothing to ask about, and the same cart sent again is the same send.
@@ -171,5 +170,159 @@ describe("the key an order is sent with", () => {
     cartKey("tok", 6, NOW);
     orderKey(order, NOW);
     expect(unansweredCart("tok", NOW)).toBeNull();
+    // Last, as what is past its time is taken off the phone, not only passed over (text 76).
+    cartKey("tok", 7, NOW);
+    expect(unansweredCart("tok", NOW + 4 * HOUR)).toBeNull();
+  });
+
+  /** DAN-211, text 76: the phone's own order that was sent and never heard back about. */
+  const basket = [
+    { number: 81, qty: 2, options: ["large", "spicy"], addons: [] },
+    { number: 12, qty: 1, options: [], addons: [] },
+  ];
+
+  it("keeps the key of the phone's own order until the shop answers, after a reload too", async () => {
+    const local = new Map<string, string>();
+    const { keepSent, orderKey, sendAnswered, sentByThisPage, unansweredKey } = await page(local);
+    expect(unansweredKey(NOW)).toBeNull();
+    const key = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    expect(unansweredKey(NOW)).toBe(key);
+    expect(sentByThisPage(NOW)).toBe(true);
+    const later = await page(local);
+    expect(later.unansweredKey(NOW + 1000)).toBe(key);
+    expect(later.sentByThisPage(NOW + 1000)).toBe(false);
+    sendAnswered();
+    expect(unansweredKey(NOW)).toBeNull();
+  });
+
+  it("forgets the kept key when the shop has no such order, and with the seed", async () => {
+    const local = new Map<string, string>();
+    const { forgetSent, keepSent, orderKey, unansweredKey } = await page(local);
+    const key = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    forgetSent(NOW);
+    expect(unansweredKey(NOW)).toBeNull();
+    // The seed stays: the same order sent again is the same send.
+    expect(orderKey(order, NOW)).toBe(key);
+    keepSent(order, basket, NOW);
+    expect(unansweredKey(NOW + 2 * HOUR)).toBe(key);
+    expect(unansweredKey(NOW + 4 * HOUR)).toBeNull();
+  });
+
+  it("goes on keeping it while another order or a table's cart is sent", async () => {
+    const { cartKey, cartRefused, keepSent, orderKey, unansweredKey } = await page(new Map());
+    const key = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    orderKey({ ...order, notes: "No onions" }, NOW);
+    cartKey("tok", 4, NOW);
+    expect(unansweredKey(NOW)).toBe(key);
+    cartRefused(NOW);
+    expect(unansweredKey(NOW)).toBe(key);
+  });
+
+  it("is kept with nothing of the order that can be read", async () => {
+    const local = new Map<string, string>();
+    const { keepSent, orderKey } = await page(local);
+    const full: PlaceOrderInput = { ...order, notes: "Ring the bell", fulfilment: "delivery", address: "2 Mill Lane", postcode: "LS1 1AA" };
+    orderKey(full, NOW);
+    keepSent(full, basket, NOW);
+    const kept = local.get("dan.send:goldendragon")!;
+    for (const word of ["Alex", "900123", "bell", "Mill", "LS1", "large"]) expect(kept).not.toContain(word);
+  });
+
+  it("tells whether the bill has changed since, as the key would", async () => {
+    const { billChanged, keepSent, orderKey } = await page(new Map());
+    orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    expect(billChanged(order, basket, NOW)).toBe(false);
+    expect(billChanged({ ...order, customerName: " alex  chan " }, [...basket].reverse(), NOW)).toBe(false);
+    for (const patch of [{ notes: "No onions" }, { payWith: "card" as const }, { phone: "07700 900124" }]) expect(billChanged({ ...order, ...patch }, basket, NOW), JSON.stringify(patch)).toBe(true);
+    expect(billChanged(order, [{ ...basket[0], qty: 3 }, basket[1]], NOW)).toBe(true);
+    // Not a whole order now (the way to pay is not chosen): something has been changed.
+    expect(billChanged(null, basket, NOW)).toBe(true);
+    // A dish the menu now hides (sold out, say, by the first order) is not the customer's change.
+    expect(billChanged({ ...order, lines: [order.lines[1]] }, basket, NOW)).toBe(false);
+  });
+
+  it("after a reload goes by the dishes alone, as nothing else is still on the page", async () => {
+    const local = new Map<string, string>();
+    const first = await page(local);
+    first.orderKey(order, NOW);
+    first.keepSent(order, basket, NOW);
+    const { billChanged } = await page(local);
+    expect(billChanged(null, basket, NOW)).toBe(false);
+    expect(billChanged({ ...order, customerName: "", phone: "" }, basket, NOW)).toBe(false);
+    expect(billChanged(null, [basket[0]], NOW)).toBe(true);
+  });
+
+  /** DAN-211, text 76: the seed and the mark kept together open the order, so they are not left on the phone. */
+  it("removes what opens an order 3 hours after it was first sent, however often it is pressed after", async () => {
+    const local = new Map<string, string>();
+    const { keepSent, orderKey, unansweredKey } = await page(local);
+    const key = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    expect(orderKey(order, NOW + 2 * HOUR)).toBe(key);
+    keepSent(order, basket, NOW + 2 * HOUR);
+    expect(unansweredKey(NOW + 2 * HOUR)).toBe(key);
+    expect(unansweredKey(NOW + 3 * HOUR)).toBeNull();
+    expect(local.size).toBe(0);
+    expect(orderKey(order, NOW + 3 * HOUR)).not.toBe(key);
+  });
+
+  it("removes a table's cart 3 hours after that version was first sent", async () => {
+    const local = new Map<string, string>();
+    const { cartKey, unansweredCart } = await page(local);
+    cartKey("tok", 4, NOW);
+    cartKey("tok", 4, NOW + 2 * HOUR);
+    expect(unansweredCart("tok", NOW + 2 * HOUR)).toBe(4);
+    expect(unansweredCart("tok", NOW + 3 * HOUR)).toBeNull();
+    expect(local.size).toBe(0);
+    // Kept from before this change, with no time of its own: the record's.
+    const old = new Map([["dan.send:goldendragon", JSON.stringify({ seed: "a".repeat(32), at: NOW, cart: { version: 4, mark: "x" } })]]);
+    (await page(old)).forgetOld(NOW + 4 * HOUR);
+    expect(old.size).toBe(0);
+  });
+
+  it("removes it as the page is loaded, with no order or bill asked about", async () => {
+    const local = new Map<string, string>();
+    const first = await page(local);
+    first.orderKey(order, NOW);
+    first.keepSent(order, basket, NOW);
+    const { forgetOld } = await page(local);
+    forgetOld(NOW + 2 * HOUR);
+    expect(local.size).toBe(1);
+    forgetOld(NOW + 4 * HOUR);
+    expect(local.size).toBe(0);
+  });
+
+  it("stores only what is read again: nothing of what was typed, not even its mark", async () => {
+    const local = new Map<string, string>();
+    const { keepSent, orderKey } = await page(local);
+    const key = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    const kept = JSON.parse(local.get("dan.send:goldendragon")!) as { sent: Record<string, unknown> };
+    expect(Object.keys(kept.sent).sort()).toEqual(["at", "dishes", "mark"]);
+    expect(kept.sent.mark).toBe(key.slice(33));
+  });
+
+  it("puts back the order kept before, where the one sent after it was refused", async () => {
+    const local = new Map<string, string>();
+    const { billChanged, keepSent, orderKey, sentByThisPage, unansweredKey } = await page(local);
+    const first = orderKey(order, NOW);
+    keepSent(order, basket, NOW);
+    const changed = { ...order, notes: "No onions" };
+    orderKey(changed, NOW + 1000);
+    const undo = keepSent(changed, basket, NOW + 1000);
+    expect(unansweredKey(NOW + 1000)).not.toBe(first);
+    undo(NOW + 2000);
+    expect(unansweredKey(NOW + 2000)).toBe(first);
+    expect(sentByThisPage(NOW + 2000)).toBe(true);
+    expect(billChanged(order, basket, NOW + 2000)).toBe(false);
+    // With none before, there is none after.
+    const other = await page(new Map());
+    other.orderKey(order, NOW);
+    other.keepSent(order, basket, NOW)(NOW);
+    expect(other.unansweredKey(NOW)).toBeNull();
   });
 });

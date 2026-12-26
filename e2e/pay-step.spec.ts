@@ -50,8 +50,15 @@ const chinese = (page: Page) => page.getByRole("button", { name: "中文", exact
 const anyPhone = () => `07700 900${crypto.randomInt(100, 1000)}`;
 /** The bill, up: a phone's is opened from its bar, a wide screen's is beside the menu. */
 async function openBill(page: Page) {
-  if (await page.getByTestId("basket-bar").isVisible()) await page.getByTestId("basket-bar").click();
-  await expect(page.getByTestId("checkout-line").first()).toBeVisible();
+  const line = page.getByTestId("checkout-line").first();
+  if (page.viewportSize()!.width >= PHONE.width * 2) return expect(line).toBeVisible();
+  // A tap while the bar is still arriving may not open the bill. A bill that is down counts as visible, and a press on
+  // one of its buttons then waits for ever: so the bar is tapped until a dish of the bill is on the screen.
+  const bar = page.getByTestId("basket-bar");
+  await expect(async () => {
+    if (await bar.isVisible()) await bar.click({ timeout: 5_000 });
+    await expect(line).toBeInViewport({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 test.describe("only the button sends", () => {
@@ -81,6 +88,8 @@ test.describe("only the button sends", () => {
   /** Return in this field: the keyboard is put away, and nothing is sent. */
   async function returnSendsNothing(page: Page, id: string, sent: { orders: number }) {
     const field = page.locator(`#${id}`);
+    // In the step's first half second nothing is sent whatever the field does with the key.
+    await expect(send(page)).toHaveCSS("pointer-events", "auto");
     await field.press("Enter");
     // An order sent by the key would have left by now.
     await page.waitForTimeout(600);
@@ -427,15 +436,28 @@ test.describe("less than 30p to pay by card", () => {
     });
   }
 
-  // The wallet: Stripe's own button, whose sheet would open at the 30p its form is drawn with.
-  for (const which of ["stripe", "square", "wallet"] as const) {
+  test("the words go once a dish has made the sum enough for a card", async ({ page }) => {
+    await phone(page);
+    await riceWith(page, stripe, "TENLEFT");
+    await toCheck(page);
+    await page.getByTestId("pay-card").click();
+    await toldOnStepOne(page, WORDS.en);
+    await page.getByTestId("checkout-line").getByRole("button", { name: "Add: 81", exact: true }).click();
+    await expect(page.getByTestId("checkout-total")).toContainText("£4.00");
+    await expect(page.getByTestId("checkout-refused")).toHaveCount(0);
+  });
+
+  // The wallet: Stripe's own button, whose sheet would open at the 30p its form is drawn with. Square's: its Google Pay.
+  for (const which of ["stripe", "square", "wallet", "square-wallet"] as const) {
     test(`a friend at the table takes the bill under 30p: said at the press on Pay, and nothing is sent (${which})`, async ({ page, browser }) => {
-      test.skip(which === "square" && !fakeSquare, squareSkip);
-      const shop = which === "square" ? square : stripe;
+      const bySquare = which === "square" || which === "square-wallet";
+      test.skip(bySquare && !fakeSquare, squareSkip);
+      const shop = bySquare ? square : stripe;
       const sent = await phone(page);
       if (which === "wallet") await page.addInitScript(() => Object.assign(window, { stubWallet: true }));
       await page.route("https://*.squarecdn.com/**", (route) => route.fulfill({ contentType: "application/javascript", body: SQUARE_STUB }));
-      const card = shop.cards[which === "wallet" ? 1 : 0];
+      // A table of its own for each of a shop's two cases: it keeps its cart.
+      const card = shop.cards[which === "wallet" || which === "square-wallet" ? 1 : 0];
       await page.goto(`/${shop.address}/t/${card}`);
       await expect(page.getByTestId("ordering-for")).toBeVisible();
       await add(page, 81);
@@ -445,12 +467,17 @@ test.describe("less than 30p to pay by card", () => {
       await expect(send(page)).toBeEnabled();
 
       const other = await friend(browser, shop, card);
-      await other.getByTestId("basket-bar").click();
-      await other.getByTestId("checkout-line").getByRole("button", { name: "Remove one: 81", exact: true }).click();
+      // The friend's bar says the table's cart before it is opened.
+      await expect(other.getByTestId("basket-bar")).toContainText("£4.10");
+      await openBill(other);
+      await other.getByTestId("checkout-line").getByRole("button", { name: "Remove one: 81", exact: true }).click({ timeout: 15_000 });
       await expect(page.getByTestId("checkout-total")).toContainText("£0.20");
-      await (which === "wallet" ? page.getByRole("button", { name: "Stand-in wallet" }) : send(page)).click();
+      const button = which === "wallet" ? page.getByRole("button", { name: "Stand-in wallet" }) : which === "square-wallet" ? page.getByTestId("stub-google-pay") : send(page);
+      await button.click();
       await toldOnStepOne(page, WORDS.en);
       expect(sent.orders).toBe(0);
+      // Square was asked for no token, by the card or by the wallet.
+      if (bySquare) expect(await page.evaluate(() => (window as unknown as { squareTold: unknown[] }).squareTold)).toEqual([]);
       if (which === "wallet") expect(await page.evaluate(() => (window as unknown as { stubStripe: { wallet: string[] } }).stubStripe.wallet)).toEqual(["rejected"]);
       await other.context().close();
     });

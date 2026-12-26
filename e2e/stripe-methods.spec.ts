@@ -157,7 +157,7 @@ test("a card order whose answer is lost is paid for on the second press, once (D
   const send = page.getByTestId("send-order");
   await expect(send).toBeEnabled();
   await send.click();
-  await expect(page.getByText("The shop could not be reached.")).toBeVisible();
+  await expect(page.getByText("We could not hear back from the shop.")).toBeVisible();
   // The shop is waiting for its payment, and nothing was charged.
   expect(await mine(request)).toHaveLength(before + 1);
   expect((await seen(page)).confirms).toHaveLength(0);
