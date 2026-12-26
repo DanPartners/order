@@ -362,6 +362,39 @@ test("an order one of whose dishes has sold out since opens after a reload, and 
   }
 });
 
+// The lost order itself can be what sells the dish out. The page loaded again takes it off (DAN-261), which is not the customer's change.
+for (const [which, another] of [["with another dish", true], ["alone", false]] as const) {
+  test(`the last portion of a dish ${which}, its answer lost, opens the order after a reload with no question (DAN-211, text 76)`, async ({ page, request }) => {
+    test.setTimeout(150_000);
+    const line = await weakLine(page);
+    const id = await itemId(request, shop, 81);
+    const left = "mutation($id: ID!, $r: Int) { setItemRemaining(id: $id, remaining: $r) { id } }";
+    try {
+      // Portions are Dan Pro's, which a running cloud takes up to a minute to know.
+      cloudCommand(["shop", "plan", shop.address, "pro"]);
+      await expect(async () => void (await call(request, left, { id, r: 1 }))).toPass({ timeout: 90_000, intervals: [3_000] });
+      await menu(page);
+      await loseAnswers(page, line.caller);
+      const who = someone("Last portion");
+      if (another) await page.getByRole("button", { name: /^Add: 1 / }).click();
+      line.questions = "lost";
+      await send(page, who);
+      line.questions = "arrive";
+      await page.reload();
+      const placed = await named(request, who.name);
+      expect(placed).toHaveLength(1);
+      await opened(page, placed[0].number);
+      // It was the last one: the menu this page read on that load had it sold out.
+      await expect(page.getByTestId("dish-81")).toContainText("Sold out");
+      expect(await named(request, who.name)).toHaveLength(1);
+    } finally {
+      await call(request, left, { id, r: null });
+      // The next case has a shop of its own, not on Pro.
+      madeAt = 0;
+    }
+  });
+}
+
 test("a shop with no phone number is not to be called about the first order (DAN-211, text 76)", async ({ page, request }) => {
   await call(request, SHOP, { p: { phone: "" } });
   try {
