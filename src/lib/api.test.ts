@@ -781,6 +781,31 @@ describe("a cloud from before the ids of an order's dishes (DAN-211, text 81)", 
     vi.resetModules();
     return import("./api");
   };
+  /** A cloud that answers as the older one does for an order's own field: refused while the order has the list. */
+  function listRefused() {
+    const seen: { variables: { input: Record<string, unknown> & { lines: object[] } } }[] = [];
+    const fetchImpl = (_: RequestInfo | URL, init?: RequestInit) => {
+      const sent = JSON.parse(String(init?.body)) as (typeof seen)[number];
+      seen.push(sent);
+      const answer = "confirmedEntries" in sent.variables.input ? refusal("confirmedEntries", "input", "PlaceOrderInput") : { data: { placeOrder: { token: "t", order: {} }, quote: {} } };
+      return Promise.resolve(new Response(JSON.stringify(answer)));
+    };
+    return { fetchImpl, seen };
+  }
+
+  it("sends a table's order once more without the list it was refused for, and the ids go with it", async () => {
+    const api = await fresh();
+    const cloud = listRefused();
+    // A table's order: no lines of its own.
+    await api.placeOrder({ ...order, lines: [], confirmed: ["allergens"], confirmedEntries: ["allergens/eggs"] }, { fetchImpl: cloud.fetchImpl, ...where });
+    expect(cloud.seen.map((sent) => "confirmedEntries" in sent.variables.input)).toEqual([true, false]);
+    expect(cloud.seen[1].variables.input).toMatchObject({ confirmed: ["allergens"], allergensConfirmed: true, sendKey: order.sendKey });
+    // They came with one round of the cloud, which has neither.
+    await api.quote({ lines: [rice] }, { fetchImpl: cloud.fetchImpl, ...where });
+    expect(cloud.seen[2].variables.input.lines).toEqual([{ number: 81, qty: 1 }]);
+    expect(cloud.seen).toHaveLength(3);
+  });
+
   /** A cloud that answers as the older one does: refused while a line has an id. */
   function olderCloud(data: unknown) {
     const seen: { variables: { input?: { lines: object[]; sendKey?: string }; line?: object } }[] = [];

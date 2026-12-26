@@ -357,6 +357,8 @@ export type PlaceOrderInput = {
   allergensConfirmed: boolean;
   /** The groups of constraints the customer ticked, by id (DAN-69). Left out for a cloud from before them. */
   confirmed?: string[];
+  /** What was on the screen when they were ticked, as `group/entry` (DAN-211, text 81): beside `confirmed`, never instead of it. */
+  confirmedEntries?: string[];
   /** Always null from this site: a table is named by its token (DAN-130). No shop takes a typed one, a demo shop included. */
   table: string | null;
   /** The phone's token from joining a table (DAN-130): the order is brought to that table. */

@@ -71,6 +71,8 @@ describe("the key an order is sent with", () => {
     expect(orderKey({ ...order, phone: "0044 (0)7700 900123" }, NOW + 6000)).toBe(first);
     // What was confirmed, and the courier's price for the same address, are not the order.
     expect(orderKey({ ...order, confirmed: ["allergens", "kitchen"], deliveryQuote: "quote-2" }, NOW + 6000)).toBe(first);
+    // Nor the list that was on the screen, nor the ids of the dishes, which an older cloud is sent without (DAN-211, text 81).
+    expect(orderKey({ ...order, confirmedEntries: ["allergens/eggs"], lines: order.lines.map((line) => ({ ...line, itemId: `item-${line.number}` })) }, NOW + 6000)).toBe(first);
   });
 
   it("is another for an order that has changed, and the first again for the first", async () => {

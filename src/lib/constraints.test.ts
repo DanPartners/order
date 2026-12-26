@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allergensGroup, applying, carried, carriedBy, carriedIn, carriedOf, namesIn, normalizeGroups, ownLabels, sentenceOf, stillTicked, type ConstraintGroup } from "./constraints";
+import { allergensGroup, applying, carried, carriedBy, carriedIn, carriedOf, namesIn, normalizeGroups, onScreen, ownLabels, sentenceOf, stillTicked, type ConstraintGroup } from "./constraints";
 import type { MenuItem, OptionChoice } from "./types";
 
 const legal: ConstraintGroup = {
@@ -107,5 +107,20 @@ describe("a group's tick (DAN-218)", () => {
     expect(stillTicked(["allergens/milk", "allergens/nuts"], ["allergens/milk"])).toBe(true);
     expect(stillTicked(["allergens/milk"], ["allergens/milk"])).toBe(true);
     expect(stillTicked([], [])).toBe(true);
+  });
+});
+
+describe("the list that was on the screen goes with the tick (DAN-211, text 81)", () => {
+  const groups = [{ id: "allergens" }, { id: "g-legal" }];
+
+  it("joins what was listed under each group asked, at the moment it was ticked", () => {
+    const ticked = { allergens: ["allergens/eggs", "allergens/soya"], "g-legal": ["g-legal/e-18"], "g-gone": ["g-gone/x"] };
+    // Not what a group no longer asked was ticked with.
+    expect(onScreen(groups, ticked)).toEqual(["allergens/eggs", "allergens/soya", "g-legal/e-18"]);
+  });
+
+  it("is empty where nothing was listed: an allergen added since is then not confirmed", () => {
+    expect(onScreen(groups.slice(0, 1), { allergens: [] })).toEqual([]);
+    expect(onScreen([], {})).toEqual([]);
   });
 });

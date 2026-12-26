@@ -27,7 +27,7 @@ import { useLeaving } from "@/lib/use-leaving";
 import type { StripeForm } from "@/lib/stripe-form";
 import { useStripeForm } from "@/lib/use-stripe-form";
 import { prefersStill } from "@/lib/use-media";
-import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
+import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, onScreen, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
 import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
 import { readAnswers, useAnswer } from "@/lib/checkout-answers";
 import { backToFirst, backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
@@ -753,7 +753,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       payWith: pay,
       // Every group asked was ticked, or the form would not have got here; the shop checks it again.
       allergensConfirmed: asked.some((group) => group.id === ALLERGENS_GROUP),
-      ...(knowsConstraints() ? { confirmed: asked.map((group) => group.id) } : {}),
+      // With each tick, what was listed under it: the shop takes it for that list and nothing more (DAN-211, text 81).
+      ...(knowsConstraints() ? { confirmed: asked.map((group) => group.id), confirmedEntries: onScreen(asked, ticked) } : {}),
       // At a table, the phone's token says which (DAN-130); its name never goes.
       table: null,
       ...(way === "eat_in" && seat ? { tableToken: seat.token } : {}),
@@ -997,8 +998,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const waitsForCard = (byStripe || bySquare) && payWith === "card" && !cardReady;
   const held = unpaid ? !cardReady || lapsedHere : shown === "order" ? !known && !priceFailed : !figured || locked || (paying && (!payWith || waitsForCard));
   /** What the shop said when it refused the order, beside what puts it right. */
+  // The shop refused a tick for what the order has come to carry, and the menu read again has taken that tick off: said under
+  // the box itself, to read and tick again, and not a second time above it (DAN-211, text 81).
+  const saidByTick = ["allergens_unconfirmed", "constraints_unconfirmed"].includes(refused?.code ?? "") && asked.some((group) => unticked.includes(group.id) && ticked[group.id] !== undefined);
   const refusedAt = (part: Part, spacing = "pt-3") => {
-    const here = refused !== null && refused.at === part && !saidWhich && stands(refused);
+    const here = refused !== null && refused.at === part && !saidWhich && !saidByTick && stands(refused);
     return (
       <Collapse open={here}>
         {here ? (

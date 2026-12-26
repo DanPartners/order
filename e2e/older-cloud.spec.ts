@@ -3,12 +3,12 @@ import { toPay } from "./checkout";
 import { cloud, cloudShopOn, cloudShopSkip, loseAnswers, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
- * This site on a cloud from before the ids of an order's dishes (DAN-211,
- * text 81): it knows neither `itemId` on a line nor on a table's cart, and
- * refuses a request that has it. Such a request goes once more without, and the
- * page then does what the page of before did. For that cloud only: skipped on
- * one that knows the field, which the set-up asks it. Run it with CLOUD_BIN
- * set to a build of the older cloud.
+ * This site on a cloud from before the ids of an order's dishes and the list
+ * that goes with a tick (DAN-211, text 81): it knows neither `itemId` nor
+ * `confirmedEntries`, and refuses a request that has one. Such a request goes
+ * once more without, and the page then does what the page of before did. For
+ * that cloud only: skipped on one that knows the field, which the set-up asks
+ * it. Run it with CLOUD_BIN set to a build of the older cloud.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 test.use({ viewport: { width: 390, height: 844 } });
@@ -38,14 +38,17 @@ test.beforeAll(async ({ playwright }) => {
 
 test.beforeEach(() => test.skip(!older, "This cloud knows the ids of an order's dishes: run with CLOUD_BIN set to a build from before them."));
 
-/** A phone on an address of its own. Gives each thing it asked the shop to do with a dish: whether with an id. */
+/** Whether what was asked has one of the fields the older cloud does not know. */
+const hasNew = (variables: unknown) => /"(itemId|confirmedEntries)"/.test(JSON.stringify(variables));
+
+/** A phone on an address of its own. Gives each thing it asked the shop to do with a dish: whether with a newer field. */
 async function phone(page: Page) {
   const caller = `10.122.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
-  const asked: { what: string; withId: boolean }[] = [];
+  const asked: { what: string; withNew: boolean }[] = [];
   await page.route(`${cloud}/graphql**`, (route) => {
     const body = route.request().postData() ?? "";
     const what = /(placeOrder|quote|deliveryQuote|addToTableCart)\(/.exec(body)?.[1];
-    if (what) asked.push({ what, withId: JSON.stringify((JSON.parse(body) as { variables: unknown }).variables).includes('"itemId"') });
+    if (what) asked.push({ what, withNew: hasNew((JSON.parse(body) as { variables: unknown }).variables) });
     return route.continue({ headers: { ...route.request().headers(), "do-connecting-ip": caller } });
   });
   await standInStripe(page);
@@ -90,9 +93,9 @@ test("an order, with the price the shop works out, goes through, and the ids are
     await ready(page);
     await send(page);
     expect(asked).toEqual([
-      { what: "quote", withId: true },
-      { what: "quote", withId: false },
-      { what: "placeOrder", withId: false },
+      { what: "quote", withNew: true },
+      { what: "quote", withNew: false },
+      { what: "placeOrder", withNew: false },
     ]);
     expect(await orders(request)).toHaveLength(before + 1);
   } finally {
@@ -100,7 +103,7 @@ test("an order, with the price the shop works out, goes through, and the ids are
   }
 });
 
-test("an order whose answer is lost as it goes without the ids, pressed again, is one order with the same key", async ({ page, request }) => {
+test("an order whose answer is lost as it goes without the new fields, pressed again, is one order with the same key", async ({ page, request }) => {
   const { caller } = await phone(page);
   await menu(page);
   await addButton(page, 81).click();
@@ -115,7 +118,7 @@ test("an order whose answer is lost as it goes without the ids, pressed again, i
     if (!body.includes("placeOrder(")) return route.fallback();
     const input = (JSON.parse(body) as { variables: { input: (typeof sent)[number] } }).variables.input;
     sent.push(input);
-    if (lost || JSON.stringify(input).includes('"itemId"')) return route.fallback();
+    if (lost || hasNew(input)) return route.fallback();
     lost = true;
     await route.fetch({ headers: { ...route.request().headers(), origin: new URL(page.url()).origin, "do-connecting-ip": caller } });
     await route.abort("connectionreset");
@@ -123,7 +126,9 @@ test("an order whose answer is lost as it goes without the ids, pressed again, i
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("checkout-refused")).toBeVisible();
   await send(page);
-  expect(sent.map((input) => JSON.stringify(input.lines).includes('"itemId"'))).toEqual([true, false, false]);
+  // Refused for the ids, and the list with them: neither is sent again.
+  expect(sent.map((input) => hasNew(input))).toEqual([true, false, false]);
+  expect("confirmedEntries" in sent[0] && !("confirmedEntries" in sent[1])).toBe(true);
   expect(new Set(sent.map((input) => input.sendKey)).size).toBe(1);
   expect(await orders(request)).toHaveLength(before + 1);
 });
@@ -151,7 +156,7 @@ test("a delivery's price is asked for once more without the ids, and the shop's 
   const body = (await (await answered).json()) as { errors: { message: string; extensions: { code: string } }[] };
   // A refusal of the cloud's own, with its code: it read the request.
   expect(body.errors[0].extensions.code).toBeTruthy();
-  expect(asked.filter((entry) => entry.what === "deliveryQuote").map((entry) => entry.withId)).toEqual([true, false]);
+  expect(asked.filter((entry) => entry.what === "deliveryQuote").map((entry) => entry.withNew)).toEqual([true, false]);
 });
 
 test("a dish added at a table goes on the table's order, which is sent", async ({ page, request }) => {
@@ -169,9 +174,8 @@ test("a dish added at a table goes on the table's order, which is sent", async (
   const before = (await orders(request)).length;
   await ready(page);
   await send(page);
-  // The ids were asked for once, by the first dish added, and never after.
-  expect(asked.filter((entry) => entry.withId)).toHaveLength(asked[0].withId ? 1 : 0);
-  expect(asked.filter((entry) => entry.what === "addToTableCart").length).toBeLessThanOrEqual(3);
+  // The first dish added was asked for with its id, once in vain, and nothing after, the send's list included.
+  expect(asked.map((entry) => entry.withNew)).toEqual([true, false, false, false]);
   const placed = await orders(request);
   expect(placed).toHaveLength(before + 1);
 });
