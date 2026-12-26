@@ -621,7 +621,7 @@ describe("a dish added on weak Wi-Fi (DAN-279)", () => {
     setTableCart("tok", answer(1, []));
     call.mockRejectedValueOnce(lost()).mockResolvedValueOnce(table(1, []));
     await expect(addToTableCart("tok", rice, 1)).rejects.toBeInstanceOf(ApiError);
-    sayCartProblem("unreachable", { key: addKey(rice), nameEn: "Boiled rice", nameZh: "白飯" });
+    sayCartProblem("unreachable", { key: addKey(rice), number: 81, nameEn: "Boiled rice", nameZh: "白飯" });
     setTableCart("tok", answer(2, [line("l1", 81, 1)]));
     expect(cartProblem()).toBeNull();
   });

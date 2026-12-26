@@ -146,6 +146,18 @@ export function unitWithExtras(unitPence: number, dishAddons: Addon[], ticked: s
   return applied.reduce((sum, addon) => Math.max(0, sum + addon.value), unitPence);
 }
 
+/**
+ * What is still chosen of a dish as the menu has it now (DAN-279): a choice that has gone is dropped, and where one had
+ * to be taken, the first of those left is, as on opening.
+ */
+export function choicesNow(item: Pick<MenuItem, "options">, ids: string[]): string[] {
+  return (item.options ?? []).flatMap((group) => {
+    const picked = group.choices.filter((choice) => ids.includes(choice.id)).map((choice) => choice.id);
+    if (group.kind !== "one") return picked;
+    return (picked.length > 0 ? picked : group.choices.map((choice) => choice.id)).slice(0, 1);
+  });
+}
+
 /** The choices of a dish that the ids name, or null when they do not fit the dish as it is now. */
 function choicesFor(item: MenuItem, ids: string[]): OptionChoice[] | null {
   const groups = item.options ?? [];

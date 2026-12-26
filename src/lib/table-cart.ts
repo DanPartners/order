@@ -171,7 +171,7 @@ let held: TableCart | null = null;
  * A change to the table's cart that did not take, to be said (DAN-279). Every one is a new one (`id`), so that the same
  * failure is said again the next time. `add`: the dish that was to be added.
  */
-export type CartProblem = { id: number; code: string; add?: { key: string; nameEn: string; nameZh: string } };
+export type CartProblem = { id: number; code: string; add?: { key: string; number: number; nameEn: string; nameZh: string } };
 let problem: CartProblem | null = null;
 let problems = 0;
 

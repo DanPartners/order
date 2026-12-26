@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { allergensOf, firstChoices, MAX_QTY, unitWithExtras, withParts, offSale } from "@/lib/basket";
+import { allergensOf, choicesNow, firstChoices, MAX_QTY, unitWithExtras, withParts, offSale } from "@/lib/basket";
 import { carried, carriedBy, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, labelled, plusPence } from "@/lib/format";
 import { growFrom, shrinkInto } from "@/lib/grow";
@@ -81,9 +81,12 @@ export function DishChooser({
   const zh = locale === "zh-Hant";
   const constraintGroups = useConstraintGroups();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [options, setOptions] = useState<string[]>(() => firstChoices(item));
+  // What was chosen, of what the menu still offers: the sheet follows the menu the page has (DAN-279).
+  const [wanted, setOptions] = useState<string[]>(() => firstChoices(item));
+  const options = choicesNow(item, wanted);
   // The ones the shop ticks to begin with. A required one is not the customer's to tick.
-  const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
+  const [ticked, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
+  const addons = ticked.filter((id) => dishAddons.some((addon) => addon.id === id));
   const [qty, setQty] = useState(1);
   const [photoFailed, setPhotoFailed] = useState(false);
   // Whether the sheet is open yet. The price on the button rolls only from then on: a roll measures

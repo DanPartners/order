@@ -4,7 +4,7 @@ import { Info, Menu as MenuIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { countOf, dishOf, extrasFor, leastPrice, listsAllergens, MAX_QTY, plain, plainLineOf, offSale, refOf } from "@/lib/basket";
+import { countOf, dishOf, extrasFor, leastPrice, lines, listsAllergens, MAX_QTY, plain, plainLineOf, offSale, refOf } from "@/lib/basket";
 import { addKey, useCartWaiting } from "@/lib/table-cart";
 import { landingY } from "@/lib/hide-bar";
 import { carriedBy, ownLabels } from "@/lib/constraints";
@@ -99,6 +99,9 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const [choosing, setChoosing] = useState<{ item: MenuItem; tap: number; from: HTMLElement } | null>(null);
   const taps = useRef(0);
   const choose = (item: MenuItem, from: HTMLElement) => setChoosing({ item, tap: (taps.current += 1), from });
+  // The open sheet's dish as the menu has it now (DAN-279): one that has left the menu or its hours is not to be added.
+  const listedNow = choosing ? dishOf(menu.items, refOf(choosing.item)) : undefined;
+  const sheetItem = choosing ? (listedNow && !listedNow.notServed ? listedNow : { ...choosing.item, soldOut: true }) : null;
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
@@ -192,16 +195,16 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
         </div>
       )}
 
-      {choosing ? (
+      {choosing && sheetItem ? (
         <DishChooser
           key={choosing.tap}
-          item={choosing.item}
+          item={sheetItem}
           from={choosing.from}
           menu={menu}
-          dishAddons={extrasFor(choosing.item, menu.addons)}
-          canAdd={canOrder && !offSale(choosing.item)}
+          dishAddons={extrasFor(sheetItem, menu.addons)}
+          canAdd={canOrder && !offSale(sheetItem)}
           onClose={() => setChoosing(null)}
-          onAdd={(choice) => ordering.add({ ...refOf(choosing.item), options: choice.options, addons: choice.addons }, choice.qty)}
+          onAdd={(choice) => ordering.add({ ...refOf(sheetItem), options: choice.options, addons: choice.addons }, choice.qty)}
         />
       ) : null}
     </div>
@@ -607,7 +610,9 @@ function MenuSection({
 }) {
   const { t } = useI18n();
   // At a table, the table's shared cart (DAN-136): what everyone there has added.
-  const { basket } = useOrderBasket();
+  const { basket, table } = useOrderBasket();
+  // "1 in your order" counts what the bill has lines for (DAN-279). At a table the lines are the shop's, and all are on it.
+  const onBill = lines(basket, menu.items, menu.addons, Boolean(table)).map((line) => line.entry);
   // In the language the guest reads (DAN-137), where the shop published one.
   const heading = useMenuNames()(category.nameEn, category.nameZh, refs.category(category.id));
   const pictured = items.some((item) => photoUrl(item.photo, "thumb"));
@@ -629,7 +634,7 @@ function MenuSection({
             item={item}
             items={menu.items}
             layout={pictured ? "card" : "row"}
-            qty={countOf(basket, item)}
+            qty={countOf(onBill, item)}
             line={plainLineOf(basket, item)}
             canOrder={canOrder}
             dishAddons={extrasFor(item, menu.addons)}

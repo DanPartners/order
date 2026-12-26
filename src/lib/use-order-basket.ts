@@ -71,7 +71,7 @@ export function useOrderBasket(): OrderBasket {
       const dish = state.status === "ready" ? dishOf(state.menu.items, taken) : undefined;
       // This dish's own note goes as it is tried again; another's stays its time.
       dropCartProblem(key);
-      addToTableCart(token, line, qty).catch((error) => refused(error, dish && { key, nameEn: dish.nameEn, nameZh: dish.nameZh ?? dish.nameEn }));
+      addToTableCart(token, line, qty).catch((error) => refused(error, dish && { key, number: dish.number, nameEn: dish.nameEn, nameZh: dish.nameZh ?? dish.nameEn }));
     },
     change: (entry, by) => {
       if (!entry.id) return;

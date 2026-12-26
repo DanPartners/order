@@ -2,10 +2,18 @@
 
 import { useEffect, useRef } from "react";
 import { primaryName } from "@/lib/format";
-import { errorKey, useI18n } from "@/lib/i18n";
+import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { dropCartProblem, useCartProblem } from "@/lib/table-cart";
 import { useExit } from "@/lib/use-exit";
 import { CloseIcon, IconButton, Notice } from "./ui";
+
+/** The sentence for an add that did not take, where it has one of its own. */
+function addWords(code: string): CopyKey | null {
+  if (code === "unreachable" || code === "error") return "notAdded";
+  if (code === "bad_options" || code === "bad_addon" || code === "menu_changed") return "notOnOrder";
+  if (code === "sold_out") return "takenOffSoldOut";
+  return code === "unknown_item" || code === "bad_item" ? "takenOffGone" : null;
+}
 
 /** As long as the note stays. */
 const STAYS_MS = 4500;
@@ -40,9 +48,12 @@ export function CartProblemNote() {
   }, [up]);
   if (!shown) return null;
   const { code, add } = shown;
+  // A dish that was to be added is named: the shop did not answer, or it is not the dish it was (DAN-279).
+  const dish = add ? primaryName(add.nameEn, add.nameZh, locale) : "";
+  const named = add ? addWords(code) : null;
   const words =
-    add && (code === "unreachable" || code === "error")
-      ? t("notAdded").replace("{dish}", primaryName(add.nameEn, add.nameZh, locale))
+    add && named
+      ? t(named).replace("{dish}", () => dish).replace("{which}", () => `${add.number} ${dish}`)
       : t(code === "cart_changed" ? "cartChangedRetry" : errorKey(code));
   return (
     <div ref={note} data-leaving={leaving || undefined} inert={leaving || undefined} className="cart-note rise fixed inset-x-4 z-[46] mx-auto max-w-md">

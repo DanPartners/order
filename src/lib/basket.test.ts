@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergensIn, allergensOf, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -349,5 +349,15 @@ describe("the names kept with an order (DAN-279)", () => {
     const kept = named([entry], [menuItem]);
     expect(named(kept, [])).toBe(kept);
     expect(parse([{ ...entry, nameEn: 5, categoryId: "not an id!" }])).toEqual([entry]);
+  });
+});
+
+describe("what an open sheet still has chosen (DAN-279)", () => {
+  const group = (id: string, kind: "one" | "any", ...ids: string[]) => ({ id, kind, choices: ids.map((choice) => ({ id: choice })) }) as unknown as OptionGroup;
+
+  it("takes the first left of a group whose chosen one has gone, and drops a gone extra choice", () => {
+    const options = [group("size", "one", "regular", "small"), group("extras", "any", "egg")];
+    expect(choicesNow({ options }, ["large", "cheese", "egg"])).toEqual(["regular", "egg"]);
+    expect(choicesNow({ options }, ["small"])).toEqual(["small"]);
   });
 });
