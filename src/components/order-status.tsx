@@ -10,7 +10,6 @@ import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
 import { askUntilPaid, followOrder } from "@/lib/follow";
 import { formatPence, formatTime, gap, orderLabel } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
-import { fill } from "@/lib/money";
 import type { LiveStatus } from "@/lib/live";
 import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
 import { useShopReadAgain } from "@/lib/use-shop";
@@ -735,7 +734,7 @@ function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["ba
               ) : null}
               <dd className={`col-start-2 row-start-1 self-center ${reference ? "row-span-3" : "row-span-2"}`}>
                 <IconButton label={t(copyLabel)} onClick={() => void copy(field, id)} className={done ? "bg-ok! text-white!" : ""} data-testid={`${id}-copy`} data-copied={done ? "true" : undefined}>
-                  {done ? <Check aria-hidden className="size-5" strokeWidth={2.25} /> : <Copy aria-hidden className="size-5" strokeWidth={2.25} />}
+                  <States value={done ? "done" : "copy"} states={{ copy: <Copy aria-hidden className="size-5" strokeWidth={2.25} />, done: <Check aria-hidden className="size-5" strokeWidth={2.25} /> }} />
                 </IconButton>
               </dd>
             </div>
@@ -766,12 +765,29 @@ function Courier({ courier }: { courier: PublicOrder["courier"] }) {
   const say = courier ? COURIER_COPY[courier.status] : undefined;
   if (!courier || !say) return null;
   const moving = courier.status !== "delivered";
+  const arrives = moving && courier.dropoffEta ? formatTime(courier.dropoffEta, locale) : null;
+  // Each of its sentences, as they take each other's place (DAN-303). Only the time in one changes by itself.
+  const said = (key: CopyKey) => (
+    <>
+      {t(key)}
+      {key !== "courierDelivered" && arrives ? (
+        <>
+          {gap(locale)}
+          <Figured words={t("courierArrives")} mark="{time}" figure={arrives} />
+        </>
+      ) : null}
+    </>
+  );
   return (
     <section className="card p-5" data-testid="order-courier">
       <h2 className="type-section">{t("courierTitle")}</h2>
       <p className="mt-1" data-testid="courier-status">
-        {t(say)}
-        {moving && courier.dropoffEta ? `${gap(locale)}${fill(t("courierArrives"), { time: formatTime(courier.dropoffEta, locale) })}` : null}
+        <States
+          className="words"
+          align="start"
+          value={say}
+          states={Object.fromEntries(Object.values(COURIER_COPY).map((key) => [key!, said(key!)])) as Record<CopyKey, React.ReactNode>}
+        />
       </p>
       {moving && courier.trackingUrl.startsWith("https://") ? (
         <a href={courier.trackingUrl} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex min-h-control items-center font-medium text-ink underline underline-offset-4" data-testid="courier-track">

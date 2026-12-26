@@ -10,6 +10,7 @@ import { seatClosed } from "@/lib/table";
 import { prefersStill } from "@/lib/use-media";
 import { useOver } from "@/lib/use-over";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { Roll } from "@/stageshow/kit/motion/Roll";
 import { States } from "@/stageshow/kit/motion/States";
 import { Spinner } from "@/stageshow/kit/parts/Spinner";
 import { Button, CloseIcon, IconButton, Notice } from "./ui";
@@ -60,10 +61,14 @@ export function CallStaff({ token, dock = false }: { token: string; dock?: boole
         {shown.length > 0 ? (
           <ul className="flex flex-wrap gap-x-4 gap-y-1 type-hint" data-testid="call-staff-calls">
             {shown.map((entry) => (
-              <li key={entry.kind} className={`flex items-center gap-1.5 ${entry.seenAt ? "text-ok" : "text-ink"}`} data-testid="call-staff-call" data-kind={entry.kind} data-seen={entry.seenAt ? "true" : "false"}>
-                {entry.seenAt ? <Check aria-hidden className="size-4" /> : <span aria-hidden className="live-dot text-warn" />}
-                <span>
+              <li key={entry.kind} className={`flex items-center gap-1.5 transition-colors duration-300 ${entry.seenAt ? "text-ok" : "text-ink"}`} data-testid="call-staff-call" data-kind={entry.kind} data-seen={entry.seenAt ? "true" : "false"}>
+                <States value={entry.seenAt ? "seen" : "sent"} states={{ sent: <span aria-hidden className="live-dot text-warn" />, seen: <Check aria-hidden className="size-4" /> }} />
+                {/* Said whole to a screen reader, and once: while the words change, the old and the new are both on the page (DAN-303). */}
+                <span className="sr-only">
                   {t(SAID[entry.kind])} · {t(entry.seenAt ? "callSeen" : "callSent")}
+                </span>
+                <span aria-hidden>
+                  {t(SAID[entry.kind])} · <Roll variant="fade">{t(entry.seenAt ? "callSeen" : "callSent")}</Roll>
                 </span>
               </li>
             ))}

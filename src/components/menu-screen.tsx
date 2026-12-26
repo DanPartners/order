@@ -26,6 +26,7 @@ import { useSitePath } from "@/lib/use-site-path";
 import type { Addon, Category, Menu, MenuItem, Serving, ServingNext, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { Roll } from "@/stageshow/kit/motion/Roll";
 import { CallStaff } from "./call-staff";
 import { DishChooser } from "./dish-chooser";
 import { Figure } from "./rolling";
@@ -698,8 +699,11 @@ function Dish({
         <QtyButton label={labelled(t("remove"), label, locale)} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
           <MinusIcon className="size-4" />
         </QtyButton>
-        <span className="min-w-6 text-center font-display text-base tabular-nums" data-testid={`qty-${item.number}`}>
-          {qty}
+        <span className="min-w-6 text-center font-display text-base tabular-nums">
+          {/* The words for a screen reader are beside it, with what is in the order. */}
+          <span aria-hidden data-testid={`qty-${item.number}`}>
+            <Roll>{String(qty)}</Roll>
+          </span>
         </span>
         <QtyButton label={labelled(t("add"), label, locale)} tone="accent" className="size-10" disabled={qty >= MAX_QTY} onClick={addOne} data-testid={`more-${item.number}`}>
           {added ? <TickIcon className="size-4" /> : <PlusIcon className="size-4" />}

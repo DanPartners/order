@@ -13,6 +13,7 @@ import type { Addon, Menu, MenuItem } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
+import { Figure } from "./rolling";
 import { Button, CloseIcon, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
 
 /** Closes the sheet the way it came: it slides away, or back into the card it opened from, and then the dialog closes, which tells the menu. */
@@ -340,9 +341,8 @@ export function DishChooser({
                 <QtyButton label={t("remove")} disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
                   <MinusIcon />
                 </QtyButton>
-                <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
-                  {qty}
-                </span>
+                {/* As the price: it rolls once the sheet is open and there is a figure to measure (DAN-303). */}
+                <span className="w-8 text-center font-display text-xl tabular-nums">{opened ? <Figure value={String(qty)} live testId="chooser-qty" /> : qty}</span>
                 <QtyButton label={t("add")} tone="accent" disabled={qty >= MAX_QTY} onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
                   <PlusIcon />
                 </QtyButton>

@@ -422,7 +422,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
           {billItems > 0 ? (
             <>
               {" · "}
-              <Roll>{counted}</Roll>
+              <Roll className="tabular-nums">{counted}</Roll>
             </>
           ) : null}
         </span>

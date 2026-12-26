@@ -1,4 +1,4 @@
-import { devices, expect, test, type Page, type Route } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { toPay } from "./checkout";
 import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
@@ -266,4 +266,55 @@ test("a finger leaves no hover behind, and a dish and a choice answer while they
   await page.getByTestId("way-delivery").scrollIntoViewIfNeeded();
   await pressed('.choice:has([data-testid="way-delivery"])');
   await phone.close();
+});
+
+/** Whether what changes in here is seen to change: the old and the new are both in their place for a moment. Asked before the change. */
+const watched = (part: Locator) =>
+  part.evaluate((node) => {
+    const seen = { rolled: false };
+    (window as unknown as { change: typeof seen }).change = seen;
+    new MutationObserver(() => (seen.rolled ||= Boolean(node.querySelector("[data-out]")))).observe(node, { childList: true, subtree: true });
+  });
+const rolled = (page: Page) => page.evaluate(() => (window as unknown as { change: { rolled: boolean } }).change.rolled);
+
+test("how many, and what became of a call, change in their place, move nothing beside them, and are said once", async ({ page, request }) => {
+  await page.goto(`/${shop.address}`);
+  await page.getByRole("button", { name: /^Add: 1 / }).click();
+  const row = page.getByTestId("stepper-1");
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(800);
+  await watched(row);
+  const more = page.getByTestId("more-1");
+  const { x } = (await more.boundingBox())!;
+  await more.click();
+  await expect.poll(() => rolled(page)).toBe(true);
+  await expect(page.getByTestId("qty-1")).toHaveText("2");
+  expect((await more.boundingBox())!.x).toBeCloseTo(x, 0);
+
+  // And in the item's own sheet.
+  await page.getByTestId("dish-1").locator('button[aria-haspopup="dialog"]').first().click();
+  const sheet = page.getByTestId("dish-chooser");
+  await page.waitForTimeout(600);
+  await watched(sheet.getByTestId("chooser-qty"));
+  const plus = sheet.getByRole("button", { name: "Add", exact: true });
+  const before = (await plus.boundingBox())!;
+  await plus.click();
+  await expect.poll(() => rolled(page)).toBe(true);
+  await expect(sheet.getByTestId("chooser-qty")).toHaveText("2");
+  expect((await plus.boundingBox())!.x).toBeCloseTo(before.x, 0);
+  // Read out plainly beside it, once: the rolling figures are kept from a screen reader.
+  await expect(sheet.locator('[aria-live="polite"]').filter({ hasText: /^2$/ })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await page.goto(`/${shop.address}/t/${code}`);
+  await page.getByTestId("call-staff-open").click();
+  await page.locator('[data-testid="call-choice"][data-kind="cutlery"]').click();
+  const said = page.locator('[data-testid="call-staff-call"][data-kind="cutlery"]');
+  await expect(said).toBeVisible();
+  await expect(page.getByTestId("call-sheet")).toHaveCount(0);
+  await watched(said);
+  await owner(request, shop.token, "mutation($t: String!) { seeTableCalls(tableId: $t) { __typename } }", { t: "tanswers00000001" });
+  await expect(said).toHaveAttribute("data-seen", "true", { timeout: 15_000 });
+  await expect.poll(() => rolled(page)).toBe(true);
 });
