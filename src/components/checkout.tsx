@@ -29,7 +29,7 @@ import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, p
 import { orderButton, withSum } from "@/lib/order-button";
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
-import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
+import { readShopSoon, reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
 import { onceArrived } from "@/lib/history-back";
 import { forgetLatest, latestOrder, notePlaced } from "@/lib/placed";
@@ -63,6 +63,7 @@ import type { SquarePay } from "./square-payment";
 import { StripeMethods } from "./stripe-methods";
 import { TableGuestName, TableRefusedNote } from "./table-cart";
 import { TablePaymentBack, useStopping } from "./table-payment-back";
+import { CallShop } from "./no-answer";
 import { TakenOffNote, useGone } from "./taken-off-note";
 import { ArrowIcon, Button, Field, Hint, Label, LinkButton, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
 
@@ -277,6 +278,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const choosing = taking && !offer.ways.includes("eat_in");
   const lost = choosing && chosenWay !== null && (!offer.ways.includes(chosenWay) || stopped === chosenWay) ? chosenWay : null;
   if (lost && !askAgain) setAskAgain(true);
+  // Only the other way is left (DAN-277): the order is now for that one, which the first step says before anything is sent.
+  // The stopped one stays the answer until the customer goes on, so that turned or loaded again it is still said.
+  const left = offer.ways.length === 1 && offer.ways[0] !== "eat_in" ? offer.ways[0] : null;
+  const switched = lost && left && left !== lost ? lost : null;
   const asksWay = kept ? kept.way !== "eat_in" && offer.ways.length > 1 : choosing && (offer.ways.length > 1 || lost !== null || askAgain);
   // Not chosen yet when the shop dropped one of its two ways: the other is what it is now, which each step says (DAN-211, text 28).
   const [wayAsked, setWayAsked] = useAnswer("wayAsked");
@@ -284,7 +289,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   useEffect(() => {
     if (isAsked) setWayAsked(true);
   }, [isAsked, setWayAsked]);
-  const way: Way | null = kept ? kept.way : !taking || lost ? null : chosenWay && offer.ways.includes(chosenWay) ? chosenWay : asksWay ? null : offer.ways[0];
+  const way: Way | null = kept ? kept.way : switched ? left : !taking || lost ? null : chosenWay && offer.ways.includes(chosenWay) ? chosenWay : asksWay ? null : offer.ways[0];
   const settledWay = wayAsked && !asksWay && way !== null && way !== "eat_in";
   // Where the shop has add-ons, or a code is applied, the shop works the bill out. Asked again whenever the order changes.
   const quoteInput: QuoteInput | null =
@@ -531,7 +536,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // text 05). Not while Square has the customer's bank still asking, before there is an order: going back then charges nothing.
   const [squarePlacing, setSquarePlacing] = useState(false);
   const cardGoing = (sending || squarePlacing) && !shared && payWith === "card";
-  const shown = kept || cardGoing ? "pay" : reachable(named ? (inAddress ?? lastStep) : null, problems);
+  // Switched to the other way (DAN-277), it is back at the first step until the customer has gone past it from there.
+  const shown = kept || cardGoing ? "pay" : switched ? "order" : reachable(named ? (inAddress ?? lastStep) : null, problems);
   if (shown !== lastStep) setLastStep(shown);
   // "Send order" and "Pay" take no press in the first half second of their step (DAN-263).
   const fresh = useFreshStep(shown);
@@ -567,7 +573,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (was === null || was === shown) return;
     scroller.current?.scrollTo({ top: 0 });
     // Sent back because the way chosen has been stopped: the reason stands there too, under all the dishes.
-    if ((toWay.current || lost) && shown === "order") {
+    if ((toWay.current || lost || switched) && shown === "order") {
       toWay.current = false;
       const choice = form.current?.querySelector("[data-testid='checkout-way']");
       choice?.scrollIntoView({ block: "center" });
@@ -575,7 +581,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       return;
     }
     if (billOpen) heading.current?.focus({ preventScroll: true });
-  }, [shown, billOpen, scroller, lost]);
+  }, [shown, billOpen, scroller, lost, switched]);
   // Gone past the first step where there is delivery alone: a delivery is what the customer expects. Kept as if chosen, so
   // that a shop that stops delivering then says so, and does not make it a collection by itself.
   const expected = !kept && choosing && chosenWay === null && way === "delivery" && shown !== "order";
@@ -591,6 +597,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   });
   // What is to pay: the bill, or once the order is placed what the shop made it.
   const due = unpaid ? unpaid.order.totalPence : sum;
+  // The shop as it is now as the bill is opened, and on each step of it (DAN-277): closed, or with other ways to pay, it
+  // says so before the last button. Nothing is asked on a timer.
+  useEffect(() => {
+    if (billOpen) readShopSoon();
+  }, [billOpen, shown]);
+  // The way to pay that was tapped has been switched off since, for the way the order is had: said where another is chosen.
+  const [chosenFor, setChosenFor] = useState<Way | null>(null);
+  const payGone = !kept && way !== null && chosenFor === way && chosenPay !== null && !payWays.includes(chosenPay);
   // The ticks go with the last of the bill (DAN-261).
   useEffect(() => {
     if (!emptyNow) hadLines.current = true;
@@ -752,6 +766,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     }
     if (here.length) return toProblem(form.current);
     if (from === "order") {
+      // That the order is now for the other way has been read (DAN-277).
+      if (switched && left) setWay(left);
+      setStopped(null);
       setPromoNote(null);
       // A code is checked for the phone number where it was given before (DAN-67).
       phoneGiven();
@@ -777,6 +794,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
   /** A way to pay is tapped: on to it, once what the customer confirms is ticked. */
   function choosePay(pay: PayWith) {
+    setChosenFor(way);
     const here = foundFor(pay).filter((problem) => stepOfProblem(problem) === "check");
     setFlagged(here);
     setRefused(stillShort);
@@ -935,6 +953,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       lines: shared ? [] : wanted,
       ...(billAddons.length > 0 ? { addons: billIds } : {}),
       payWith: pay,
+      // The total the customer is looking at: the shop places nothing at another (DAN-277). By card it is asked before
+      // anything is charged, as before (`totalMoved`).
+      ...(pay !== "card" ? { expectedTotalPence: sum } : {}),
       // Every group asked was ticked, or the form would not have got here; the shop checks it again.
       allergensConfirmed: asked.some((group) => group.id === ALLERGENS_GROUP),
       // With each tick, what was listed under it: the shop takes it for that list and nothing more (DAN-211, text 81).
@@ -973,6 +994,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       sheet?.paymentFailed({ reason: "fail" });
       // Refused, there is no order of the table's cart to ask the shop about.
       if (tableCart && !noAnswer(error)) cartRefused();
+      // Another total than the one on the screen (DAN-277): the shop is read again and the bill worked out anew, and the
+      // new total is said under it. Nothing is placed until the customer presses again.
+      if (code === "total_changed") {
+        setAnswer(null);
+        await reloadShop();
+        setAttempt((tried) => tried + 1);
+        setRefused(null);
+        sayTotalChanged(null);
+        setBusy(false);
+        return null;
+      }
       // What the shop named (DAN-261): a dish gone itself comes off this phone's own order, and the note names it. A table's
       // cart lost it at the shop. The names are the menu's as it was, before it is read again.
       // The numbers are those of the dishes that were sent, which this phone may show under others by now (DAN-211, text 81).
@@ -990,6 +1022,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       // where its number is another dish's now: read again, the bill follows the dish, and the table's cart is read with it.
       if (STOCK_CODES.includes(code) || code === "menu_changed") await reloadShop();
       if (code === "bad_options" || code === "bad_addon") void reloadShop();
+      // The shop has changed how it takes orders since the page read it (DAN-277): read again before the reason is said, so
+      // that the ways to pay, the minimum and the open sign beside it are right.
+      if (["not_taking_orders", "card_unavailable", "pay_in_person_off", "bank_transfer_off", "below_minimum", "card_minimum"].includes(code)) await reloadShop();
       // Room for no more, but another way is open (DAN-265): it may be one the owner has just switched on, so the shop is read
       // again before the customer goes back to choose.
       if (code === "busy" && error instanceof ApiError && error.details.otherWay === true) await reloadShop();
@@ -1142,7 +1177,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         data-testid="checkout-held"
         data-reason={offer.reason ?? ""}
       >
-        <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : "orderingClosed")}</Notice>
+        <Notice tone="warn">{t(offer.reason === "table_paying" ? "tablePaying" : offer.reason === "closed" ? "notTakingOrders" : "orderingClosed")}</Notice>
+        {offer.reason === "closed" && shop.phone ? (
+          <div className="mt-3">
+            <CallShop phone={shop.phone} />
+          </div>
+        ) : null}
         {/* What has sold out or left the menu since is off the list, and named (DAN-261). */}
         {reading && billSeen ? <TakenOffNote withDishes className="mt-3" /> : null}
         {reading ? <KeptBill lines={order} addons={menu.addons} differs={order.length < basket.length || promo !== null} /> : null}
@@ -1243,6 +1283,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
           <div className={spacing} data-testid="checkout-refused" data-code={refused.code} data-at={part}>
             <Notice tone="alert">{refusalWords(refused.code, refused.short, orderRefusalKey(refused.code, payWays, refused.details))}</Notice>
             {heldBy(refused.code)}
+            {refused.code === "not_taking_orders" && shop.phone ? (
+              <div className="mt-2">
+                <CallShop phone={shop.phone} />
+              </div>
+            ) : null}
           </div>
         ) : null}
       </Collapse>
@@ -1551,11 +1596,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 <div className="mt-6" data-testid="checkout-way">
                   <h3 className="type-sub">{t("howToGet")}</h3>
                   {/* The one chosen has been stopped since: why it is asked again, however that was found. */}
-                  {lost ? null : refusedAt("way")}
-                  <Collapse open={lost !== null}>
-                    {lost ? (
+                  {lost || (switched && (refused?.code === "delivery_off" || refused?.code === "collection_off")) ? null : refusedAt("way")}
+                  <Collapse open={lost !== null || switched !== null}>
+                    {lost || switched ? (
                       <div className="pt-3" data-testid="way-stopped">
-                        <Notice tone="alert">{t(lost === "delivery" ? "errDeliveryOff" : "errCollectionOff")}</Notice>
+                        <Notice tone="alert">
+                          {switched ? t(switched === "delivery" ? "nowCollection" : "nowDelivery") : t(lost === "delivery" ? "errDeliveryOff" : "errCollectionOff")}
+                        </Notice>
                       </div>
                     ) : null}
                   </Collapse>
@@ -1707,7 +1754,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               {parts.includes("method") ? (
                 <div className="mt-6" data-testid="checkout-method">
                   <h3 className="type-sub">{t("payWith")}</h3>
-                  {refusedAt("method")}
+                  {payGone ? (
+                    <div className="pt-3" data-testid="pay-changed">
+                      <Notice tone="alert">{t("payWaysChanged")}</Notice>
+                    </div>
+                  ) : (
+                    refusedAt("method")
+                  )}
                   <div className="mt-3 grid gap-2">
                     {payWays.map((pay) => (
                       <PayButton key={pay} disabled={held} onClick={() => choosePay(pay)} testId={`pay-${pay}`} {...payText(pay)} />

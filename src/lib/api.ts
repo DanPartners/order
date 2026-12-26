@@ -70,7 +70,7 @@ type Body<T> = { data?: T | null; errors?: { message?: string; extensions?: { co
  * otherwise, an order with the same key, and they are left out for the rest of the visit. A later field is a new entry
  * here, and nothing else.
  */
-const NEWER_FIELDS = [["itemId", "confirmedEntries"]];
+const NEWER_FIELDS = [["itemId", "confirmedEntries"], ["expectedTotalPence"]];
 const leftOut = new Set<string>();
 
 /** What is sent, without the fields named, at any depth. */

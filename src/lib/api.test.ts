@@ -887,3 +887,25 @@ describe("a cloud from before the ids of an order's dishes (DAN-211, text 81)", 
     expect(String(seen[0].init.body)).toContain('"itemId":"rice"');
   });
 });
+
+describe("the total the customer saw, on a cloud from before it (DAN-277)", () => {
+  it("sends the order once more without it, with the same key, and leaves it out from then", async () => {
+    vi.resetModules();
+    const api = await import("./api");
+    const seen: { variables: { input: Record<string, unknown> } }[] = [];
+    const fetchImpl = (_: RequestInfo | URL, init?: RequestInit) => {
+      const sent = JSON.parse(String(init?.body)) as (typeof seen)[number];
+      seen.push(sent);
+      const refused = "expectedTotalPence" in sent.variables.input;
+      const answer = refused
+        ? { data: null, errors: [{ message: 'Invalid value for argument "input", unknown field "expectedTotalPence" of type "PlaceOrderInput"' }] }
+        : { data: { placeOrder: { token: "t", order: {} } } };
+      return Promise.resolve(new Response(JSON.stringify(answer)));
+    };
+    const order = { customerName: "Sam", phone: "", notes: "", lines: [], payWith: "at_shop" as const, allergensConfirmed: true, table: null, sendKey: "one-key-of-this-order", expectedTotalPence: 390 };
+    await api.placeOrder(order, { fetchImpl, base: "https://cloud.example", shop: "golden" });
+    await api.placeOrder(order, { fetchImpl, base: "https://cloud.example", shop: "golden" });
+    expect(seen.map((sent) => sent.variables.input.expectedTotalPence)).toEqual([390, undefined, undefined]);
+    expect(seen[1].variables.input.sendKey).toBe(order.sendKey);
+  });
+});

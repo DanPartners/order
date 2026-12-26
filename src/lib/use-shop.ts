@@ -22,8 +22,9 @@ type State =
 
 /*
  * The shop and its menu, loaded once per visit and shared by every screen.
- * Nothing polls: if a dish sells out after the page loaded, the server
- * refuses the order with "sold_out" and the checkout reloads the menu. The one
+ * Nothing polls. It is read again as the page is come back to, as the bill is
+ * opened and moves on, and after the shop refuses an order because something
+ * has changed (DAN-277): a dish sold out, say. The one
  * page that does is an order's, while the shop's settings can change what its
  * guest has to do (`useShopReadAgain`, DAN-211, text 71).
  *
@@ -129,14 +130,21 @@ function readAgainWhenItChanges(menu: Menu) {
   }, wait);
 }
 
-/** Back on the page after the moment passed (a phone's timers sleep with its screen): read the menu now. */
-function readIfItChanged() {
+/** Reads the shop again, if it has been read and not just asked for. A reading that fails changes nothing. */
+export function readShopSoon() {
+  if (state.status === "ready" && performance.now() - askedAt >= 1000) void refresh();
+}
+
+/** Back on the page: the shop may have closed, opened or changed how to pay meanwhile (DAN-277), and a phone's timers sleep with its screen. */
+function readOnReturn() {
   if (document.visibilityState !== "visible" || state.status !== "ready") return;
   const at = state.menu.serving?.changesAt ? Date.parse(state.menu.serving.changesAt) : NaN;
-  // Not for a moment already read for: a clock that runs ahead waits for its timer.
-  if (Number.isNaN(at) || Date.now() <= at || state.menu.serving?.changesAt === readFor) return;
-  readFor = state.menu.serving?.changesAt ?? null;
-  void refresh();
+  // The moment what is served changed is read for here, and not again by its timer. It is read however lately the shop
+  // was asked: that answer may be from before the moment.
+  if (!Number.isNaN(at) && Date.now() > at) {
+    readFor = state.menu.serving?.changesAt ?? null;
+    void refresh();
+  } else readShopSoon();
 }
 
 /** Loads the shop and menu again, for example after a dish sold out. */
@@ -202,7 +210,7 @@ export function useShop(): State {
   useEffect(() => {
     if (started) return;
     started = true;
-    document.addEventListener("visibilitychange", readIfItChanged);
+    document.addEventListener("visibilitychange", readOnReturn);
     void refresh();
   }, []);
   return current;

@@ -379,6 +379,8 @@ export type PlaceOrderInput = {
   deliveryQuote?: string;
   /** A promo code (DAN-67), checked again as the order is sent. A bill it takes to £0 is a free order, whichever way to pay was chosen. */
   promoCode?: string;
+  /** The total on the screen: the shop refuses the order (`total_changed`) rather than place it at another (DAN-277). */
+  expectedTotalPence?: number;
 };
 
 /** A phone at a table (DAN-136): Guest 1 for the first to join, and so on, with the first name it gave, or none. */

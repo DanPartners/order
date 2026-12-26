@@ -23,6 +23,8 @@ const ASKED = { en: "Choose collection or delivery.", zh: "請選擇自取或外
 const DELIVERY = { en: "Delivery to your door", zh: "送到府上" };
 const COLLECTION = { en: "Collection from the shop", zh: "到店自取" };
 const STOPPED = { en: "This shop is not delivering right now.", zh: "這間店舖現在不提供外送。" };
+// With collection all that is left, the order is for it, which is said (DAN-277).
+const NOW_COLLECTION = { en: `${STOPPED.en} Your order is now for collection.`, zh: `${STOPPED.zh}你的訂單已改為自取。` };
 
 const SAVE = "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }";
 const both = { ...serving("collection"), delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0 };
@@ -330,7 +332,7 @@ test("the time to pay for a delivery runs out: back on the bill, it is a deliver
   await deliveryIsThere(page);
 });
 
-test("the shop stops delivering: the page says why and asks again, loaded again or as the order is sent", async ({ page, request }) => {
+test("the shop stops delivering: the page says why and that the order is for collection, loaded again or as the order is sent", async ({ page, request }) => {
   try {
     await network(page);
     await billWith(page, [81]);
@@ -340,13 +342,9 @@ test("the shop stops delivering: the page says why and asks again, loaded again 
     await owner(request, shop.token, SAVE, { s: { ...both, delivery: false } });
     await page.getByTestId("send-order").click();
     await expect(step(page)).toHaveAttribute("data-step", "order", { timeout: 15_000 });
-    await expect(page.getByTestId("checkout-way")).toContainText(STOPPED.en);
+    await expect(page.getByTestId("checkout-way")).toContainText(NOW_COLLECTION.en);
     await expect(radio(page, "delivery")).toHaveCount(0);
-    await expect(radio(page, "collection")).not.toBeChecked();
-    await page.getByTestId("checkout-next").click();
-    await expect(page.getByTestId("choose-way")).toHaveText(ASKED.en);
-    await radio(page, "collection").check();
-    await expect(page.getByTestId("checkout-way")).not.toContainText(STOPPED.en);
+    await expect(radio(page, "collection")).toBeChecked();
     await toCheck(page);
     await expect(page.getByTestId("chosen-way")).toContainText(COLLECTION.en);
 
@@ -357,24 +355,20 @@ test("the shop stops delivering: the page says why and asks again, loaded again 
     await radio(page, "delivery").check();
     await owner(request, shop.token, SAVE, { s: { ...both, delivery: false } });
     await page.reload();
-    await expect(page.getByTestId("way-stopped")).toHaveText(STOPPED.en);
-    await expect(radio(page, "collection")).not.toBeChecked();
+    await expect(page.getByTestId("way-stopped")).toHaveText(NOW_COLLECTION.en);
+    await expect(radio(page, "collection")).toBeChecked();
   } finally {
     await owner(request, shop.token, SAVE, { s: both });
   }
 });
 
 for (const language of ["en", "zh"] as const) {
-  test(`refused as the shop has stopped delivering, then turned, then loaded again: the reason and the question stay until the customer chooses (${language})`, async ({ page, request }) => {
+  test(`refused as the shop has stopped delivering, then turned, then loaded again: the reason stays until the customer goes on (${language})`, async ({ page, request }) => {
     const askedStill = async () => {
       await expect(step(page)).toHaveAttribute("data-step", "order", { timeout: 15_000 });
-      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED[language]);
+      await expect(page.getByTestId("checkout-way")).toContainText(NOW_COLLECTION[language]);
       await expect(radio(page, "delivery")).toHaveCount(0);
-      await expect(radio(page, "collection")).not.toBeChecked();
-      await page.getByTestId("checkout-next").click();
-      await expect(page.getByTestId("choose-way")).toHaveText(ASKED[language]);
-      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED[language]);
-      await expect(step(page)).toHaveAttribute("data-step", "order");
+      await expect(radio(page, "collection")).toBeChecked();
     };
     try {
       await network(page);
@@ -389,7 +383,7 @@ for (const language of ["en", "zh"] as const) {
       await typeDelivery(page, anyPhone());
       await owner(request, shop.token, SAVE, { s: collectionAlone });
       await page.getByTestId("send-order").click();
-      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED[language], { timeout: 15_000 });
+      await expect(page.getByTestId("checkout-way")).toContainText(NOW_COLLECTION[language], { timeout: 15_000 });
       await turn(page, ACROSS);
       await askedStill();
       await turn(page, UPRIGHT);
@@ -399,15 +393,12 @@ for (const language of ["en", "zh"] as const) {
       await page.reload();
       await askedStill();
       await page.setViewportSize(SMALL);
-      await page.getByTestId("checkout-next").click();
       await page.waitForTimeout(600);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
       await page.screenshot({ path: test.info().outputPath("stopped-reloaded.png") });
       // The last step asked for by the address is not shown either.
       await page.goto(`/${shop.address}/checkout#pay`);
       await askedStill();
-      await radio(page, "collection").check();
-      await expect(page.getByTestId("checkout-way")).not.toContainText(STOPPED[language]);
       await toPay(page);
       await expect(page.getByTestId("chosen-way")).toContainText(COLLECTION[language]);
     } finally {
@@ -417,7 +408,7 @@ for (const language of ["en", "zh"] as const) {
 }
 
 for (const [found, on] of [["read again", "check"], ["read again", "pay"], ["order sent", "pay"]] as const) {
-  test(`a shop with delivery alone changes to collection alone, on ${on === "check" ? "step 2" : "step 3"}, found by the ${found === "read again" ? "shop read again" : "order sent"}: the page says so and asks`, async ({ page, request }) => {
+  test(`a shop with delivery alone changes to collection alone, on ${on === "check" ? "step 2" : "step 3"}, found by the ${found === "read again" ? "shop read again" : "order sent"}: the page says so, and the order is for collection`, async ({ page, request }) => {
     try {
       await owner(request, shop.token, SAVE, { s: deliveryAlone });
       const here = await network(page);
@@ -434,18 +425,15 @@ for (const [found, on] of [["read again", "check"], ["read again", "pay"], ["ord
       if (found === "read again") await readAgain(page, here);
       else await page.getByTestId("send-order").click();
       await expect(step(page)).toHaveAttribute("data-step", "order", { timeout: 15_000 });
-      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED.en);
+      await expect(page.getByTestId("checkout-way")).toContainText(NOW_COLLECTION.en);
       // In sight, though the order is a long one.
       await expect(page.getByTestId("way-stopped")).toBeInViewport({ ratio: 1 });
       await page.waitForTimeout(600);
       await page.screenshot({ path: test.info().outputPath("stopped.png") });
       here.changesAt = null;
       await page.reload();
-      await expect(page.getByTestId("checkout-way")).toContainText(STOPPED.en);
-      await expect(radio(page, "collection")).not.toBeChecked();
-      await page.getByTestId("checkout-next").click();
-      await expect(page.getByTestId("choose-way")).toHaveText(ASKED.en);
-      await radio(page, "collection").check();
+      await expect(page.getByTestId("checkout-way")).toContainText(NOW_COLLECTION.en);
+      await expect(radio(page, "collection")).toBeChecked();
       await toPay(page);
       await expect(page.getByTestId("chosen-way")).toContainText(COLLECTION.en);
     } finally {

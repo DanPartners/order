@@ -11,7 +11,8 @@ import { loadErrorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { DAN_SITE, sitePath } from "@/lib/site";
 import { adoptTableFromAddress, followTable, seatClosed, seatNow, setSeat, setTableNotice, tableNoticeCopy, tableToTry, useSeat, useTableNotice } from "@/lib/table";
-import { retryShop, useShop } from "@/lib/use-shop";
+import { retryShop, useShop, reloadShop } from "@/lib/use-shop";
+import { CallShop } from "./no-answer";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
 import { offerFor } from "@/lib/ordering";
@@ -107,6 +108,8 @@ export function ShopFrame({
   const [barHidden, setBarHidden] = useState(false);
   // The table is being asked for again, by hand.
   const [askingTable, setAskingTable] = useState(false);
+  // And the shop, closed, is being looked at again.
+  const [looking, setLooking] = useState(false);
   const hideBar = phone && barHidden;
 
   // A table's link (`/?t=<table>&k=<key>`, DAN-130) says where the guest is sitting; an old card's `?table=3` is set aside.
@@ -347,6 +350,27 @@ export function ShopFrame({
                         : "notTakingOrders",
               )}
             </Notice>
+            {/* Waiting for it to open (DAN-277): nothing polls, so the page looks when asked. */}
+            {offer.reason === "paused" ? (
+              <Button
+                variant="line"
+                className="mt-2"
+                busy={looking}
+                working={t("checking")}
+                onClick={() => {
+                  setLooking(true);
+                  void reloadShop().finally(() => setLooking(false));
+                }}
+                data-testid="look-again"
+              >
+                {t("lookAgain")}
+              </Button>
+            ) : null}
+            {offer.reason === "closed" && state.status === "ready" && state.shop.phone ? (
+              <div className="mt-2">
+                <CallShop phone={state.shop.phone} />
+              </div>
+            ) : null}
           </div>
         ) : null}
         {/* Why the phone is not at a table (DAN-130): it closed, an old card's link, or the shop's refusal. Collection, where the shop offers it, is a tap away. */}
