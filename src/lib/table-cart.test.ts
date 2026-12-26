@@ -419,3 +419,72 @@ describe("why a dish came off the table's cart (DAN-261)", () => {
     expect(call.mock.calls[1][0]).not.toContain("reason");
   });
 });
+
+describe("+ and - on the bill, tapped faster than the shop answers (DAN-211, text 60)", () => {
+  const sent = () => call.mock.calls.filter(([query]) => String(query).includes("setTableCartLine")).map(([, variables]) => (variables as { qty: number; version: number }).qty);
+  const set = (version: number, qty: number, more: ReturnType<typeof line>[] = []) => ({ setTableCartLine: answer(version, [...(qty ? [line("l1", 81, qty)] : []), ...more]) });
+
+  it("counts two taps before the first answer as two", async () => {
+    const { setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockResolvedValueOnce(set(2, 2)).mockResolvedValueOnce(set(3, 3));
+    await Promise.all([tapTableCartLine("tok", "l1", 1, 1, 20), tapTableCartLine("tok", "l1", 1, 1, 20)]);
+    expect(sent()).toEqual([2, 3]);
+  });
+
+  it("drops the taps still waiting when one is refused, says it under the dish, and counts from the shop's number again", async () => {
+    const { lineProblemCopy, setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockRejectedValueOnce(new ApiError("unreachable", "no")).mockResolvedValueOnce({ table: answer(1) });
+    const first = tapTableCartLine("tok", "l1", 1, 1, 20);
+    const second = tapTableCartLine("tok", "l1", 1, 1, 20);
+    await expect(first).rejects.toMatchObject({ code: "unreachable" });
+    await second;
+    expect(sent()).toEqual([2]);
+    expect(lineProblemCopy("unreachable")).toBe("lineNotChanged");
+    expect(lineProblemCopy("cart_changed")).toBe("cartChangedRetry");
+    call.mockResolvedValueOnce(set(2, 2));
+    await tapTableCartLine("tok", "l1", 1, 1, 20);
+    expect(sent()).toEqual([2, 2]);
+  });
+
+  it("says nothing of a change the shop took when only its answer was lost", async () => {
+    const { heldLineProblems, setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockRejectedValueOnce(new ApiError("unreachable", "no")).mockResolvedValueOnce({ table: answer(2, [line("l1", 81, 2)]) });
+    await expect(tapTableCartLine("tok", "l1", 1, 1, 20)).rejects.toMatchObject({ code: "unreachable" });
+    expect(heldLineProblems()).toEqual({ l1: "unreachable" });
+    await vi.waitFor(() => expect(heldLineProblems()).toEqual({}));
+  });
+
+  it("does not undo a change somebody else made while a tap waited", async () => {
+    const { setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    let answerFirst!: (value: unknown) => void;
+    call.mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)));
+    const first = tapTableCartLine("tok", "l1", 1, 1, 20);
+    const second = tapTableCartLine("tok", "l1", 1, 1, 20);
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(1));
+    // A friend's change arrives on the live line before the first answer.
+    setTableCart("tok", answer(3, [line("l1", 81, 7)]));
+    answerFirst(set(2, 2));
+    await first;
+    await expect(second).rejects.toMatchObject({ code: "cart_changed" });
+    expect(sent()).toEqual([2]);
+  });
+
+  it("counts on top of what this phone added meanwhile, and stops at the largest number and at none", async () => {
+    const { addToTableCart, setTableCart, tapTableCartLine } = await cartModule();
+    setTableCart("tok", answer(1));
+    call.mockResolvedValueOnce({ addToTableCart: answer(2, [line("l1", 81, 2)]) }).mockResolvedValueOnce(set(3, 1));
+    await Promise.all([addToTableCart("tok", { number: 81, options: [], addons: [] }, 1), tapTableCartLine("tok", "l1", -1, 1, 20)]);
+    // The - was one fewer than the line had when its turn came.
+    expect(sent()).toEqual([1]);
+    call.mockClear();
+    await tapTableCartLine("tok", "l1", 1, 20, 20);
+    expect(call).not.toHaveBeenCalled();
+    call.mockResolvedValueOnce(set(4, 0));
+    await Promise.all([tapTableCartLine("tok", "l1", -1, 1, 20), tapTableCartLine("tok", "l1", -1, 1, 20), tapTableCartLine("tok", "l1", 1, 1, 20)]);
+    expect(sent()).toEqual([0]);
+  });
+});

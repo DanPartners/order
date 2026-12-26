@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { call, loadOrder } from "./api";
 import { ApiError, unknownField } from "./api-error";
+import { errorKey, type CopyKey } from "./i18n";
 import type { Basket } from "./basket";
 import type { OffReason, TakenOffItem } from "./serving";
 import type { PublicOrder, TableGuest } from "./types";
@@ -228,9 +229,46 @@ async function changing<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The + and - on the bill that the shop has not answered yet, by line (DAN-211,
+ * text 60). `ask`: the last number asked for, which the next tap counts on
+ * from. `has`: what the line holds as far as this phone's own changes go; if it
+ * holds anything else when a tap's turn comes, somebody else was first.
+ */
+type Taps = { ask: number; has: number; waiting: number };
+const taps = new Map<string, Taps>();
+
+/** Why a line's last change did not take, by line, said under its dish until it is tapped again. */
+let lineProblems: Readonly<Record<string, string>> = {};
+const NO_PROBLEMS: Readonly<Record<string, string>> = {};
+
+function sayLineProblem(lineId: string, code: string | null) {
+  if (code === null && !lineProblems[lineId]) return;
+  const next = { ...lineProblems };
+  if (code) next[lineId] = code;
+  else delete next[lineId];
+  lineProblems = next;
+  tell();
+}
+
+export const heldLineProblems = () => lineProblems;
+
+/** What was said of a dish that is off the bill goes once the bill is changed again. */
+function dropGoneProblems(token: string) {
+  for (const id of Object.keys(lineProblems)) if (!qtyOf(token, id)) sayLineProblem(id, null);
+}
+
+export function useLineProblems(): Readonly<Record<string, string>> {
+  return useSyncExternalStore(subscribe, () => lineProblems, () => NO_PROBLEMS);
+}
+
+const qtyOf = (token: string, lineId: string) => (held?.token === token ? held.lines.find((line) => line.id === lineId)?.qty ?? 0 : 0);
+
 /** Forgets the table's cart: the phone has left the table. */
 export function clearTableCart() {
   asksReason = true;
+  taps.clear();
+  lineProblems = NO_PROBLEMS;
   if (!held && !problem && !wentThrough) return;
   held = null;
   problem = null;
@@ -328,8 +366,19 @@ const versionFor = (token: string) => (held && held.token === token ? held.versi
 export function addToTableCart(token: string, line: { number: number; options: string[]; addons: string[] }, qty: number): Promise<void> {
   return inTurn(async () => {
     const send = async (version: number) => {
+      const before = [...taps.keys()].map((id) => [id, qtyOf(token, id)] as const);
       const data = await ask<{ addToTableCart: Answer }>(ADD, { token, version, line: { number: line.number, qty, options: line.options, addons: line.addons } });
       setTableCart(token, data.addToTableCart, true);
+      dropGoneProblems(token);
+      // What this phone added to a line it is still counting is counted too.
+      for (const [id, had] of before) {
+        const tap = taps.get(id);
+        const more = qtyOf(token, id) - had;
+        if (tap) {
+          tap.ask += more;
+          tap.has += more;
+        }
+      }
     };
     const version = held && held.token === token ? held.version : await refresh(token);
     try {
@@ -347,12 +396,73 @@ export function addToTableCart(token: string, line: { number: number; options: s
  * now, for the guest to look again.
  */
 export function setTableCartLine(token: string, lineId: string, qty: number): Promise<void> {
+  return inTurn(() => sendLine(token, lineId, qty));
+}
+
+async function sendLine(token: string, lineId: string, qty: number): Promise<void> {
+  try {
+    const data = await ask<{ setTableCartLine: Answer }>(SET, { token, version: versionFor(token), lineId, qty });
+    setTableCart(token, data.setTableCartLine, true);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "cart_changed") await refresh(token).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** What is said under a dish whose + or - did not take, from the code the shop gave. */
+export const lineProblemCopy = (code: string): CopyKey =>
+  code === "cart_changed" ? "cartChangedRetry" : code === "unreachable" || code === "error" ? "lineNotChanged" : errorKey(code);
+
+/**
+ * One tap on + (`by` 1) or - (-1) beside a line that shows `shown` (DAN-211,
+ * text 60). It counts on from the last number asked for, so two taps before the
+ * first answer make two. A tap that is refused drops those still waiting on its
+ * line, says why under the dish, and the count starts again from the shop's
+ * number. Nothing is repeated by itself. Once a line's last one is asked off,
+ * a further tap on it has nothing to count.
+ */
+export function tapTableCartLine(token: string, lineId: string, by: number, shown: number, most: number): Promise<void> {
+  let line = taps.get(lineId);
+  const from = line ? line.ask : shown;
+  const qty = Math.min(most, Math.max(0, from + by));
+  if ((line && line.ask === 0) || qty === from) return Promise.resolve();
+  if (!line) {
+    line = { ask: shown, has: shown, waiting: 0 };
+    taps.set(lineId, line);
+  }
+  const mine = line;
+  mine.ask = qty;
+  mine.waiting += 1;
+  // One more or one fewer than the line holds when this tap's turn comes, whatever an add has put on it by then.
+  const step = qty - from;
+  sayLineProblem(lineId, null);
+  dropGoneProblems(token);
   return inTurn(async () => {
+    let asked: number | null = null;
+    // Dropped with the one before it, or the phone has left the table.
+    if (taps.get(lineId) !== mine) return;
     try {
-      const data = await ask<{ setTableCartLine: Answer }>(SET, { token, version: versionFor(token), lineId, qty });
-      setTableCart(token, data.setTableCartLine, true);
+      // Somebody else was first: theirs is not undone unseen, as for a single tap.
+      if (qtyOf(token, lineId) !== mine.has) throw new ApiError("cart_changed", "Someone at your table changed the order.");
+      asked = Math.min(most, Math.max(0, mine.has + step));
+      await sendLine(token, lineId, asked);
+      mine.has = asked;
+      mine.waiting -= 1;
+      if (mine.waiting === 0) taps.delete(lineId);
     } catch (error) {
-      if (error instanceof ApiError && error.code === "cart_changed") await refresh(token).catch(() => undefined);
+      taps.delete(lineId);
+      const code = error instanceof ApiError ? error.code : "error";
+      sayLineProblem(lineId, code);
+      // What the shop has now, for the count to start from. It may have taken the change and only its answer was lost:
+      // then nothing is said of it.
+      if (code === "unreachable" || code === "error") {
+        void reloadTableCart(token).then(
+          () => {
+            if (asked !== null && qtyOf(token, lineId) === asked) sayLineProblem(lineId, null);
+          },
+          () => undefined,
+        );
+      }
       throw error;
     }
   });

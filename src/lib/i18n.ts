@@ -216,6 +216,8 @@ const en = {
   seeTheOrder: "See the order",
   tableEmptied: "Someone at your table took the last item off the bill.",
   cartChangedRetry: "Someone at your table changed the order. Check it and try again.",
+  // Under a dish of the table's bill whose + or - did not take (DAN-211, text 60).
+  lineNotChanged: "Not changed. Check your connection and try again.",
   errCartChanged: "Someone at your table changed the order. Check it and send it again.",
   errCartSending: "Someone at your table is sending the order now.",
   errCartPaying: "Someone at your table is paying for the order. Wait until they have paid or gone back to the bill.",
@@ -766,6 +768,7 @@ const zhHant: { [K in CopyKey]: string } = {
   seeTheOrder: "查看訂單",
   tableEmptied: "同枱有人移除了帳單上最後一項。",
   cartChangedRetry: "同枱有人改了訂單。請查看後再試。",
+  lineNotChanged: "未能更改，請檢查網絡後再試。",
   errCartChanged: "同枱有人改了訂單。請查看後再送出。",
   errCartSending: "同枱有人正在送出訂單。",
   errCartPaying: "同枱有人正在付款。請等他們付款或返回帳單。",

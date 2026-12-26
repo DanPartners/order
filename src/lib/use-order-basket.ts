@@ -5,7 +5,7 @@ import { ApiError } from "./api-error";
 import { add, MAX_QTY, type Basket, type BasketEntry } from "./basket";
 import { useLocal, writeLocal } from "./storage";
 import { seatClosed, setSeat, useSeat } from "./table";
-import { addToTableCart, basketOf, sayCartProblem, setTableCartLine, useTableCart, type TableCart } from "./table-cart";
+import { addToTableCart, basketOf, sayCartProblem, tapTableCartLine, useTableCart, type TableCart } from "./table-cart";
 import { reloadShop, useShop } from "./use-shop";
 
 type Taken = Pick<BasketEntry, "number" | "options" | "addons">;
@@ -71,7 +71,7 @@ export function useOrderBasket(): OrderBasket {
     change: (entry, by) => {
       if (!entry.id) return;
       sayCartProblem(null);
-      setTableCartLine(token, entry.id, Math.min(MAX_QTY, Math.max(0, entry.qty + by))).catch(refused);
+      tapTableCartLine(token, entry.id, by, entry.qty, MAX_QTY).catch(refused);
     },
   };
 }
