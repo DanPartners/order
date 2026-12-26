@@ -1921,6 +1921,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               <div className="pb-3.5" data-testid="promo-dropped" data-code={note.code}>
                 <Notice tone="alert">{promoGone ? t("promoGone") : promoRefusalText(note, t, locale, way)}</Notice>
                 {heldBy(note.code)}
+                {/* The table's code still stands in the way of this send: it can be taken off from here (DAN-211, text 83). */}
+                {heldCode ? (
+                  <LinkButton className="mt-1" disabled={busy || locked} onClick={removePromo} data-testid="promo-remove-here">
+                    {t("promoRemove")}
+                  </LinkButton>
+                ) : null}
               </div>
             ) : null}
           </Collapse>
