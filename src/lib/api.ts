@@ -364,7 +364,7 @@ const withOrdinaryPostcode = <T extends { postcode?: string }>(input: T): T => (
 export async function placeOrder(input: PlaceOrderInput, options?: Options) {
   const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
     // Without the wait: the order's own page asks for it. With a code, what it took off and whether the order was free.
-    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)}${input.promoCode ? ` ${PROMO}` : ""} } } }`,
+    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)}${input.promoCode || input.expectedTotalPence !== undefined ? ` ${PROMO}` : ""} } } }`,
     { input: withOrdinaryPostcode(input) },
     options,
   );

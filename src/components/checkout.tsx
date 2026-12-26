@@ -23,7 +23,7 @@ import { cartKey, cartRefused, orderKey, sendAnswered } from "@/lib/send-key";
 import { cartSays, giveUpTablePayment, guestLabel, reloadTableCart, sameGuest, sayWentThrough, useAskWhileAtBank, useOthersDid, useWentThrough } from "@/lib/table-cart";
 import { noAnswer, useLostSend } from "@/lib/use-lost-send";
 import { useOrderBasket } from "@/lib/use-order-basket";
-import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder } from "@/lib/promo";
+import { isPromoOver, isPromoRefusal, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, type PromoRefusal } from "@/lib/promo";
 import { detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
@@ -226,12 +226,27 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // The groups the customer confirms for this order (DAN-69): each one that is on, and asked on every order or carried by something in it.
   const carriedNow = useMemo(() => carriedIn(order, menu.items), [order, menu.items]);
   const asked = useMemo(() => applying(constraintGroups, carriedNow), [constraintGroups, carriedNow]);
+  // At a table, the code and the ticked charges are the table's, the same on every phone (DAN-211, text 83). None of
+  // them away from a table, or from a cloud that keeps none: then they are this phone's own.
+  const extras = shared?.cart?.extras ?? null;
+  const tableToken = extras ? (shared?.token ?? null) : null;
+  // A change of them on its way to the shop from this phone: nothing is sent meanwhile, and the ticks show as asked.
+  const [changing, setChanging] = useState(0);
+  const [tickAsked, setTickAsked] = useState<string[] | null>(null);
+  if (changing === 0 && tickAsked !== null) setTickAsked(null);
+  function changeForTable(change: { addons?: string[]; promoCode?: string }): Promise<void> {
+    setChanging((out) => out + 1);
+    if (change.addons) setTickAsked(change.addons);
+    return now.setExtras(change).finally(() => setChanging((out) => out - 1));
+  }
   // The shop's add-ons for the whole bill. One that is not required is the customer's to tick.
   const billAddons = useMemo(() => menu.addons.filter((addon) => addon.level === "bill"), [menu.addons]);
   const [billTicked, setBillTicked] = useAnswer("billTicked");
+  const tableTicked = extras ? (tickAsked ?? extras.ticked) : null;
+  const chosenTicks = tableTicked ?? billTicked;
   const billIds = useMemo(
-    () => billAddons.filter((addon) => !addon.required && (billTicked ? billTicked.includes(addon.id) : addon.auto)).map((addon) => addon.id),
-    [billAddons, billTicked],
+    () => billAddons.filter((addon) => !addon.required && (chosenTicks ? chosenTicks.includes(addon.id) : addon.auto)).map((addon) => addon.id),
+    [billAddons, chosenTicks],
   );
   // A shop with options or add-ons is told exactly how each dish is taken; any other gets a dish and how many.
   const explicit = menu.addons.length > 0 || menu.items.some((item) => (item.options?.length ?? 0) > 0);
@@ -239,7 +254,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // A promo code (DAN-67): typed on the bill, then applied. The shop checks it on every quote, for the way of ordering
   // once it is settled and the phone number once given, and works out what it takes off.
   const [promoText, setPromoText] = useAnswer("promoText");
-  const [promo, setPromo] = useAnswer("promo");
+  const [ownPromo, setPromo] = useAnswer("promo");
+  const tableCode = extras?.code ?? null;
+  const promo = extras ? (tableCode?.code ?? null) : ownPromo;
   // Why the shop refused the code, or took it off: said by the field, and on the step the customer is on.
   const [promoNote, setPromoNote] = useAnswer("promoNote");
   const [promoPhone, setPromoPhone] = useAnswer("promoPhone");
@@ -273,20 +290,16 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const way: Way | null = kept ? kept.way : !taking || lost ? null : chosenWay && offer.ways.includes(chosenWay) ? chosenWay : asksWay ? null : offer.ways[0];
   const settledWay = wayAsked && !asksWay && way !== null && way !== "eat_in";
   // Where the shop has add-ons, or a code is applied, the shop works the bill out. Asked again whenever the order changes.
-  const quoteInput: QuoteInput | null =
-    (menu.addons.length > 0 || promo) && wanted.length > 0
-      ? {
-          lines: wanted,
-          addons: billIds,
-          ...(promo
-            ? {
-                promoCode: promo,
-                ...(way ? { fulfilment: way } : {}),
-                ...(promoPhone ? { phone: promoPhone } : {}),
-              }
-            : {}),
-        }
+  const codedInput: QuoteInput | null =
+    promo && wanted.length > 0
+      ? { lines: wanted, addons: billIds, promoCode: promo, ...(way ? { fulfilment: way } : {}), ...(promoPhone ? { phone: promoPhone } : {}) }
       : null;
+  // The table's code, refused for this phone's bill (DAN-211, text 83): it stays on the table's, and this one is worked
+  // out without it, until the order or the code changes.
+  const [codeRefused, setCodeRefused] = useState<{ key: string; refusal: PromoRefusal } | null>(null);
+  const heldCode = extras && codedInput && codeRefused?.key === JSON.stringify(codedInput) ? codeRefused.refusal : null;
+  const quoteInput: QuoteInput | null =
+    codedInput && !heldCode ? codedInput : menu.addons.length > 0 && wanted.length > 0 ? { lines: wanted, addons: billIds } : null;
   const quoteKey = quoteInput ? JSON.stringify(quoteInput) : "";
   const menuNow = useRef(menu);
   useEffect(() => {
@@ -312,12 +325,20 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         (error: unknown) => {
           if (stale) return;
           const code = error instanceof ApiError ? error.code : "error";
+          // Not `rate_limited`: the table's code was checked as it was kept, so it is the price that was not had (DAN-260).
+          if (tableToken && asked.promoCode && isPromoRefusal(code)) {
+            setCodeRefused({ key: quoteKey, refusal: { code, details: error instanceof ApiError ? error.details : {} } });
+            // Over for everyone: the shop takes it off the table's bill as that is read.
+            if (isPromoOver(code) || code === "promo_not_started" || code === "promo_wrong_way") void reloadTableCart(tableToken).catch(() => undefined);
+            setWallet(false);
+            return;
+          }
           // The code was refused, or too many were tried from here: it comes off, the bill is worked out without it, and the
           // reason is said by the field and on the step the customer is on.
           const last = readAnswers().priced;
           const wasOn = Boolean(asked.promoCode) && (last?.quote?.promo?.code ?? last?.codeOn) === asked.promoCode;
           // One that is on the bill is good: too many prices were asked for from this Wi-Fi, and it stays on (DAN-260).
-          if (asked.promoCode && (isPromoRefusal(code) || (code === "rate_limited" && !wasOn))) {
+          if (!tableToken && asked.promoCode && (isPromoRefusal(code) || (code === "rate_limited" && !wasOn))) {
             setPromo(null);
             setPromoNote({ code, details: error instanceof ApiError ? error.details : {}, away: Boolean(asked.fulfilment || asked.phone), gone: wasOn && isPromoOver(code) });
             // Not paid at a total that has just changed: a demo's wallet closes, and the bill says why.
@@ -338,7 +359,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [quoteKey, attempt, isPlaced, billOpen, unaskable, setAnswer, setPromo, setPromoNote]);
+  }, [quoteKey, attempt, isPlaced, billOpen, unaskable, tableToken, setAnswer, setPromo, setPromoNote]);
   const payWays = kept ? kept.payWays : way ? payWaysFor(ordering, way) : [];
   // The shop's answer for the bill as it is now.
   const exact = quoteKey && answer?.key === quoteKey ? answer : null;
@@ -354,7 +375,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // The code on the bill, once the shop has taken it (DAN-67).
   const applied = promo && priced?.promo ? priced.promo : null;
   // A code counted by phone number: the customer gives their details before the order is sent (RK, 10 Dec 2026).
-  const needsPhone = Boolean(promo && priced?.promoNeedsPhone);
+  // Used up by this number, the number can still be put right.
+  const needsPhone = Boolean(promo && (priced?.promoNeedsPhone || heldCode?.code === "promo_used_by_you"));
+  // A code the shop took off the table's bill (DAN-211, text 83), until this guest goes on from the order. Not said
+  // twice where the refusal of a send is saying it.
+  const offKey = extras?.promoOff ? `${extras.promoOff.code} ${extras.promoOff.reason}` : null;
+  const [seenOff, setSeenOff] = useState<string | null>(null);
+  if (tableCode && seenOff !== null) setSeenOff(null);
   const [chosenPay, setPayWith] = useAnswer("payWith");
   const [address, setAddress] = useAnswer("address");
   const [postcode, setPostcode] = useAnswer("postcode");
@@ -594,7 +621,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (backable && !busy) wayBack.go();
   });
   // The order refused for what their own waiting one may hold (DAN-211, text 05).
-  const waitingHolds = useWaitingHolds(!unpaid && [refused?.code, promoNote?.code, priceFailed].some(mayBeHeld));
+  const waitingHolds = useWaitingHolds(!unpaid && [refused?.code, promoNote?.code, heldCode?.code, priceFailed].some(mayBeHeld));
   const heldBy = (code: string | null | undefined) =>
     waitingHolds && mayBeHeld(code) ? (
       <p className="pt-1.5 type-hint font-medium" data-testid="waiting-holds">
@@ -612,19 +639,20 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const stripe = useStripeForm({ shop, wanted: byStripe && billOpen && order.length > 0 && figured && sum > 0, amountPence: unpaid || figured ? Math.max(due, 30) : 0 });
   const onCardForm = shown === "pay" && payWith === "card" && byStripe;
   if (onCardForm && !formOpened) setFormOpened(true);
-  // Somebody else at the table changed the bill while this guest was paying for it (DAN-211, text 44), sent back a step by it or
-  // not. Said by the button until they have looked at the order, or it is as it was. Their own changes are none of these.
+  // Somebody else at the table changed the bill while this guest was past its first step (DAN-211, texts 44 and 83), sent
+  // back a step by it or not. Said by the button until they have looked at the order, or it is as it was. Their own changes
+  // are none of these.
   const did = useOthersDid(shared?.token ?? null);
   const [tableChanged, setTableChanged] = useAnswer("tableChanged");
   const changesSeen = useRef(did.changes);
-  const wasPaying = useRef(false);
+  const wasPast = useRef(false);
   const isUnpaid = unpaid !== null;
   useEffect(() => {
     const more = did.changes > changesSeen.current;
     changesSeen.current = did.changes;
     if (shown === "order") setTableChanged(null);
-    else if (more && wasPaying.current && !isUnpaid) setTableChanged((before) => before ?? did.before);
-    wasPaying.current = shown === "pay";
+    else if (more && wasPast.current && !isUnpaid) setTableChanged((before) => before ?? did.before);
+    wasPast.current = shown !== "order";
   }, [did, shown, isUnpaid, setTableChanged]);
   // Come back to from a bank's own page with the browser's back: the page is as it was left, and is not still paying.
   useEffect(() => {
@@ -723,6 +751,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     if (here.length) return showProblem(form.current);
     if (from === "order") {
       setPromoNote(null);
+      setSeenOff(offKey);
       // A code is checked for the phone number where it was given before (DAN-67).
       phoneGiven();
     }
@@ -783,18 +812,23 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     const code = promoCodeOf(promoText);
     setRefused(null);
     if (!code) {
-      setPromo(null);
+      if (!extras) setPromo(null);
       setPromoNote({ code: "promo_unknown", details: {} });
       return;
     }
     setPromoNote(null);
-    setPromo(code);
+    if (!extras) return setPromo(code);
+    // Checked by the shop before it is kept for the table: refused, it is this phone's alone to read.
+    changeForTable({ promoCode: code }).catch((error: unknown) => {
+      if (error instanceof ApiError) setPromoNote({ code: error.code, details: error.details });
+    });
   }
 
   /** "Remove": the bill without the code. */
   function removePromo() {
     setRefused(stillShort);
-    setPromo(null);
+    if (extras) void changeForTable({ promoCode: "" }).catch(() => undefined);
+    else setPromo(null);
     setPromoNote(null);
     setPromoText("");
   }
@@ -878,7 +912,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     setFillIn(false);
     if (isStuck(pay) || !way || !pay || !figured || tooSmallForCard(pay)) return false;
     // At a table, the cart as this phone shows it (DAN-136), while nobody else is sending it.
-    return !(shared && (!cart || locked));
+    return !(shared && (!cart || locked || changing > 0));
   }
 
   /**
@@ -896,7 +930,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       notes: notes.trim(),
       // The table's cart is the order: the cloud takes its lines as they are now (DAN-136).
       lines: shared ? [] : wanted,
-      ...(billAddons.length > 0 ? { addons: billIds } : {}),
+      // At a table the code and the ticks are the cart's: both are left out, and the total seen here is sent, so that
+      // nothing is placed at another one (DAN-211, text 83).
+      ...(billAddons.length > 0 && !extras ? { addons: billIds } : {}),
+      ...(extras ? { expectedTotalPence: sum } : {}),
       payWith: pay,
       // Every group asked was ticked, or the form would not have got here; the shop checks it again.
       allergensConfirmed: asked.some((group) => group.id === ALLERGENS_GROUP),
@@ -908,7 +945,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       ...(way === "delivery" ? { address: address.trim(), postcode: postcode.trim() } : {}),
       ...(currentQuote ? { deliveryQuote: currentQuote.token } : {}),
       // The code the bill was worked out with: the shop checks it again (DAN-67).
-      ...(applied ? { promoCode: applied.code } : {}),
+      ...(applied && !extras ? { promoCode: applied.code } : {}),
     };
     // With the key of this order, or of the table's cart as it is now: pressed again after its answer was lost, it opens
     // the order the shop already has, and makes no other (DAN-257).
@@ -935,6 +972,21 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       sheet?.paymentFailed({ reason: "fail" });
       // Refused, there is no order of the table's cart to ask the shop about.
       if (tableCart && !noAnswer(error)) cartRefused();
+      // The bill came to another total by the time it arrived (DAN-211, text 83): read again, and said with the new one.
+      if (code === "total_changed" && shared) {
+        void reloadShop();
+        void reloadTableCart(shared.token).catch(() => undefined);
+        setAttempt((tried) => tried + 1);
+        sayTotalChanged();
+        setBusy(false);
+        return null;
+      }
+      // A code of the table's bill that this guest cannot use stays on it: said with the reason, and not as taken off.
+      if (extras && codedInput && (code === "promo_used_by_you" || code === "promo_below_minimum")) {
+        setCodeRefused({ key: JSON.stringify(codedInput), refusal: { code, details: error instanceof ApiError ? error.details : {} } });
+        setBusy(false);
+        return null;
+      }
       // What the shop named (DAN-261): a dish gone itself comes off this phone's own order, and the note names it. A table's
       // cart lost it at the shop. The names are the menu's as it was, before it is read again.
       const short = error instanceof ApiError ? readRefusal(code, error.details, menu.items) : null;
@@ -980,7 +1032,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       // customer to check before sending again (DAN-67).
       if (code === "promo_needs_phone" || code === "details_needed") setMustGiveDetails(true);
       else if (isPromoRefusal(code)) {
-        setPromo(null);
+        if (extras && shared) void reloadTableCart(shared.token).catch(() => undefined);
+        else setPromo(null);
         setPromoNote(null);
       }
       // Said where it is put right, on the step the customer is taken to (DAN-76).
@@ -1153,7 +1206,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     </>
   );
   const fillInHere = fillIn && onCardForm && !lapsedHere;
-  const changedHere = paying && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
+  const changedHere = shown !== "order" && !unpaid && figured && cart !== null && tableChanged !== null && tableChanged !== cartSays(cart);
   const waitsForCard = (byStripe || bySquare) && payWith === "card" && !cardReady;
   const held = unpaid ? !cardReady || timeRanOut || wayBack.busy : shown === "order" ? (!known && !priceFailed) || (locked && partial) : !figured || locked || (paying && (!payWith || waitsForCard));
   /** What the shop said when it refused the order, beside what puts it right. */
@@ -1194,8 +1247,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         )}
       </div>
     ) : null;
+  // What is said of a code: that this phone's bill cannot have the table's, or what was said of one typed here, or that
+  // the shop took the table's off.
+  const tableOff = extras?.promoOff && offKey !== seenOff && !(refused && isPromoRefusal(refused.code)) ? extras.promoOff : null;
+  const note = heldCode ? { ...heldCode, away: true, gone: false } : (promoNote ?? (tableOff ? { code: tableOff.reason, details: {}, away: false, gone: true } : null));
   // Said on whichever step the customer is, and then not under the code's field too.
-  const promoGone = Boolean(promoNote?.gone);
+  const promoGone = Boolean(note?.gone);
   // The delivery fee, a line of the bill: with the order, and again where it is paid. The total is at the bill's foot, once (DAN-114).
   const feeLine = (
     <Collapse open={Boolean(fee)}>
@@ -1382,6 +1439,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   {billAddons.map((addon) => {
                     const applied = priced?.addons.find((entry) => entry.id === addon.id);
                     const ticked = addon.required || billIds.includes(addon.id);
+                    // At a table, who ticked it or took it off (DAN-211, text 83). One as the shop set it says nothing.
+                    const set = addon.required ? undefined : extras?.set.find((entry) => entry.id === addon.id);
+                    const mine = sameGuest(set?.by, you);
                     return (
                       <label key={addon.id} className={`flex min-h-control items-center gap-3 py-1.5 ${addon.required ? "" : "cursor-pointer"}`}>
                         {/* A required add-on is a line of the bill, not a choice. */}
@@ -1389,7 +1449,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                           <input
                             type="checkbox"
                             checked={ticked}
-                            onChange={() => setBillTicked(ticked ? billIds.filter((id) => id !== addon.id) : [...billIds, addon.id])}
+                            disabled={extras !== null && locked}
+                            onChange={() => {
+                              const next = ticked ? billIds.filter((id) => id !== addon.id) : [...billIds, addon.id];
+                              if (extras) void changeForTable({ addons: next }).catch(() => undefined);
+                              else setBillTicked(next);
+                            }}
                             data-testid={`bill-addon-${addon.id}`}
                           />
                         )}
@@ -1397,6 +1462,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                           {primaryName(addon.nameEn, addon.nameZh, locale)}
                           <span className="ml-2 font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span>
                           <span className="ml-2 type-hint text-ink-soft">{amountLabel(addon)}</span>
+                          {set ? (
+                            <span className="mt-0.5 block type-label text-accent-ink" data-testid={`bill-addon-by-${addon.id}`}>
+                              {set.ticked ? (mine ? t("addedByYou") : t("addedBy").replace("{name}", guestLabel(set.by, t("guestN")))) : mine ? t("takenOffByYou") : t("takenOffBy").replace("{name}", guestLabel(set.by, t("guestN")))}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="shrink-0 font-display">
                           <Figure value={ticked ? (applied ? signedPence(applied.amountPence) : null) : ""} align="end" testId={`bill-addon-amount-${addon.id}`} />
@@ -1413,6 +1483,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                     <span className="min-w-0">
                       {t("promoLine").replace("{code}", applied.code)}
                       {promoRate(applied) ? <span className="ml-2 type-hint text-ink-soft">{promoRate(applied)}</span> : null}
+                      {tableCode ? (
+                        <span className="mt-0.5 block type-label text-accent-ink" data-testid="checkout-promo-by">
+                          {sameGuest(tableCode.by, you) ? t("addedByYou") : t("addedBy").replace("{name}", guestLabel(tableCode.by, t("guestN")))}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="shrink-0 font-display tabular-nums">
                       <Figure value={signedPence(applied.amountPence)} align="end" testId="checkout-promo-amount" />
@@ -1420,9 +1495,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   </div>
                 ) : null}
               </Collapse>
-              {ordering.promoCodes || promo || promoNote ? (
+              {ordering.promoCodes || promo || note ? (
                 <div className="mt-4" data-testid="promo">
                   {promo ? (
+                    <>
                     <div className="flex min-h-control items-center justify-between gap-3">
                       <span>
                         <span className="type-label text-ink-soft">{t("promoCode")}</span>{" "}
@@ -1434,6 +1510,13 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                         {t("promoRemove")}
                       </LinkButton>
                     </div>
+                    {/* The table's code, which this guest's bill cannot have now (DAN-211, text 83). */}
+                    {heldCode ? (
+                      <p className="pt-1.5 type-hint font-medium text-bad-ink" role="alert" data-testid="promo-held" data-code={heldCode.code}>
+                        {promoRefusalText(heldCode, t, locale, way)}
+                      </p>
+                    ) : null}
+                    </>
                   ) : (
                     <>
                       <Label htmlFor="promo-code">{t("promoCode")}</Label>
@@ -1453,8 +1536,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                           autoCapitalize="characters"
                           spellCheck={false}
                           maxLength={30}
-                          aria-invalid={promoNote && !promoGone ? true : undefined}
-                          aria-describedby={promoNote && !promoGone ? "promo-code-error" : undefined}
+                          aria-invalid={note && !promoGone ? true : undefined}
+                          aria-describedby={note && !promoGone ? "promo-code-error" : undefined}
                           disabled={locked}
                           data-testid="promo-input"
                         />
@@ -1462,14 +1545,14 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                           {t("promoApply")}
                         </Button>
                       </div>
-                      <Collapse open={promoNote !== null && !promoGone}>
-                        {promoNote && !promoGone ? (
-                          <p id="promo-code-error" className="pt-1.5 type-hint font-medium text-bad-ink" role="alert" data-testid="promo-error" data-code={promoNote.code}>
-                            {promoRefusalText(promoNote, t, locale, way)}
+                      <Collapse open={note !== null && !promoGone}>
+                        {note && !promoGone ? (
+                          <p id="promo-code-error" className="pt-1.5 type-hint font-medium text-bad-ink" role="alert" data-testid="promo-error" data-code={note.code}>
+                            {promoRefusalText(note, t, locale, way)}
                           </p>
                         ) : null}
                         {/* Said once: where it is by the button too, it is said there. */}
-                        {promoNote && !promoGone && !(promoNote.away && shown !== "order") ? heldBy(promoNote.code) : null}
+                        {note && !promoGone && !(note.away && shown !== "order") ? heldBy(note.code) : null}
                       </Collapse>
                     </>
                   )}
@@ -1833,11 +1916,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               </div>
             ) : null}
           </Collapse>
-          <Collapse open={promoGone || Boolean(promoNote?.away)}>
-            {promoNote && (promoGone || promoNote.away) ? (
-              <div className="pb-3.5" data-testid="promo-dropped" data-code={promoNote.code}>
-                <Notice tone="alert">{promoGone ? t("promoGone") : promoRefusalText(promoNote, t, locale, way)}</Notice>
-                {heldBy(promoNote.code)}
+          <Collapse open={promoGone || Boolean(note?.away)}>
+            {note && (promoGone || note.away) ? (
+              <div className="pb-3.5" data-testid="promo-dropped" data-code={note.code}>
+                <Notice tone="alert">{promoGone ? t("promoGone") : promoRefusalText(note, t, locale, way)}</Notice>
+                {heldBy(note.code)}
               </div>
             ) : null}
           </Collapse>

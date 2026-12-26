@@ -7,7 +7,7 @@ import { loadErrorKey, type CopyKey } from "./i18n";
 import { live } from "./live";
 import { shopKey } from "./site";
 import { clearSitting } from "./sitting";
-import { askWithoutReason, cartFields } from "./table-cart";
+import { askForLess, cartFields } from "./table-cart";
 
 /**
  * The table a guest is sitting at (RK, 8 Dec 2026, DAN-130).
@@ -309,11 +309,8 @@ export function followTable(token: string, handlers: { onData: (table: PublicTab
       onDone: close,
       onRefused: (code) => {
         if (code === "table_closed") close();
-        // A cloud from before the reason a dish came off (DAN-261) refuses the whole channel: asked once more without it.
-        else if (code === "error" && fields.includes(" reason }")) {
-          askWithoutReason();
-          subscribe();
-        }
+        // A cloud from before a newer field of the cart (DAN-261; DAN-211, text 83) refuses the whole channel: asked once more for less.
+        else if (code === "error" && askForLess(fields)) subscribe();
       },
     });
   };

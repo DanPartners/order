@@ -21,16 +21,19 @@ afterEach(() => void vi.unstubAllEnvs());
 describe("following a table on a cloud from before the reason (DAN-261)", () => {
   const follow = async () => (await import("./table")).followTable("tok", { onData: () => {}, onClosed: () => {} });
 
-  it("subscribes once more without the reason when the channel is refused, and not a third time", async () => {
+  it("asks for less each time the channel is refused: first without the code and charges, then without the reason, and no more", async () => {
     const stop = await follow();
     expect(channels[0].query).toContain("nameZh reason }");
+    expect(channels[0].query).toContain("addonsSet");
     channels[0].onRefused("error");
-    expect(channels).toHaveLength(2);
-    expect(channels[1].query).toContain("takenOff { number nameEn nameZh }");
+    expect(channels[1].query).toContain("nameZh reason }");
+    expect(channels[1].query).not.toContain("addonsSet");
     channels[1].onRefused("error");
-    expect(channels).toHaveLength(2);
+    expect(channels[2].query).toContain("takenOff { number nameEn nameZh }");
+    channels[2].onRefused("error");
+    expect(channels).toHaveLength(3);
     stop();
-    expect(channels[1].stopped).toBe(true);
+    expect(channels[2].stopped).toBe(true);
   });
 
   it("does not ask again for a refusal of another kind", async () => {
