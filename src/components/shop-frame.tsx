@@ -131,7 +131,8 @@ export function ShopFrame({
         seatClosed();
         clearTableCalls();
         clearTableCart();
-        if (!home && !pathname?.startsWith("/order/")) router.replace(sitePath("/"));
+        // An order's own page stays (DAN-274). On order.dan.partners the address starts with the shop's name.
+        if (!home && !pathname?.startsWith(sitePath("/order/"))) router.replace(sitePath("/"));
       },
     });
   }, [seatToken, home, pathname, router]);
