@@ -7,7 +7,8 @@ import { spills } from "./spills";
  * A table closed while guests still use it (DAN-274): the phone's bill is put
  * away and the guest is taken to the words at the top of the menu, with the +
  * buttons off until they ask for collection or scan again; an order's own page
- * stays; and only a scan sits a phone down again. Each test has a shop of
+ * stays; only a scan sits a phone down again; "Back to the bill" leaves a
+ * closed table. Each test has a shop of
  * its own in a local Dan cloud, so that the cloud does not close it for being
  * unwatched before the test is done. DAN_PICTURES names a folder for pictures.
  */
@@ -190,5 +191,30 @@ for (const how of ["the table", "the shop"] as const) {
     expect(page.url()).toBe(at);
     await expect(page.getByTestId("order-status")).toBeVisible();
     await expect(page.getByTestId("pay-at-counter")).toBeVisible();
+  });
+}
+
+for (const language of ["en", "zh"] as const) {
+  test(`"Back to the bill" at a closed table takes the guest to the words on the menu (${language}) (DAN-274)`, async ({ page, request }) => {
+    const { shop, tableId, card } = await shopWithTable(request);
+    await aPhone(page);
+    await sitDown(page, card, language);
+    await plus(page).click();
+    await openBill(page);
+    await toPay(page);
+    await expect(page.getByTestId("stub-card-form")).toBeVisible();
+    await page.evaluate(() => void ((window as unknown as { stubStripe: { decline: string | null } }).stubStripe.decline = "Your card was declined."));
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("pay-failed")).toHaveText("Your card was declined.");
+
+    await closeTable(request, shop, tableId);
+    // The words are behind the bill: a payment that waits is not taken from under the guest.
+    await expect(notice(page)).toHaveAttribute("data-notice", "closed", { timeout: 15_000 });
+    await expect(bill(page)).toHaveAttribute("data-bill-state", "paying");
+    await page.getByTestId("pay-back-to-bill").click();
+    await expect(bill(page)).toHaveAttribute("data-bill-state", "away");
+    await toldAtTheTop(page, language);
+    await expect(page.getByTestId("pay-back-failed")).toHaveCount(0);
+    await look(page, `closed-back-to-the-bill-${language}`, "table-notice");
   });
 }
