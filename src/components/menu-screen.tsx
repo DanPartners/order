@@ -751,7 +751,7 @@ function Dish({
     return (
       <li className="rise border-t border-rule-faint first:border-t-0 sm:[&:nth-child(2)]:border-t-0" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
         <article className="relative flex h-full gap-3 py-4">
-          <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1 active:bg-tint-3 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={(event) => onChoose(event.currentTarget)} />
+          <button type="button" className="absolute -inset-x-3 inset-y-1 z-0 cursor-pointer rounded-row transition-colors duration-150 hover:bg-tint-1 hover:delay-80 active:bg-tint-3 active:delay-0 active:duration-75" aria-label={label} aria-haspopup="dialog" onClick={(event) => onChoose(event.currentTarget)} />
           <span className={`pointer-events-none relative w-7 shrink-0 font-display text-[1.0625rem] leading-snug tabular-nums ${item.soldOut ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
             <p className={`font-display text-[1.0625rem] leading-snug ${item.soldOut ? "text-ink-soft" : ""}`} lang={shown.lang}>

@@ -133,6 +133,41 @@ test.describe("on a wide screen", () => {
     await expect(cover).toBeFocused();
   });
 
+  test("an item answers a pointer that stays on it, and not one that passes over", async ({ page }) => {
+    await page.goto(`/${shop.address}`);
+    const item = page.getByTestId("dish-1");
+    const cover = item.locator('button[aria-haspopup="dialog"]').first();
+    await expect(cover).toBeVisible();
+    await page.waitForTimeout(800);
+    const box = (await item.boundingBox())!;
+    // This shop has no pictures, so its items are rows. A card with a picture has the same answer in its shadow: one is lent to the row.
+    await item.locator("article").evaluate((node) => node.classList.add("lift"));
+    // Looked at frame by frame from now on: whether the row's tint and the card's shadow are to be seen, now and at any time so far.
+    await item.evaluate((node) => {
+      const state = { entered: false, row: false, card: false, ever: false };
+      (window as unknown as { state: typeof state }).state = state;
+      const seen = (colours: string) => (colours.match(/(rgba?|oklab|color)\([^)]*\)/g) ?? []).some((colour) => !/[,/] 0\)$/.test(colour));
+      const look = () => {
+        state.row = seen(getComputedStyle(node.querySelector("button")!).backgroundColor);
+        state.card = seen(getComputedStyle(node.querySelector("article")!).boxShadow);
+        state.ever ||= state.row || state.card;
+        requestAnimationFrame(look);
+      };
+      look();
+      node.addEventListener("pointerenter", () => (state.entered = true));
+    });
+    const state = () => page.evaluate(() => (window as unknown as { state: { entered: boolean; row: boolean; card: boolean; ever: boolean } }).state);
+    // On it and off again at once.
+    await page.mouse.move(box.x + 40, box.y + 30);
+    await page.mouse.move(box.x + 40, box.y - 40);
+    await page.waitForTimeout(400);
+    expect(await state()).toEqual({ entered: true, row: false, card: false, ever: false });
+    await page.mouse.move(box.x + 40, box.y + 30);
+    await expect.poll(state).toMatchObject({ row: true, card: true });
+    await page.mouse.move(box.x + 40, box.y - 40);
+    await expect.poll(state).toMatchObject({ row: false, card: false });
+  });
+
   test("with reduced motion it is simply there, and simply gone", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/${shop.address}`);
