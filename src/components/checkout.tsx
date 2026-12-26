@@ -839,9 +839,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         // A reading that came before the send may have taken all the order had off the cart, sold out (DAN-261). The bill has
         // gone down with it, so the sender is told that nothing went, and the menu is read again to mark the dish.
         void read.then(() => {
-          const number = code === "cart_changed" || code === "cart_empty" ? soldOutUnder(shared.token, basket) : null;
-          if (number === null) return;
-          markUnsent({ number });
+          const gone = code === "cart_changed" || code === "cart_empty" ? soldOutUnder(shared.token, basket) : null;
+          if (!gone) return;
+          markUnsent(gone);
           setRefused(null);
           void reloadShop();
         });

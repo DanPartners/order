@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { call } from "./api";
 import { ApiError, unknownField } from "./api-error";
-import { DISH_ID, sameDish, type Basket } from "./basket";
+import { DISH_ID, sameDish, type DishRef, type Basket } from "./basket";
 import type { OffReason, TakenOffItem } from "./serving";
 import type { TableGuest } from "./types";
 
@@ -231,9 +231,10 @@ async function changing<T>(work: () => Promise<T>): Promise<T> {
  * as it can, and one that came before the send arrived leaves the shop nothing to name: the cart has only moved on. Given
  * where that has left the cart with nothing; null otherwise, as the bill is then still up and says so itself.
  */
-export function soldOutUnder(token: string, sent: Basket): number | null {
+export function soldOutUnder(token: string, sent: Basket): DishRef | null {
   if (held?.token !== token || held.lines.length > 0) return null;
-  return held.takenOff.find((item) => item.reason === "sold_out" && sent.some((line) => sameDish(line, item)))?.number ?? null;
+  const gone = held.takenOff.find((item) => item.reason === "sold_out" && sent.some((line) => sameDish(line, item)));
+  return gone ? { number: gone.number, ...(gone.itemId ? { itemId: gone.itemId } : {}) } : null;
 }
 
 /** Forgets the table's cart: the phone has left the table. */

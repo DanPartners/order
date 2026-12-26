@@ -280,7 +280,7 @@ describe("a dish that came off the table's cart before the send arrived (DAN-261
   it("is the one to say nothing went for, where it was sold out and has left the cart with nothing", async () => {
     const { setTableCart, soldOutUnder } = await cartModule();
     setTableCart("tok", read([], off(81, "SOLD_OUT"), off(42, "SOLD_OUT")));
-    expect(soldOutUnder("tok", sent)).toBe(42);
+    expect(soldOutUnder("tok", sent)).toEqual({ number: 42 });
     expect(soldOutUnder("another", sent)).toBeNull();
   });
 
@@ -342,6 +342,7 @@ describe("a dish on the table's cart stays the dish that was chosen (DAN-211, te
     setTableCart("tok", { you: ana, cart: { version: 3, lines: [], takenOff: [{ number: 81, itemId: "newer", nameEn: "Newer", nameZh: "", reason: "SOLD_OUT" }] } });
     const sent = (itemId: string) => [{ number: 81, itemId, qty: 1, options: [], addons: [] }];
     expect(soldOutUnder("tok", sent("rice"))).toBeNull();
-    expect(soldOutUnder("tok", sent("newer"))).toBe(81);
+    // With its id: the note about it was perhaps closed before, and is remembered by that.
+    expect(soldOutUnder("tok", sent("newer"))).toEqual({ number: 81, itemId: "newer" });
   });
 });
