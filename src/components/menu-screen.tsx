@@ -742,7 +742,6 @@ function Dish({
             {mark ? <p className="mt-1.5">{mark}</p> : null}
             {carries}
             {inOrder ? <p className="mt-2">{inOrder}</p> : null}
-            {most ? <div className="mt-1.5">{most}</div> : null}
           </div>
           <div className="relative z-10 flex shrink-0 flex-col items-end justify-between gap-3">
             <span className={`font-display text-[1.0625rem] leading-snug whitespace-nowrap ${off ? "text-ink-soft" : ""}`} data-testid={`price-${item.number}`}>
@@ -751,6 +750,8 @@ function Dish({
             {off ? soldOut : plus}
           </div>
         </article>
+        {/* Under the whole row, from the name's edge: beside the control there is no room for a sentence. */}
+        {most ? <div className="-mt-2 pb-4 pl-10">{most}</div> : null}
       </li>
     );
   }

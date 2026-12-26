@@ -59,8 +59,12 @@ test.beforeEach(async ({ playwright }) => {
   await request.dispose();
 });
 
+const PHONE = { width: 390, height: 844 };
+
 /** The customer's network, from an address of its own. What it asks the price with, and for which code, is noted. */
 async function network(page: Page) {
+  // On a phone, where the bill is a sheet: it stays up as the pictures change the screen's size.
+  await page.setViewportSize(PHONE);
   const caller = `10.119.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
   const here = { caller, asked: [] as string[], down: "", slowOrder: 0 };
   await standInStripe(page);
@@ -118,6 +122,7 @@ async function picture(page: Page, name: string) {
     await said(page).or(applied(page)).first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${process.env.DAN_PICTURES}/${name}-${width}.png` });
   }
+  await page.setViewportSize(PHONE);
 }
 
 for (const language of ["en", "zh"] as const) {

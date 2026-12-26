@@ -113,7 +113,8 @@ for (const language of ["en", "zh"] as const) {
     await expect(delivery).not.toContainText("£0.00");
     await picture(page, `free-${language}`, delivery);
     await owner(request, shop.token, SAVE, { s: settings(250, 0) });
-    await page.reload();
+    // The page anew: after a reload the bill is still up, with no bar to tap.
+    await menu(page, language);
     await openBill(page);
     await expect(delivery).toContainText(language === "en" ? "Delivery £2.50" : "運費 £2.50");
     await expect(delivery).not.toContainText("£0.00");
@@ -205,7 +206,7 @@ for (const language of ["en", "zh"] as const) {
     const open = () => page.getByTestId("dish-81").locator("button[aria-haspopup='dialog']").click();
     await open();
     const sheet = page.getByTestId("dish-chooser");
-    const plus = sheet.getByRole("button", { name: language === "en" ? "Add" : "加", exact: true });
+    const plus = sheet.getByRole("button", { name: language === "en" ? "Add" : "加入", exact: true });
     await expect(sheet.getByTestId("chooser-limit")).toHaveCount(0);
     await plus.click();
     await expect(sheet.getByTestId("chooser-qty")).toHaveText("2");
