@@ -511,6 +511,29 @@ test("a booking page left open shows what staff did when the guest comes back to
   await expect(theirs).toHaveCount(0);
 });
 
+test("a booking email's link opens in the email's language, and so does the shop from there, unless one was chosen by hand", async ({ page, request }) => {
+  const shop = await bookingShop(request, "tongue", [{ id: "t1", name: "1", seats: 2 }]);
+  // The address a Chinese email carries (DAN-211, text 68), on an English phone that has not been here.
+  const { token } = await guestBooked(request, shop, "Ann Lee", "07700 900123");
+  await page.goto(`/${shop.address}/booking/${token}?lang=zh`);
+  const status = page.getByTestId("booking-status");
+  await expect(status).toContainText("已訂座，屆時見！");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+  await expect(page.locator('[data-language="zh-Hant"]')).toHaveAttribute("aria-pressed", "true");
+
+  // The shop's other pages stay in it, also opened by their own address.
+  await status.locator("xpath=..").getByRole("link", { name: shop.name }).click();
+  await expect(page).toHaveURL(new RegExp(`/${shop.address}$`));
+  await expect(page.getByTestId("book-table")).toHaveText(/訂座/);
+  await openBooking(page, shop);
+  await expect(page.getByRole("heading", { name: "訂座" })).toBeVisible();
+
+  // Chosen by hand, it beats the link from then on.
+  await page.locator('[data-language="en"]').click();
+  await page.goto(`/${shop.address}/booking/${token}?lang=zh`);
+  await expect(status).toContainText("Booked. See you then!");
+});
+
 test("a cancel refused because staff marked the booking seated says so, and shows how it stands", async ({ page, request }) => {
   const tables = [
     { id: "t1", name: "1", seats: 2 },

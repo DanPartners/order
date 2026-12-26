@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deviceLocale, languageBootScript, startChoice, LANGUAGE_KEYS } from "./language";
+import { deviceLocale, languageBootScript, linkLocale, startChoice, LANGUAGE_KEYS } from "./language";
 
 const shared = "order.dan.partners";
 
@@ -29,6 +29,17 @@ describe("what decides the language a shop's page starts in (DAN-231)", () => {
     expect(startChoice(null, null, undefined)).toEqual(en);
   });
 
+  it("takes a booking email's link after a choice by hand at this shop, and before all else (DAN-211, text 68)", () => {
+    expect(linkLocale("?lang=zh")).toBe("zh-Hant");
+    expect(linkLocale("?lang=en")).toBe("en");
+    for (const search of ["", "?lang=fr", "?lang=", "?language=zh"]) expect(linkLocale(search), search).toBeNull();
+    expect(startChoice({ ...en, chosen: false, linked: "zh-Hant" }, en, "en-GB")).toEqual(zh);
+    expect(startChoice({ ...en, chosen: false, linked: "en" }, zh, "zh-HK")).toEqual(en);
+    expect(startChoice({ ...en, chosen: true, linked: "zh-Hant" }, zh, "zh-HK")).toEqual(en);
+    expect(startChoice({ locale: "zh-Hant", linked: "en" }, null, "en-GB")).toEqual(zh);
+    expect(startChoice({ ...en, chosen: false, linked: "fr" }, zh, "en-GB")).toEqual(zh);
+  });
+
   it("carries the further language of the menu's names (DAN-137)", () => {
     expect(startChoice(null, { locale: "en", reading: "ja" }, "zh-HK")).toEqual({ locale: "en", reading: "ja" });
     expect(startChoice(null, { locale: "zh-Hant", reading: "zh_hans" }, "en-GB")).toEqual({ locale: "zh-Hant", reading: "zh_hans" });
@@ -52,7 +63,7 @@ describe("what decides the language a shop's page starts in (DAN-231)", () => {
 
 describe("the script that sets the page's language before it is painted (DAN-231)", () => {
   /** Runs it on a stand-in page, and says what `<html lang>` it set, or none. */
-  function boot(stored: Record<string, string> | "no storage", languages: string[], where = { host: shared, pathname: "/lotus/checkout" }) {
+  function boot(stored: Record<string, string> | "no storage", languages: string[], where: { host: string; pathname: string; search?: string } = { host: shared, pathname: "/lotus/checkout" }) {
     const documentElement: { lang?: string } = {};
     const localStorage = {
       getItem: (key: string) => {
@@ -77,6 +88,9 @@ describe("the script that sets the page's language before it is painted (DAN-231
       { locale: "zh-Hant", chosen: true },
       { locale: "en", chosen: false },
       { locale: "zh-Hant", chosen: false },
+      { locale: "en", chosen: false, linked: "zh-Hant" },
+      { locale: "en", chosen: false, linked: "en" },
+      { locale: "en", chosen: true, linked: "zh-Hant" },
     ];
     for (const shop of records) {
       for (const last of [null, { locale: "en" }, { locale: "zh-Hant" }, { locale: "fr" }]) {
@@ -89,6 +103,16 @@ describe("the script that sets the page's language before it is painted (DAN-231
         }
       }
     }
+  });
+
+  it("takes a booking link's language on that page at once, unless one was chosen at the shop (DAN-211, text 68)", () => {
+    const page = (search: string, pathname = "/lotus/booking/abc") => ({ host: shared, pathname, search });
+    const record = (value: unknown) => ({ [`${LANGUAGE_KEYS.shop}:lotus`]: JSON.stringify(value) });
+    expect(boot({}, ["en-GB"], page("?lang=zh"))).toBe("zh-Hant");
+    expect(boot({}, ["zh-HK"], page("?lang=en"))).toBeUndefined();
+    expect(boot(record({ locale: "en", chosen: true }), ["en-GB"], page("?lang=zh"))).toBeUndefined();
+    expect(boot({}, ["en-GB"], page("?lang=zh", "/lotus"))).toBeUndefined();
+    expect(boot({}, ["zh-HK"], page("?lang=fr"))).toBe("zh-Hant");
   });
 
   it("still follows the phone with no storage, or with a record that cannot be read", () => {
@@ -146,6 +170,24 @@ describe("what the browser keeps of the language (DAN-231)", () => {
 
     expect((await visit("lotus", local, "en-GB")).readLocal().locale).toBe("zh-Hant");
     expect((await visit("third", local, "zh-HK")).readLocal().locale).toBe("en");
+  });
+
+  it("keeps a link's language for the shop's other pages, but not as a choice, and never over one (DAN-211, text 68)", async () => {
+    const local = new Map<string, string>();
+    const open = await visit("lotus", local, "en-GB");
+    open.readLocal();
+    (await visit("lotus", local, "en-GB")).followLink("zh-Hant");
+    expect(kept(local, "dan.customer.v1:lotus")).toMatchObject({ chosen: false, linked: "zh-Hant" });
+    expect(local.has("dan.customer.language.v1")).toBe(false);
+    // A tab that was open before writes its bill: the link's language stays.
+    open.writeLocal({ basket: [line] });
+    expect((await visit("lotus", local, "en-GB")).readLocal()).toMatchObject({ locale: "zh-Hant", basket: [{ number: 7 }] });
+    expect((await visit("third", local, "en-GB")).readLocal().locale).toBe("en");
+
+    const chosen = await visit("lotus", local, "en-GB");
+    chosen.chooseLocal("en", null);
+    chosen.followLink("zh-Hant");
+    expect((await visit("lotus", local, "en-GB")).readLocal().locale).toBe("en");
   });
 
   it("keeps English tapped on a Chinese phone", async () => {

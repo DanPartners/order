@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { parse, type Basket } from "./basket";
-import { shopChoice, startChoice, LANGUAGE_KEYS } from "./language";
+import { linkedLocale, shopChoice, startChoice, LANGUAGE_KEYS } from "./language";
 import type { MenuLanguage } from "./languages";
 import { shopKey } from "./site";
 
@@ -21,11 +21,14 @@ export type Locale = "en" | "zh-Hant";
  */
 export type Local = { locale: Locale; reading: MenuLanguage | null; basket: Basket };
 
-/** `chosen`: the language was tapped at this shop, and is not only the one it started in. */
-type Kept = Local & { chosen: boolean };
+/**
+ * `chosen`: the language was tapped at this shop, and is not only the one it
+ * started in. `linked`: that of a booking email's link opened here.
+ */
+type Kept = Local & { chosen: boolean; linked: Locale | null };
 
 /** What the server draws the page with, and the first draw in the browser with it. */
-const EMPTY: Kept = { locale: "en", reading: null, basket: [], chosen: false };
+const EMPTY: Kept = { locale: "en", reading: null, basket: [], chosen: false, linked: null };
 let cache: Kept | null = null;
 const listeners = new Set<() => void>();
 
@@ -44,6 +47,7 @@ function read(): Kept {
     ...startChoice(record, stored(LANGUAGE_KEYS.last), device),
     basket: parse((record as Partial<Local> | null)?.basket),
     chosen: shopChoice(record) !== null,
+    linked: linkedLocale(record),
   };
 }
 
@@ -97,9 +101,11 @@ function otherTab(event: StorageEvent) {
 function write(next: Kept) {
   cache = next;
   const { locale, reading, basket, chosen } = next;
+  // A link may have been followed in another tab since this one looked: its language is not written away.
+  const linked = next.linked ?? linkedLocale(stored(shopKey(LANGUAGE_KEYS.shop)));
   // A language not chosen here is written as English: a page left open since before the mark (DAN-231) takes
   // Traditional Chinese in a record for a tap, and would write it back as one.
-  keep(shopKey(LANGUAGE_KEYS.shop), { ...(chosen ? { locale, reading } : { locale: "en", reading: null }), basket, chosen });
+  keep(shopKey(LANGUAGE_KEYS.shop), { ...(chosen ? { locale, reading } : { locale: "en", reading: null }), basket, chosen, ...(linked ? { linked } : {}) });
   for (const listener of listeners) listener();
 }
 
@@ -113,6 +119,16 @@ export function chooseLocal(locale: Locale, reading: MenuLanguage | null) {
   const now = snapshot();
   // With the bill as it is kept now: a tab never writes an older one over it (DAN-279).
   write({ ...now, basket: keptBasket(now.basket), locale, reading, chosen: true });
+}
+
+/**
+ * A booking email's link says the language its guest booked in (DAN-211, text 68): this page and the shop's others open
+ * in it, unless one was chosen here by hand. It is no choice by hand, and the next shop does not start in it.
+ */
+export function followLink(locale: Locale) {
+  const now = snapshot();
+  if (now.chosen) return;
+  write({ ...now, basket: keptBasket(now.basket), locale, reading: null, linked: locale });
 }
 
 /** Told when the language or the bill changes, here or (the bill) in another tab. */

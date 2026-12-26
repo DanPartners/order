@@ -8,6 +8,8 @@ import { ApiError } from "@/lib/api";
 import { bookingErrorKey, bookingLabel, bookingWhen, cancelMyBooking, cancelRefusalKey, getBooking, isBookingToken, londonDay, type PublicBooking } from "@/lib/bookings";
 import { primaryName } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
+import { linkLocale } from "@/lib/language";
+import { followLink } from "@/lib/storage";
 import type { Shop } from "@/lib/types";
 import { useSitePath } from "@/lib/use-site-path";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -19,6 +21,11 @@ import { CallNumber } from "./text-link";
 import { ArrowIcon, Button, Notice } from "./ui";
 
 export function BookingStatusScreen() {
+  // The link in a booking email says which language it was written in (DAN-211, text 68).
+  useEffect(() => {
+    const said = linkLocale(window.location.search);
+    if (said) followLink(said);
+  }, []);
   return <ShopFrame page="bookingTitle">{(shop) => <BookingStatus shop={shop} />}</ShopFrame>;
 }
 
