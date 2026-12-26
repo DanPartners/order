@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
+import { seatClosed, useSeat, useTableClosed } from "@/lib/table";
 import { giveUpTablePayment, useTableCart } from "@/lib/table-cart";
 import type { PublicOrder } from "@/lib/types";
 import { ArrowIcon, LinkButton, Notice } from "./ui";
@@ -34,6 +35,12 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
   const atBank = Boolean(useTableCart(table)?.paymentAtBank);
   // Going back to the bill from a table's payment: on its way, or why it did not.
   const [back, setBack] = useStopping<"busy" | "bank" | "failed" | "paid">(atBank);
+  const seat = useSeat();
+  const closed = useTableClosed();
+  // Its time ran out at a table that has closed: there is no bill of the table's to go back to (DAN-274).
+  useEffect(() => {
+    if (timeUp && closed) onBack();
+  }, [timeUp, closed, onBack]);
   const goBack = async () => {
     if (back === "busy") return;
     setBack("busy");
@@ -44,6 +51,11 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
       // Stamped here too.
       setBack("paid");
       return onPaidAfterAll(found.order);
+    }
+    // The table is closed: as when the phone hears of it, the bill is put away and the menu says so (DAN-274).
+    if (found.kind === "closed") {
+      if (!seat || seat.token === table) seatClosed();
+      return onBack();
     }
     setBack(found.why);
   };

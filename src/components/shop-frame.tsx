@@ -10,7 +10,7 @@ import { readLocal, type Locale } from "@/lib/storage";
 import { loadErrorKey } from "@/lib/i18n";
 import { useSitePath } from "@/lib/use-site-path";
 import { DAN_SITE, sitePath } from "@/lib/site";
-import { adoptTableFromAddress, followTable, leaveSeat, mendAddress, sayMoved, seatClosed, seatNow, setTableNotice, tableNoticeCopy, tableToTry, useMovedTo, useSeat, useTableNotice } from "@/lib/table";
+import { adoptTableFromAddress, backToLeftSeat, dropSeat, followTable, leaveSeat, mendAddress, sayMoved, seatClosed, seatNow, setTableNotice, tableNoticeCopy, tableToTry, tableWords, useLeftSeat, useMovedTo, useSeat, useTableNotice } from "@/lib/table";
 import { retryShop, useShop } from "@/lib/use-shop";
 import { refitRollingWords, setLargeText, useLargeText } from "@/lib/large-text";
 import { startBarScroll, stepBarScroll } from "@/lib/hide-bar";
@@ -78,6 +78,7 @@ export function ShopFrame({
   const table = seat?.name ?? null;
   const tableNotice = useTableNotice();
   const movedTo = useMovedTo();
+  const leftSeat = useLeftSeat();
   const toTry = tableNotice && typeof window !== "undefined" ? tableToTry(tableNotice, window.location.search) : null;
   const offer = state.status === "ready" ? offerFor(state.shop.ordering, table, seat?.status === "paying") : null;
   // Menus by time of day (DAN-166): open, with nothing served at this time. The menu says when ordering starts again.
@@ -142,7 +143,8 @@ export function ShopFrame({
         seatClosed();
         clearTableCalls();
         clearTableCart();
-        if (!home && !pathname?.startsWith("/order/")) router.replace(sitePath("/"));
+        // An order's own page stays (DAN-274). On order.dan.partners the address starts with the shop's name.
+        if (!home && !pathname?.startsWith(sitePath("/order/"))) router.replace(sitePath("/"));
       },
     });
   }, [seatToken, home, pathname, router]);
@@ -358,15 +360,18 @@ export function ShopFrame({
           <div className="mb-4" data-testid="not-ordering" data-reason={offer.reason}>
             <Notice tone="warn">
               {t(
-                offer.reason === "paused"
-                  ? "shopClosedNow"
-                  : offer.reason === "table_off"
-                    ? "tableOff"
-                    : offer.reason === "table_only"
-                      ? "tableOnly"
-                      : offer.reason === "table_paying"
-                        ? "tablePaying"
-                        : "notTakingOrders",
+                tableWords(
+                  offer.reason === "paused"
+                    ? "shopClosedNow"
+                    : offer.reason === "table_off"
+                      ? "tableOff"
+                      : offer.reason === "table_only"
+                        ? "tableOnly"
+                        : offer.reason === "table_paying"
+                          ? "tablePaying"
+                          : "notTakingOrders",
+                  seat !== null,
+                ),
               )}
             </Notice>
           </div>
@@ -399,6 +404,17 @@ export function ShopFrame({
             ) : null}
           </div>
         ) : null}
+        {/* After "Not at a table?": said, with the way back to the table and its bill (DAN-274). */}
+        {state.status === "ready" && leftSeat && !seat && !tableNotice && !joining && offer?.open && offer.ways.includes("collection") ? (
+          <div className="mb-4 flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3" data-testid="left-table">
+            <Notice tone="ok" className="w-full sm:w-auto sm:flex-1">
+              {t("collectingNow")}
+            </Notice>
+            <Button variant="line" onClick={backToLeftSeat} data-testid="back-to-table">
+              {t("backToTable").replace("{name}", leftSeat.name)}
+            </Button>
+          </div>
+        ) : null}
         {/* A demo with tables has no card to scan (RK, 17 Dec 2026): the cloud seats the visitor at a table nobody is at. */}
         {demoTableOffered ? <DemoTable /> : null}
         {offer?.open && offer.reason === "table_off" ? (
@@ -406,7 +422,7 @@ export function ShopFrame({
             <Notice tone="warn" className="sm:flex-1">
               {t("tableOff")}{gap(locale)}{t("tableOffCollection")}
             </Notice>
-            <Button variant="line" onClick={leaveSeat}>
+            <Button variant="line" onClick={dropSeat}>
               {t("collectionOnly")}
             </Button>
           </div>

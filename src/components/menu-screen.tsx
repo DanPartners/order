@@ -19,9 +19,9 @@ import { menuHead } from "@/lib/menu-head";
 import { menuSlices, orderingAtTable, tableLine } from "@/lib/table-menu";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { useMedia, prefersStill } from "@/lib/use-media";
-import { useSeat } from "@/lib/table";
+import { useSeat, useTableClosed } from "@/lib/table";
 import { useExit } from "@/lib/use-exit";
-import { useOrderBasket } from "@/lib/use-order-basket";
+import { useOrderBasket, useOrderingHeld } from "@/lib/use-order-basket";
 import { useSitePath } from "@/lib/use-site-path";
 import type { Addon, Category, Menu, MenuItem, Serving, ServingNext, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
@@ -83,7 +83,9 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   // Browsing stays open; adding items only when this visit can order
   // (a table the shop does not take orders from must first switch to collection, and a table whose bill is out takes nothing new).
   const offer = offerFor(shop.ordering, seat?.name ?? null, seat?.status === "paying");
-  const canOrder = offer.open && offer.reason !== "table_off";
+  // Nothing either after the table closed under the phone, until the guest scans again or asks for collection (DAN-274).
+  const held = useOrderingHeld();
+  const canOrder = !held && offer.open && offer.reason !== "table_off";
   const atTable = orderingAtTable(offer.ways);
   const [query, setQuery] = useState("");
   // The phone's Back, for a dish, the search and the bill (DAN-211, text 30).
@@ -97,6 +99,13 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const [choosing, setChoosing] = useState<{ item: MenuItem; tap: number; from: HTMLElement } | null>(null);
   const taps = useRef(0);
   const choose = (item: MenuItem, from: HTMLElement) => setChoosing({ item, tap: (taps.current += 1), from });
+  // The table closed under an open dish: it shuts, so that the words at the top are seen (DAN-274).
+  const closed = useTableClosed();
+  const [wasClosed, setWasClosed] = useState(closed);
+  if (wasClosed !== closed) {
+    setWasClosed(closed);
+    if (closed) setChoosing(null);
+  }
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
@@ -666,6 +675,7 @@ function Dish({
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   const ordering = useOrderBasket();
+  const held = useOrderingHeld();
   const [failed, setFailed] = useState(false);
   const [added, setAdded] = useState(false);
   const groups = item.options ?? [];
@@ -695,8 +705,9 @@ function Dish({
   // Sold out, or a set meal short of a dish (DAN-261): shown and not added, alike.
   const off = offSale(item);
   const soldOut = off ? <span className="block rounded-small bg-ink px-3 py-1 type-tag whitespace-nowrap text-paper">{t("soldOut")}</span> : null;
+  // Off, and looking it, after the table closed under the phone; where nothing can be ordered at all there is none.
   const plus =
-    off || !canOrder ? null : simple && qty > 0 ? (
+    off || (!canOrder && !held) ? null : simple && qty > 0 && !held ? (
       <span className="pointer-events-auto relative z-10 inline-flex items-center gap-1" data-testid={`stepper-${item.number}`}>
         <QtyButton label={labelled(t("remove"), label, locale)} className="size-10" onClick={takeOne} data-testid={`less-${item.number}`}>
           <MinusIcon className="size-4" />
@@ -715,7 +726,7 @@ function Dish({
       <button
         type="button"
         aria-label={labelled(t(asks ? "choose" : "add"), label, locale)}
-        disabled={!asks && qty >= MAX_QTY}
+        disabled={held || (!asks && qty >= MAX_QTY)}
         className={`press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:bg-tint-3 disabled:text-ink-soft ${added ? "add-confirm" : ""}`}
         onClick={asks ? (event) => onChoose(event.currentTarget) : addOne}
         data-testid={asks ? `choose-${item.number}` : `add-${item.number}`}

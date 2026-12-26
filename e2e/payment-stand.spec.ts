@@ -1,14 +1,17 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { toPay } from "./checkout";
-import { cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, STRIPE_STUB, type CloudShop } from "./cloud-shop";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, stripeHas, STRIPE_STUB, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
 /**
  * An order's own page asks how the payment stands before it asks for money
  * (DAN-262), on a shop of the spec's own in a local Dan cloud
  * (e2e/cloud-shop.ts). Stripe.js is stood in for: what it answers is
- * `window.stubIntent`. The page's clock is moved, never waited for, and held
- * still where a test says what has not happened yet. No real payment. `DAN_PICTURES=<folder>` also saves pictures.
+ * `window.stubIntent`; what the cloud's own question to Stripe is answered is
+ * `stripeHas`, and the cloud's answer is never made up. The page's clock is
+ * moved, and held still where a test says what has not happened yet: only the
+ * cloud's 5 seconds between questions is waited for. No real payment.
+ * `DAN_PICTURES=<folder>` also saves pictures.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 test.setTimeout(90_000);
@@ -513,6 +516,8 @@ test("Pay meets a fault of the line and Stripe cannot be asked: being checked, n
   await open(page, await place(request), refusal);
   await expect(page.getByTestId("pay-button")).toBeEnabled();
   await stripeSays(page, "error");
+  // Nor can the cloud ask Stripe.
+  await stripeHas(request, shop, "down");
   await tries(page, { decline: "An error occurred with our connection to Stripe.", declineType: "api_connection_error" });
   const before = await asked(page);
   await page.getByTestId("pay-button").click();
@@ -912,7 +917,7 @@ test("a card being typed stays when the language changes and when the shop is re
   const made = (await seen(page)).made.length;
 
   await speak(page, "zh");
-  await expect(page.getByTestId("pay-button")).toHaveText("付款");
+  await expect(page.getByTestId("pay-button")).toContainText("立即支付");
   await expect.poll(async () => (await seen(page)).updates).toContainEqual({ locale: "zh-HK" });
   await expect(number).toHaveValue("4242 4242");
 
@@ -946,6 +951,33 @@ const NO_CARD_NO_PHONE = {
   zh: "現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請改用其他付款方式。",
 };
 
+// The same, once the cloud has asked Stripe and the payment is neither with the bank nor made (`paymentAtBank` false).
+const NOT_CHARGED = {
+  en: "Card payment is not available right now. Nothing was charged. Pay another way, or call the shop.",
+  zh: "現在未能用卡付款，沒有扣款。請改用其他付款方式，或致電店舖。",
+};
+const NOT_CHARGED_NO_PHONE = {
+  en: "Card payment is not available right now. Nothing was charged. Pay another way.",
+  zh: "現在未能用卡付款，沒有扣款。請改用其他付款方式。",
+};
+const AT_BANK = "Your bank is still working on this payment. It may still go through: wait a moment before you pay again.";
+
+/**
+ * The page's clock is moved a second at a time until `shows` is true. The page asks the cloud every 11 seconds of its
+ * own clock, and the cloud asks Stripe at most every 5 seconds of the real one.
+ */
+const moveUntil = (page: Page, shows: () => Promise<boolean>, message: string) =>
+  expect
+    .poll(
+      async () => {
+        await page.clock.runFor(1_000);
+        return shows();
+      },
+      { message, timeout: 30_000, intervals: [200] },
+    )
+    .toBe(true);
+const reads = (page: Page, testid: string, words: string) => moveUntil(page, async () => (await page.getByTestId(testid).allTextContents())[0] === words, words);
+
 /**
  * The shop as the cloud answers for one Stripe has paused: with no key to take
  * a card with. From now on unless `shopSays.paused` is turned off, and with no
@@ -957,8 +989,10 @@ async function paused(page: Page, { phone = true, from = true } = {}) {
   await page.route(`${cloud}/graphql**`, async (route) => {
     if (!(route.request().postData() ?? "").includes("serving {")) return route.fallback();
     const answer = await route.fetch({ headers: { ...route.request().headers(), origin: "http://localhost:3001" } });
-    const body = (await answer.json()) as { data: { shop: { stripePublishableKey: string | null; stripeAccount: string | null; phone: string }; serving: object } };
-    const now = await page.evaluate(() => Date.now());
+    // Nothing to answer where the test ended while the shop was being read.
+    const read = await Promise.all([answer.json(), page.evaluate(() => Date.now())]).catch(() => null);
+    if (!read) return;
+    const [body, now] = read as [{ data: { shop: { stripePublishableKey: string | null; stripeAccount: string | null; phone: string }; serving: object } }, number];
     shopSays.reads += 1;
     if (shopSays.paused) Object.assign(body.data.shop, { stripePublishableKey: null, stripeAccount: null });
     if (!phone) body.data.shop.phone = "";
@@ -974,9 +1008,16 @@ for (const phone of [true, false]) {
     await paused(page, { phone });
     await open(page, token);
     const words = page.getByTestId("payment-no_card");
-    const said = phone ? NO_CARD : NO_CARD_NO_PHONE;
-    await expect(words).toHaveText(said.en);
+    const said = phone ? NOT_CHARGED : NOT_CHARGED_NO_PHONE;
+    await reads(page, "payment-no_card", said.en);
     await noWayToPay(page);
+    // Asked again within 5 seconds, the cloud does not ask Stripe and says nothing: that wipes nothing.
+    const next = page.waitForResponse((answer) => (answer.request().postData() ?? "").includes("query Order("));
+    await view(page, "hidden");
+    await view(page, "visible");
+    expect(await (await next).json()).toMatchObject({ data: { order: { paymentAtBank: null } } });
+    await page.clock.runFor(1_000);
+    await expect(words).toHaveText(said.en);
     const again = page.getByTestId("pay-another-way");
     await expect(again).toHaveText("Pay another way");
     await expect(page.getByTestId("new-order")).toHaveCount(0);
@@ -1006,7 +1047,7 @@ test("Stripe pausing the shop while the page is open: the words take the form's 
   await expect(page.getByTestId("pay-button")).toBeEnabled();
   shopSays.paused = true;
   await page.clock.runFor(32_000);
-  await expect(page.getByTestId("payment-no_card")).toHaveText(NO_CARD.en);
+  await reads(page, "payment-no_card", NOT_CHARGED.en);
   await noWayToPay(page);
   shopSays.paused = false;
   // In steps: a request to the shop is given up after 15 seconds of the page's clock (DAN-211, text 70), which must not
@@ -1025,6 +1066,7 @@ test("Stripe pausing the shop while the page is open: the words take the form's 
 
 test("a shop paused while the bank is working on the payment: the page still says so, and not that nothing was charged", async ({ page, request }) => {
   const token = await place(request);
+  await stripeHas(request, shop, "processing");
   const shopSays = await paused(page, { from: false });
   await open(page, token, { status: "processing" });
   await expect(page.getByTestId("payment-working")).toBeVisible();
@@ -1035,4 +1077,199 @@ test("a shop paused while the bank is working on the payment: the page still say
   await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
   await expect(page.getByTestId("payment-no_card")).toHaveCount(0);
   await noWayToPay(page);
+  // The bank says no: the page cannot hear it from Stripe any more, and hears it from the shop.
+  await stripeHas(request, shop, "");
+  await reads(page, "payment-no_card", NOT_CHARGED.en);
+  await expect(page.getByTestId("payment-working")).toHaveCount(0);
+  await expect(page.getByTestId("pay-another-way")).toBeVisible();
+  await noWayToPay(page);
+});
+
+for (const phone of [true, false]) {
+  test(`a shop that cannot take a card, ${phone ? "with" : "without"} a phone number, while the cloud cannot ask Stripe either: nothing is claimed, until it can ask`, async ({ page, request }) => {
+    const [said, then] = phone ? [NO_CARD, NOT_CHARGED] : [NO_CARD_NO_PHONE, NOT_CHARGED_NO_PHONE];
+    const token = await place(request);
+    await stripeHas(request, shop, "down");
+    await paused(page, { phone });
+    await open(page, token);
+    await expect(page.getByTestId("payment-no_card")).toHaveText(said.en);
+    await page.clock.runFor(12_000);
+    await expect(page.getByTestId("payment-no_card")).toHaveText(said.en);
+    await nothingSaidCharged(page);
+    await stripeHas(request, shop, "");
+    await reads(page, "payment-no_card", then.en);
+  });
+}
+
+test("a shop that cannot take a card while the bank has the payment, by the cloud's word: the words for the bank and no way to pay twice", async ({ page, request }) => {
+  const token = await place(request);
+  await stripeHas(request, shop, "processing");
+  await paused(page);
+  await open(page, token);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await noWayToPay(page);
+  await expect(page.getByTestId("pay-another-way")).toHaveCount(0);
+  await expect(page.getByTestId("new-order")).toHaveCount(0);
+  await expect(page.getByTestId("payment-no_card")).toHaveCount(0);
+  await nothingSaidCharged(page);
+});
+
+test("the cloud says the bank has it though Stripe told the page it was refused: no form until the cloud says no", async ({ page, request }) => {
+  const token = await place(request);
+  await stripeHas(request, shop, "processing");
+  await open(page, token, refusal);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await noWayToPay(page);
+  await nothingSaidCharged(page);
+  await page.clock.runFor(12_000);
+  await expect(page.getByTestId("payment-working")).toBeVisible();
+  await stripeHas(request, shop, "");
+  await moveUntil(page, () => page.getByTestId("payment-refused").isVisible(), "the form again, under the refusal");
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await expect(page.getByTestId("payment-working")).toHaveCount(0);
+});
+
+test("Stripe never answers the page and the cloud says the bank has it: no form", async ({ page, request }) => {
+  const token = await place(request);
+  await stripeHas(request, shop, "processing");
+  await open(page, token, "never");
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await page.clock.runFor(12_000);
+  await expect(page.getByTestId("payment-working")).toBeVisible();
+  await noWayToPay(page);
+});
+
+test("a fault of the line that Stripe never answers the page about: the form comes back once the cloud says no, and not at once", async ({ page, request }) => {
+  const token = await place(request);
+  await open(page, token, refusal);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await stripeSays(page, "error");
+  await tries(page, { decline: "An error occurred with our connection to Stripe.", declineType: "api_connection_error" });
+  await page.getByTestId("pay-button").click();
+  await expect(page.getByTestId("payment-unsure")).toHaveText(UNSURE.en);
+  // A "no" from before the try says nothing of it.
+  await page.clock.runFor(8_000);
+  await expect(page.getByTestId("payment-unsure")).toBeVisible();
+  await nothingSaidCharged(page);
+  await moveUntil(page, () => page.getByTestId("payment-refused").isVisible(), "the form again, under the words");
+  await expect(page.getByTestId("payment-refused")).toHaveText(REFUSED.en);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await expect(page.getByTestId("payment-unsure")).toHaveCount(0);
+});
+
+test("giving the order up where the page said nothing was charged, and the bank has it after all: said so, until it says no", async ({ page, request }) => {
+  const token = await place(request);
+  await paused(page);
+  await open(page, token);
+  await reads(page, "payment-no_card", NOT_CHARGED.en);
+  await stripeHas(request, shop, "processing");
+  await page.getByTestId("pay-another-way").click();
+  await expect(page.getByTestId("payment-working")).toHaveText(AT_BANK);
+  await expect(page.getByTestId("pay-another-way")).toHaveCount(0);
+  await nothingSaidCharged(page);
+  await noWayToPay(page);
+  await looked(page, "bank-after-all");
+  await stripeHas(request, shop, "");
+  await reads(page, "payment-no_card", NOT_CHARGED.en);
+  await expect(page.getByTestId("pay-failed")).toHaveCount(0);
+});
+
+// The order of the cloud's answers in time (DAN-262): "Nothing was charged" is never said on an answer older than the
+// customer's last try. The cloud asks Stripe at most every 5 seconds of the real clock, so each is waited out.
+const GATE_MS = 5_500;
+
+/** The next time the page asks for the order, the cloud's answer is kept from it until `release`. */
+async function holdOrder(page: Page) {
+  let release = () => {};
+  const released = new Promise<void>((done) => (release = done));
+  let heard: (word: boolean | null) => void = () => {};
+  const word = new Promise<boolean | null>((done) => (heard = done));
+  let armed = true;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!armed || !(route.request().postData() ?? "").includes("query Order(")) return route.fallback();
+    armed = false;
+    const answer = await route.fetch({ headers: { ...route.request().headers(), origin: "http://localhost:3001" } });
+    const body = (await answer.json()) as { data: { order: { paymentAtBank: boolean | null } } };
+    heard(body.data.order.paymentAtBank);
+    await released;
+    await route.fulfill({ response: answer, json: body });
+  });
+  return { word, release };
+}
+
+/** The held answer reaches the page, and the page has had time to draw what it makes of it. */
+async function lands(page: Page, release: () => void) {
+  const answered = page.waitForResponse((response) => (response.request().postData() ?? "").includes("query Order("));
+  release();
+  await answered;
+  await page.waitForTimeout(500);
+}
+
+const comesBack = async (page: Page) => {
+  await view(page, "hidden");
+  await view(page, "visible");
+};
+
+test("a \"no\" the page asked for before a fault, answered after it: still being checked", async ({ page, request }) => {
+  const token = await place(request);
+  // Nothing said of the bank as the page opens, so that the "no" to come is news to it.
+  await stripeHas(request, shop, "down");
+  await open(page, token, refusal);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await page.waitForTimeout(GATE_MS);
+  await stripeHas(request, shop, "");
+  const held = await holdOrder(page);
+  await comesBack(page);
+  expect(await held.word).toBe(false);
+  await stripeSays(page, "error");
+  await tries(page, { decline: "An error occurred with our connection to Stripe.", declineType: "api_connection_error" });
+  await page.getByTestId("pay-button").click();
+  await expect(page.getByTestId("payment-unsure")).toHaveText(UNSURE.en);
+  await lands(page, held.release);
+  await expect(page.getByTestId("payment-unsure")).toBeVisible();
+  await expect(page.getByTestId("pay-button")).toHaveCount(0);
+  await nothingSaidCharged(page);
+});
+
+test("the cloud's \"no\", then Stripe says the bank has it, then the shop is paused: still the bank working", async ({ page, request }) => {
+  const token = await place(request);
+  const shopSays = await paused(page, { from: false });
+  await open(page, token);
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await page.waitForTimeout(GATE_MS);
+  const next = page.waitForResponse((response) => (response.request().postData() ?? "").includes("query Order("));
+  await comesBack(page);
+  expect(await (await next).json()).toMatchObject({ data: { order: { paymentAtBank: false } } });
+  // From here the cloud cannot ask, so nothing newer than that "no" reaches the page.
+  await stripeHas(request, shop, "down");
+  await stripeSays(page, { status: "processing" });
+  await comesBack(page);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  shopSays.paused = true;
+  await page.clock.runFor(32_000);
+  await expect.poll(() => shopSays.reads).toBeGreaterThan(1);
+  await page.clock.runFor(12_000);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await noWayToPay(page);
+  await nothingSaidCharged(page);
+});
+
+test("the page's own question, answered \"no\" after a newer word that the bank has it: the newer word stands", async ({ page, request }) => {
+  const token = await place(request);
+  await stripeHas(request, shop, "down");
+  await paused(page);
+  await open(page, token);
+  await expect(page.getByTestId("payment-no_card")).toBeVisible();
+  await page.waitForTimeout(GATE_MS);
+  await stripeHas(request, shop, "");
+  const held = await holdOrder(page);
+  await page.clock.runFor(12_000);
+  expect(await held.word).toBe(false);
+  await stripeHas(request, shop, "processing");
+  await page.waitForTimeout(GATE_MS);
+  await comesBack(page);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await lands(page, held.release);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await nothingSaidCharged(page);
 });

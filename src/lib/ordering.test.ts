@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryFeeFor, detailProblems, detailsOptional, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
+import { deliveryFeeFor, detailProblems, detailsOptional, heldAfterClose, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, readsShopAgain, takesSquare, takesStripe } from "./ordering";
 import type { Ordering, PublicOrder } from "./types";
 
 const basic: Ordering = {
@@ -203,5 +203,21 @@ describe("when an order's page reads the shop again (DAN-211, text 71)", () => {
     expect(readsShopAgain(order("new", "bank_transfer"))).toBe(false);
     expect(readsShopAgain(order("new", "at_shop", "due", "delivery"))).toBe(false);
     expect(readsShopAgain(null)).toBe(false);
+  });
+});
+
+describe("after a table closed under a phone (DAN-274)", () => {
+  it("adds nothing until the guest scans again or presses Order for collection", () => {
+    expect(heldAfterClose(basic, true)).toBe(true);
+    expect(heldAfterClose(basic, false)).toBe(false);
+  });
+
+  it("holds while the shop takes nothing too, so nothing comes back by itself when it opens", () => {
+    expect(heldAfterClose({ ...basic, open: false }, true)).toBe(true);
+    expect(heldAfterClose({ ...basic, acceptingOrders: false }, true)).toBe(true);
+  });
+
+  it("holds nothing where there is no such button to press: a shop that delivers and does not collect", () => {
+    expect(heldAfterClose({ ...basic, collection: false, delivery: true }, true)).toBe(false);
   });
 });

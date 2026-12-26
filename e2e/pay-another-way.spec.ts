@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, fakeSquare, fakeStripe, makeCloudShop, itemId, onSquare, owner, serving, SQUARE_STUB, squareSkip, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, fakeSquare, makeCloudShop, itemId, onSquare, owner, serving, SQUARE_STUB, squareSkip, standInStripe, stripeHas, type CloudShop } from "./cloud-shop";
 
 /**
  * After a payment that did not go through, a customer goes back and pays
@@ -210,13 +210,6 @@ test("the payment went through in the same second: the paid order opens with its
   await page.goto(`/${shop.address}`);
   await expect(page.getByTestId("basket-bar")).toHaveCount(0);
 });
-
-/** What the stand-in Stripe says of the shop's latest payment: with the bank, not answering, or (no word) waiting as before. */
-async function stripeHas(request: APIRequestContext, at: CloudShop, as: "processing" | "down" | "") {
-  const state = (await (await request.get(`${fakeStripe}/__state`)).json()) as { intents: { id: string; account: string | null }[] };
-  const intent = state.intents.filter((entry) => entry.account === at.account).at(-1)!;
-  await request.post(`${fakeStripe}/__intent?id=${intent.id}&as=${as}`);
-}
 
 test("the bank is still working, or the payment cannot be stopped: each is said, nothing comes back, and it can be tried again", async ({ page, request }) => {
   const told = await phone(page);
@@ -1021,7 +1014,7 @@ test("a shop with only the card has no link on its order's page, and where it ca
   await expect(another(page)).toHaveCount(0);
   await pausedByStripe(page, told);
   await page.reload();
-  await expect(page.getByTestId("payment-no_card")).toContainText("Please order again and pay another way");
+  await expect(page.getByTestId("payment-no_card")).toContainText("Order again and pay another way");
   await expect(page.getByTestId("new-order")).toBeVisible();
   await expect(another(page)).toHaveCount(0);
 });
@@ -1229,7 +1222,8 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) {
       await look("page-form");
       await pausedByStripe(page, told);
       await page.reload();
-      await expect(page.getByTestId("payment-no_card")).toContainText(language === "en" ? "Not paid? Pay another way." : "如未付款，請改用其他付款方式");
+      // With or without "Nothing was charged" before it: which, hangs on when the cloud last asked Stripe (DAN-262).
+      await expect(page.getByTestId("payment-no_card")).toContainText(language === "en" ? "Pay another way." : "請改用其他付款方式");
       await expect(page.getByTestId("new-order")).toHaveCount(0);
       await look("page-no-card");
       await another(page).click();

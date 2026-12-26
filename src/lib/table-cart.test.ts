@@ -233,6 +233,14 @@ describe("giving a table's payment up (DAN-211, text 05)", () => {
     expect(await giveUp()).toEqual({ kind: "paid", order: { status: "accepted" } });
   });
 
+  it("says that the table is closed, or has a new code (DAN-274)", async () => {
+    for (const code of ["table_closed", "table_code_old"]) {
+      refusing(code);
+      expect(await giveUp(), code).toEqual({ kind: "closed" });
+    }
+    expect(loadOrder).not.toHaveBeenCalled();
+  });
+
   it("says when the time to pay ran out", async () => {
     for (const code of ["not_paying", "already_paid"]) {
       refusing(code);

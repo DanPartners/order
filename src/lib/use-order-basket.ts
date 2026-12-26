@@ -4,7 +4,8 @@ import { useMemo } from "react";
 import { ApiError } from "./api-error";
 import { add, MAX_QTY, type Basket, type BasketEntry } from "./basket";
 import { useLocal, writeLocal } from "./storage";
-import { seatClosed, setSeat, useSeat } from "./table";
+import { heldAfterClose } from "./ordering";
+import { seatClosed, setSeat, useSeat, useTableClosed } from "./table";
 import { addToTableCart, basketOf, sayCartProblem, tapTableCartLine, useTableCart, type TableCart } from "./table-cart";
 import { reloadShop, useShop } from "./use-shop";
 
@@ -34,8 +35,16 @@ function afterRefusal(code: string) {
   if (["sold_out", "not_served", "unknown_item", "bad_item", "bad_options", "bad_addon"].includes(code)) void reloadShop();
 }
 
+/** Nothing is added after a table closed under the phone, until the guest scans again or asks for collection (DAN-274). */
+export function useOrderingHeld(): boolean {
+  const closed = useTableClosed();
+  const state = useShop();
+  return state.status === "ready" && heldAfterClose(state.shop.ordering, closed);
+}
+
 export function useOrderBasket(): OrderBasket {
   const { basket: own } = useLocal();
+  const held = useOrderingHeld();
   const seat = useSeat();
   const state = useShop();
   // Shared only where the shop takes orders from its tables: switched off, a phone at a table orders for collection, from its own basket.
@@ -43,6 +52,9 @@ export function useOrderBasket(): OrderBasket {
   const token = seat && tablesOn ? seat.token : null;
   const cart = useTableCart(token);
   const shared = useMemo(() => (cart ? basketOf(cart) : NONE), [cart]);
+
+  // Held: the bill is put away, and the phone's own basket waits as it is for the guest to ask for collection.
+  if (held) return { basket: NONE, table: null, add: () => undefined, change: () => undefined };
 
   if (!token || !seat) {
     return {

@@ -505,12 +505,14 @@ export function whyNotStopped(error: unknown): "bank" | "failed" {
 /**
  * What giving a table's payment up came to: the cart is back; the time to pay
  * had run out; the payment had gone through, with its order where that could
- * be read; or nothing was given up, and why. `ended`: no payment waits.
+ * be read; the table is closed, or has a new code (DAN-274); or nothing was
+ * given up, and why. `ended`: no payment waits.
  */
 export type TableGaveUp =
   | { kind: "back" }
   | { kind: "lapsed" }
   | { kind: "paid"; order: PublicOrder | null }
+  | { kind: "closed" }
   | { kind: "kept"; why: "bank" | "failed"; ended: boolean };
 
 /**
@@ -528,6 +530,7 @@ export async function giveUpTablePayment(table: string, order: string | null): P
   } catch (error) {
     const reread = reloadTableCart(table).catch(() => undefined);
     const code = error instanceof ApiError ? error.code : "error";
+    if (code === "table_closed" || code === "table_code_old") return { kind: "closed" };
     const ended = code === "already_paid" || code === "not_paying";
     const now = ended && order ? await loadOrder(order).catch(() => null) : null;
     if (now?.status === "expired") return { kind: "lapsed" };

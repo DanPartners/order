@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { ApiError } from "@/lib/api-error";
 import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
+import { tableWords } from "@/lib/table";
 import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, sayWentThrough, useOthersDid, useWentThrough, type CartSent } from "@/lib/table-cart";
 import type { TableGuest } from "@/lib/types";
 import { useExit } from "@/lib/use-exit";
@@ -95,7 +96,7 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
                   shut();
                 }
               }}
-              error={failed ? t(errorKey(failed)) : null}
+              error={failed ? t(tableWords(errorKey(failed), true)) : null}
               data-testid="table-guest-input"
             />
             <DetailsUse className="pb-1" />

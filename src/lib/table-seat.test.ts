@@ -143,6 +143,49 @@ describe("a phone keeps its seat (DAN-211, text 60)", () => {
     expect(joins()).toBe(0);
   });
 
+  it('is kept again by "Back to table", with its card', async () => {
+    const table = await seated();
+    table.leaveSeat();
+    expect(browser.all()).toBe("");
+    table.backToLeftSeat();
+    expect(table.heldSeat()).toEqual(seat);
+    expect(browser.all()).toContain(CODE);
+  });
+
+  it('is not sat down again in a tab that said "Not at a table?", whatever another tab kept since', async () => {
+    (await seated()).leaveSeat();
+    const mine = tab;
+    (await page()).setSeat(seat);
+    tab = mine;
+    const reloaded = await page("", true);
+    await reloaded.adoptTableFromAddress("");
+    expect(reloaded.heldSeat()).toBeNull();
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("is not sat at again by its link once its table closed while the page was shut", async () => {
+    await seated();
+    const table = await page(`?t=t1&k=${KEY}`);
+    call.mockResolvedValueOnce(now({ status: "closed", key: null, code: null }));
+    await table.adoptTableFromAddress(`?t=t1&k=${KEY}`);
+    expect(table.heldSeat()).toBeNull();
+    expect(joins()).toBe(0);
+    expect(table.closedNow()).toBe(true);
+    expect(replaced).toEqual(["/"]);
+    expect(browser.all()).toBe("");
+  });
+
+  it("is not sat at again by its link where it closed before the shop gave the key", async () => {
+    await seated();
+    const table = await page(`?t=t1&k=${KEY}`);
+    call.mockRejectedValueOnce(await refusal("unreachable"));
+    await table.adoptTableFromAddress(`?t=t1&k=${KEY}`);
+    table.seatClosed();
+    await table.adoptTableFromAddress(`?t=t1&k=${KEY}`);
+    expect(table.heldSeat()).toBeNull();
+    expect(joins()).toBe(0);
+  });
+
   it("is not kept for a demo, whose tables have no card", async () => {
     const table = await page();
     table.setSeat({ ...seat, key: "" });

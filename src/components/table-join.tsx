@@ -111,7 +111,7 @@ function TableJoin({ shop }: { shop: Shop }) {
       <Notice tone="warn">{t(WAIT_COPY[waiting])}</Notice>
       {waiting === "staff" ? <p className="type-hint text-ink-soft">{t("tableWaitAuto")}</p> : null}
       {waiting === "closed" ? (
-        <Button variant="line" onClick={() => toMenu("not_taking_orders")} data-testid="table-see-menu">
+        <Button variant="line" onClick={() => toMenu("shop_not_open")} data-testid="table-see-menu">
           {t("seeMenu")}
         </Button>
       ) : (
