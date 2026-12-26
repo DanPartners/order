@@ -109,15 +109,26 @@ async function closedAndOpened(page: Page) {
 /** The waiting order's own code, as this phone keeps it where one order alone was kept before (the newest of its own). */
 const keptOrder = (page: Page) => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("dan.latest"))?.[1] ?? "");
 
+/** A button that can wait holds the words for that too, after its own and out of sight (DAN-303): its own start it. */
+const starts = (words: string) => new RegExp(`^${words}`);
+
 /** No line stands above the menu for an order the guest gave up, and nothing is kept of it (DAN-276). */
 async function noLine(page: Page, token: string) {
   await expect.poll(() => page.evaluate((code) => Object.entries(localStorage).some(([key, value]) => /dan\.(latest|orders)/.test(key) && value.includes(code)), token)).toBe(false);
   await expect(page.getByTestId("your-order").and(page.locator(`[href$="${token}"]`))).toHaveCount(0);
 }
 
-/** The phone forgets every order: the list, and the one key beside it (DAN-211, text 31). */
-const forgetOrders = (page: Page) =>
-  page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("dan.latest") || key.includes("dan.orders")).forEach((key) => localStorage.removeItem(key)));
+/**
+ * The phone forgets every order: the list, and the one key beside it (DAN-211, text 31). Done as the next page is loaded,
+ * once: the page that is open still follows the order, and would keep it again.
+ */
+async function forgetOrders(page: Page) {
+  await page.addInitScript((once) => {
+    if (sessionStorage.getItem(once)) return;
+    sessionStorage.setItem(once, "1");
+    Object.keys(localStorage).filter((key) => key.includes("dan.latest") || key.includes("dan.orders")).forEach((key) => localStorage.removeItem(key));
+  }, `e2e.forgotten.${Date.now()}`);
+}
 
 /** What Stripe says of the shop's latest payment from now on (e2e/fake-stripe.mjs). */
 async function stripeSays(request: APIRequestContext, as: "processing" | "succeeded" | "down" | "") {
@@ -161,14 +172,14 @@ for (const language of ["en", "zh"] as const) {
     await refused(page);
     await closedAndOpened(page);
     await expect(note(page).locator("p")).toHaveText(words.waiting);
-    await expect(note(page).locator("a, button")).toHaveText([words.carryOn, words.change]);
+    await expect(note(page).locator("a, button")).toHaveText([starts(words.carryOn), starts(words.change)]);
     // Carrying on is the main button, the red one.
     await expect(carryOn(page)).toHaveClass(/(^| )bg-accent( |$)/);
     await expect(change(page)).not.toHaveClass(/(^| )bg-accent( |$)/);
     await look(page, `waits-step1-${language}`, "cart-you-paying");
     await toCheck(page);
     await expect(page.getByTestId("pay-card")).toBeDisabled();
-    await expect(note(page).locator("a, button")).toHaveText([words.carryOn, words.change]);
+    await expect(note(page).locator("a, button")).toHaveText([starts(words.carryOn), starts(words.change)]);
     await look(page, `waits-step2-${language}`, "cart-you-paying");
 
     // Carry on paying: the waiting order's own page, with its card form.
@@ -226,7 +237,7 @@ for (const language of ["en", "zh"] as const) {
       const back = page.getByTestId("pay-table-back");
       await expect(back.getByText(words.atBank)).toBeVisible();
       await expect(page.getByText(words.atBank).filter({ visible: true })).toHaveCount(1);
-      await expect(page.getByTestId("pay-back-to-bill")).toHaveText(words.back);
+      await expect(page.getByTestId("pay-back-to-bill")).toHaveText(starts(words.back));
       await expect(page.getByTestId("pay-back-to-bill")).toBeEnabled();
       await expect(page.getByTestId("pay-back-failed")).toHaveCount(0);
       await expect(atBank(other.page)).toHaveText(words.atBank);
@@ -278,7 +289,7 @@ async function onlyChange(page: Page, menu: string, keeps: string) {
   await (await answered).finished();
   // And a moment for the page to have drawn what it heard.
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
-  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
+  await expect(note(page).locator("a, button")).toHaveText([starts(WORDS.en.change)]);
 }
 
 test("a phone that no longer knows the waiting order shows only Change order; opening another order does not lose it", async ({ page, request, browser }) => {
@@ -302,7 +313,7 @@ test("a phone that no longer knows the waiting order shows only Change order; op
   await forgetOrders(page);
   await page.goto(menu);
   await openBill(page);
-  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.change]);
+  await expect(note(page).locator("a, button")).toHaveText([starts(WORDS.en.change)]);
   await look(page, "forgotten-en", "cart-you-paying");
 
   // Another table's order that waits for its payment too, opened by its link: carrying on would pay somebody else's bill.
@@ -328,7 +339,7 @@ test("a phone that no longer knows the waiting order shows only Change order; op
   await expect.poll(() => keptOrder(page)).toBe(waiting);
   await page.goto(menu);
   await openBill(page);
-  await expect(note(page).locator("a, button")).toHaveText([WORDS.en.carryOn, WORDS.en.change]);
+  await expect(note(page).locator("a, button")).toHaveText([starts(WORDS.en.carryOn), starts(WORDS.en.change)]);
   await change(page).click();
   await expect(note(page)).toHaveCount(0);
 });
@@ -366,7 +377,7 @@ for (const language of ["en", "zh"] as const) {
     await forgetOrders(page);
     await page.goto(`/${shop.address}`);
     await openBill(page);
-    await expect(note(page).locator("a, button")).toHaveText([words.change]);
+    await expect(note(page).locator("a, button")).toHaveText([starts(words.change)]);
     await stripeSays(request, "succeeded");
     await change(page).click();
     const said = page.getByTestId("cart-paid-note");

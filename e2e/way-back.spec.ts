@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContextOptions, type Page, type WebSocketRoute } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, stripeThere, type CloudShop } from "./cloud-shop";
 
 /**
  * A paid customer's way back to the order (DAN-276), on a shop of the spec's
@@ -224,6 +224,7 @@ async function turnedDown(page: Page) {
 }
 
 async function refuseCard(page: Page) {
+  await stripeThere(page);
   await page.evaluate(() => void ((window as unknown as { stubStripe: { decline: string } }).stubStripe.decline = "Your card was declined."));
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("pay-failed")).toBeVisible();
@@ -316,6 +317,7 @@ for (const [name, size] of [["beside the menu", WIDE], ["on a phone", PHONE]] as
     // After a refused card.
     const refused = await customer(browser, { viewport: size });
     await toTheCard(refused.page);
+    await stripeThere(refused.page);
     await refused.page.evaluate(() => void ((window as unknown as { stubStripe: { decline: string } }).stubStripe.decline = "Your card was declined."));
     await refused.page.getByTestId("send-order").click();
     await expect(refused.page.getByTestId("pay-failed")).toBeVisible();
