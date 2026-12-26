@@ -15,7 +15,7 @@ test.describe.configure({ timeout: 240_000 });
 
 const SAVE = "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }";
 const CODE = "mutation($i: PromoCodeInput!) { savePromoCode(input: $i) { id } }";
-const both = { ...serving("collection"), delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0, payments: { ...serving("collection").payments, delivery: { inPerson: true, card: true, bankTransfer: false } } };
+const both = { ...serving("collection"), delivery: true, deliveryFeePence: 250, deliveryMinimumPence: 0, payments: { ...serving("collection").payments, delivery: { inPerson: false, card: true, bankTransfer: false } } };
 const codes = [
   { code: "TEN10", kind: "percent", value: 1000, ways: ["collection", "delivery"] },
   { code: "PICKUP", kind: "percent", value: 2000, ways: ["collection"] },

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { toPay } from "./checkout";
-import { cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * The bill says what is missing for a delivery, and never cuts what was typed without a word (DAN-211, text 29),
@@ -19,8 +19,8 @@ const settings = (fee: number, minimum: number) => ({
   delivery: true,
   deliveryFeePence: fee,
   deliveryMinimumPence: minimum,
-  cashOnDelivery: true,
-  payments: { ...serving("collection").payments, delivery: { inPerson: true, card: true, bankTransfer: false } },
+  // A delivery is never paid at the door (DAN-118): by card.
+  payments: { ...serving("collection").payments, delivery: { inPerson: false, card: true, bankTransfer: false } },
 });
 
 let shop: CloudShop;
@@ -122,14 +122,14 @@ for (const language of ["en", "zh"] as const) {
 }
 
 for (const language of ["en", "zh"] as const) {
-  test(`an address over 120 letters is kept whole, is said to be too long, and nothing is sent with it (${language}) (DAN-211, text 29)`, async ({ page }) => {
+  test(`an address over 120 letters is kept whole, is said to be too long, and nothing is sent with it (${language}) (DAN-211, text 29)`, async ({ page, request }) => {
     const sent = await network(page);
     await menu(page, language);
     await add(page, 1);
     await add(page, 1);
     await openBill(page);
     await page.getByTestId("way-delivery").check();
-    await toPay(page, { payWith: "at_shop" });
+    await toPay(page);
     await page.waitForTimeout(700);
     const long = `27 Long Road, ${"Lower Caversham, ".repeat(7)}use the back door, code 4417`;
     expect(long.length).toBeGreaterThan(120);
@@ -149,7 +149,10 @@ for (const language of ["en", "zh"] as const) {
     await page.locator("#address").fill("27 Long Road");
     await expect(words).toHaveCount(0);
     await page.getByTestId("send-order").click();
-    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
+    // The shop has the order once Stripe says it is paid.
+    await cardAsked(page);
+    await cardPaid(request, shop);
+    await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 20_000 });
     expect(sent.orders).toBe(1);
   });
 }
