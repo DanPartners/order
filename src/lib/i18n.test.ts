@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { REFUSALS } from "./bookings";
-import { busyKey, COPY, copyFor, errorKey, NO_PHONE, type CopyKey } from "./i18n";
+import { allergenName, busyKey, COPY, copyFor, errorKey, NO_PHONE, type CopyKey } from "./i18n";
+import { ALLERGENS } from "./types";
 
 describe("the copy", () => {
   it("has every shop's fixed words written in, with no word left to fill", () => {
@@ -42,15 +43,13 @@ const OLD_NAMES: Record<"en" | "zh-Hant", RegExp> = {
 };
 /** Words the shop owner agreed, or that a brief gave, as they are. */
 const SAID_PLEASE: CopyKey[] = ["errTooLarge", "errPromoTries", "demoDetails"];
-/** Three sentences about a demo that the legal review wrote: their Chinese stays as it was written, 示範店舖 with it. */
-const LEGAL_DEMO: CopyKey[] = ["demoSeeAsShop", "demoNoSale", "demoDetails"];
 
 describe("one name for one thing (DAN-301)", () => {
   it("has no name that was given up", () => {
     for (const locale of ["en", "zh-Hant"] as const) {
       for (const noPhone of [false, true]) {
         for (const [key, text] of Object.entries(copyFor(locale, noPhone))) {
-          expect(LEGAL_DEMO.includes(key as CopyKey) ? text.replaceAll("示範店舖", "") : text, key).not.toMatch(OLD_NAMES[locale]);
+          expect(text, key).not.toMatch(OLD_NAMES[locale]);
         }
       }
     }
@@ -85,6 +84,16 @@ describe("one name for one thing (DAN-301)", () => {
   it("names the same figures and places in both languages", () => {
     const marks = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
     for (const key of Object.keys(COPY.en) as CopyKey[]) expect(marks(COPY["zh-Hant"][key]), key).toEqual(marks(COPY.en[key]));
+  });
+});
+
+describe("the 14 allergens", () => {
+  it("have the names the law gives them (DAN-309), always in English, and on a page in Chinese beside the Chinese", () => {
+    const inEnglish = ["Celery", "Cereals containing gluten", "Crustaceans", "Eggs", "Fish", "Lupin", "Milk", "Molluscs", "Mustard", "Nuts", "Peanuts", "Sesame", "Soya", "Sulphur dioxide and sulphites"];
+    const inChinese = ["芹菜", "含麩質穀物", "甲殼類", "蛋", "魚", "羽扇豆", "奶", "軟體動物", "芥末", "堅果", "花生", "芝麻", "大豆", "二氧化硫及亞硫酸鹽"];
+    expect(ALLERGENS.map((each) => allergenName(each, "en"))).toEqual(inEnglish);
+    // The two names keep to one line: "蛋" is not left at the end of one with "Eggs" on the next.
+    expect(ALLERGENS.map((each) => allergenName(each, "zh-Hant"))).toEqual(inChinese.map((name, at) => `${name}\u00a0${inEnglish[at]}`));
   });
 });
 
@@ -146,6 +155,14 @@ describe("a shop with no phone number (DAN-273)", () => {
       }
       for (const [key, text] of Object.entries(copyFor(locale, true))) if (!button.includes(key)) expect(text, key).not.toMatch(says);
     }
+  });
+
+  it("has a twin for every sentence that gives the shop's number", () => {
+    // Drawn only where there is a number.
+    const but = ["bookMore", "notAccepted"];
+    const numbered = (Object.keys(COPY.en) as CopyKey[]).filter((key) => !but.includes(key) && COPY.en[key].includes("{phone}"));
+    expect(numbered.length).toBeGreaterThan(2);
+    for (const locale of ["en", "zh-Hant"] as const) for (const key of numbered) expect(copyFor(locale, true)[key], `${locale} ${key}`).not.toContain("{phone}");
   });
 
   it("names nobody to call anywhere on the booking pages, refusals included (DAN-211, text 53)", () => {

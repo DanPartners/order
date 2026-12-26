@@ -139,6 +139,21 @@ export async function makeCloudShop(request: APIRequestContext, label: string): 
   return { address, name, token, account };
 }
 
+/** A shop that sells only goods: item 201, a linen apron, and no food. It asks nothing about allergens (DAN-309). */
+export async function makeGoodsShop(request: APIRequestContext, label: string): Promise<CloudShop> {
+  const shop = await makeCloudShop(request, label);
+  await owner(request, shop.token, "mutation { setShopType(type: retail) }");
+  const { catalog } = await owner<{ catalog: { items: { id: string }[] } }>(request, shop.token, "{ catalog { items { id } } }");
+  for (const { id } of catalog.items) await owner(request, shop.token, "mutation($id: ID!) { deleteItem(id: $id) }", { id });
+  const { createCategory } = await owner<{ createCategory: { id: string } }>(
+    request, shop.token, "mutation($c: CategoryInput!) { createCategory(input: $c) { id } }", { c: { nameEn: "For the kitchen", nameZh: "廚房用品" } },
+  );
+  await owner(request, shop.token, "mutation($i: NewItem!) { createItem(input: $i) { id } }", {
+    i: { number: 201, nameEn: "Linen apron", nameZh: "亞麻圍裙", pricePence: 2400, allergens: [], categoryId: createCategory.id },
+  });
+  return shop;
+}
+
 /** An item's id, by its number. */
 export async function itemId(request: APIRequestContext, shop: CloudShop, number: number): Promise<string> {
   const { catalog } = await owner<{ catalog: { items: { id: string; number: number }[] } }>(request, shop.token, "{ catalog { items { id number } } }");

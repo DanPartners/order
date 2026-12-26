@@ -91,9 +91,14 @@ export function drawBill(model: BillModel, family: string): HTMLCanvasElement {
     if (at > 0) y += 8;
     pair(row.label, row.amount, 15);
     for (const note of row.notes) lines(note, 13, SOFT, { width: inner - 70 });
+    if (row.allergens) lines(row.allergens.words, 13, row.allergens.ask ? INK : SOFT, { weight: row.allergens.ask ? 600 : undefined, width: inner - 70 });
   });
   rule();
   pair(model.totalLabel, model.total, 15, { amountSize: 32, color: SOFT });
+  if (model.advice) {
+    y += 8;
+    lines(model.advice, 13, INK);
+  }
   if (model.notProof) {
     y += 4;
     lines(model.notProof, 13, SOFT);

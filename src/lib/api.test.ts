@@ -55,6 +55,28 @@ describe("public API client", () => {
     expect(orderFields(false)).not.toContain("wait {");
   });
 
+  it("asks for the allergens the shop kept with each line (DAN-308), and asks again without them when the cloud is from before", async () => {
+    vi.resetModules();
+    const fresh = await import("./api");
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    const kept = { listed: [{ id: "eggs", nameEn: "Eggs", nameZh: "蛋" }], notGivenFor: [{ nameEn: "Chilli", nameZh: "辣椒" }] };
+    const current = fake({ data: { order: { number: 3, lines: [{ number: 81, allergens: kept }] } } });
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: current.fetchImpl, ...where })).lines[0].allergens).toEqual(kept);
+    const asked = "lines { allergens { listed { id nameEn nameZh } notGivenFor { nameEn nameZh } } }";
+    expect(String(current.seen[0].init.body)).toContain(asked);
+    // Not of an order as it is placed: its own page reads it again.
+    expect(fresh.orderFields(false)).not.toContain("allergens");
+    const before: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      before.push(query);
+      const body = query.includes("allergens") ? { errors: [{ message: 'Unknown field "allergens" on type "PublicLine".' }] } : { data: { order: { number: 3, lines: [{ number: 81 }] } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older, ...where })).lines[0].allergens).toBeUndefined();
+    expect(before).toHaveLength(2);
+  });
+
   it("asks whether the bank has the payment (DAN-262), and asks again without it when the cloud is from before", async () => {
     // A copy of the module of its own: what an older cloud refuses is not asked for again, here or by any later test.
     vi.resetModules();
@@ -949,6 +971,30 @@ describe("whether a dish has none of the 14, on a cloud from before it (DAN-211,
     expect(seen[0]).toContain("pricePence allergens constraints noAllergens } }");
     expect(seen[1]).toContain(" shortSets {");
     expect(loaded.menu.items[0].id).toBe("item-81");
+  });
+
+  it("asks what each extra brings (DAN-310), and once more without that alone when the cloud is from before it", async () => {
+    const extra = { id: "cheese", scope: "item", level: "item", targets: ["item-81"], allergens: ["milk"], noAllergens: false, constraints: ["allergens/milk"] };
+    const data = (addon: object) => ({ data: { shop: { name: "Golden Dragon", theme: null }, catalog: { categories: [], items: [{ id: "item-81", noAllergens: true }] }, addons: [addon] } });
+    const where = { base: "https://api.shop.example", shop: "goldendragon" };
+    const modern = fake(data(extra));
+    expect((await loadShop({ fetchImpl: modern.fetchImpl, ...where })).menu.addons).toEqual([extra]);
+    const asked = "addons { id nameEn nameZh scope level targets kind value auto required allergens noAllergens constraints }";
+    expect(String(modern.seen[0].init.body)).toContain(asked);
+    const seen: string[] = [];
+    const fetchImpl = (_: RequestInfo | URL, init?: RequestInit) => {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      seen.push(query);
+      const { id, scope, level, targets } = extra;
+      const body = query.includes("required allergens") ? { data: null, errors: [{ message: 'Unknown field "allergens" on type "Addon".' }, { message: 'Unknown field "noAllergens" on type "Addon".' }] } : data({ id, scope, level, targets });
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    };
+    const loaded = await loadShop({ fetchImpl, ...where });
+    expect(seen).toHaveLength(2);
+    // Everything else is asked for as before, what an item says of the 14 among it.
+    expect(seen[1]).toBe(seen[0].replace(asked, "addons { id nameEn nameZh scope level targets kind value auto required }"));
+    expect(loaded.menu.items[0].noAllergens).toBe(true);
+    expect(loaded.menu.addons[0].noAllergens).toBeUndefined();
   });
 });
 

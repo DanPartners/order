@@ -282,7 +282,7 @@ for (const language of LANGUAGES) {
     await page.getByTestId("checkout-back").click();
     await page.getByTestId("checkout-back").click();
     await expect(page.getByTestId("checkout-line")).toHaveCount(1);
-    await page.getByTestId("checkout-line").getByRole("button", { name: language === "en" ? "Remove one: 81" : "減一份: 81" }).click();
+    await page.getByTestId("checkout-line").getByRole("button", { name: language === "en" ? "Remove one: 81" : "減一份：81" }).click();
     await expect(page.getByTestId("checkout-line")).toHaveCount(0);
   });
 }

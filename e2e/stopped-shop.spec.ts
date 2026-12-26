@@ -78,6 +78,8 @@ test("a customer still reads their order after Dan stops its shop, also on a pag
   await expect(page.getByTestId("shop-error")).toHaveCount(0);
   await expect(page.getByTestId("site-bar")).toContainText(shop.name);
   await expect(order.getByTestId("bill")).toContainText("Egg fried rice");
+  // With the allergens the shop kept with the order (DAN-308).
+  await expect(order.getByTestId("bill-allergens")).toContainText("Allergens");
   await nothingElse();
   await look(page, "stopped-order");
   await speak(page, "zh");

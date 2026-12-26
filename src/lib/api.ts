@@ -202,18 +202,21 @@ const PAID_WAY = "payment { onlineWay }";
 
 /** What goes back for a cancelled order, and what the shop changed since it was paid (DAN-273). */
 const MONEY = "giveBack { paymentPence counterPence } changes { at changes { field before after } lines { number nameEn nameZh detail beforeQty afterQty } }";
+/** The allergens the shop kept with each line (DAN-308). The same `lines` again: GraphQL merges them. */
+const KEPT_ALLERGENS = "lines { allergens { listed { id nameEn nameZh } notGivenFor { nameEn nameZh } } }";
 
 /**
  * The order fields to ask for, for queries and the live channel alike; with
  * the newer ones unless said otherwise: the estimated wait (DAN-58), whether
  * the shop turned the order down (DAN-131), its promo code and whether it was
  * free (DAN-67), which way it was paid online (DAN-244), a transfer's
- * reference (DAN-272), what is said of money once paid (DAN-273), and whether
- * the bank has a payment that is waited for (DAN-262). A cloud that refuses any
- * is asked again without them.
+ * reference (DAN-272), what is said of money once paid (DAN-273), whether
+ * the bank has a payment that is waited for (DAN-262), and each line's
+ * allergens as they were ordered (DAN-308). A cloud that refuses any is asked
+ * again without them.
  */
 export const orderFields = (withWait = waits, withRecent = false) =>
-  `${withRecent ? ORDER.replace("reference amountPence }", "reference amountPence changedAt }") : ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank` : ""}${withRecent ? ` ${STOPPED}` : ""}`;
+  `${withRecent ? ORDER.replace("reference amountPence }", "reference amountPence changedAt }") : ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank ${KEPT_ALLERGENS}` : ""}${withRecent ? ` ${STOPPED}` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
@@ -238,8 +241,10 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
   // Whether to ask what an owner can say of a dish: it has none of the 14 (DAN-211, text 55). Left out once the cloud says
-  // by name that it does not know it, and only that: what is blank is then not known.
+  // by name that it does not know it, and only that: what is blank is then not known. The same for what an extra brings
+  // (DAN-310), which came after.
   let withNone = true;
+  let withExtras = true;
   // And how far the shop delivers (DAN-211, text 33), left out the same way.
   let withArea = true;
   const askOnce = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false, withPaysAtEnd = false, withShort = false) =>
@@ -250,7 +255,7 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} } } }
       }
-      addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required }
+      addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required${withExtras ? ` allergens noAllergens${withGroups ? " constraints" : ""}` : ""} }
     }`,
       {},
       options,
@@ -262,7 +267,8 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
       return await askOnce(...rungs);
     } catch (error) {
       const said = unknownField(error) ? (error as Error).message : "";
-      if (withNone && said.includes('"noAllergens"')) withNone = false;
+      if (withExtras && /^Unknown field "(allergens|noAllergens|constraints)" on type "Addon"/.test(said)) withExtras = false;
+      else if (withNone && said.includes('"noAllergens"')) withNone = withExtras = false;
       else if (withArea && said.includes('"deliveryArea')) withArea = false;
       else throw error;
       return ask(...rungs);

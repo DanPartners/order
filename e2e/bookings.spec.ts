@@ -225,7 +225,8 @@ test("a guest books a table and cancels it from the booking page", async ({ page
   await page.getByTestId("book-table").click();
   await expect(page).toHaveURL(new RegExp(`/${shop.address}/book$`));
   await expect(page.getByTestId("book-form")).toBeVisible();
-  await expect(page.getByTestId("book-party").locator("option")).toHaveCount(8);
+  // As many people as the biggest table seats, and no more (DAN-211, text 24).
+  await expect(page.getByTestId("book-party").locator("option")).toHaveCount(4);
   await expect(page.getByTestId("book-privacy")).toContainText(`${shop.name} uses your details to manage your booking. Dan emails you the confirmation. How your details are used`);
   await expect(page.getByTestId("book-privacy").getByRole("link")).toHaveAttribute("href", "https://www.dan.partners/privacy/#order");
 
@@ -524,16 +525,24 @@ test("a cancel refused because staff marked the booking seated says so, and show
 });
 
 test("a party that no day has a table for is told so, and whom to call, and Book says it again", async ({ page, request }) => {
-  // Tables of 2 and 4, and the largest party online left at 8: every day is full for six (DAN-211, text 24).
-  const shop = await bookingShop(request, "small", [
-    { id: "t1", name: "1", seats: 2 },
-    { id: "t2", name: "2", seats: 4 },
-  ]);
+  // Tables of 2 and 4, and the bigger one is taken on the only day open: every day is full for four. More than the biggest
+  // table seats cannot be chosen at all (DAN-211, text 24).
+  const shop = await bookingShop(
+    request,
+    "small",
+    [
+      { id: "t1", name: "1", seats: 2 },
+      { id: "t2", name: "2", seats: 4 },
+    ],
+    { ...SHORT, daysAhead: 1, closed: [londonToday()] },
+  );
+  await staffBooks(request, shop, "18:00", 4);
   await openBooking(page, shop);
   const line = page.getByTestId("book-none-free");
   await expect(page.getByTestId("book-time").first()).toBeVisible();
   await expect(line).toHaveCount(0);
-  await page.getByTestId("book-party").selectOption("6");
+  await expect(page.getByTestId("book-party").locator("option")).toHaveCount(4);
+  await page.getByTestId("book-party").selectOption("4");
 
   // A shop with no phone number: nothing says to call.
   await expect(line).toHaveText("No free table on any day for this many people.");
@@ -544,7 +553,7 @@ test("a party that no day has a table for is told so, and whom to call, and Book
 
   await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
   await page.reload();
-  await page.getByTestId("book-party").selectOption("6");
+  await page.getByTestId("book-party").selectOption("4");
   await expect(line).toContainText("No free table on any day for this many people. Call us.");
   await expect(line.getByRole("link", { name: "0118 496 0123" })).toHaveAttribute("href", "tel:01184960123");
   await look(page, "form-none-free");
@@ -1156,7 +1165,7 @@ test.describe("asking again, midnight out of sight, and the date line (DAN-211, 
   });
 
   test("the number of people stays with its word on the date line", async ({ page }) => {
-    /** However narrow the line, the words for the number stand unbroken. */
+    /** However narrow the line, the words for the number stand unbroken: a space that does not break is between them (DAN-301). */
     async function unbroken(line: Locator, words: string) {
       await expect(line).toContainText(words);
       const broken = await line.evaluate((node, words) => {
@@ -1193,15 +1202,15 @@ test.describe("asking again, midnight out of sight, and the date line (DAN-211, 
     await page.getByTestId("book-submit").click();
     const booked = page.getByTestId("booked");
     const line = booked.locator("p").filter({ hasText: "19:00" }).first();
-    await unbroken(line, "2 people");
+    await unbroken(line, "2\u00a0people");
     await page.locator('[data-language="zh-Hant"]').click();
-    await unbroken(line, "2 位");
+    await unbroken(line, "2\u00a0位");
     await look(page, "fix1-booked");
     await booked.locator('a[href*="/booking/"]').click();
     const status = page.getByTestId("booking-status").locator("p").filter({ hasText: "19:00" }).first();
-    await unbroken(status, "2 people");
+    await unbroken(status, "2\u00a0people");
     await page.locator('[data-language="zh-Hant"]').click();
-    await unbroken(status, "2 位");
+    await unbroken(status, "2\u00a0位");
     await look(page, "fix1-status");
   });
 });

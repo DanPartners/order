@@ -141,6 +141,13 @@ export type Addon = {
   auto: boolean;
   /** Always applied: it cannot be taken off. */
   required: boolean;
+  /**
+   * The allergens it brings to its item, whether the shop has checked it and it has none of the 14, and everything it
+   * brings from the shop's groups (DAN-310), as a choice of an item's options has them. Missing from a cloud from before.
+   */
+  allergens?: Allergen[];
+  noAllergens?: boolean;
+  constraints?: string[];
 };
 
 /** An add-on as the shop applied it, with what it came to. */
@@ -158,7 +165,15 @@ export type PricedLine = {
   addons?: AppliedAddon[];
   /** What the line comes to: the dishes and its add-ons. */
   totalPence?: number;
+  /** Its allergens as the menu had them when it was ordered (DAN-308). Null: the shop sells no food, or the order is from before. */
+  allergens?: KeptAllergens | null;
 };
+
+/**
+ * The allergens the shop keeps with a line of an order (DAN-308): every one listed for something on it, in the law's
+ * words, and what has nothing filled in, by name. Both empty: the shop has checked all of it, and it has none of the 14.
+ */
+export type KeptAllergens = { listed: { id: string; nameEn: string; nameZh: string }[]; notGivenFor: { nameEn: string; nameZh: string }[] };
 
 /** What a basket comes to, worked out by the shop: before any delivery fee. */
 /** A promo code as an order has it (DAN-67): what it was then, and what it took off (a minus, in pence). `value`: pence, or hundredths of a percent. */
