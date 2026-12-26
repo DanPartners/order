@@ -18,12 +18,19 @@ export type PaymentStand = "form" | "refused" | "working" | "checking" | "unsure
  * on this page met a fault that is not the card's or the form's, so it may have
  * taken the money. Until Stripe answers nothing is offered; where it then says
  * the payment still needs a way to pay, nothing came of that try.
+ *
+ * `bank`: the shop's own word (`paymentAtBank`), as `bankWord` keeps it. True:
+ * no form, whatever the page heard.
  */
-export function paymentStand(intent: Intent | null, canPay: boolean, faulted = false): PaymentStand {
-  if (intent?.status === "processing") return "working";
+export function paymentStand(intent: Intent | null, canPay: boolean, faulted = false, bank: boolean | null = null): PaymentStand {
   if (intent?.status === "succeeded" || intent?.status === "requires_capture") return "checking";
+  if (bank === true) return "working";
+  if (intent?.status === "processing") return "working";
   if (faulted && !intent) return "unsure";
   if (!canPay) return "no_card";
   if (intent?.status === "requires_payment_method" && (intent.last_payment_error || faulted)) return "refused";
   return "form";
 }
+
+/** The shop's word on the bank, with what it has just said: nothing said wipes nothing (DAN-262). */
+export const bankWord = (was: boolean | null, heard: boolean | null | undefined): boolean | null => heard ?? was;

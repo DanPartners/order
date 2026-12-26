@@ -1,14 +1,17 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { toPay } from "./checkout";
-import { cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, STRIPE_STUB, type CloudShop } from "./cloud-shop";
+import { cardPaid, cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, standInStripe, stripeHas, STRIPE_STUB, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
 
 /**
  * An order's own page asks how the payment stands before it asks for money
  * (DAN-262), on a shop of the spec's own in a local Dan cloud
  * (e2e/cloud-shop.ts). Stripe.js is stood in for: what it answers is
- * `window.stubIntent`. The page's clock is moved, never waited for, and held
- * still where a test says what has not happened yet. No real payment. `DAN_PICTURES=<folder>` also saves pictures.
+ * `window.stubIntent`; what the cloud's own question to Stripe is answered is
+ * `stripeHas`, and the cloud's answer is never made up. The page's clock is
+ * moved, and held still where a test says what has not happened yet: only the
+ * cloud's 5 seconds between questions is waited for. No real payment.
+ * `DAN_PICTURES=<folder>` also saves pictures.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 test.setTimeout(90_000);
@@ -1034,5 +1037,58 @@ test("a shop paused while the bank is working on the payment: the page still say
   await expect.poll(() => shopSays.reads).toBeGreaterThan(before);
   await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
   await expect(page.getByTestId("payment-no_card")).toHaveCount(0);
+  await noWayToPay(page);
+});
+
+/**
+ * The page's clock is moved a second at a time until `shows` is true. The page asks the cloud every 10 seconds of its
+ * own clock, and the cloud asks Stripe at most every 5 seconds of the real one.
+ */
+const moveUntil = (page: Page, shows: () => Promise<boolean>, message: string) =>
+  expect
+    .poll(
+      async () => {
+        await page.clock.runFor(1_000);
+        return shows();
+      },
+      { message, timeout: 30_000, intervals: [200] },
+    )
+    .toBe(true);
+
+test("a shop that cannot take a card while the bank has the payment, by the cloud's word: the words for the bank and no way to pay twice", async ({ page, request }) => {
+  const token = await place(request);
+  await stripeHas(request, shop, "processing");
+  await paused(page);
+  await open(page, token);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await noWayToPay(page);
+  await expect(page.getByTestId("pay-another-way")).toHaveCount(0);
+  await expect(page.getByTestId("new-order")).toHaveCount(0);
+  await expect(page.getByTestId("payment-no_card")).toHaveCount(0);
+  await nothingSaidCharged(page);
+});
+
+test("the cloud says the bank has it though Stripe told the page it was refused: no form until the cloud says no", async ({ page, request }) => {
+  const token = await place(request);
+  await stripeHas(request, shop, "processing");
+  await open(page, token, refusal);
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await noWayToPay(page);
+  await nothingSaidCharged(page);
+  await page.clock.runFor(12_000);
+  await expect(page.getByTestId("payment-working")).toBeVisible();
+  await stripeHas(request, shop, "");
+  await moveUntil(page, () => page.getByTestId("payment-refused").isVisible(), "the form again, under the refusal");
+  await expect(page.getByTestId("pay-button")).toBeEnabled();
+  await expect(page.getByTestId("payment-working")).toHaveCount(0);
+});
+
+test("Stripe never answers the page and the cloud says the bank has it: no form", async ({ page, request }) => {
+  const token = await place(request);
+  await stripeHas(request, shop, "processing");
+  await open(page, token, "never");
+  await expect(page.getByTestId("payment-working")).toHaveText(WORKING.en);
+  await page.clock.runFor(12_000);
+  await expect(page.getByTestId("payment-working")).toBeVisible();
   await noWayToPay(page);
 });

@@ -166,9 +166,11 @@ const MONEY = "giveBack { paymentPence counterPence } changes { at changes { fie
  * the newer ones unless said otherwise: the estimated wait (DAN-58), whether
  * the shop turned the order down (DAN-131), its promo code and whether it was
  * free (DAN-67), which way it was paid online (DAN-244), a transfer's
- * reference (DAN-272), and what is said of money once paid (DAN-273). A cloud that refuses any is asked again without them.
+ * reference (DAN-272), what is said of money once paid (DAN-273), and whether
+ * the bank has a payment that is waited for (DAN-262). A cloud that refuses any
+ * is asked again without them.
  */
-export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY}` : ""}`;
+export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";

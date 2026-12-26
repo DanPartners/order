@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, fakeSquare, fakeStripe, makeCloudShop, itemId, onSquare, owner, serving, SQUARE_STUB, squareSkip, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, fakeSquare, makeCloudShop, itemId, onSquare, owner, serving, SQUARE_STUB, squareSkip, standInStripe, stripeHas, type CloudShop } from "./cloud-shop";
 
 /**
  * After a payment that did not go through, a customer goes back and pays
@@ -210,13 +210,6 @@ test("the payment went through in the same second: the paid order opens with its
   await page.goto(`/${shop.address}`);
   await expect(page.getByTestId("basket-bar")).toHaveCount(0);
 });
-
-/** What the stand-in Stripe says of the shop's latest payment: with the bank, not answering, or (no word) waiting as before. */
-async function stripeHas(request: APIRequestContext, at: CloudShop, as: "processing" | "down" | "") {
-  const state = (await (await request.get(`${fakeStripe}/__state`)).json()) as { intents: { id: string; account: string | null }[] };
-  const intent = state.intents.filter((entry) => entry.account === at.account).at(-1)!;
-  await request.post(`${fakeStripe}/__intent?id=${intent.id}&as=${as}`);
-}
 
 test("the bank is still working, or the payment cannot be stopped: each is said, nothing comes back, and it can be tried again", async ({ page, request }) => {
   const told = await phone(page);

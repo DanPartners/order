@@ -172,6 +172,16 @@ export async function cardPaid(request: APIRequestContext, shop: CloudShop) {
 }
 
 /**
+ * What the stand-in Stripe says of the shop's latest payment when the cloud asks: with the bank, not answering, or (no
+ * word) waiting as before, with nothing paid. The page's own question to Stripe.js is stood in for apart from this.
+ */
+export async function stripeHas(request: APIRequestContext, shop: CloudShop, as: "processing" | "down" | "") {
+  const state = (await (await request.get(`${fakeStripe}/__state`)).json()) as { intents: { id: string; account: string | null }[] };
+  const intent = state.intents.filter((entry) => entry.account === shop.account).at(-1)!;
+  await request.post(`${fakeStripe}/__intent?id=${intent.id}&as=${as}`);
+}
+
+/**
  * Stands in for Stripe.js on a page. Every checkout of a shop that takes cards asks Stripe what it accepts before
  * the customer comes to pay (DAN-242), so a spec that opens one never reaches the real Stripe, however it pays.
  */

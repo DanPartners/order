@@ -14,6 +14,7 @@ import type { LiveStatus } from "@/lib/live";
 import { askForWays, canPayAnotherWay } from "@/lib/give-up";
 import { paidBeforeStart, readsShopAgain } from "@/lib/ordering";
 import { paymentStand } from "@/lib/payment-stand";
+import { useAskShopAboutBank, useBankWord } from "@/lib/use-bank-word";
 import { usePaymentIntent } from "@/lib/use-payment-intent";
 import { useFormWait } from "@/lib/stripe-wait";
 import { useSeat } from "@/lib/table";
@@ -115,6 +116,10 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Whether it was still to pay at the counter: the phone buzzes once the shop marks it Paid (DAN-118).
   const wasToPay = useRef<boolean | null>(null);
 
+  // Whether the bank has the payment, as the shop last said (DAN-262).
+  const bankSays = useBankWord();
+  const { hear } = bankSays;
+
   // The bill's copy of the order has been taken: a later visit starts from the shop's word alone.
   useEffect(() => dropHanded(), []);
 
@@ -154,13 +159,14 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           navigator.vibrate?.(30);
         }
         setOrder(next);
+        hear(next.paymentAtBank);
         setProblem(null);
       },
       onStatus: setConnection,
       onNoAnswer: setNoAnswer,
       onRefused: (code) => setProblem(code),
     });
-  }, [token]);
+  }, [token, hear]);
 
   // "Pay another way" (DAN-211, text 05): the order given up, its dishes on the bill, and the bill on the ways to pay.
   const router = useRouter();
@@ -191,7 +197,12 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // Stripe has paused gives no key to ask or to pay with, and the page says so.
   const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
-  const stand = tookIt ? "checking" : card ? paymentStand(payment.intent, Boolean(shop.stripePublishableKey), payment.faulted) : null;
+  const canPay = Boolean(shop.stripePublishableKey);
+  const stand = tookIt ? "checking" : card ? paymentStand(payment.intent, canPay, payment.faulted, bankSays.said) : null;
+  // Where the shop says the bank has it and Stripe has not told the page the same, or there is no key to ask Stripe with,
+  // the shop is asked until it says otherwise.
+  const leans = stand === "working" && !(canPay && payment.intent?.status === "processing");
+  useAskShopAboutBank(token, bankSays, Boolean(card) && leans, true);
   // The one clock for Stripe's form: from when the page wants one until one is ready, whatever it waits for in between.
   const [formReady, setFormReady] = useState(false);
   const formWait = useFormWait((stand === "form" || stand === "refused") && !formReady);
@@ -216,8 +227,11 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const atBank = wayBack.said === "payAtBank";
   const { ask } = payment;
   useEffect(() => {
-    if (atBank) ask();
-  }, [atBank, ask]);
+    if (!atBank) return;
+    // The shop's own word, whatever it said before.
+    hear(true);
+    ask();
+  }, [atBank, ask, hear]);
   // The bank has answered: what was said of going back is of the past.
   const working = stand === "working";
   const { forget } = wayBack;
