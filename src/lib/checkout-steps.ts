@@ -95,7 +95,7 @@ export function partsFor({ ways, way, askAgain = false, checks, free, details }:
  * - `address`, `postcode`, `quote`: where a delivery goes, and Uber's price for it.
  * - `name`, `phone`: who is ordering.
  */
-export type Problem = "way" | "price" | "size" | "short" | "minimum" | "note" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
+export type Problem = "way" | "price" | "size" | "short" | "unshown" | "minimum" | "note" | "method" | "address" | "postcode" | "quote" | "name" | "phone" | `confirm:${string}`;
 
 const ON_PAY: readonly Problem[] = ["address", "postcode", "quote", "name", "phone"];
 

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Browser, type Page, type Route } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
 import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 import { spills } from "./spills";
@@ -63,6 +63,20 @@ test.beforeAll(async ({ playwright }) => {
 });
 
 /**
+ * A dashboard looks in before each test. The cloud closes a shop that no dashboard has had open for five minutes (DAN-88),
+ * and this file takes longer than that, so its last tests found the shop closed on a slower run.
+ */
+test.beforeEach(async () => {
+  const line = new WebSocket(`${cloud.replace(/^http/, "ws")}/graphql/ws`, "graphql-transport-ws");
+  await new Promise<void>((done, failed) => {
+    line.onopen = () => line.send(JSON.stringify({ type: "connection_init", payload: { token: shop.token } }));
+    line.onmessage = (message) => (String(message.data).includes("connection_ack") ? done() : undefined);
+    line.onclose = (event) => failed(new Error(`The shop's live channel closed: ${event.code} ${event.reason}`));
+  });
+  line.close();
+});
+
+/**
  * Stock counts and promo codes are part of Dan Pro: asked for by the tests that need them. A running cloud takes up to a
  * minute to know the plan.
  */
@@ -108,6 +122,22 @@ async function phone(page: Page, { wallet }: { wallet?: "applePay" | "googlePay"
   await standInStripe(page);
   if (wallet) await page.addInitScript((which) => void ((window as unknown as { stubWallet: string }).stubWallet = which), wallet);
   return sent;
+}
+
+/**
+ * Does `change` while this phone's next order is on its way to the shop. At a table, a reading of it takes a dish off the
+ * cart as soon as it has sold out, and one that came before the press would leave nothing to refuse. This only times the
+ * change: the order goes on unchanged, and the shop answers as it would.
+ */
+async function asSent(page: Page, change: () => Promise<unknown>) {
+  let due = true;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (due && (route.request().postData() ?? "").includes("placeOrder(")) {
+      due = false;
+      await change();
+    }
+    await route.fallback();
+  });
 }
 
 /** The menu with nothing kept from before, in English or in Chinese. */
@@ -492,8 +522,8 @@ for (const language of LANGUAGES) {
     await ready(page);
     await openBill(other);
     await expect(lineRows(other)).toHaveCount(2);
-    await soldOut(request, 42);
     const before = await orders(request);
+    await asSent(page, () => soldOut(request, 42));
     await page.getByTestId("send-order").click();
     for (const each of [page, other]) {
       await expect(note(each)).toHaveText(NOTE_SOLD[language]);
@@ -518,7 +548,7 @@ for (const language of LANGUAGES) {
     const other = await friend(browser, card, language);
     await addAtTable(page, 42);
     await ready(page);
-    await soldOut(request, 42);
+    await asSent(page, () => soldOut(request, 42));
     await page.getByTestId("send-order").click();
     await expect(note(page)).toHaveText(WORDS[language].only);
     await expect(note(other)).toHaveText(NOTE_SOLD[language]);
@@ -543,7 +573,7 @@ test("at a table, a dish taken off the menu is named as no longer available", as
   await addAtTable(page, 42);
   await addAtTable(page, 81);
   await ready(page);
-  await offMenu(request, 42);
+  await asSent(page, () => offMenu(request, 42));
   await page.getByTestId("send-order").click();
   await expect(note(page)).toHaveText(WORDS.zh.gone);
   await expect(lineRows(page)).toHaveCount(1);
@@ -631,6 +661,219 @@ for (const language of LANGUAGES) {
     await other.context().close();
   });
 }
+
+/** A second phone sends the table's order to be paid by card, and the payment is left on its way. */
+async function friendPaying(other: Page) {
+  await ready(other, "card");
+  await other.evaluate(() => void ((window as unknown as { stubStripe: { hold: boolean } }).stubStripe.hold = true));
+  await other.getByTestId("send-order").click();
+  await expect.poll(async () => (await seen(other)).confirms.length).toBe(1);
+}
+
+/**
+ * A menu by time of day that is served round the clock: nothing changes, but the menu now names the next moment it might,
+ * midnight. Gives back what takes it off again. Part of Dan Pro.
+ */
+async function roundTheClock(request: APIRequestContext) {
+  const { catalog } = await staff<{ catalog: { categories: { id: string }[] } }>(request, "{ catalog { categories { id } } }");
+  const hours = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, from: "00:00", to: "24:00" }));
+  const { saveTimedMenu } = await staff<{ saveTimedMenu: { menus: { id: string }[] } }>(request, "mutation($i: TimedMenuInput!) { saveTimedMenu(input: $i) { menus { id } } }", {
+    i: { nameEn: "All day", hours, categories: [catalog.categories[0].id] },
+  });
+  return () => staff(request, "mutation($id: String!) { removeTimedMenu(id: $id) { menus { id } } }", { id: saveTimedMenu.menus[0].id });
+}
+
+/** The phone's clock passes the moment its menu names and the page is come back to: it reads the menu again, and stays. */
+async function menuReadAgain(page: Page) {
+  const read = page.waitForResponse((answer) => (answer.request().postData() ?? "").includes("changesAt"));
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 48 * 3_600_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    Date.now = now;
+  });
+  await read;
+}
+
+test("at a table where a friend is paying, a phone at the last step says no sum without a dish that has left the menu", async ({ page, request, browser }) => {
+  await pro(request);
+  const takeMenuOff = await roundTheClock(request);
+  await phone(page);
+  const card = table();
+  await sit(page, card);
+  const other = await friend(browser, card);
+  await addAtTable(page, 42);
+  await addAtTable(page, 81);
+  await ready(page, "card");
+  await friendPaying(other);
+  const pay = page.getByTestId("send-order");
+  await expect(pay).toContainText("£");
+  // The menu is read again, here with the page.
+  await offMenu(request, 42);
+  await menuReadAgain(page);
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await expect(pay).toBeDisabled();
+  await expect(pay).not.toContainText("£");
+  await pictures(page, "table-held-pay-en", pay);
+  await other.context().close();
+  await takeMenuOff();
+});
+
+test("at a table where a friend is paying, a dish gone from the menu holds the first step, so that no list of allergens leaves it out", async ({ page, request, browser }) => {
+  await phone(page);
+  const card = table();
+  await sit(page, card);
+  const other = await friend(browser, card);
+  await addAtTable(page, 42);
+  await addAtTable(page, 81);
+  await friendPaying(other);
+  await openBill(page);
+  await expect(page.getByTestId("cart-sending")).toHaveAttribute("data-paying", "true");
+  const onward = page.getByTestId("checkout-next");
+  await expect(onward).toBeEnabled();
+  await offMenu(request, 42);
+  await page.reload();
+  await expect(lineRows(page)).toHaveCount(1);
+  // Whether the bill is still up after that hangs on which came first, the page or the table's cart: opened where it is down.
+  const bill = page.getByTestId("bill");
+  if ((await bill.getAttribute("data-bill-state")) === "peek") await openBill(page);
+  await expect(bill).toHaveAttribute("data-bill-state", "open");
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await expect(onward).toBeDisabled();
+  await pictures(page, "table-held-first-en", onward);
+  await other.context().close();
+});
+
+/** From now on this phone cannot read the menu again, as where its connection drops: the menu it has stays as it was. Gives what mends it. */
+async function menuStays(page: Page) {
+  const drop = (route: Route) => ((route.request().postData() ?? "").includes("query Shop") ? route.abort() : route.fallback());
+  await page.route(`${cloud}/graphql**`, drop);
+  return () => page.unroute(`${cloud}/graphql**`, drop);
+}
+
+const placed = async (request: APIRequestContext) => (await staff<{ orders: { id: string; totalPence: number; lines: { number: number; qty: number }[] }[] }>(request, "{ orders { id totalPence lines { number qty } } }")).orders;
+/** The order placed since `before` was read: what it holds, and what it comes to. */
+async function sentSince(request: APIRequestContext, before: { id: string }[]) {
+  const [order, ...more] = (await placed(request)).filter((entry) => !before.some((old) => old.id === entry.id));
+  expect(more).toEqual([]);
+  return { dishes: order.lines.map((entry) => `${entry.qty} x ${entry.number}`).sort(), totalPence: order.totalPence };
+}
+
+const HIDDEN = {
+  en: { beef: "Crispy chilli beef", soya: "Soya", eggs: "Eggs", changed: "The menu has changed. Check your order and try again." },
+  zh: { beef: "乾炒脆牛", soya: "大豆", eggs: "蛋", changed: "餐牌已更改。請檢查訂單後再試。" },
+};
+
+// The cart is what is sent: a guest reads every dish of it, with its allergens, before they send it (DAN-261).
+for (const language of LANGUAGES) {
+  test(`at a table, a dish this phone's menu still calls sold out is on the bill, in its total and its allergens (${language})`, async ({ page, request, browser }) => {
+    const words = HIDDEN[language];
+    await phone(page);
+    const seat = table();
+    await soldOut(request, 42);
+    await sit(page, seat, language);
+    await expect(card(page, 42).getByText(SOLD_TAG[language], { exact: true })).toBeVisible();
+    await menuStays(page);
+    // Back on sale, and a friend who sits down now puts it on the table's order.
+    await patch(request, 42, { soldOut: false });
+    const other = await friend(browser, seat, language);
+    await addAtTable(other, 42);
+    await addAtTable(page, 81);
+    await openBill(page);
+    await expect.soft(lineRows(page)).toHaveCount(2);
+    await expect.soft(page.getByTestId("checkout-total")).toHaveText("£12.40");
+    // It keeps this phone's menu's word for it, and no more of it is added from here.
+    const beef = line(page, words.beef);
+    await expect.soft(beef.getByTestId("line-sold-out")).toHaveText(SOLD_TAG[language]);
+    await expect.soft(beef.getByRole("button", { name: /: 42$/ }).last()).toBeDisabled();
+    await pictures(page, `table-stale-${language}`, lineRows(page).first());
+    await page.getByTestId("checkout-next").click();
+    for (const each of [words.soya, words.eggs]) await expect.soft(page.getByTestId("allergen-check")).toContainText(each);
+    const before = await placed(request);
+    await toPay(page, { payWith: "at_shop" });
+    await details(page);
+    await page.getByTestId("send-order").click();
+    await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+    expect(await sentSince(request, before)).toEqual({ dishes: ["1 x 42", "1 x 81"], totalPence: 1240 });
+    await other.context().close();
+  });
+}
+
+test("at a table, the menu is read again where the cart has a dish it calls sold out, and the dish is as any other", async ({ page, request, browser }) => {
+  await phone(page);
+  const seat = table();
+  await soldOut(request, 42);
+  await sit(page, seat);
+  await expect(card(page, 42).getByText("Sold out", { exact: true })).toBeVisible();
+  await patch(request, 42, { soldOut: false });
+  const other = await friend(browser, seat);
+  await addAtTable(other, 42);
+  await openBill(page);
+  await expect(lineRows(page)).toHaveCount(1);
+  await expect(page.getByTestId("line-sold-out")).toHaveCount(0);
+  await expect(lineRows(page).getByRole("button", { name: "Add: 42" })).toBeEnabled();
+  await other.context().close();
+});
+
+test("at a table, while a dish of the cart is not on this phone's menu nothing can be sent, and Continue reads the menu again", async ({ page, request, browser }) => {
+  await phone(page);
+  const seat = table();
+  await offMenu(request, 13);
+  await sit(page, seat);
+  await expect(page.getByTestId("dish-81")).toBeVisible();
+  await expect(page.getByTestId("dish-13")).toHaveCount(0);
+  await addAtTable(page, 81);
+  await ready(page);
+  const mend = await menuStays(page);
+  // Put on the menu since, and a friend adds it while this phone is about to send.
+  await patch(request, 13, { draft: false });
+  const other = await friend(browser, seat);
+  await addAtTable(other, 13);
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(page.getByTestId("unshown")).toHaveText(HIDDEN.en.changed);
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await expect(page.getByTestId("send-order")).toHaveCount(0);
+  await pictures(page, "table-unshown-en", page.getByTestId("unshown"));
+  const before = await placed(request);
+  await page.getByTestId("checkout-next").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  // Read again, the dish is there, and the order goes with it.
+  await mend();
+  await page.getByTestId("checkout-next").click();
+  await expect(page.getByTestId("unshown")).toHaveCount(0);
+  await expect(lineRows(page)).toHaveCount(2);
+  await expect(page.getByTestId("checkout-total")).toHaveText("£7.40");
+  await toPay(page, { payWith: "at_shop" });
+  await details(page);
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("order-number")).toHaveText(/#\d+/, { timeout: 10_000 });
+  expect(await sentSince(request, before)).toEqual({ dishes: ["1 x 13", "1 x 81"], totalPence: 740 });
+  await other.context().close();
+});
+
+test("at a table whose only dish is not on this phone's menu, the bill is not said to be empty", async ({ page, request, browser }) => {
+  await phone(page);
+  const seat = table();
+  await offMenu(request, 13);
+  await sit(page, seat, "zh");
+  await expect(page.getByTestId("dish-13")).toHaveCount(0);
+  const mend = await menuStays(page);
+  await patch(request, 13, { draft: false });
+  const other = await friend(browser, seat, "zh");
+  await addAtTable(other, 13);
+  await expect(page.getByTestId("basket-bar")).toBeVisible();
+  await expect(page.getByTestId("basket-total")).toHaveCount(0);
+  await openBill(page);
+  await expect(page.getByTestId("unshown")).toHaveText(HIDDEN.zh.changed);
+  await expect(page.getByTestId("bill-empty")).toHaveCount(0);
+  await expect(page.getByTestId("checkout-total")).toHaveText("…");
+  await pictures(page, "table-unshown-zh", page.getByTestId("unshown"));
+  await mend();
+  await page.getByTestId("checkout-next").click();
+  await expect(lineRows(page)).toHaveCount(1);
+  await expect(page.getByTestId("unshown")).toHaveCount(0);
+  await other.context().close();
+});
 
 test("a table on a cloud that does not say why: its cart still comes, and the channel is asked again without", async ({ page }) => {
   await phone(page);
@@ -844,7 +1087,7 @@ for (const language of LANGUAGES) {
     const close = () => page.getByTestId("taken-off-close").click();
     const sendAlone = async (number: number) => {
       await ready(page);
-      await soldOut(request, number);
+      await asSent(page, () => soldOut(request, number));
       await page.getByTestId("send-order").click();
     };
     // Rice goes first, and the order has only the beef when it is sent.
@@ -878,7 +1121,7 @@ for (const language of LANGUAGES) {
     const other = await friend(browser, card, language);
     await addAtTable(page, 42);
     await ready(page);
-    await soldOut(request, 42);
+    await asSent(page, () => soldOut(request, 42));
     await page.getByTestId("send-order").click();
     await expect(note(page)).toHaveText(WORDS[language].only);
     // A friend takes something else and sends it; this phone sends nothing.

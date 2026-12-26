@@ -15,8 +15,8 @@ import { spills } from "./spills";
 test.skip(!cloudShopOn, cloudShopSkip);
 test.setTimeout(240_000);
 
-const LINE = "Nobody has come yet? Please ask a member of staff.";
-const LINE_ZH = "還沒有人來？請直接叫店員。";
+const LINE = "Nobody has come yet? Ask a member of staff.";
+const LINE_ZH = "還沒有人來？請直接找員工。";
 const TABLE = "tcalls0000000001";
 /** A table for each test of the open sheet: no other test has called from it, so no call keeps the button on show. */
 const OWN = { en: "tcalls0000000002", zh: "tcalls0000000003" };
@@ -179,9 +179,9 @@ test("a guest whose call nobody has answered after five minutes is told to ask a
 });
 
 const OFF = "The shop is not taking calls from tables right now. Ask a member of staff.";
-const OFF_ZH = "店舖暫時不接受客人呼叫。請直接問店員。";
+const OFF_ZH = "店舖暫時不接受客人呼叫。請直接找員工。";
 const HINT = "Staff see it on their screen. You can keep ordering.";
-const HINT_ZH = "店員會在螢幕上看到。你可以繼續點餐。";
+const HINT_ZH = "員工會在螢幕上看到。你可以繼續點餐。";
 /** The owner's switch for calls from tables, as the dashboard's Settings sets it. */
 const calling = (request: APIRequestContext, on: boolean) =>
   call(request, "mutation($on: Boolean!) { setTableCalls(on: $on, kinds: [water, cutlery, napkins, come_over, bill]) { on } }", { on });
@@ -265,7 +265,7 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
-const THIS_OFF = { en: "The shop does not take this call now. Choose another, or ask a member of staff.", zh: "店舖暫時不接受這項呼叫。請選其他項目，或直接問店員。" };
+const THIS_OFF = { en: "The shop does not take this call now. Choose another, or ask a member of staff.", zh: "店舖暫時不接受這項呼叫。請選其他項目，或直接問員工。" };
 
 for (const language of ["en", "zh"] as const) {
   test(`a tap on a call the shop has just switched off: the guest is told to choose another, and can (DAN-211, text 26) (${language})`, async ({ page, request }) => {

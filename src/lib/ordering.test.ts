@@ -209,8 +209,8 @@ describe("when an order's page reads the shop again (DAN-211, text 71)", () => {
 });
 
 describe("what delivery costs and asks for, in the choice of it (DAN-211, text 29)", () => {
-  const en = (ordering: Partial<Ordering>) => deliveryHint({ ...basic, delivery: true, ...ordering }, (key: CopyKey) => COPY.en[key], formatPence);
-  const zh = (ordering: Partial<Ordering>) => deliveryHint({ ...basic, delivery: true, ...ordering }, (key: CopyKey) => COPY["zh-Hant"][key], formatPence);
+  const en = (ordering: Partial<Ordering>) => deliveryHint({ ...basic, delivery: true, ...ordering }, (key: CopyKey) => COPY.en[key], formatPence, "en");
+  const zh = (ordering: Partial<Ordering>) => deliveryHint({ ...basic, delivery: true, ...ordering }, (key: CopyKey) => COPY["zh-Hant"][key], formatPence, "zh-Hant");
 
   it("says the charge and the minimum where there are any", () => {
     expect(en({ deliveryFeePence: 250, deliveryMinimumPence: 1500 })).toBe("Brought to your door. Delivery £2.50 · Delivery orders start at £15.00");
@@ -220,15 +220,15 @@ describe("what delivery costs and asks for, in the choice of it (DAN-211, text 2
     expect(en({ deliveryFeePence: 250, deliveryMinimumPence: 0 })).toBe("Brought to your door. Delivery £2.50");
     expect(en({ deliveryFeePence: 0, deliveryMinimumPence: null })).toBe("Brought to your door. Free delivery");
     expect(en({ deliveryFeePence: null, deliveryMinimumPence: 1500 })).toBe("Brought to your door. Free delivery · Delivery orders start at £15.00");
-    expect(zh({ deliveryFeePence: 0, deliveryMinimumPence: 0 })).toBe("送到府上。 免運費");
+    expect(zh({ deliveryFeePence: 0, deliveryMinimumPence: 0 })).toBe("送到府上。免運費");
   });
 
   it("does the same for a courier, whose charge is not known yet", () => {
     const uber = { deliveryQuoted: true } as const;
-    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: null })).toBe("Brought by an Uber courier. The price depends on your address.");
-    expect(en({ ...uber, deliveryMinimumPence: 1500, deliveryFreeOverPence: 3000 })).toBe("Brought by an Uber courier. The price depends on your address. Delivery orders start at £15.00 · Free delivery for food over £30.00");
-    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: 3000 })).toBe("Brought by an Uber courier. The price depends on your address. Free delivery for food over £30.00");
-    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: 0 })).toBe("Brought by an Uber courier. The price depends on your address. Free delivery");
+    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: null })).toBe("Brought by an Uber courier. The fee depends on your address.");
+    expect(en({ ...uber, deliveryMinimumPence: 1500, deliveryFreeOverPence: 3000 })).toBe("Brought by an Uber courier. The fee depends on your address. Delivery orders start at £15.00 · Free delivery for food of £30.00 or more");
+    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: 3000 })).toBe("Brought by an Uber courier. The fee depends on your address. Free delivery for food of £30.00 or more");
+    expect(en({ ...uber, deliveryMinimumPence: 0, deliveryFreeOverPence: 0 })).toBe("Brought by an Uber courier. The fee depends on your address. Free delivery");
   });
 });
 

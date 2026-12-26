@@ -261,7 +261,7 @@ test.describe("Stripe or Square out of reach", () => {
     en: "Card payment is not available right now. Nothing was charged. Try again in a few minutes, or ask at the shop.",
     zh: "現在未能用卡付款，沒有扣款。請幾分鐘後再試，或到店舖查詢。",
   };
-  const AT_THE_SHOP = { en: "Card payment is not available right now. Choose to pay at the shop.", zh: "現在未能用卡付款。請選擇到店付款。" };
+  const AT_THE_SHOP = { en: "Card payment is not available right now. Choose another way to pay.", zh: "現在未能用卡付款。請選擇其他付款方式。" };
 
   const takes = (collection: { inPerson: boolean; card: boolean; bankTransfer: boolean }) => {
     const base = serving("collection");

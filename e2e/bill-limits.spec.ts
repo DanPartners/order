@@ -109,7 +109,7 @@ for (const language of ["en", "zh"] as const) {
     await add(page, 1);
     await openBill(page);
     const delivery = page.locator("label", { has: page.getByTestId("way-delivery") });
-    await expect(delivery).toContainText(language === "en" ? "Brought to your door. Free delivery" : "送到府上。 免運費");
+    await expect(delivery).toContainText(language === "en" ? "Brought to your door. Free delivery" : "送到府上。免運費");
     await expect(delivery).not.toContainText("£0.00");
     await picture(page, `free-${language}`, delivery);
     await owner(request, shop.token, SAVE, { s: settings(250, 0) });
@@ -226,7 +226,7 @@ for (const language of ["en", "zh"] as const) {
     await openBill(page);
     const row = page.getByTestId("checkout-line").first();
     await expect(row.getByTestId("line-limit")).toHaveText(most);
-    await expect(row.getByRole("button", { name: /: 81$/ }).nth(1)).toBeDisabled();
+    await expect(row.getByRole("button", { name: /[:：] ?81$/ }).nth(1)).toBeDisabled();
     await picture(page, `most-bill-${language}`, row.getByTestId("line-limit"));
   });
 }
@@ -235,7 +235,7 @@ for (const language of ["en", "zh"] as const) {
   test(`at 30 lines a dish that needs a line of its own says why it cannot be added, and so does the bill (${language}) (DAN-211, text 29)`, async ({ page }) => {
     await network(page);
     await menu(page, language);
-    const full = language === "en" ? "Your order has 30 lines, the most it takes. Send it, then add more." : "你的訂單已有 30 行，已達上限。請先送出，再加。";
+    const full = language === "en" ? "Your order has 30 lines, the most it takes. Send it, then add more." : "你的訂單已有 30 行，已達上限。請先送出，再加入其他項目。";
     for (let number = 200; number < 230; number += 1) await add(page, number);
     await add(page, 230);
     const sheet = page.getByTestId("dish-chooser");

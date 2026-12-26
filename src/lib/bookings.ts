@@ -96,7 +96,7 @@ function shortDate(day: string, locale: Locale): string {
   const weekday = date.getUTCDay();
   return locale === "zh-Hant"
     ? `${date.getUTCMonth() + 1}月${date.getUTCDate()}日（${WEEKDAYS_ZH[weekday]}）`
-    : `${WEEKDAYS_EN[weekday]} ${date.getUTCDate()} ${MONTHS_EN[date.getUTCMonth()]}`;
+    : `${WEEKDAYS_EN[weekday]} ${date.getUTCDate()}\u00a0${MONTHS_EN[date.getUTCMonth()]}`;
 }
 
 /** "Today" or "Tomorrow" (今天, 明天); none for any other day. */
@@ -122,9 +122,9 @@ export function pickedDayAfter(picked: string | null, days: BookingDay[]): strin
   return picked ?? days.find((entry) => !entry.full)?.day ?? "";
 }
 
-/** Under the Day box when the picked day has no table left: "Saturday 26 December is now full. Pick another day." */
+/** Under the Day box when the picked day has no table left: "Saturday 26 December is now full. Choose another day." */
 export function fullDaySentence(day: string, locale: Locale, today: string): string {
-  const long = () => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T12:00:00Z`)).replace(",", "");
+  const long = () => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T12:00:00Z`)).replace(",", "").replace(/(\d) /, "$1\u00a0");
   const name = nearName(day, locale, today) ?? (locale === "zh-Hant" ? shortDate(day, locale) : long());
   return COPY[locale].bookDayFull.replace("{day}", name);
 }

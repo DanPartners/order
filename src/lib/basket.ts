@@ -1,4 +1,4 @@
-import type { Addon, Allergen, MenuItem, OptionChoice, OrderLineInput, TableGuest } from "./types";
+import type { Addon, Allergen, MenuItem, OptionChoice, OrderLineInput, PricedLine, TableGuest } from "./types";
 
 /** The server's limits, mirrored so the basket never builds an order it will refuse. */
 export const MAX_QTY = 20;
@@ -146,9 +146,10 @@ export const offSale = (item: Pick<MenuItem, "soldOut" | "short">) => item.soldO
  * The basket against the menu as it is now. A line is left out when its dish
  * has gone, sold out or is not served at this time of day (DAN-166), or when
  * what was chosen no longer fits it (the owner changed its options since):
- * the shop would refuse it. `held`: the table's cart is being sent or paid for
- * and the shop keeps it as it is, so a dish sold out or out of its hours stays
- * (DAN-261), with its price and its allergens.
+ * the shop would refuse it. `held`: the lines are the shop's, on a table's cart
+ * or on an order already sent from here, and are what is sent or paid for, so a
+ * dish this menu calls sold out or out of its hours stays (DAN-261), with its
+ * price and its allergens.
  */
 export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = [], held = false): BasketLine[] {
   return basket.flatMap((entry) => {
@@ -183,6 +184,19 @@ export function count(basketLines: BasketLine[]): number {
  */
 export function total(basketLines: BasketLine[]): number {
   return basketLines.reduce((sum, line) => sum + line.unitPence * line.qty, 0);
+}
+
+/** A line as a bill lists it, where the shop has no add-ons to work out: the dishes with their choices are all it comes to. */
+export function asPriced({ item, qty, choices, unitPence }: BasketLine): PricedLine {
+  return {
+    number: item.number,
+    nameEn: item.nameEn,
+    nameZh: item.nameZh,
+    qty,
+    unitPricePence: unitPence,
+    options: choices.map(({ nameEn, nameZh, pricePence }) => ({ nameEn, nameZh, pricePence })),
+    totalPence: unitPence * qty,
+  };
 }
 
 /**

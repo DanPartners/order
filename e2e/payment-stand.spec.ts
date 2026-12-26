@@ -15,13 +15,13 @@ test.setTimeout(90_000);
 
 const WORKING = {
   en: "Your bank is still working on this payment. Do not pay again: this page changes by itself when it is done.",
-  zh: "銀行仍在處理這筆付款。請勿再次付款，完成後本頁會自動更新。",
+  zh: "銀行仍在處理這筆付款。請勿再次付款，完成後這一頁會自動更新。",
 };
 const CHECKING = { en: "We are checking your payment. Do not pay again.", zh: "正在核對你的付款，請勿重複付款。" };
-const REFUSED = { en: "The payment did not go through. Nothing was charged. Please try again.", zh: "付款未能完成，沒有扣款。請再試一次。" };
+const REFUSED = { en: "The payment did not go through. Nothing was charged. Try again.", zh: "付款未能完成，沒有扣款。請再試一次。" };
 const UNSURE = {
   en: "We are checking whether this payment went through. Do not pay again: this page updates by itself.",
-  zh: "正在確認這次付款是否成功。請勿再次付款，本頁會自動更新。",
+  zh: "正在確認這次付款是否成功。請勿再次付款，這一頁會自動更新。",
 };
 const refusal = { status: "requires_payment_method", last_payment_error: { type: "card_error", message: "Your card was declined." } };
 
@@ -79,7 +79,8 @@ async function noWayToPay(page: Page) {
   await expect(page.getByTestId("card-payment")).toHaveCount(0);
   await expect(page.getByTestId("pay-button")).toHaveCount(0);
   await expect(page.getByTestId("stub-card-form")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^(Pay|付款)/ })).toHaveCount(0);
+  // "Pay another way" asks for no money (DAN-211, text 05).
+  await expect(page.getByRole("button", { name: /^(Pay(?! another way)|付款)/ })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^(Pay|付款)$/ })).toHaveCount(0);
 }
 
@@ -935,13 +936,14 @@ test("a card being typed stays when the language changes and when the shop is re
   await expect.poll(async () => (await seen(page)).confirms.length).toBe(1);
 });
 
+// This shop takes payment at the counter too, so the order can be given up for it (DAN-211, text 05).
 const NO_CARD = {
-  en: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way, or call the shop.",
-  zh: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式，或致電店舖。",
+  en: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Pay another way, or call the shop.",
+  zh: "現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請改用其他付款方式，或致電店舖。",
 };
 const NO_CARD_NO_PHONE = {
-  en: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way.",
-  zh: "現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。",
+  en: "Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Pay another way.",
+  zh: "現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請改用其他付款方式。",
 };
 
 /**
@@ -967,7 +969,7 @@ async function paused(page: Page, { phone = true, from = true } = {}) {
 }
 
 for (const phone of [true, false]) {
-  test(`a shop that cannot take a card, ${phone ? "with" : "without"} a phone number: the words, "Start a new order", and no form`, async ({ page, request }) => {
+  test(`a shop that cannot take a card, ${phone ? "with" : "without"} a phone number: the words, "Pay another way" in place of "Start a new order", and no form`, async ({ page, request }) => {
     const token = await place(request);
     await paused(page, { phone });
     await open(page, token);
@@ -975,8 +977,9 @@ for (const phone of [true, false]) {
     const said = phone ? NO_CARD : NO_CARD_NO_PHONE;
     await expect(words).toHaveText(said.en);
     await noWayToPay(page);
-    const again = page.getByTestId("new-order");
-    await expect(again).toHaveText("Start a new order");
+    const again = page.getByTestId("pay-another-way");
+    await expect(again).toHaveText("Pay another way");
+    await expect(page.getByTestId("new-order")).toHaveCount(0);
     expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await looked(page, phone ? "fix1-no-card" : "fix1-no-card-no-phone");
     // On the smallest phone the words and the button are both there without scrolling.
@@ -984,13 +987,15 @@ for (const phone of [true, false]) {
     for (const language of ["zh", "en"] as const) {
       await speak(page, language);
       await expect(words).toHaveText(said[language]);
-      await expect(again).toHaveText(language === "en" ? "Start a new order" : "重新點餐");
+      await expect(again).toHaveText(language === "en" ? "Pay another way" : "改用其他付款方式");
       await page.evaluate(() => window.scrollTo(0, 0));
       await expect(words).toBeInViewport({ ratio: 1 });
       await expect(again).toBeInViewport({ ratio: 1 });
     }
     await again.click();
-    await expect(page).toHaveURL(new RegExp(`/${shop.address}/?$`));
+    // This phone never had the dishes: they go on the bill from the order, and it comes up on the ways to pay.
+    await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "check", { timeout: 15_000 });
+    await expect(page.getByTestId("checkout-total")).toHaveText("£3.90");
   });
 }
 

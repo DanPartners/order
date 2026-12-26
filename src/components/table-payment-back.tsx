@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
+import { forgetLatest } from "@/lib/placed";
 import { giveUpTablePayment, useTableCart } from "@/lib/table-cart";
 import type { PublicOrder } from "@/lib/types";
 import { ArrowIcon, LinkButton, Notice } from "./ui";
@@ -39,7 +40,11 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
     setBack("busy");
     const found = await giveUpTablePayment(table, token);
     // Given up, or lapsed: either way the cart is back on the bill.
-    if (found.kind === "back" || found.kind === "lapsed") return onBack();
+    if (found.kind === "back" || found.kind === "lapsed") {
+      // Given up by the guest, who knows it: the menu keeps no line for it (DAN-276).
+      forgetLatest(token);
+      return onBack();
+    }
     if (found.kind === "paid") {
       // Stamped here too.
       setBack("paid");
@@ -69,7 +74,7 @@ export function TablePaymentBack({ token, table, timeUp, taken, onBack, onPaidAf
           {t("errAlreadyPaid")}
         </Notice>
       ) : (
-        <LinkButton disabled={back === "busy" || taken} onClick={() => void goBack()} data-testid="pay-back-to-bill">
+        <LinkButton busy={back === "busy"} working={t("backToBillWorking")} disabled={taken} onClick={() => void goBack()} data-testid="pay-back-to-bill">
           <ArrowIcon back />
           {t("backToBill")}
         </LinkButton>

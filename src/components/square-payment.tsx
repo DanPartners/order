@@ -2,13 +2,16 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { ApiError, loadOrder, paySquareOrder } from "@/lib/api";
+import { formatPence } from "@/lib/format";
 import { useI18n, type CopyKey } from "@/lib/i18n";
+import { withSum } from "@/lib/order-button";
 import { afterRefusal, loadSquare, poundsText, squareCardStyle, verificationFor, type SquareCard, type SquareToken, type SquareWallet } from "@/lib/square";
 import type { ThemeChoice } from "@/lib/theme";
 import type { PublicOrder } from "@/lib/types";
 import { States } from "@/stageshow/kit/motion/States";
 import { Spinner } from "@/stageshow/kit/parts/Spinner";
 import type { CardState } from "./card-payment";
+import { PaymentUse } from "./details-use";
 import { Button, Hint, Notice } from "./ui";
 
 /** How often, and for how long, to ask how a payment went when its answer was lost. The cloud asks Square after a minute. */
@@ -57,6 +60,7 @@ export function SquarePayment({
   onState,
   onTyped,
   onFailed,
+  onGoing,
 }: {
   applicationId: string;
   locationId: string;
@@ -79,6 +83,8 @@ export function SquarePayment({
   onTyped?: () => void;
   /** Why a payment did not go through, or null as another is tried. Without it, said here. */
   onFailed?: (why: CopyKey | null) => void;
+  /** A payment has started, or is over: told also by a form that was taken off the page meanwhile, as on a turned tablet (DAN-211, text 05). */
+  onGoing?: (going: boolean) => void;
 }) {
   const { t } = useI18n();
   const cardMount = useRef<HTMLDivElement>(null);
@@ -155,7 +161,7 @@ export function SquarePayment({
           () => payments.googlePay(request()),
           async (found) => {
             if (!googleMount.current) return;
-            await found.attach(googleMount.current, { buttonColor: "black", buttonSizeMode: "fill", buttonType: "short" });
+            await found.attach(googleMount.current, { buttonColor: "black", buttonSizeMode: "fill", buttonType: "long" });
             if (!cancelled) setGoogle(found);
           },
         );
@@ -216,6 +222,15 @@ export function SquarePayment({
     if (paying || (allowed && !allowed())) return;
     setPaying(true);
     sayFailed(null);
+    onGoing?.(true);
+    try {
+      await take(ask);
+    } finally {
+      onGoing?.(false);
+    }
+  }
+
+  async function take(ask: () => Promise<SquareToken>) {
     let source: string;
     try {
       const answer = await ask();
@@ -276,9 +291,10 @@ export function SquarePayment({
         </p>
       ) : null}
       {broken ? <Notice tone="alert">{t("errCardForm")}</Notice> : failed ? <Notice tone="alert">{t(failed)}</Notice> : null}
+      <PaymentUse by="square" />
       {formId || payRef ? null : (
         <Button type="submit" variant="accent" className="bill-button w-full text-lg" disabled={!ready} aria-busy={paying || undefined} data-state={paying ? "busy" : "idle"} data-testid="pay-button">
-          <States value={paying ? "busy" : "idle"} states={{ idle: t("payNow"), busy: <Spinner size={22} /> }} />
+          <States value={paying ? "busy" : "idle"} states={{ idle: withSum(t("payNowSum"), formatPence(amountPence)), busy: <Spinner size={22} /> }} />
         </Button>
       )}
     </>

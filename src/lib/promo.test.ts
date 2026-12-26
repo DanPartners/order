@@ -36,22 +36,22 @@ describe("promo codes at checkout (DAN-67)", () => {
   });
 
   it("says each refusal in the wording agreed, in English and Chinese, with the day, the amount and the way", () => {
-    expect(promoRefusalText({ code: "promo_unknown", details: {} }, en, "en", null)).toBe("We don't recognise that code.");
+    expect(promoRefusalText({ code: "promo_unknown", details: {} }, en, "en", null)).toBe("We don’t recognise that code.");
     expect(promoRefusalText({ code: "promo_unknown", details: {} }, zh, "zh-Hant", null)).toBe("找不到這個優惠碼。");
-    expect(promoRefusalText({ code: "promo_not_started", details: { startsOn: "2026-12-12" } }, en, "en", null)).toBe("This code starts on 12 Dec 2026.");
+    expect(promoRefusalText({ code: "promo_not_started", details: { startsOn: "2026-12-12" } }, en, "en", null)).toBe("This code starts on 12\u00a0Dec 2026.");
     expect(promoRefusalText({ code: "promo_not_started", details: { startsOn: "2026-12-12" } }, zh, "zh-Hant", null)).toContain("12");
     expect(promoRefusalText({ code: "promo_ended", details: {} }, en, "en", null)).toBe("This code has ended.");
     expect(promoRefusalText({ code: "promo_paused", details: {} }, en, "en", null)).toBe("This code is paused for now.");
     expect(promoRefusalText({ code: "promo_used_up", details: {} }, en, "en", null)).toBe("This code has been used up.");
-    expect(promoRefusalText({ code: "promo_used_by_you", details: {} }, en, "en", null)).toBe("You've used this code as many times as allowed.");
+    expect(promoRefusalText({ code: "promo_used_by_you", details: {} }, en, "en", null)).toBe("You’ve used this code as many times as allowed.");
     expect(promoRefusalText({ code: "promo_below_minimum", details: { minPence: 1500 } }, en, "en", null)).toBe("Spend £15.00 or more to use this code.");
-    expect(promoRefusalText({ code: "promo_below_minimum", details: { minPence: 1500 } }, zh, "zh-Hant", null)).toBe("消費滿£15.00才可使用這個優惠碼。");
-    expect(promoRefusalText({ code: "promo_wrong_way", details: {} }, en, "en", "delivery")).toBe("This code can't be used for delivery.");
+    expect(promoRefusalText({ code: "promo_below_minimum", details: { minPence: 1500 } }, zh, "zh-Hant", null)).toBe("消費滿 £15.00 才可使用這個優惠碼。");
+    expect(promoRefusalText({ code: "promo_wrong_way", details: {} }, en, "en", "delivery")).toBe("This code can’t be used for delivery.");
     expect(promoRefusalText({ code: "promo_wrong_way", details: {} }, zh, "zh-Hant", "eat_in")).toBe("這個優惠碼不適用於堂食。");
     expect(promoRefusalText({ code: "promo_needs_phone", details: {} }, en, "en", null)).toBe("This code needs your phone number.");
     expect(promoRefusalText({ code: "rate_limited", details: {} }, en, "en", null)).toBe("Too many tries. Please wait a few minutes.");
     // A refusal this page does not know yet is said as a code it does not recognise.
-    expect(promoRefusalText({ code: "promo_something_new", details: {} }, en, "en", null)).toBe("We don't recognise that code.");
+    expect(promoRefusalText({ code: "promo_something_new", details: {} }, en, "en", null)).toBe("We don’t recognise that code.");
   });
 
   it("as the order is sent: the customer's own limit and a missing phone number say so; any other refusal took the code off", () => {
@@ -68,7 +68,7 @@ describe("promo codes at checkout (DAN-67)", () => {
     expect(promoRate({ kind: "percent", value: 1000 })).toBe("10%");
     expect(promoRate({ kind: "percent", value: 1250 })).toBe("12.5%");
     expect(promoRate({ kind: "fixed", value: 200 })).toBe("");
-    expect(formatDay("2026-12-31", "en")).toBe("31 Dec 2026");
+    expect(formatDay("2026-12-31", "en")).toBe("31\u00a0Dec 2026");
     expect(formatDay("not a day", "en")).toBe("not a day");
   });
 

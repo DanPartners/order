@@ -85,6 +85,15 @@ function nothingOpen(): typeof RULES {
 /** One start a day can be filled with one booking: it holds its table past the last start. */
 const SHORT = { ...RULES, hours: RULES.hours.map((period) => ({ ...period, from: "18:00", to: "19:00" })) };
 
+/** Open the whole day, with no notice: a booking can be made for a few minutes from now at any hour. */
+const ALL_DAY = { ...RULES, noticeMinutes: 0, hours: RULES.hours.map((period) => ({ ...period, from: "00:00", to: "23:45" })) };
+
+/**
+ * The first start at least ten minutes from now, so that its guest can still cancel. Staff can seat it at once: it is on
+ * today, or, late in the evening, less than two hours ahead.
+ */
+const soonStart = () => new Date(Math.ceil((Date.now() + 600_000) / 900_000) * 900_000).toISOString();
+
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -109,19 +118,21 @@ async function staffBooks(request: APIRequestContext, shop: CloudShop, time: str
   return makeBooking.id;
 }
 
-/** A guest's booking for two tomorrow at 19:00, made without the page: the link's code, and the id staff know it by. */
-async function guestBooked(request: APIRequestContext, shop: CloudShop, name: string, phone: string): Promise<{ token: string; id: string }> {
+/** A guest's booking for two, tomorrow at 19:00 where no start is given, made without the page: the link's code, and the id staff know it by. */
+async function guestBooked(request: APIRequestContext, shop: CloudShop, name: string, phone: string, start = londonInstant(tomorrow(), "19:00")): Promise<{ token: string; id: string }> {
   const answer = await request.post(`${cloud}/graphql?shop=${shop.address}`, {
     headers: { origin: "http://localhost:3001", "do-connecting-ip": caller() },
     data: {
       query: "mutation($i: BookTableInput!) { bookTable(input: $i) { token } }",
-      variables: { i: { party: 2, start: londonInstant(tomorrow(), "19:00"), name, phone, email: "guest@e2e.example", note: null, locale: "en" } },
+      variables: { i: { party: 2, start, name, phone, email: "guest@e2e.example", note: null, locale: "en" } },
     },
   });
   const body = (await answer.json()) as { data?: { bookTable: { token: string } }; errors?: unknown };
   expect(body.errors, JSON.stringify(body.errors)).toBeUndefined();
   const { token } = body.data!.bookTable;
-  const { bookings } = await owner<{ bookings: { id: string; name: string }[] }>(request, shop.token, "query($d: String!) { bookings(day: $d) { id name } }", { d: tomorrow() });
+  const { bookings } = await owner<{ bookings: { id: string; name: string }[] }>(request, shop.token, "query($d: String!) { bookings(day: $d) { id name } }", {
+    d: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(start)),
+  });
   return { token, id: bookings.find((booking) => booking.name === name)!.id };
 }
 
@@ -215,7 +226,8 @@ test("a guest books a table and cancels it from the booking page", async ({ page
   await expect(page).toHaveURL(new RegExp(`/${shop.address}/book$`));
   await expect(page.getByTestId("book-form")).toBeVisible();
   await expect(page.getByTestId("book-party").locator("option")).toHaveCount(8);
-  await expect(page.getByTestId("book-privacy")).toHaveText(`${shop.name} uses your details to manage your booking. Dan emails you the confirmation.`);
+  await expect(page.getByTestId("book-privacy")).toContainText(`${shop.name} uses your details to manage your booking. Dan emails you the confirmation. How your details are used`);
+  await expect(page.getByTestId("book-privacy").getByRole("link")).toHaveAttribute("href", "https://www.dan.partners/privacy/#order");
 
   await fillBooking(page, { name: "Ada Lovelace", phone: "07700 900123", email: "ada@e2e.example" });
   await page.getByTestId("book-note").fill("A high chair, please");
@@ -245,7 +257,7 @@ test("a guest books a table and cancels it from the booking page", async ({ page
   await expect(page.getByTestId("booking-cancel-sure")).toBeVisible();
   await page.getByTestId("booking-cancel-yes").click();
   await expect(status).toHaveAttribute("data-state", "cancelled");
-  await expect(status).toContainText("Cancelled. You cancelled this booking.");
+  await expect(status).toContainText("You cancelled this booking.");
   await expect(page.getByTestId("booking-cancel")).toHaveCount(0);
   await picture(page, "booking-cancelled");
 
@@ -268,7 +280,7 @@ test("a time that has just gone says so and shows the times again", async ({ bro
   await expect(first.getByTestId("booked")).toBeVisible();
 
   await second.getByTestId("book-submit").click();
-  await expect(second.getByTestId("book-error")).toHaveText("That time has just gone. Pick another.");
+  await expect(second.getByTestId("book-error")).toHaveText("That time has just gone. Choose another.");
   // The day's times again, without 19:00 (the table is held 19:00 to 20:30), and nothing picked.
   await expect(second.getByTestId("book-time").filter({ hasText: /^12:00$/ })).toBeVisible();
   await expect(second.getByTestId("book-time").filter({ hasText: /^19:00$/ })).toHaveCount(0);
@@ -294,14 +306,14 @@ test("the day a guest picked fills up while they type: it stays, says Full, and 
 
   await staffBooks(request, shop, "18:00", 2);
   await page.getByTestId("book-submit").click();
-  await expect(page.getByTestId("book-error")).toHaveText("That time has just gone. Pick another.");
+  await expect(page.getByTestId("book-error")).toHaveText("That time has just gone. Choose another.");
 
   const day = page.getByTestId("book-day");
-  await expect(page.getByTestId("book-day-full")).toHaveText(`${dayWord()} is now full. Pick another day.`);
+  await expect(page.getByTestId("book-day-full")).toHaveText(`${dayWord()} is now full. Choose another day.`);
   await expect(day).toHaveValue(tomorrow());
   await expect(day.locator("option:checked")).toHaveText(`${dayWord()} · Full`);
   await expect(page.getByTestId("book-time")).toHaveCount(0);
-  await expect(page.getByTestId("book-form")).not.toContainText("Pick a time.");
+  await expect(page.getByTestId("book-form")).not.toContainText("Choose a time.");
   await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
   await look(page, "form-full-day");
 
@@ -333,7 +345,7 @@ test("the picked day stays through another number of people, and a day the resta
   await page.getByTestId("book-name").fill("Ann Lee");
 
   await page.getByTestId("book-party").selectOption("4");
-  await expect(page.getByTestId("book-day-full")).toHaveText(`${dayWord()} is now full. Pick another day.`);
+  await expect(page.getByTestId("book-day-full")).toHaveText(`${dayWord()} is now full. Choose another day.`);
   await expect(day).toHaveValue(tomorrow());
   await expect(page.getByTestId("book-time")).toHaveCount(0);
   // And back: the day has its times again, the picked one still picked.
@@ -375,9 +387,11 @@ test("days and times that could not be loaded say so where they belong, and are 
   await expect(noDays).toHaveCount(0);
   await expect(page.getByTestId("book-time").first()).toBeVisible();
 
-  // The times, and the phone coming back online by itself.
+  // The times, and the phone coming back online by itself. The day after tomorrow, which the page has not picked by
+  // itself at any hour: late in the evening today is over and tomorrow is picked already, so choosing it asks for nothing.
+  const later = daysOn(2);
   times.on = true;
-  await page.getByTestId("book-day").selectOption(tomorrow());
+  await page.getByTestId("book-day").selectOption(later);
   const noTimes = page.getByTestId("book-times-failed");
   await expect(noTimes).toContainText("The times could not be loaded.");
   await expect(form).not.toContainText("No times left");
@@ -394,7 +408,7 @@ test("days and times that could not be loaded say so where they belong, and are 
   await expect(noDays).toBeVisible();
   days.on = false;
   await comeBack(page);
-  await expect(page.getByTestId("book-day")).toHaveValue(tomorrow());
+  await expect(page.getByTestId("book-day")).toHaveValue(later);
   await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
 });
 
@@ -449,7 +463,7 @@ test("a booking page left open shows what staff did when the guest comes back to
 
   await owner(request, shop.token, "mutation($id: ID!) { cancelBooking(id: $id, reason: \"The kitchen is shut\") { id } }", { id: first.id });
   await comeBack(page);
-  await expect(status).toContainText("The restaurant cancelled this booking.");
+  await expect(status).toContainText("The shop cancelled this booking.");
 
   // Moved to another time, then an ended link. This cloud sends no email, so the old link lasts: its end is stood in.
   const other = await context.newPage();
@@ -474,11 +488,13 @@ test("a booking page left open shows what staff did when the guest comes back to
 });
 
 test("a cancel refused because staff marked the booking seated says so, and shows how it stands", async ({ page, request }) => {
-  const shop = await bookingShop(request, "seated", [
+  const tables = [
     { id: "t1", name: "1", seats: 2 },
     { id: "t2", name: "2", seats: 2 },
-  ]);
-  const made = await guestBooked(request, shop, "Ann Lee", "07700 900123");
+  ];
+  // Bookings soon after now: staff can seat one only on its own day, or from two hours before its start.
+  const shop = await bookingShop(request, "seated", tables, ALL_DAY);
+  const made = await guestBooked(request, shop, "Ann Lee", "07700 900123", soonStart());
   await page.goto(`/${shop.address}/booking/${made.token}`);
   const status = page.getByTestId("booking-status");
   await page.getByTestId("booking-cancel").click();
@@ -496,12 +512,12 @@ test("a cancel refused because staff marked the booking seated says so, and show
 
   await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
   // Another guest, at the shop once it has a number.
-  const second = await guestBooked(request, shop, "Bo Chan", "07700 900456");
+  const second = await guestBooked(request, shop, "Bo Chan", "07700 900456", soonStart());
   await page.goto(`/${shop.address}/booking/${second.token}`);
   await page.getByTestId("booking-cancel").click();
   await owner(request, shop.token, "mutation($id: ID!) { seatBooking(id: $id) { id } }", { id: second.id });
   await page.getByTestId("booking-cancel-yes").click();
-  await expect(error).toHaveText("This booking can no longer be cancelled online. Please call us.");
+  await expect(error).toHaveText("This booking can no longer be cancelled online. Call us.");
   await expect(status).toHaveAttribute("data-state", "seated");
   await expect(status.getByRole("link", { name: "0118 496 0123" })).toBeVisible();
   await look(page, "booking-cancel-refused");
@@ -529,7 +545,7 @@ test("a party that no day has a table for is told so, and whom to call, and Book
   await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
   await page.reload();
   await page.getByTestId("book-party").selectOption("6");
-  await expect(line).toContainText("No free table on any day for this many people. Please call us.");
+  await expect(line).toContainText("No free table on any day for this many people. Call us.");
   await expect(line.getByRole("link", { name: "0118 496 0123" })).toHaveAttribute("href", "tel:01184960123");
   await look(page, "form-none-free");
 
@@ -542,7 +558,7 @@ test("a party that no day has a table for is told so, and whom to call, and Book
   await expect(line).not.toBeInViewport();
   await expect(line.getByRole("alert")).toHaveCount(0);
   await page.getByTestId("book-submit").click();
-  await expect(line.getByRole("alert")).toHaveText("No free table on any day for this many people. Please call us.");
+  await expect(line.getByRole("alert")).toHaveText("No free table on any day for this many people. Call us.");
   await expect(line).toBeInViewport({ ratio: 1 });
   await expect(page.getByTestId("booked")).toHaveCount(0);
   if (pictures) await page.screenshot({ path: `${pictures}/form-none-free-after-book-320-en.png` });
@@ -584,7 +600,7 @@ test("a guest whose Book got no answer is told to look in their email before boo
 
   // Pressed again: the cloud answers, and the first sentence stays.
   await page.getByTestId("book-submit").click();
-  await expect(error).toHaveText("There is already a booking for this phone number at that time. If it is yours, look in your email.");
+  await expect(error).toHaveText("There is already a booking for this phone number at that time. Choose another time. If it is yours, look in your email.");
   await expect(maybe).toBeVisible();
   await lookAtFoot(page, "book-pressed-again");
 
@@ -693,7 +709,7 @@ test.describe("Book with no time to send shows what is missing (DAN-211, text 53
     await page.getByTestId("book-day").selectOption(tomorrow());
     await page.getByTestId("book-party").selectOption("4");
     const full = page.getByTestId("book-day-full");
-    await expect(full).toHaveText(`${dayWord()} is now full. Pick another day.`);
+    await expect(full).toHaveText(`${dayWord()} is now full. Choose another day.`);
     await expect(full).toHaveAttribute("role", "status");
     await press(page, full);
     await expect(full).toHaveAttribute("role", "alert");
@@ -768,7 +784,7 @@ test.describe("Book with no time to send shows what is missing (DAN-211, text 53
     const pick = page.getByTestId("book-pick");
     await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
     await page.getByTestId("book-submit").click();
-    await expect(pick).toHaveText("Pick a time.");
+    await expect(pick).toHaveText("Choose a time.");
     await expect(pick).toHaveAttribute("role", "alert");
     await expect(pick).toBeInViewport({ ratio: 1 });
     await page.getByTestId("book-submit").scrollIntoViewIfNeeded();
@@ -790,7 +806,7 @@ test("switched off while the page is open: said in place of an older refusal", a
 
   await owner(request, shop.token, SETTINGS, { i: { ...RULES, online: false } });
   await page.getByTestId("book-party").selectOption("1");
-  await expect(error).toHaveText("We are not taking bookings online now. Please ask at the shop.");
+  await expect(error).toHaveText("We are not taking bookings online now. Ask at the shop.");
   const form = page.getByTestId("book-form");
   await expect(form).not.toContainText("could not be reached");
   await expect(form).not.toContainText("could not be loaded");
@@ -798,7 +814,7 @@ test("switched off while the page is open: said in place of an older refusal", a
   await expect(form.getByRole("button", { name: "Try again" })).toHaveCount(0);
   await expect(page.getByTestId("book-name")).toHaveValue("Ann Lee");
   await page.getByTestId("book-submit").click();
-  await expect(error).toHaveText("We are not taking bookings online now. Please ask at the shop.");
+  await expect(error).toHaveText("We are not taking bookings online now. Ask at the shop.");
   expect(sent.asked).toBe(1);
   await lookAtFoot(page, "fix1-switched-off");
 });
@@ -808,7 +824,7 @@ test("nothing at all is open: the page says so and gives the shop's number, and 
   await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
   await openBooking(page, shop);
   const none = page.getByTestId("book-no-days");
-  await expect(none).toHaveText("There are no days to book online now. Please call us.");
+  await expect(none).toHaveText("No days can be booked online now. Call us to book.");
   const form = page.getByTestId("book-form");
   await expect(form.getByRole("link", { name: "0118 496 0123" })).toHaveAttribute("href", "tel:01184960123");
   await expect(form).not.toContainText("could not be loaded");
@@ -839,14 +855,14 @@ test("at a shop with no phone number a refusal names nobody to call, on the form
   await owner(request, shop.token, SETTINGS, { i: { ...RULES, online: false } });
   await page.getByTestId("book-party").selectOption("1");
   const error = page.getByTestId("book-error");
-  await expect(error).toHaveText("We are not taking bookings online now. Please ask at the shop.");
+  await expect(error).toHaveText("We are not taking bookings online now. Ask at the shop.");
   await expect(page.getByTestId("book-form").locator('a[href^="tel:"]')).toHaveCount(0);
   await lookAtFoot(page, "fix1-off-no-phone");
 
   // Loaded again: what stands in place of the form.
   await page.reload();
   const off = page.getByTestId("book-off");
-  await expect(off).toHaveText("We are not taking bookings online now. Please ask at the shop.");
+  await expect(off).toHaveText("We are not taking bookings online now. Ask at the shop.");
   await page.locator('[data-language="zh-Hant"]').click();
   await expect(off).toHaveText("現時不接受網上訂座，請到店舖查詢。");
   await look(page, "fix1-off-page-no-phone");
@@ -871,7 +887,7 @@ test("switched off and then another day picked: Book leaves the words that say w
   // Another day asks for its times only, so they are what finds that bookings are off.
   await page.getByTestId("book-day").selectOption(daysOn(2));
   const error = page.getByTestId("book-error");
-  await expect(error).toHaveText("We are not taking bookings online now. Please ask at the shop.");
+  await expect(error).toHaveText("We are not taking bookings online now. Ask at the shop.");
   await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
   const book = page.getByTestId("book-submit");
   await book.scrollIntoViewIfNeeded();
@@ -897,12 +913,12 @@ test("a largest party of one is said as one person (DAN-211, text 53)", async ({
     await expect(page.getByTestId("book-too-many")).toHaveText(words);
   }
 
-  await comeDown("Online we take 1 person.");
+  await comeDown("Online we take 1\u00a0person.");
   await look(page, "fix2-one-person-no-phone");
 
   await largestIs(8);
   await owner(request, shop.token, "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }", { p: { phone: "0118 496 0123" } });
-  await comeDown("Online we take 1 person. For more, please call.");
+  await comeDown("Online we take 1\u00a0person. For more, call us.");
   await look(page, "fix2-one-person");
   await page.getByTestId("book-party").selectOption("1");
   await expect(page.getByTestId("book-too-many")).toHaveCount(0);
@@ -927,7 +943,7 @@ test.describe("a party the shop no longer takes online is told the new number (D
   async function told(page: Page, phone: string | null) {
     const party = page.getByTestId("book-party");
     await expect(party).toHaveValue("");
-    await expect(page.getByTestId("book-too-many")).toHaveText(phone ? "Online we take up to 4 people. For more, please call." : "Online we take up to 4 people.");
+    await expect(page.getByTestId("book-too-many")).toHaveText(phone ? "Online we take up to 4 people. For more, call us." : "Online we take up to 4 people.");
     const form = page.getByTestId("book-form");
     await expect(form.locator('a[href^="tel:"]')).toHaveCount(phone ? 1 : 0);
     if (phone) await expect(form.locator('a[href^="tel:"]')).toHaveText(phone);

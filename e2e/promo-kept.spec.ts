@@ -25,14 +25,14 @@ const codes = [
 
 const WORDS = {
   en: {
-    unknown: "We don't recognise that code.",
+    unknown: "We don’t recognise that code.",
     minimum: "Spend £15.00 or more to use this code.",
-    notDelivery: "This code can't be used for delivery.",
+    notDelivery: "This code can’t be used for delivery.",
     unchecked: "The price could not be worked out. Check your connection and try again.",
   },
   zh: {
     unknown: "找不到這個優惠碼。",
-    minimum: "消費滿£15.00才可使用這個優惠碼。",
+    minimum: "消費滿 £15.00 才可使用這個優惠碼。",
     notDelivery: "這個優惠碼不適用於外送。",
     unchecked: "未能計算價錢。請檢查網絡後再試。",
   },
@@ -104,7 +104,7 @@ const said = (page: Page) => page.getByTestId("promo-error");
 const applied = (page: Page) => page.getByTestId("promo-applied");
 const goOn = (page: Page) => page.getByTestId("checkout-next").click();
 const back = (page: Page) => page.getByTestId("checkout-back").click();
-const line = (page: Page, number: number, what: "Add" | "Remove one" | "加" | "移除一份") => page.getByTestId("checkout-line").getByRole("button", { name: new RegExp(`: ${number}$`) }).nth(what === "Add" || what === "加" ? 1 : 0);
+const line = (page: Page, number: number, what: "Add" | "Remove one" | "加" | "移除一份") => page.getByTestId("checkout-line").getByRole("button", { name: new RegExp(`[:：] ?${number}$`) }).nth(what === "Add" || what === "加" ? 1 : 0);
 
 async function type(page: Page, code: string) {
   await box(page).fill(code);
@@ -132,7 +132,7 @@ for (const language of ["en", "zh"] as const) {
     await box(page).fill("ten10");
     await goOn(page);
     await expect(applied(page)).toHaveText("TEN10");
-    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£1.18");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£1.18");
     await expect(step(page)).toHaveAttribute("data-step", "order");
     await expect(applied(page)).toBeInViewport();
     expect(here.asked).toEqual(["TEN10"]);
@@ -186,12 +186,12 @@ for (const language of ["en", "zh"] as const) {
     await network(page);
     await billWith(page, [1], language);
     await type(page, "pickup");
-    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£2.36");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£2.36");
     await page.getByTestId("way-delivery").check();
     await expect(said(page)).toHaveText(WORDS[language].notDelivery);
     await page.getByTestId("way-collection").check();
     await expect(applied(page)).toHaveText("PICKUP");
-    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£2.36");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£2.36");
     await expect(said(page)).toHaveCount(0);
   });
 
@@ -199,7 +199,7 @@ for (const language of ["en", "zh"] as const) {
     await network(page);
     await billWith(page, [1, 81], language);
     await type(page, "leaf10");
-    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£1.57");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£1.57");
     await line(page, 81, "Remove one").click();
     await expect(said(page)).toHaveText(WORDS[language].minimum);
     await goOn(page);
@@ -207,7 +207,7 @@ for (const language of ["en", "zh"] as const) {
     await back(page);
     await line(page, 1, "Add").click();
     await expect(applied(page)).toHaveText("LEAF10");
-    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£2.36");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£2.36");
     await expect(said(page)).toHaveCount(0);
   });
 }
@@ -235,7 +235,7 @@ for (const language of ["en", "zh"] as const) {
     const here = await network(page);
     await billWith(page, [1], language);
     await type(page, "once");
-    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£1.18");
+    await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£1.18");
     await toCheck(page);
     await page.getByTestId("pay-at_shop").click();
     await expect(step(page)).toHaveAttribute("data-step", "pay");
@@ -269,7 +269,7 @@ test("an order with a good code goes through after others on the same Wi-Fi type
   const here = await network(page);
   await billWith(page, [1]);
   await type(page, "ten10");
-  await expect(page.getByTestId("checkout-promo-amount")).toHaveText("-£1.18");
+  await expect(page.getByTestId("checkout-promo-amount")).toHaveText("−£1.18");
   await tenWrongCodes(request, here.caller);
   await toCheck(page);
   await page.getByTestId("pay-at_shop").click();

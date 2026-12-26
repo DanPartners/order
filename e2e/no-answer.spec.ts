@@ -95,7 +95,7 @@ const caller = () => `10.70.${Math.floor(Math.random() * 250)}.${Math.floor(Math
 const from = (route: Route, page: Page, address: string) => ({ ...route.request().headers(), origin: new URL(page.url()).origin, "do-connecting-ip": address });
 
 /**
- * "Send order" has had no answer: it turns until 30 seconds, then says so and can be pressed again. Looked at well short
+ * "Place order" has had no answer: it turns until 30 seconds, then says so and can be pressed again. Looked at well short
  * of that, as the page's clock also ran by itself before it was stopped; the unit tests prove the second.
  */
 async function givesUpAt30(page: Page) {

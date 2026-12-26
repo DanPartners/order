@@ -17,7 +17,7 @@ type Verification = {
 };
 export type SquareCard = { attach: (target: HTMLElement) => Promise<void>; addEventListener?: (event: "cardBrandChanged", heard: () => void) => void; tokenize: (details: Verification) => Promise<SquareToken>; destroy: () => Promise<unknown> };
 export type SquareWallet = { tokenize: () => Promise<SquareToken>; destroy: () => Promise<unknown> };
-type GooglePay = SquareWallet & { attach: (target: HTMLElement, options: { buttonColor: "black"; buttonSizeMode: "fill"; buttonType: "short" }) => Promise<void> };
+type GooglePay = SquareWallet & { attach: (target: HTMLElement, options: { buttonColor: "black"; buttonSizeMode: "fill"; buttonType: "long" }) => Promise<void> };
 type SquareRequest = { countryCode: "GB"; currencyCode: "GBP"; total: { amount: string; label: string } };
 export type SquarePayments = {
   card: (options: { style: Record<string, Record<string, string>> }) => Promise<SquareCard>;

@@ -66,7 +66,7 @@ async function watch(page: Page) {
       }
       // As it looks: the darker of the two words, and the one the white highlight is on, once there is a highlight.
       const chosen = new Set<string>();
-      const buttons = [...document.querySelectorAll<HTMLElement>('[role="group"][aria-label="Language"] button')];
+      const buttons = [...document.querySelectorAll<HTMLElement>('[role="group"]:is([aria-label="Language"], [aria-label="語言"]) button')];
       if (buttons.length === 2) {
         const light = (element: HTMLElement) => (getComputedStyle(element).color.match(/[\d.]+/g) ?? []).slice(0, 3).reduce((sum, part) => sum + Number(part), 0);
         const [en, zh] = buttons;
@@ -102,7 +102,7 @@ async function firstPaint(page: Page, language: "en" | "zh-Hant", open: () => Pr
     await route.continue();
   });
   await open();
-  const switched = page.getByRole("group", { name: "Language" });
+  const switched = page.getByRole("group", { name: /^(Language|語言)$/ });
   await expect(switched).toBeVisible();
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   release();
