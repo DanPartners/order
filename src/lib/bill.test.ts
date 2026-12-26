@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { billFileName, billModel, billNext, numberOnBill, paidAtShop, paidOnline, toPayAtCounter, type BillNext } from "./bill";
 import { wrap } from "./bill-image";
-import type { PublicOrder } from "./types";
+import { copyFor } from "./i18n";
+import type { KeptAllergens, PublicOrder } from "./types";
 
 const shop = { name: "Golden Dragon", nameZh: "金龍", address: "1 High St", city: "Leeds", phone: "0113 496 0000" };
 const t = (key: string) => `[${key}]`;
@@ -46,7 +47,7 @@ describe("a customer's bill", () => {
     expect(bill.when).toBe("30\u00a0Nov 2026, 18:42");
     expect(bill.how).toBe("[wayCollection]");
     expect(bill.rows).toEqual([
-      { label: "2\u00a0×\u00a0Egg fried rice", notes: ["Large"], amount: "£11.00" },
+      { label: "2\u00a0×\u00a0Egg fried rice", notes: ["Large"], amount: "£11.00", allergens: null },
       { label: "Service", notes: [], amount: "£1.10" },
     ]);
     expect(bill.total).toBe("£12.10");
@@ -159,13 +160,72 @@ describe("a customer's bill", () => {
   it("is in the page's language, and says where it goes", () => {
     const zh = billModel(shop, order({ fulfilment: "eat_in", table: "7" }), "zh-Hant", t);
     expect(zh.shopName).toBe("金龍");
-    expect(zh.rows[0]).toEqual({ label: "2\u00a0×\u00a0蛋炒飯", notes: ["大"], amount: "£11.00" });
+    expect(zh.rows[0]).toEqual({ label: "2\u00a0×\u00a0蛋炒飯", notes: ["大"], amount: "£11.00", allergens: null });
     expect(zh.how).toBe("[eatInAt] 7");
     const delivery = billModel(shop, order({ fulfilment: "delivery", address: "2 Mill Lane", deliveryFeePence: 300 }), "en", t);
     expect(delivery.how).toBe("[deliveringTo] 2 Mill Lane");
     expect(delivery.rows.at(-1)).toEqual({ label: "[deliveryFee]", notes: [], amount: "£3.00" });
     // Before the shop has numbered it.
     expect(billModel(shop, order({ number: null }), "en", t).order).toBe("[billOrder]");
+  });
+
+  describe("gives the allergens again, as the shop kept them with the order (DAN-308)", () => {
+    const eggs = { id: "eggs", nameEn: "Eggs", nameZh: "蛋" };
+    const soya = { id: "soya", nameEn: "Soya", nameZh: "大豆" };
+    const rice = { nameEn: "Egg fried rice", nameZh: "蛋炒飯" };
+    const chilli = { nameEn: "Chilli", nameZh: "辣椒" };
+    const listed: KeptAllergens = { listed: [eggs, soya], notGivenFor: [] };
+    const none: KeptAllergens = { listed: [], notGivenFor: [] };
+    const blank: KeptAllergens = { listed: [], notGivenFor: [rice] };
+    const bill = (lines: (KeptAllergens | null | undefined)[], { locale = "en" as "en" | "zh-Hant", phone = shop.phone, table = false } = {}) => {
+      const [line] = order().lines;
+      const ordered = order({ lines: lines.map((allergens) => ({ ...line, allergens })), ...(table ? { fulfilment: "eat_in" as const, table: "7" } : {}) });
+      return billModel({ ...shop, phone }, ordered, locale, (key) => copyFor(locale, phone === "")[key]);
+    };
+    const says = (allergens: KeptAllergens | null | undefined, locale: "en" | "zh-Hant" = "en") => bill([allergens], { locale }).rows[0].allergens;
+
+    it("under each item: those listed, none to declare, or what the shop has not given", () => {
+      expect(says(listed)).toEqual({ words: "Allergens: Eggs, Soya", ask: false });
+      expect(says(none)).toEqual({ words: "Allergens: Checked by the shop, none of the 14 to declare", ask: false });
+      expect(says(blank)).toEqual({ words: "Allergens: Not given by the shop", ask: true });
+      expect(says({ listed: [], notGivenFor: [chilli] })).toEqual({ words: "Allergens: Not given by the shop for Chilli", ask: true });
+      // Beside what is listed the item is named too: its choice may be what is listed.
+      expect(says({ listed: [eggs], notGivenFor: [rice, chilli] })).toEqual({ words: "Allergens: Eggs. Not given by the shop for Egg fried rice, Chilli", ask: true });
+    });
+
+    it("in Chinese with the law's English name beside each, the two on one line", () => {
+      expect(says(listed, "zh-Hant")).toEqual({ words: "致敏原：蛋\u00a0Eggs、大豆\u00a0Soya", ask: false });
+      expect(says(none, "zh-Hant")).toEqual({ words: "致敏原：店舖已核對，並無 14 種法定致敏原中任何須申報的成分", ask: false });
+      expect(says(blank, "zh-Hant")).toEqual({ words: "致敏原：店舖未有提供", ask: true });
+      expect(says({ listed: [eggs], notGivenFor: [rice, chilli] }, "zh-Hant")).toEqual({ words: "致敏原：蛋\u00a0Eggs。店舖未有提供「蛋炒飯」、「辣椒」的致敏原資料", ask: true });
+    });
+
+    it("and nothing where none were kept: a shop that sells no food, or an order from before", () => {
+      expect(says(null)).toBeNull();
+      expect(says(undefined)).toBeNull();
+      expect(bill([null]).advice).toBeNull();
+    });
+
+    it("then once, under the total, whom to ask", () => {
+      const phone = "0113\u00a0496\u00a00000";
+      expect(bill([listed]).advice).toBeNull();
+      expect(bill([listed, blank]).advice).toBe(`Some allergens are not given. Ask the shop before eating: ${phone}.`);
+      expect(bill([none]).advice).toBe(`If you have an allergy, ask the shop about traces: ${phone}.`);
+      expect(bill([none, blank]).advice).toBe(`Some allergens are not given. Ask the shop before eating: ${phone}. If you have an allergy, ask about traces too.`);
+      expect(bill([none, blank], { locale: "zh-Hant" }).advice).toBe(`部分致敏原資料未有提供，食用前請先向店舖查詢：${phone}。如有過敏，亦請查詢微量致敏原。`);
+      expect(bill([none], { locale: "zh-Hant" }).advice).toBe(`如有過敏，請向店舖查詢微量致敏原：${phone}。`);
+    });
+
+    it("who is a member of staff at a table, and the shop where it has no number", () => {
+      expect(bill([blank], { table: true }).advice).toBe("Some allergens are not given. Ask a member of staff before eating.");
+      expect(bill([none], { table: true }).advice).toBe("If you have an allergy, ask a member of staff about traces.");
+      expect(bill([blank], { table: true, locale: "zh-Hant" }).advice).toBe("部分致敏原資料未有提供，食用前請先向員工查詢。");
+      expect(bill([none], { table: true, locale: "zh-Hant" }).advice).toBe("如有過敏，請向員工查詢微量致敏原。");
+      expect(bill([blank], { phone: "" }).advice).toBe("Some allergens are not given. Ask the shop before eating.");
+      expect(bill([none], { phone: "" }).advice).toBe("If you have an allergy, ask the shop about traces.");
+      expect(bill([blank], { phone: "", locale: "zh-Hant" }).advice).toBe("部分致敏原資料未有提供，食用前請先向店舖查詢。");
+      expect(bill([none], { phone: "", locale: "zh-Hant" }).advice).toBe("如有過敏，請向店舖查詢微量致敏原。");
+    });
   });
 
   it("names the saved image in plain letters", () => {

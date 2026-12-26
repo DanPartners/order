@@ -55,6 +55,28 @@ describe("public API client", () => {
     expect(orderFields(false)).not.toContain("wait {");
   });
 
+  it("asks for the allergens the shop kept with each line (DAN-308), and asks again without them when the cloud is from before", async () => {
+    vi.resetModules();
+    const fresh = await import("./api");
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    const kept = { listed: [{ id: "eggs", nameEn: "Eggs", nameZh: "蛋" }], notGivenFor: [{ nameEn: "Chilli", nameZh: "辣椒" }] };
+    const current = fake({ data: { order: { number: 3, lines: [{ number: 81, allergens: kept }] } } });
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: current.fetchImpl, ...where })).lines[0].allergens).toEqual(kept);
+    const asked = "lines { allergens { listed { id nameEn nameZh } notGivenFor { nameEn nameZh } } }";
+    expect(String(current.seen[0].init.body)).toContain(asked);
+    // Not of an order as it is placed: its own page reads it again.
+    expect(fresh.orderFields(false)).not.toContain("allergens");
+    const before: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      before.push(query);
+      const body = query.includes("allergens") ? { errors: [{ message: 'Unknown field "allergens" on type "PublicLine".' }] } : { data: { order: { number: 3, lines: [{ number: 81 }] } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older, ...where })).lines[0].allergens).toBeUndefined();
+    expect(before).toHaveLength(2);
+  });
+
   it("asks whether the bank has the payment (DAN-262), and asks again without it when the cloud is from before", async () => {
     // A copy of the module of its own: what an older cloud refuses is not asked for again, here or by any later test.
     vi.resetModules();
@@ -950,6 +972,30 @@ describe("whether a dish has none of the 14, on a cloud from before it (DAN-211,
     expect(seen[1]).toContain(" shortSets {");
     expect(loaded.menu.items[0].id).toBe("item-81");
   });
+
+  it("asks what each extra brings (DAN-310), and once more without that alone when the cloud is from before it", async () => {
+    const extra = { id: "cheese", scope: "item", level: "item", targets: ["item-81"], allergens: ["milk"], noAllergens: false, constraints: ["allergens/milk"] };
+    const data = (addon: object) => ({ data: { shop: { name: "Golden Dragon", theme: null }, catalog: { categories: [], items: [{ id: "item-81", noAllergens: true }] }, addons: [addon] } });
+    const where = { base: "https://api.shop.example", shop: "goldendragon" };
+    const modern = fake(data(extra));
+    expect((await loadShop({ fetchImpl: modern.fetchImpl, ...where })).menu.addons).toEqual([extra]);
+    const asked = "addons { id nameEn nameZh scope level targets kind value auto required allergens noAllergens constraints }";
+    expect(String(modern.seen[0].init.body)).toContain(asked);
+    const seen: string[] = [];
+    const fetchImpl = (_: RequestInfo | URL, init?: RequestInit) => {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      seen.push(query);
+      const { id, scope, level, targets } = extra;
+      const body = query.includes("required allergens") ? { data: null, errors: [{ message: 'Unknown field "allergens" on type "Addon".' }, { message: 'Unknown field "noAllergens" on type "Addon".' }] } : data({ id, scope, level, targets });
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    };
+    const loaded = await loadShop({ fetchImpl, ...where });
+    expect(seen).toHaveLength(2);
+    // Everything else is asked for as before, what an item says of the 14 among it.
+    expect(seen[1]).toBe(seen[0].replace(asked, "addons { id nameEn nameZh scope level targets kind value auto required }"));
+    expect(loaded.menu.items[0].noAllergens).toBe(true);
+    expect(loaded.menu.addons[0].noAllergens).toBeUndefined();
+  });
 });
 
 /** DAN-211, text 76: whether the shop has the order this key sent. */
@@ -974,5 +1020,73 @@ describe("the question about an order that had no answer", () => {
     await expect(sentOrder(key, { fetchImpl: down, ...where })).rejects.toMatchObject({ code: "unreachable" });
     const busy = fake({ errors: [{ message: "Too many.", extensions: { code: "rate_limited" } }] });
     await expect(sentOrder(key, { fetchImpl: busy.fetchImpl, ...where })).rejects.toMatchObject({ code: "rate_limited" });
+  });
+});
+
+describe("a shop Dan has stopped (DAN-211, text 64)", () => {
+  const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+
+  it("is asked of an order that is read, never of one being placed, and left out for a cloud from before", async () => {
+    vi.resetModules();
+    const fresh = await import("./api");
+    const shopStopped = { name: "Golden Dragon", nameZh: "金龍", phone: "020 7946 0018", address: "1 High Street", city: "Watford" };
+    const current = fake({ data: { order: { number: 3, shopStopped } } });
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: current.fetchImpl, ...where })).shopStopped).toEqual(shopStopped);
+    expect(String(current.seen[0].init.body)).toContain("shopStopped { name nameZh phone address city }");
+    expect(fresh.orderFields(false)).not.toContain("shopStopped");
+
+    const asked: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      asked.push(query);
+      const body = query.includes("shopStopped") ? { errors: [{ message: 'Unknown field "shopStopped" on type "PublicOrder"' }] } : { data: { order: { number: 3 } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older, ...where })).number).toBe(3);
+    // Only the new field is given up: the wait and the rest are still asked for.
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).not.toContain("shopStopped");
+    expect(asked[1]).toContain("wait { readyBy ahead }");
+    expect(fresh.knowsRecent()).toBe(false);
+  });
+});
+
+describe("how far a shop delivers (DAN-211, text 33)", () => {
+  it("is asked of the shop, and left out for a cloud from before, with everything else still asked", async () => {
+    const asked: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      asked.push(query);
+      const body = query.includes("deliveryAreaEn")
+        ? { errors: [{ message: 'Unknown field "deliveryAreaEn" on type "PublicOrdering"' }] }
+        : { data: { shop: { name: "Golden Dragon", ordering: {}, theme: null }, catalog: { categories: [], items: [] } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    await loadShop({ fetchImpl: older, base: "https://api.shop.example", shop: "goldendragon.dan.partners" });
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain("deliveryMinimumPence deliveryAreaEn deliveryAreaZh");
+    expect(asked[1]).not.toContain("deliveryArea");
+    expect(asked[1]).toContain("shortSets");
+  });
+});
+
+describe("when a shop's bank details changed (DAN-211, text 46)", () => {
+  it("is asked of an order that is read, and left out for a cloud from before", async () => {
+    vi.resetModules();
+    const fresh = await import("./api");
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    const asked: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      asked.push(query);
+      const body = query.includes("changedAt ") || query.includes("changedAt }") ? { errors: [{ message: 'Unknown field "changedAt" on type "BankTransferDetails"' }] } : { data: { order: { number: 3 } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect(fresh.orderFields(false)).not.toContain("changedAt }");
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older, ...where })).number).toBe(3);
+    expect(asked[0]).toContain("amountPence changedAt }");
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain("reference amountPence }");
+    expect(asked[1]).not.toContain("shopStopped");
   });
 });

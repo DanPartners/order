@@ -1,4 +1,4 @@
-import type { Addon, Allergen, MenuItem, OptionChoice, OrderLineInput, PricedLine, TableGuest } from "./types";
+import { ALLERGENS, type Addon, type Allergen, type MenuItem, type OptionChoice, type OrderLineInput, type PricedLine, type TableGuest } from "./types";
 
 /** The server's limits, mirrored so the basket never builds an order it will refuse. */
 export const MAX_QTY = 20;
@@ -121,6 +121,8 @@ export type BasketLine = {
   choices: OptionChoice[];
   /** The add-ons for the dish that were ticked, in the shop's order. Required ones are the shop's to add. */
   addons: Addon[];
+  /** Every extra that comes with it: the ones ticked, and the ones the shop always adds (DAN-310). */
+  extras: Addon[];
   /** One of the dish with its choices: the menu's price and what each choice adds. */
   unitPence: number;
 };
@@ -224,6 +226,7 @@ export function lines(basket: Basket, items: MenuItem[], shopAddons: Addon[] = [
         qty: entry.qty,
         choices,
         addons: forDish.filter((addon) => entry.addons.includes(addon.id)),
+        extras: forDish.filter((addon) => addon.required || entry.addons.includes(addon.id)),
         unitPence: item.pricePence + choices.reduce((sum, choice) => sum + choice.pricePence, 0),
       },
     ];
@@ -266,34 +269,46 @@ export function withParts(item: MenuItem, items: MenuItem[]): MenuItem[] {
   return [item, ...items.filter((entry) => item.includes.some((include) => include.number === entry.number))];
 }
 
-/** A dish's allergens, its own and those of the dishes it includes. A dish alone keeps its own as they come. */
+/** A dish's allergens, its own and those of the dishes it includes, in the shop's order. A dish alone keeps its own as they come. */
 export function allergensOf(item: MenuItem, items: MenuItem[]): Allergen[] {
   if (item.includes.length === 0) return item.allergens;
-  return [...new Set(withParts(item, items).flatMap((each) => each.allergens))].sort();
+  const held = new Set(withParts(item, items).flatMap((each) => each.allergens));
+  return ALLERGENS.filter((allergen) => held.has(allergen));
 }
+
+/** Whether an extra adds something to its item, which can bring an allergen: not a charge on the bill, and not money off (DAN-310). */
+export const bringsSomething = (addon: Pick<Addon, "level" | "value">) => addon.level !== "bill" && addon.value > 0;
 
 /**
  * Whether an item's card carries the small "Allergens" mark (DAN-114, back
  * with DAN-188): it lists an allergen, itself or in a dish it includes, or a
- * choice it can be taken with brings one. What they are is on the item's sheet
- * and at the checkout.
+ * choice or an extra it can be taken with brings one. What they are is on the
+ * item's sheet and at the checkout.
  */
-export function listsAllergens(item: MenuItem, items: MenuItem[]): boolean {
-  return allergensOf(item, items).length > 0 || (item.options ?? []).some((group) => group.choices.some((choice) => choice.allergens.length > 0));
+export function listsAllergens(item: MenuItem, items: MenuItem[], shopAddons: Addon[] = []): boolean {
+  return (
+    allergensOf(item, items).length > 0 ||
+    (item.options ?? []).some((group) => group.choices.some((choice) => choice.allergens.length > 0)) ||
+    extrasFor(item, shopAddons).some((addon) => bringsSomething(addon) && (addon.allergens ?? []).length > 0)
+  );
 }
 
-/** Every allergen in the order: the dishes, the dishes of a set meal, and the choices taken. */
-export function allergensIn(basketLines: BasketLine[], items: MenuItem[]): Allergen[] {
-  const found = new Set<Allergen>();
-  for (const { item, choices } of basketLines) {
-    for (const allergen of allergensOf(item, items)) found.add(allergen);
-    for (const choice of choices) for (const allergen of choice.allergens) found.add(allergen);
-  }
-  return [...found].sort();
+/**
+ * Whether a choice or an extra can add an allergen to what the item says of
+ * itself, or is not filled in. "None of the 14" is of a flat white without its
+ * milk, and the milk is a choice (DAN-310).
+ */
+export function canAddAllergens(item: MenuItem, extras: Addon[], own: readonly Allergen[]): boolean {
+  return [...(item.options ?? []).flatMap((group) => group.choices), ...extras.filter(bringsSomething)].some(
+    (thing) => notFilled(thing) || (thing.allergens ?? []).some((allergen) => !own.includes(allergen)),
+  );
 }
 
-/** A dish or a choice nobody has filled in: it lists no allergen, and the shop has not said it has none (DAN-211, text 55). */
-export const notFilled = (thing: { allergens: Allergen[]; noAllergens?: boolean }) => thing.allergens.length === 0 && thing.noAllergens === false;
+/** What can bring an allergen: an item, a choice of its options, or an extra. */
+type Filled = { allergens?: Allergen[]; noAllergens?: boolean };
+
+/** One that nobody has filled in: it lists no allergen, and the shop has not said it has none (DAN-211, text 55). */
+export const notFilled = (thing: Filled) => (thing.allergens ?? []).length === 0 && thing.noAllergens === false;
 
 /**
  * What is known of a dish's allergens (DAN-211, text 55). A set meal is read from the dishes it includes, whatever is said
@@ -307,19 +322,45 @@ export function allergenState(item: MenuItem, items: MenuItem[]): { allergens: A
   return { allergens, blank: dishes.filter(notFilled), none: allergens.length === 0 && allHere && dishes.every((dish) => dish.noAllergens === true) };
 }
 
+/** Something on the bill as it is named, in both languages. */
+type Named = { nameEn: string; nameZh: string };
+
 /**
- * The same of a bill: the blank dishes, each once, and whether all of it has been checked and has none of the 14. A choice
- * taken that is not filled in makes no dish blank, but the bill does not call it checked.
+ * What is known of the allergens of one line. `listed`: every one that something on it lists, in the shop's order.
+ * `notGivenFor`: what nobody has filled in, by name. Both empty: checked, and none of the 14. `known`: false where
+ * something lists nothing and the cloud, one from before, does not say which of the two that is.
  */
-export function billAllergens(basketLines: BasketLine[], items: MenuItem[]): { blank: MenuItem[]; none: boolean } {
-  const states = basketLines.map((line) => allergenState(line.item, items));
+export type LineAllergens = { listed: Allergen[]; notGivenFor: Named[]; known: boolean };
+
+/**
+ * A line's allergens, by the rule the shop keeps them by once it is ordered (DAN-308): the item, or the items of a set,
+ * which speak for it; the choices taken; and the extras, those the shop always adds among them (DAN-310).
+ */
+export function lineAllergens({ item, choices, extras }: Pick<BasketLine, "item" | "choices" | "extras">, items: MenuItem[]): LineAllergens {
+  const dishes = item.includes.length === 0 ? [item] : withParts(item, items).slice(1);
+  const counted: (Named & Filled)[] = [...dishes, ...choices, ...extras.filter(bringsSomething)];
+  const listed = new Set([item, ...counted].flatMap((each) => each.allergens ?? []));
+  // An item of the set that is not on the menu: what it contains is not known, so the set is named.
+  const missing = item.includes.some((include) => !dishes.some((dish) => dish.number === include.number));
+  const blank = [...(missing ? [item] : []), ...counted.filter(notFilled)].map(({ nameEn, nameZh }) => ({ nameEn, nameZh }));
   return {
-    blank: [...new Map(states.flatMap((state) => state.blank).map((dish) => [dish.id, dish])).values()],
-    none:
-      basketLines.length > 0 &&
-      states.every((state) => state.none) &&
-      basketLines.every((line) => line.choices.every((choice) => choice.noAllergens === true || choice.allergens.length > 0)),
+    listed: ALLERGENS.filter((allergen) => listed.has(allergen)),
+    notGivenFor: blank.filter((each, at) => blank.findIndex((other) => other.nameEn === each.nameEn && other.nameZh === each.nameZh) === at),
+    known: counted.every((each) => (each.allergens ?? []).length > 0 || each.noAllergens !== undefined),
   };
+}
+
+/** One way an item is taken, for the check before ordering: the choices and extras it is taken with, and its allergens. */
+export type AllergenRow = { key: string; item: MenuItem; taken: Named[]; allergens: LineAllergens };
+
+/** The order as the check goes through it (DAN-309), item by item: a row for each way one is taken, whoever added it. */
+export function allergenRows(basketLines: BasketLine[], items: MenuItem[]): AllergenRow[] {
+  const rows = new Map<string, AllergenRow>();
+  for (const line of basketLines) {
+    const key = keyOf(line.entry);
+    if (!rows.has(key)) rows.set(key, { key, item: line.item, taken: [...line.choices, ...line.extras], allergens: lineAllergens(line, items) });
+  }
+  return [...rows.values()];
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { apiBase, knowsWaits, loadOrder, noWaits, orderFields, shopName } from "./api";
+import { apiBase, knowsRecent, knowsWaits, loadOrder, noWaits, orderFields, refusedRecent, shopName } from "./api";
 import { ApiError } from "./api-error";
 import { transferNotMade } from "./bill";
 import { orderWent } from "./checkout-answers";
@@ -169,6 +169,7 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
   function open() {
     if (over) return;
     const withWait = knowsWaits();
+    const withRecent = knowsRecent();
     // Ended by a fault at the shop, which passes: asked in the ordinary way until the channel is open again.
     const dropped = () => {
       if (over) return;
@@ -179,7 +180,7 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
       base: ways.base,
       params: { shop: ways.shop },
       // Asked when the page opens: by then the shop has loaded, so the fields are the ones the cloud knows.
-      query: `subscription Order($token: String!) { order(token: $token) { ${orderFields(withWait)} } }`,
+      query: `subscription Order($token: String!) { order(token: $token) { ${orderFields(withWait, withRecent)} } }`,
       variables: { token },
       WebSocketImpl,
       onStatus: moved,
@@ -190,8 +191,10 @@ function start(token: string, { known, WebSocketImpl, ...ways }: Options & { bas
       },
       // A transfer that was not made is over, and still followed (DAN-272): ended by a fault at the shop, it is opened again.
       onDone: () => (order && isOver(order.status) && !transferNotMade(order) ? end() : dropped()),
-      onRefused: (code) => {
+      onRefused: (code, message) => {
         if (code === "not_found") return refuse(code);
+        // A cloud from before it said that a shop is stopped (DAN-211, text 64): follow again without it.
+        if (withRecent && code === "error" && refusedRecent(message)) return open();
         // A cloud from before the estimated wait (DAN-58) refuses the field: follow again without it.
         if (withWait && code === "error") {
           noWaits();

@@ -25,6 +25,15 @@ export function bankCopyText(field: BankField, details: BankDetails): string {
 }
 
 /**
+ * Whether the shop changed its account after this order was sent (DAN-211, text 46), so that the customer may have read
+ * another. Not for one sent after the change, nor where the cloud does not say when.
+ */
+export function bankChanged(order: { createdAt: string; bankTransfer?: { changedAt?: string | null } | null }): boolean {
+  const at = order.bankTransfer?.changedAt;
+  return Boolean(at) && Date.parse(at!) > Date.parse(order.createdAt);
+}
+
+/**
  * Puts the text on the clipboard. False when the browser has no clipboard
  * or refuses (an older browser, a page not in focus): the card then selects
  * the value for the customer to copy themselves.

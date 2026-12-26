@@ -7,10 +7,10 @@ import { useRouter } from "next/navigation";
 import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, deliveryQuote, isToken, knowsConstraints, knowsSendKeys, loadOrder, photoUrl, placeOrder, quote as askQuote, sentOrder } from "@/lib/api";
-import { allergensIn, billAllergens, asPriced, lines, MAX_LINES, MAX_ORDER_PENCE, MAX_QTY, offSale, orderLines, sameDish, total } from "@/lib/basket";
+import { allergenRows, asPriced, lines, MAX_LINES, MAX_ORDER_PENCE, MAX_QTY, offSale, orderLines, sameDish, total, type AllergenRow } from "@/lib/basket";
 import { billRows } from "@/lib/bill";
-import { amountLabel, formatPence, labelled, primaryName, secondaryName, signedPence } from "@/lib/format";
-import { ALLERGEN_KEY, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
+import { amountLabel, formatPence, gap, labelled, primaryName, secondaryName, signedPence } from "@/lib/format";
+import { allergenName, errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import { fill } from "@/lib/money";
 import { namedItems, refusedNumbers, without } from "@/lib/serving";
 import { goneItself, readRefusal, refusalText, STOCK_CODES, stillSaid, usesShort, type StockRefusal } from "@/lib/refusal";
@@ -29,7 +29,7 @@ import { askForCart, noAnswer, notHeard, useLostSend, useSentOrder } from "@/lib
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { billOf, codeTyped, isPromoOver, isPromoRefusal, isSaid, placeRefusalKey, promoCodeOf, promoRate, promoRefusalText, sameBill, sameOrder, triesAgain, UNCHECKED, type PromoRefusal } from "@/lib/promo";
 import { orderButton, withSum } from "@/lib/order-button";
-import { addressTooLong, MAX_NOTE, noteLength, detailProblems as detailProblemsOf, detailsOptional, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
+import { addressTooLong, MAX_NOTE, noteLength, detailProblems as detailProblemsOf, detailsOptional, deliveryAreaLine, deliveryFeeFor, deliveryHint, offerFor, paidBeforeStart, payWaysFor, postcodeLooksRight, takesSquare, takesStripe, type Way } from "@/lib/ordering";
 import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } from "@/lib/types";
 import { readShopSoon, reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
@@ -44,7 +44,7 @@ import { cameBack, canGiveUp, putOnBill, waysAreAsked, waysShown } from "@/lib/g
 import { useBackFromPay, type GiveUp } from "@/lib/use-give-up";
 import { mayBeHeld, useWaitingHolds } from "@/lib/waiting-holds";
 import { prefersStill, useMedia } from "@/lib/use-media";
-import { ALLERGENS_GROUP, applying, carriedIn, carriedOf, nameOf, namesIn, onScreen, sentenceOf, stillTicked, type ConstraintGroup } from "@/lib/constraints";
+import { ALLERGENS_GROUP, applying, carriedIn, nameOf, namesIn, onScreen, sentenceOf, stillTicked, toRead, type ConstraintGroup } from "@/lib/constraints";
 import { firstProblemStep, partForError, partsFor, placeOf, reachable, stepBefore, stepNamed, stepOf, stepOfProblem, STEPS, type Part, type Problem, type Step } from "@/lib/checkout-steps";
 import { readAnswers, useAnswer } from "@/lib/checkout-answers";
 import { backToFirst, backToStep, clearStep, goToStep, isStepName, replaceStep, useStepName } from "@/lib/use-checkout-step";
@@ -68,6 +68,7 @@ import { TableGuestName, TableRefusedNote } from "./table-cart";
 import { TablePaymentBack, useStopping } from "./table-payment-back";
 import { CallShop } from "./no-answer";
 import { TakenOffNote, useGone } from "./taken-off-note";
+import { CallNumber, Filled } from "./text-link";
 import { ArrowIcon, Button, Field, Hint, Label, LinesField, LinkButton, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
 
 /** Square's form, loaded only where a card is paid on Square. */
@@ -239,10 +240,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   // Why a line's + or - did not take (DAN-211, text 60); and where that dish has since gone, said above the bill.
   const lineProblems = useLineProblems();
   const goneProblem = shared && order.length > 0 ? Object.entries(lineProblems).find(([id]) => !order.some((line) => line.entry.id === id))?.[1] : undefined;
-  const allergens = allergensIn(order, menu.items);
-  // The dishes nobody has filled in, by name, and whether all of the order has none of the 14 (DAN-211, text 55).
-  const toSay = billAllergens(order, menu.items);
-  const notGiven = toSay.blank.map((dish) => primaryName(dish.nameEn, dish.nameZh, locale));
+  // What the check before ordering says of each item, as it is taken (DAN-309).
+  const allergens = allergenRows(order, menu.items);
   // The groups the customer confirms for this order (DAN-69): each one that is on, and asked on every order or carried by something in it.
   const carriedNow = useMemo(() => carriedIn(order, menu.items), [order, menu.items]);
   const asked = useMemo(() => applying(constraintGroups, carriedNow), [constraintGroups, carriedNow]);
@@ -602,7 +601,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
 
   // What the steps ask on this visit (DAN-218).
   const parts = partsFor({ ways: asksWay ? offer.ways : [], way, askAgain: asksWay, checks: asked.length, free, details: !optional });
-  const unticked = asked.filter((group) => !stillTicked(ticked[group.id], carriedOf(group, carriedNow))).map((group) => group.id);
+  const unticked = asked.filter((group) => !stillTicked(ticked[group.id], toRead(group, carriedNow, allergens))).map((group) => group.id);
   // Everything that stops the order going further now, said or not. First what stops it however it is paid.
   const found: Problem[] = [];
   if (taking && !way) found.push("way");
@@ -667,6 +666,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   useEffect(() => {
     if (stepping && inAddress && named !== shown && !movingBack) replaceStep(shown);
   }, [stepping, inAddress, named, shown, movingBack]);
+  const allTicked = unticked.length === 0;
   // A new page of the bill starts at its top, and its heading is where a keyboard or a screen reader is.
   useEffect(() => {
     const was = shownBefore.current;
@@ -681,8 +681,10 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       if (billOpen) (choice?.querySelector<HTMLInputElement>("input:checked") ?? heading.current)?.focus({ preventScroll: true });
       return;
     }
+    // Back from the last step, to pay another way: with every box ticked, the ways to pay are what is left to choose there.
+    if (was === "pay" && shown === "check" && allTicked) form.current?.querySelector("[data-testid='checkout-method'] button")?.scrollIntoView({ block: "nearest" });
     if (billOpen) heading.current?.focus({ preventScroll: true });
-  }, [shown, billOpen, scroller, lost, switched]);
+  }, [shown, billOpen, scroller, lost, switched, allTicked]);
   // Gone past the first step where there is delivery alone: a delivery is what the customer expects. Kept as if chosen, so
   // that a shop that stops delivering then says so, and does not make it a collection by itself.
   const expected = !kept && choosing && chosenWay === null && way === "delivery" && shown !== "order";
@@ -1634,6 +1636,9 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       const refusal = readRefusal(item.short!.reason === "sold_out" ? "sold_out" : "bad_item", { item: item.number, short: item.short!.number, left: 0 }, menu.items);
       return refusal ? [{ number: item.number, words: refusalText(refusal, t, locale) }] : [];
     });
+  // How far the shop delivers, in its own words (DAN-211, text 33): by the delivery choice, under the items where there
+  // is no choice, and above the address.
+  const area = deliveryAreaLine(ordering, t, locale);
   // How the order is had, on the steps after the one that asks (DAN-211, text 28), and the way back to change it until it is placed.
   const wayWords = t(way === "delivery" ? "chosenDelivery" : "chosenCollection");
   const wayLine =
@@ -2011,6 +2016,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                         icon={option === "delivery" ? "delivery" : "collect"}
                         title={t(option === "delivery" ? "wayDelivery" : "wayCollection")}
                         hint={option !== "delivery" ? t("wayCollectionHint") : deliveryHint(ordering, t, formatPence, locale)}
+                        more={option === "delivery" ? area : null}
                       />
                     ))}
                   </fieldset>
@@ -2022,6 +2028,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                   <h3 className="type-sub">{t("howToGet")}</h3>
                   {wayLine}
                 </div>
+              ) : null}
+              {way === "delivery" && !parts.includes("way") && area ? (
+                <p className="pt-3 type-hint text-ink-soft wrap-anywhere" data-testid="delivery-area">
+                  {area}
+                </p>
               ) : null}
               {/* The delivery fee, a line of the bill. The total is at the bill's foot (DAN-114), and on the last step under all it is made of (DAN-286). */}
               <Collapse open={Boolean(fee)}>
@@ -2088,29 +2099,21 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               {refusedAt("checks", "pt-6")}
               {constraintGroups.map((group) => {
                 const asks = asked.includes(group);
-                // A shop that asks only where something is ticked does not ask for a blank dish: it is named all the same,
-                // with no tick (DAN-211, text 55).
-                const tells = !asks && group.id === ALLERGENS_GROUP && group.on && notGiven.length > 0;
                 return (
-                  <Collapse key={group.id} open={asks || tells} inert={!(asks || tells) || undefined}>
-                    {tells ? (
-                      <div className="pt-6" data-testid="allergens-not-given">
-                        <h3 className="type-sub">{t("allergenCheckTitle")}</h3>
-                        <AllergenWords names={[]} blank={notGiven} none={false} />
-                      </div>
-                    ) : null}
+                  <Collapse key={group.id} open={asks} inert={!asks || undefined}>
                     {asks ? (
                       <GroupCheck
                         group={group}
-                        blank={notGiven}
-                        none={toSay.none}
-                        names={group.id === ALLERGENS_GROUP ? allergens.map((allergen) => t(ALLERGEN_KEY[allergen])) : namesIn(group, carriedNow, locale)}
+                        names={namesIn(group, carriedNow, locale)}
+                        allergens={group.id === ALLERGENS_GROUP ? allergens : null}
+                        phone={shop.phone}
+                        atTable={table !== null}
                         checked={!unticked.includes(group.id)}
                         // Ticked before, and there is something new to read since.
                         again={unticked.includes(group.id) && ticked[group.id] !== undefined}
                         missing={flagged.includes(`confirm:${group.id}`)}
                         onChange={(on) => {
-                          setTicked((before) => ({ ...before, [group.id]: on ? carriedOf(group, carriedNow) : undefined }));
+                          setTicked((before) => ({ ...before, [group.id]: on ? toRead(group, carriedNow, allergens) : undefined }));
                           setFlagged((before) => before.filter((problem) => problem !== `confirm:${group.id}`));
                           if (on && unticked.every((id) => id === group.id)) showWaysToPay();
                         }}
@@ -2181,6 +2184,11 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
               </OrderSummary>
               {parts.includes("address") ? (
                 <div data-testid="delivery-address" className={asPlaced} inert={settled || undefined}>
+                  {area ? (
+                    <p className="mt-3 type-hint text-ink-soft wrap-anywhere" data-testid="delivery-area">
+                      {area}
+                    </p>
+                  ) : null}
                   {refusedAt("address")}
                   <div className="mt-3 space-y-stack">
                     <Field {...doneField} id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" error={addressTooLong(address) ? t("addressLong") : told("address", "needAddress")} />
@@ -2516,62 +2524,92 @@ function PayButton({ icon, title, hint, testId, disabled, onClick }: { icon: Cho
   );
 }
 
+/** What a group is about in the order, each on a tag. */
+function Tags({ names, className }: { names: string[]; className: string }) {
+  return (
+    <ul className={`flex flex-wrap gap-1.5 ${className}`}>
+      {names.map((entry) => (
+        <li key={entry} className="rounded-small bg-accent-tint px-3 py-1 font-medium text-accent-tint-ink">
+          {entry}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
- * What is said of the order's allergens: those listed, and beside them the dishes that are not filled in. Where nothing
- * is listed or blank, whether the shop has checked it all (DAN-211, text 55), which a cloud from before does not say.
+ * The order's allergens, item by item (DAN-309), so that a customer can tell which one to take off: what each lists, what
+ * the shop has not filled in, or that it has checked the item and has none of the 14 to declare. What to do about it is
+ * said once, under them all, with whom to ask: a member of staff at a table.
  */
-function AllergenWords({ names, blank, none }: { names: string[]; blank: string[]; none: boolean }) {
+function ItemAllergens({ rows, phone, atTable }: { rows: AllergenRow[]; phone: string; atTable: boolean }) {
   const { t, locale } = useI18n();
+  const named = (thing: { nameEn: string; nameZh: string }) => primaryName(thing.nameEn, thing.nameZh, locale);
+  const nothing = ({ allergens }: AllergenRow) => allergens.listed.length === 0 && allergens.notGivenFor.length === 0;
+  const someNotGiven = rows.some(({ allergens }) => allergens.notGivenFor.length > 0);
+  const someNone = rows.some((row) => nothing(row) && row.allergens.known);
+  const ask = (words: "askAllergens" | "askTraces") => (atTable ? t("askStaffFirst") : <Filled words={t(words)} parts={{ phone: <CallNumber phone={phone} /> }} />);
   return (
     <>
-      {names.length ? (
-        <ul className="mt-2 flex flex-wrap gap-1.5">
-          {names.map((entry) => (
-            <li key={entry} className="rounded-small bg-accent-tint px-3 py-1 font-medium text-accent-tint-ink">
-              {entry}
+      <ul className="mt-1 divide-y divide-rule-faint" data-testid="allergen-items">
+        {rows.map((row) => {
+          const { item, taken, allergens } = row;
+          const [first, ...more] = allergens.notGivenFor;
+          const onlyItself = first !== undefined && more.length === 0 && first.nameEn === item.nameEn && first.nameZh === item.nameZh;
+          return (
+            <li key={row.key} className="py-2.5" data-testid="allergen-item">
+              <p className="leading-snug font-semibold">{named(item)}</p>
+              {taken.length ? <p className="type-hint text-ink-soft">{taken.map(named).join(" · ")}</p> : null}
+              {allergens.listed.length ? <Tags names={allergens.listed.map((allergen) => allergenName(allergen, locale))} className="mt-1.5" /> : null}
+              {first ? (
+                <p className="mt-1.5 leading-snug font-medium text-warn-ink" data-testid="allergens-not-given">
+                  {onlyItself ? t("notFilled") : t("noneGivenFor").replace("{names}", allergens.notGivenFor.map(named).join(locale === "zh-Hant" ? "、" : ", "))}
+                </p>
+              ) : nothing(row) ? (
+                // A cloud from before does not say whether it is none, or not filled in.
+                <p className="mt-0.5 leading-snug text-ink-soft">{t(allergens.known ? "itemNoneOf14" : "noAllergens")}</p>
+              ) : null}
             </li>
-          ))}
-        </ul>
-      ) : null}
-      {blank.length ? (
-        <p className="mt-1.5 text-ink-soft" data-testid="bill-not-filled">
-          {t("noneGivenFor").replace("{names}", blank.join(locale === "zh-Hant" ? "、" : ", "))}
+          );
+        })}
+      </ul>
+      {someNotGiven ? (
+        <p className="mt-1.5" data-testid="allergens-ask">
+          {t("someNotGiven")}
+          {gap(locale)}
+          {ask("askAllergens")}
         </p>
-      ) : names.length ? null : (
-        <p className="mt-1.5 text-ink-soft">{t(none ? "billNoneOf14" : "allergenCheckNone")}</p>
-      )}
+      ) : null}
+      {someNone ? (
+        <p className="mt-1.5 text-ink-soft" data-testid="allergens-traces">
+          {t("noneNoClaim")}
+          {gap(locale)}
+          {someNotGiven ? t("askTracesToo") : ask("askTraces")}
+        </p>
+      ) : null}
+      {rows.every((row) => nothing(row) && !row.allergens.known) ? <p className="mt-1.5 text-ink-soft">{t("allergenCheckNone")}</p> : null}
     </>
   );
 }
 
 /**
  * One group the customer confirms (DAN-69): what in the order it is about, on
- * the bill, and one box for the tick. Allergens keep their own words; a shop's
- * own group says its own. `again`: it was ticked, and something new to read
- * has come with the order since (`stillTicked`). `missing`: the customer went
- * on without it.
+ * the bill, and one box for the tick. Allergens keep their own words and go
+ * item by item; a shop's own group says its own. `again`: it was ticked, and
+ * something new to read has come with the order since (`stillTicked`).
+ * `missing`: the customer went on without it.
  */
-function GroupCheck({ group, names, blank, none, checked, again, missing, onChange }: { group: ConstraintGroup; names: string[]; blank: string[]; none: boolean; checked: boolean; again: boolean; missing: boolean; onChange: (on: boolean) => void }) {
+function GroupCheck({ group, names, allergens, phone, atTable, checked, again, missing, onChange }: { group: ConstraintGroup; names: string[]; allergens: AllergenRow[] | null; phone: string; atTable: boolean; checked: boolean; again: boolean; missing: boolean; onChange: (on: boolean) => void }) {
   const { t, locale } = useI18n();
-  const isAllergens = group.id === ALLERGENS_GROUP;
+  const isAllergens = allergens !== null;
   const problemId = `confirm-${group.id}-problem`;
   const says = checked ? null : again ? t("confirmAgain") : missing ? t(isAllergens ? "needConfirm" : "needConfirmGroup") : null;
   return (
     <div className="pt-6" data-testid={isAllergens ? "allergen-check" : `constraint-check-${group.id}`} data-constraint={group.id}>
       <h3 className="type-sub">{isAllergens ? t("allergenCheckTitle") : nameOf(group, locale)}</h3>
-      {isAllergens ? (
-        <AllergenWords names={names} blank={blank} none={none} />
-      ) : names.length ? (
-        <ul className="mt-2 flex flex-wrap gap-1.5">
-          {names.map((entry) => (
-            <li key={entry} className="rounded-small bg-accent-tint px-3 py-1 font-medium text-accent-tint-ink">
-              {entry}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {isAllergens ? <ItemAllergens rows={allergens} phone={phone} atTable={atTable} /> : names.length ? <Tags names={names} className="mt-2" /> : null}
       <label className="mt-2.5 flex cursor-pointer items-center gap-4 tile p-4">
-        <span className="min-w-0 flex-1">{isAllergens ? t("allergenConfirm") : sentenceOf(group, locale)}</span>
+        <span className="min-w-0 flex-1">{isAllergens ? t(atTable ? "allergenConfirmTable" : "allergenConfirm") : sentenceOf(group, locale)}</span>
         <input
           type="checkbox"
           className="size-8 rounded-small"
@@ -2601,13 +2639,15 @@ function GroupCheck({ group, names, blank, none, checked, again, missing, onChan
  * (DAN-191). The whole row is the button: its round mark is there for a
  * screen reader, not drawn.
  */
-function Choice({ name, testId, checked, onChange, icon, title, hint }: { name: string; testId: string; checked: boolean; onChange: () => void; icon: ChoiceIcon; title: string; hint: string }) {
+function Choice({ name, testId, checked, onChange, icon, title, hint, more = null }: { name: string; testId: string; checked: boolean; onChange: () => void; icon: ChoiceIcon; title: string; hint: string; more?: string | null }) {
   return (
     <label className="choice flex min-h-[3.875rem] items-center gap-3.5 px-3.5 py-2.5">
       <ChoiceGlyph icon={icon} />
       <span className="min-w-0 flex-1">
         <span className="block leading-snug font-semibold">{title}</span>
         <span className="block type-hint text-ink-soft">{hint}</span>
+        {/* On a line of its own, broken where the owner's words are too long for one. */}
+        {more ? <span className="block type-hint text-ink-soft wrap-anywhere">{more}</span> : null}
       </span>
       <input type="radio" name={name} className="choice-whole" checked={checked} onChange={onChange} data-testid={testId} />
     </label>

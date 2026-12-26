@@ -1,6 +1,6 @@
-import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 import { toPay } from "./checkout";
-import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, makeGoodsShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
 
 /**
  * On a small phone with large text the box to tick on the checkout's second step
@@ -41,9 +41,6 @@ let shop: CloudShop;
 let cards: string[];
 let seated = 0;
 let age: { id: string; entries: { id: string }[] };
-
-const allergenCheck = (request: APIRequestContext, on: boolean) =>
-  owner(request, shop.token, SAVE_GROUPS, { g: [{ id: "allergens", on }, { ...ageLimit, id: age.id, entries: [{ id: age.entries[0].id, nameEn: "18+", nameZh: "18+" }] }] });
 
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
@@ -124,6 +121,13 @@ const scrollBoxTo = async (page: Page, where: "whole" | "half") => {
     at.scrollTop += delta;
   }, by);
 };
+/** Scrolls the bill back to its top. */
+const toTheTop = (page: Page) =>
+  allergens(page).evaluate((input) => {
+    let at = input.parentElement!;
+    while (!/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement!;
+    at.scrollTop = 0;
+  });
 /** The whole box is above the foot. */
 const inSight = async (page: Page, testId: string) => {
   await expect
@@ -212,11 +216,7 @@ test("a box cut in half at the edge counts, one in sight or scrolled past does n
   await expect(allergens(page)).not.toBeInViewport();
   await expect(line(page)).toHaveCount(0);
   // Down again, and ticked where it cannot be seen.
-  await allergens(page).evaluate((input) => {
-    let at = input.parentElement!;
-    while (!/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement!;
-    at.scrollTop = 0;
-  });
+  await toTheTop(page);
   await expect(line(page)).toHaveText(WORDS.en.one);
   await allergens(page).evaluate((input: HTMLInputElement) => input.click());
   await expect(allergens(page)).toBeChecked();
@@ -232,6 +232,11 @@ test("a box cut in half at the edge counts, one in sight or scrolled past does n
   await page.getByTestId("pay-at_shop").click();
   await expect(step(page)).toHaveAttribute("data-step", "pay");
   await expect(line(page)).toHaveCount(0);
+  // Back again, to choose another way: with all of it ticked, the ways to pay are what is in sight.
+  await page.getByTestId("checkout-back").click();
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await expect(allergens(page)).toBeChecked();
+  await expect(page.getByTestId("checkout-method").getByRole("button").first()).toBeInViewport({ ratio: 1 });
 });
 
 for (const language of ["en", "zh"] as const) {
@@ -282,18 +287,19 @@ test("a tick the page takes back, as somebody at the table adds an allergen, bri
   await expect(allergens(page)).toBeChecked();
   await expect(page.getByTestId("checkout-method").getByRole("button").first()).toBeInViewport();
   // Back up to the top, where the ticked box is under the edge again.
-  await allergens(page).evaluate((input) => {
-    let at = input.parentElement!;
-    while (!/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement!;
-    at.scrollTop = 0;
-  });
+  await toTheTop(page);
   await expect(allergens(page)).not.toBeInViewport();
   await watched(page);
   await expect(line(page)).toHaveCount(0);
 
   await sit(browser, { dishes: [62], card });
-  await expect(page.getByTestId("allergen-check").getByText("Sesame")).toBeAttached();
+  await expect(page.getByTestId("allergen-check").getByText("Sesame", { exact: true }).last()).toBeAttached();
+  await expect(page.getByTestId("allergen-item")).toHaveCount(4);
   await expect(allergens(page)).not.toBeChecked();
+  // On a short screen the page goes down to what was said of the table's order (DAN-211, text 83), so the box is above it.
+  await expect(page.getByTestId("table-changed")).toBeInViewport();
+  await expect(line(page)).toHaveCount(0);
+  await toTheTop(page);
   await expect(line(page)).toHaveText(WORDS.en.one);
 });
 
@@ -337,16 +343,18 @@ test("on a tall screen with the usual text there is no line, until the screen is
 });
 
 test("an order with nothing to tick has no line", async ({ browser, request }) => {
-  await allergenCheck(request, false);
-  try {
-    const { page } = await sit(browser);
-    await toStepTwo(page);
-    await expect(page.getByTestId("pay-at_shop")).toBeAttached();
-    await expect(page.locator("[data-constraint]")).toHaveCount(0);
-    await expect(line(page)).toHaveCount(0);
-  } finally {
-    await allergenCheck(request, true);
-  }
+  const goods = await makeGoodsShop(request, "belowgoods");
+  const page = await (await browser.newContext({ viewport: SMALL })).newPage();
+  await standInStripe(page);
+  await page.goto(`/${goods.address}`);
+  await page.getByTestId("dish-201").getByRole("button", { name: /^Add/ }).click();
+  await page.getByTestId("basket-bar").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await toStepTwo(page);
+  await expect(page.getByTestId("pay-at_shop")).toBeAttached();
+  await expect(page.locator("[data-constraint]")).toHaveCount(0);
+  await watched(page);
+  await expect(line(page)).toHaveCount(0);
 });
 
 test("a free order has its own button on the second step, and no line", async ({ browser, request }) => {

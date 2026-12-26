@@ -23,7 +23,8 @@ const SEND_ERRORS: Record<string, CopyKey> = {
  * The order's bill (RK, 30 Nov 2026, DAN-66), in two parts. The bill itself,
  * always: a slip of what was ordered. Unpaid, it says it is not proof of
  * payment, and has no payment details. Paid online through Dan, the
- * payment details sit under it, with the way it was paid (DAN-244). Under them, two ways to keep it: saved as a
+ * payment details sit under it, with the way it was paid (DAN-244). Each item gives its allergens again, as the shop
+ * kept them (DAN-308). Under them, two ways to keep it: saved as a
  * receipt drawn on this phone, or emailed from the shop's name (the address
  * typed is used once and not kept).
  */
@@ -60,6 +61,11 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
                       {note}
                     </span>
                   ))}
+                  {row.allergens ? (
+                    <span className={`mt-0.5 block type-hint ${row.allergens.ask ? "font-semibold" : "text-ink-soft"}`} data-testid="bill-allergens">
+                      {row.allergens.words}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="text-right font-display tabular-nums">{row.amount}</span>
               </li>
@@ -71,6 +77,11 @@ export function Bill({ shop, order, token }: { shop: Shop; order: PublicOrder; t
               {model.total}
             </span>
           </div>
+          {model.advice ? (
+            <p className="mt-2 type-hint" data-testid="bill-advice">
+              {model.advice}
+            </p>
+          ) : null}
           {model.notProof ? (
             <p className="mt-1 type-hint text-ink-soft" data-testid="bill-not-proof">
               {model.notProof}

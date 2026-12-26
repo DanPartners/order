@@ -769,7 +769,7 @@ function Dish({
       </QtyButton>
     );
 
-  const mark = listsAllergens(item, items) ? (
+  const mark = listsAllergens(item, items, dishAddons) ? (
     <span className="flex items-center gap-1 text-[0.8125rem] leading-4 text-ink-soft" data-testid={`allergens-${item.number}`}>
       <Info className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />
       {t("allergens")}
@@ -949,7 +949,7 @@ function AgainCard({
             {shown.primary}
           </p>
           {shown.secondary ? <p className={`mt-0.5 text-[0.8125rem] text-ink-soft ${secondaryZh(shown)}`}>{shown.secondary}</p> : null}
-          {listsAllergens(item, menu.items) ? (
+          {listsAllergens(item, menu.items, menu.addons) ? (
             <p className="mt-1 flex items-center gap-1 text-[0.8125rem] leading-4 text-ink-soft" data-testid={`again-allergens-${item.number}`}>
               <Info className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />
               {t("allergens")}

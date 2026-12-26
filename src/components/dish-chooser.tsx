@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { allergenState, choicesNow, firstChoices, notFilled, unitWithExtras, withParts, offSale, type Room } from "@/lib/basket";
-import { carried, carriedBy, ownLabels } from "@/lib/constraints";
+import { allergenState, bringsSomething, canAddAllergens, choicesNow, firstChoices, notFilled, unitWithExtras, withParts, offSale, type Room } from "@/lib/basket";
+import { ALLERGENS_GROUP, carried, carriedBy, ownLabels } from "@/lib/constraints";
 import { amountLabel, formatPence, labelled, plusPence } from "@/lib/format";
 import { growFrom, shrinkInto } from "@/lib/grow";
 import { closed, opened as backCloses } from "@/lib/history-back";
-import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
+import { allergenName, useI18n } from "@/lib/i18n";
 import { refs, secondaryZh, useMenuNames } from "@/lib/menu-languages";
-import type { Addon, Menu, MenuItem } from "@/lib/types";
+import type { Addon, Menu, MenuItem, OptionChoice } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
@@ -37,12 +37,46 @@ function leave(el: HTMLDialogElement | null, from: Element | null) {
   timer = window.setTimeout(done, 400);
 }
 
+/** Whether the shop asks about allergens. One that sells only goods does not, and nothing is then said of what is not filled in (DAN-309). */
+const useAsksAllergens = () => useConstraintGroups().some((group) => group.id === ALLERGENS_GROUP && group.on);
+
+/**
+ * What a choice or an extra brings, under its name, before it is taken: it can bring an allergen the item does not have.
+ * Money off is no food, and brings nothing (DAN-310).
+ */
+function Brings({ thing, name, testId }: { thing: OptionChoice | Addon; name: string; testId: "choice" | "addon" }) {
+  const { t, locale } = useI18n();
+  const constraintGroups = useConstraintGroups();
+  const asksAllergens = useAsksAllergens();
+  if ("level" in thing && !bringsSomething(thing)) return null;
+  const line = "mt-0.5 block text-[0.8125rem] leading-snug";
+  return (
+    <>
+      {thing.allergens?.length ? (
+        <span className={`${line} text-ink-soft`} data-testid={`${testId}-allergens-${thing.id}`}>
+          {labelled(t("allergens"), thing.allergens.map((allergen) => allergenName(allergen, locale)).join(" · "), locale)}
+        </span>
+      ) : null}
+      {asksAllergens && notFilled(thing) ? (
+        <span className={`${line} text-ink-soft`} data-testid={`${testId}-not-filled-${thing.id}`}>
+          {t("noneGivenFor").replace("{names}", name)}
+        </span>
+      ) : null}
+      {ownLabels(carried(thing), constraintGroups, locale).map((group) => (
+        <span key={group.id} className={`${line} font-medium text-accent-ink`} data-testid={`${testId}-constraints-${thing.id}`}>
+          {labelled(group.name, group.names.join(" · "), locale)}
+        </span>
+      ))}
+    </>
+  );
+}
+
 /**
  * An item, up close (DAN-100): its picture large, what it is and what it
  * contains (a set meal, what its dishes contain too, and how many of each:
  * DAN-211, text 69), and how it is taken. One of each "choose one" group, any of each
- * "choose any" group, and the shop's extras for it; each choice says what it
- * adds to the price and the allergens it brings, before it is chosen. A
+ * "choose any" group, and the shop's extras for it; each choice and extra says
+ * what it adds to the price and the allergens it brings, before it is chosen. A
  * required extra is shown as included: the shop always applies it.
  *
  * It is the card sheet's item card (RK, 22 Dec 2026, DAN-191): the picture
@@ -89,6 +123,7 @@ export function DishChooser({
   const { t, locale } = useI18n();
   const zh = locale === "zh-Hant";
   const constraintGroups = useConstraintGroups();
+  const asksAllergens = useAsksAllergens();
   const dialog = useRef<HTMLDialogElement>(null);
   // What was chosen, of what the menu still offers: the sheet follows the menu the page has (DAN-279).
   const [wanted, setOptions] = useState<string[]>(() => firstChoices(item));
@@ -154,7 +189,7 @@ export function DishChooser({
   const allKnown = item.includes.every((include) => parts.some((part) => part.number === include.number));
   // None of the 14, or not filled in (DAN-211, text 55): each ends with who to ask, a member of staff at a table.
   const { allergens, blank, none } = allergenState(item, menu?.items ?? []);
-  const saysAllergens = allergens.length > 0 || blank.length > 0 || allKnown;
+  const saysAllergens = allergens.length > 0 || (asksAllergens && (blank.length > 0 || allKnown));
   const thenAsk = (sentence: string, ask: "askTraces" | "askAllergens") => `${sentence}${zh ? "" : " "}${atTable ? t("askStaffFirst") : t(ask).replace("{phone}", phone.replaceAll(" ", "\u00a0"))}`;
   const labels = ownLabels(carriedBy(item, menu?.items ?? []), constraintGroups, locale);
   // "2 × Sweet & sour pork" / 「咕嚕肉 ×2」, with no break between the number and its ×. One of a dish has no number.
@@ -255,7 +290,7 @@ export function DishChooser({
                       <ul className="mt-1.5 flex flex-wrap gap-1.5">
                         {allergens.map((allergen) => (
                           <li key={allergen} className="rounded-small bg-tint-2 px-3 py-1 text-[0.9375rem]">
-                            {t(ALLERGEN_KEY[allergen])}
+                            {allergenName(allergen, locale)}
                           </li>
                         ))}
                       </ul>
@@ -272,6 +307,11 @@ export function DishChooser({
                     ) : allergens.length ? null : (
                       <p className="mt-0.5">{t("noAllergens")}</p>
                     )}
+                    {asksAllergens && !blank.length && canAddAllergens(item, dishAddons, allergens) ? (
+                      <p className="mt-1.5 font-medium" data-testid="chooser-can-add">
+                        {t("choicesCanAdd")}
+                      </p>
+                    ) : null}
                   </>
                 ) : null}
                 {labels.map((group) => (
@@ -304,22 +344,7 @@ export function DishChooser({
                           {optionName.primary}
                         </span>
                         {optionName.secondary ? <span className={`block ${secondaryZh(optionName)} type-hint text-ink-soft`}>{optionName.secondary}</span> : null}
-                        {/* Said before it is chosen: a choice can bring an allergen the item does not have. */}
-                        {option.allergens.length > 0 ? (
-                          <span className="mt-0.5 block text-[0.8125rem] leading-snug text-ink-soft" data-testid={`choice-allergens-${option.id}`}>
-                            {labelled(t("allergens"), option.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · "), locale)}
-                          </span>
-                        ) : null}
-                        {notFilled(option) ? (
-                          <span className="mt-0.5 block text-[0.8125rem] leading-snug text-ink-soft" data-testid={`choice-not-filled-${option.id}`}>
-                            {t("noneGivenFor").replace("{names}", optionName.primary)}
-                          </span>
-                        ) : null}
-                        {ownLabels(carried(option), constraintGroups, locale).map((carriedGroup) => (
-                          <span key={carriedGroup.id} className="mt-0.5 block text-[0.8125rem] leading-snug font-medium text-accent-ink" data-testid={`choice-constraints-${option.id}`}>
-                            {labelled(carriedGroup.name, carriedGroup.names.join(" · "), locale)}
-                          </span>
-                        ))}
+                        <Brings thing={option} name={optionName.primary} testId="choice" />
                         {/* What it adds, under its name, so two side by side never squeeze it. */}
                         {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-[0.9375rem] tabular-nums">{plusPence(option.pricePence)}</span> : null}
                       </span>
@@ -353,6 +378,7 @@ export function DishChooser({
                         </span>
                         {addonName.secondary ? <span className={`block ${secondaryZh(addonName)} type-hint text-ink-soft`}>{addonName.secondary}</span> : null}
                         {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
+                        <Brings thing={addon} name={addonName.primary} testId="addon" />
                       </span>
                       <span className="shrink-0 font-display text-[0.9375rem] tabular-nums">{amountLabel(addon)}</span>
                       <input

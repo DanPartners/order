@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isToken, photoUrl } from "@/lib/api";
-import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
+import { bankChanged, bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
 import { askAfterCollected } from "@/lib/after-collected";
 import { askUntilPaid, followOrder } from "@/lib/follow";
@@ -21,8 +21,9 @@ import { useFormWait } from "@/lib/stripe-wait";
 import { useSeat } from "@/lib/table";
 import { useGiveUpOnPage } from "@/lib/use-give-up";
 import { useShopReadAgain } from "@/lib/use-shop";
+import { useStoppedShop } from "@/lib/use-stopped-shop";
 import { useSitePath } from "@/lib/use-site-path";
-import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
+import type { Menu, OrderWait, PublicOrder, Shop, StoppedShop } from "@/lib/types";
 import { AFTER_COLLECTED_MS, dropHanded, finishOrder, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY, placedHere } from "@/lib/placed";
 import { ORDER_PAGE } from "@/lib/slip";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -89,7 +90,12 @@ const DELIVERY_LABELS: Partial<Record<CopyKey, CopyKey>> = {
 };
 
 export function OrderStatusScreen() {
-  return <ShopFrame page="yourOrder">{(shop, menu) => <OrderStatus shop={shop} menu={menu} />}</ShopFrame>;
+  const { stopped, heard } = useStoppedShop(String(useParams<{ token: string }>().token ?? ""));
+  return (
+    <ShopFrame page="yourOrder" stopped={stopped}>
+      {(shop, menu) => <OrderStatus shop={shop} menu={menu} onStopped={heard} />}
+    </ShopFrame>
+  );
 }
 
 /** The page marks itself, so the bill lifting off it knows it is there (`liftSlip`). */
@@ -110,7 +116,7 @@ const HERE = { [ORDER_PAGE]: "" };
  * food in its own photo, the number, what is happening, four bars that fill
  * as it moves along, and one tile for the wait.
  */
-function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
+function OrderStatus({ shop, menu, onStopped }: { shop: Shop; menu: Menu; onStopped: (stopped: StoppedShop | null) => void }) {
   const { t, locale } = useI18n();
   const path = useSitePath();
   const params = useParams<{ token: string }>();
@@ -217,12 +223,20 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   });
   const order = wayBack.order;
 
+  // Dan has stopped the shop (DAN-211, text 64): the order is read, and nothing more. The frame is told, so that nothing
+  // on the page leads to a menu that is gone.
+  const stopped = order?.shopStopped ?? null;
+  const heardOf = order ? stopped : undefined;
+  useEffect(() => {
+    if (heardOf !== undefined) onStopped(heardOf);
+  }, [heardOf, onStopped]);
+
   // An owner who changes when tables pay during service is heard here, with no reload (DAN-211, text 71).
   useShopReadAgain(readsShopAgain(order));
 
   // A card order that waits: Stripe is asked how its payment stands before any money is asked for (DAN-262). A shop that
   // Stripe has paused gives no key to ask or to pay with, and the page says so.
-  const card = order?.status === "awaiting_payment" && !shop.demo && !order.squarePayment ? order.clientSecret : null;
+  const card = order?.status === "awaiting_payment" && !stopped && !shop.demo && !order.squarePayment ? order.clientSecret : null;
   const payment = usePaymentIntent({ publishableKey: shop.stripePublishableKey, stripeAccount: shop.stripeAccount, clientSecret: card });
   const canPay = Boolean(shop.stripePublishableKey);
   const stand = tookIt ? "checking" : card ? paymentStand(payment.intent, canPay, payment.faulted, bankSays.said) : null;
@@ -270,7 +284,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   useEffect(() => (working ? forget : undefined), [working, forget]);
 
   // While the order is ready the tab says so, with its number (a delivery: that it is on its way); the page's own title comes back after.
-  const readyTitle = order?.status === "ready" ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
+  const readyTitle = order?.status === "ready" && !stopped ? `${t(order.fulfilment === "eat_in" ? "readyTableTitle" : order.fulfilment === "delivery" ? "stepOnItsWay" : "readyTitle")}${order.number != null ? ` · ${orderLabel(order.number)}` : ""}` : null;
   useOwnTitle(readyTitle);
 
   if (problem) {
@@ -317,29 +331,39 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   // A demo's card order is paid when it is sent (DAN-110): it never waits here, and Stripe is never loaded for it.
   const paying =
     order.status === "awaiting_payment" &&
+    !stopped &&
     !shop.demo &&
     (stand !== null || (Boolean(order.squarePayment) && Boolean(shop.squareApplicationId) && Boolean(shop.squareLocationId)));
   const ready = order.status === "ready";
   const over = order.status === "expired" || order.status === "completed" || order.status === "rejected" || order.status === "cancelled";
-  const waiting = order.status === "new" || order.status === "preparing";
+  const waiting = !stopped && (order.status === "new" || order.status === "preparing");
+  // On its way at a shop Dan has stopped (DAN-211, text 64): the shop can move it no more, so the page says that in place of
+  // how far it is, and nothing is promised or asked for.
+  const halted = Boolean(stopped) && !over;
+  // The shop's number, as the order gives it where the shop is stopped.
+  const phone = stopped ? stopped.phone : shop.phone;
   // The money has gone and the shop has not said yes (DAN-286): what to do if it goes on, and that the order can still be taken back.
   const unaccepted = order.status === "new" && order.payment.status === "paid" && order.payment.method !== "at_shop" && !order.payment.free && !shop.demo;
-  const bank = order.status === "awaiting_payment" ? order.bankTransfer : null;
+  const bank = order.status === "awaiting_payment" && !stopped ? order.bankTransfer : null;
   // A transfer that ran out or was marked not received (DAN-272): the customer may have paid. The page keeps the reference
   // to read out on the phone, and goes on listening for a late Paid.
   const unmade = transferNotMade(order);
   // Turned down, cancelled, or a transfer the shop never saw: the one thing left to do is ask the shop (RK, 21 Dec 2026).
-  const callable = (order.status === "cancelled" || order.status === "rejected" || unmade) && Boolean(shop.phone);
+  // So too at a shop Dan has stopped (DAN-211, text 64).
+  const callable = (order.status === "cancelled" || order.status === "rejected" || unmade || Boolean(stopped)) && Boolean(phone);
+  // The reference alone, to read out, where no account is shown (DAN-272): not made, or a shop that is stopped, where a
+  // customer may have paid already and nobody is to be sent to pay.
+  const referred = (unmade || (halted && order.payment.method === "bank_transfer" && order.payment.status !== "paid")) && Boolean(order.bankReference);
   // Late, or a wish to change it (DAN-211, text 31): whom to ask, while it is on its way. At a table, the staff; a shop
   // with no number has nobody to call.
-  const whomToAsk = over || order.status === "awaiting_payment" ? null : atTable ? "table" : shop.phone ? "call" : null;
+  const whomToAsk = over || stopped || order.status === "awaiting_payment" ? null : atTable ? "table" : shop.phone ? "call" : null;
   // "Pay another way" (DAN-211, text 05), and why the order was not given up where that was tried.
-  const another = !tookIt && canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
+  const another = !tookIt && !stopped && canPayAnotherWay({ order, shop, stand, atTable: Boolean(seat && shop.ordering.table) });
   // A second round from where the guest sits (DAN-211, text 60): from the moment the order is sent, while the phone is at a
   // table that takes orders, or whose bill is on its way, which the menu says.
   const offer = seat ? offerFor(shop.ordering, seat.name, seat.status === "paying") : null;
   const sent = order.status !== "awaiting_payment" || Boolean(order.bankTransfer);
-  const orderMore = atTable && sent && offer && (offer.reason === "table_paying" || offer.ways.includes("eat_in")) ? (
+  const orderMore = !stopped && atTable && sent && offer && (offer.reason === "table_paying" || offer.ways.includes("eat_in")) ? (
     <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")} data-testid="order-more">
       {t("orderMore")}
       <ArrowIcon />
@@ -366,8 +390,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       </Collapse>
 
       {/* Ready: the banner drops in from above and the page moves down under it; collected, its space closes again. */}
-      <Collapse open={ready && !delivering} reveal="drop" className="grid-cols-1">
-        {ready && !delivering ? (
+      <Collapse open={ready && !delivering && !stopped} reveal="drop" className="grid-cols-1">
+        {ready && !delivering && !stopped ? (
           <div className="pb-4">
             <Ready number={order.number} atTable={atTable} />
           </div>
@@ -508,14 +532,19 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
                 />
               </p>
               {/* Followed live while there is something to wait for; once the order is over the mark fades. */}
-              <span className={`inline-flex shrink-0 items-center gap-1.5 type-hint text-ink-soft transition-opacity duration-300 ${over ? "opacity-0" : ""}`} aria-hidden={over || undefined}>
+              <span className={`inline-flex shrink-0 items-center gap-1.5 type-hint text-ink-soft transition-opacity duration-300 ${over || stopped ? "opacity-0" : ""}`} aria-hidden={over || Boolean(stopped) || undefined}>
                 <span className={`live-dot transition-colors duration-300 ${connection === "live" ? "text-ok" : "text-ink-soft/50"}`} aria-hidden />
                 <Roll variant="fade">{connection === "live" ? t("liveNow") : t("checking")}</Roll>
               </span>
             </div>
             <p className="mt-1 text-[1.0625rem] leading-snug">
-              <Words value={counter && payFirst && order.status === "new" ? "statusToPay" : order.status === "cancelled" && order.rejected ? "statusTurnedDown" : unmade && order.status === "expired" ? "statusExpiredTransfer" : STATUS_COPY[order.status]} ahead={AHEAD} gone={unmade ? undefined : NOT_MADE} say={say} testId="order-message" />
+              <Words value={halted ? "shopStopped" : counter && payFirst && order.status === "new" ? "statusToPay" : order.status === "cancelled" && order.rejected ? "statusTurnedDown" : unmade && order.status === "expired" ? "statusExpiredTransfer" : STATUS_COPY[order.status]} ahead={AHEAD} gone={unmade ? undefined : NOT_MADE} say={say} testId="order-message" />
             </p>
+            {stopped && over ? (
+              <p className="mt-2 leading-snug" data-testid="order-stopped">
+                {t("shopStopped")}
+              </p>
+            ) : null}
             {atTable && order.table ? (
               <p className="mt-0.5 text-ink-soft" data-testid="order-table">
                 {t("eatInAt")} {order.table}
@@ -524,8 +553,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
           </div>
         </div>
         {/* The bank card's reference, as it was shown while the order waited, with no account: nothing more is to be paid. */}
-        <Collapse open={unmade && Boolean(order.bankReference)} className="-mx-3 grid-cols-1">
-          {unmade && order.bankReference ? (
+        <Collapse open={referred} className="-mx-3 grid-cols-1">
+          {referred ? (
             <div className="pt-4">
               <div className="rounded-tile bg-accent-tint px-3 py-3" data-testid="order-reference">
                 <p className="type-hint text-ink-soft">{t("bankReference")}</p>
@@ -539,14 +568,14 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
         <Collapse open={callable} className="grid-cols-1">
           {callable ? (
             <div className="pt-4">
-              <CallShop phone={shop.phone} />
+              <CallShop phone={phone} />
             </div>
           ) : null}
         </Collapse>
         {/* Still to pay at the counter: what it comes to, under the number, so the two things the counter asks for are on one
             card (DAN-219). Marked paid by the shop, its space closes and the bill below says how it was paid. */}
-        <Collapse open={counter} className="-mx-3 grid-cols-1">
-          {counter ? (
+        <Collapse open={counter && !halted} className="-mx-3 grid-cols-1">
+          {counter && !halted ? (
             <div className="pt-4">
               <p className="notice-strong flex min-h-[4.25rem] items-center justify-between gap-4 rounded-tile px-3.5 py-3" data-testid="pay-at-counter">
                 <span className="min-w-0 font-semibold">{t(payFirst ? "payAtCounter" : "payAtCounterLeaving")}</span>
@@ -555,7 +584,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
             </div>
           ) : null}
         </Collapse>
-        {step >= 0 ? <Stations step={step} labels={STEPS.map((entry) => say(entry.label))} /> : null}
+        {step >= 0 && !halted ? <Stations step={step} labels={STEPS.map((entry) => say(entry.label))} /> : null}
 
         {/* About how long, where the shop's owner shows it (DAN-58): the minutes, or the queue alone
             while the shop has too few finished orders to tell. Ready, there is nothing left to wait
@@ -579,7 +608,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
             <p>
               {t("deliveringTo")} <span className="font-semibold">{order.address}</span>
             </p>
-            {order.deliveryBy ? <Hint>{t(order.deliveryBy === "uber_direct" ? "deliveredByUber" : "deliveredByShop")}</Hint> : null}
+            {order.deliveryBy && !halted ? <Hint>{t(order.deliveryBy === "uber_direct" ? "deliveredByUber" : "deliveredByShop")}</Hint> : null}
           </div>
         ) : null}
       </section>
@@ -605,7 +634,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       </Collapse>
 
       {/* Sent, and still on its way: the page asks whether to tell the phone when it is ready (DAN-187). */}
-      <NotifyMe token={token} waiting={waiting} over={over} />
+      {stopped ? null : <NotifyMe token={token} waiting={waiting} over={over} />}
 
       <Collapse open={Boolean(shop.demo) && !over} className="grid-cols-1">
         {shop.demo && !over ? (
@@ -618,7 +647,7 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={Boolean(bank)} className="grid-cols-1">
         {bank ? (
           <div className="pt-4">
-            <BankTransfer details={bank} payBy={order.payBy} />
+            <BankTransfer details={bank} payBy={order.payBy} changed={bankChanged(order)} />
           </div>
         ) : null}
       </Collapse>
@@ -634,18 +663,19 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       ) : null}
 
       {/* Sent without a name or phone (DAN-165): added here, or changed, until the order is finished. */}
-      {order.detailsOpen ? (
+      {order.detailsOpen && !stopped ? (
         <div className="mt-4">
           <MyDetails order={order} token={token} onSaved={setOrder} />
         </div>
       ) : null}
 
       <div className="mt-4">
-        <Bill shop={shop} order={order} token={token} />
+        {/* A stopped shop emails no bill; the phone can still save one (DAN-211, text 64). */}
+        <Bill shop={stopped ? { ...shop, emailBills: false } : shop} order={order} token={token} />
       </div>
 
       {/* A bank transfer, or a cash delivery from before DAN-118: how it is paid, said plainly beside the bill. Paid by card or at the shop, the bill says so; still to pay at the counter, the order's card does. */}
-      {(order.payment.method === "bank_transfer" && !unmade) || (order.payment.method === "at_shop" && order.payment.status === "due" && delivering) ? (
+      {((order.payment.method === "bank_transfer" && !unmade) || (order.payment.method === "at_shop" && order.payment.status === "due" && delivering)) && !(halted && order.payment.status !== "paid") ? (
         <div className="mt-4 px-5 type-hint text-ink-soft">
           <p data-testid="order-payment">
             {order.payment.method === "at_shop" ? t("payOnDelivery") : order.payment.status === "paid" ? t("paidByBank") : t("statusAwaiting")}
@@ -665,8 +695,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
       <Collapse open={!over} className="grid-cols-1">
         {!over ? <Hint className="px-5 pt-5 text-center">{t("keepLink")}</Hint> : null}
       </Collapse>
-      <Collapse open={over} className="grid-cols-1">
-        {over ? (
+      <Collapse open={over && !stopped} className="grid-cols-1">
+        {over && !stopped ? (
           <div className="pt-4">
             {orderMore ?? (
               <Link href={path("/")} prefetch={false} transitionTypes={BACK} className={buttonClass("accent", "w-full")}>
@@ -892,7 +922,7 @@ const BANK_ROWS: { field: BankField; label: CopyKey; copy: CopyKey; id: string }
  * without the pound sign (DAN-163). Where the browser will not copy, the value
  * is selected instead. Nothing here says it is paid: the shop confirms that.
  */
-function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["bankTransfer"]>; payBy: string | null }) {
+function BankTransfer({ details, payBy, changed }: { details: NonNullable<PublicOrder["bankTransfer"]>; payBy: string | null; changed: boolean }) {
   const { t, locale } = useI18n();
   const [copied, setCopied] = useState<BankField | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -937,6 +967,12 @@ function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["ba
           </p>
         ) : null}
       </div>
+      {/* Another account than the one this customer may have read (DAN-211, text 46): said above it, and read out as it comes. */}
+      {changed ? (
+        <Notice tone="warn" className="mt-3" data-testid="bank-changed">
+          {t("bankChanged")}
+        </Notice>
+      ) : null}
       <dl className="mt-2">
         {BANK_ROWS.map(({ field, label, copy: copyLabel, id }) => {
           const reference = field === "reference";

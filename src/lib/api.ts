@@ -180,6 +180,21 @@ export const noWaits = () => {
   waits = false;
 };
 
+/**
+ * Whether the cloud says that Dan has stopped a shop (DAN-211, text 64) and when a shop's bank details changed (text
+ * 46). Asked of an order that is read, never of one that is being placed. A cloud from before refuses a field by name,
+ * and neither is asked for again.
+ */
+let recent = true;
+export const knowsRecent = () => recent;
+/** Whether a refusal is of a field that new: then it is asked for no more. */
+export function refusedRecent(message: string | undefined): boolean {
+  if (!/^Unknown field "(shopStopped|changedAt)"/.test(message ?? "")) return false;
+  recent = false;
+  return true;
+}
+const STOPPED = "shopStopped { name nameZh phone address city }";
+
 /** The promo code on an order, and whether it was a free order (DAN-67). */
 const PROMO = "promo { code kind value amountPence } payment { free }";
 /** Which way it was paid online (DAN-244). The same `payment` again: GraphQL merges them. */
@@ -187,21 +202,27 @@ const PAID_WAY = "payment { onlineWay }";
 
 /** What goes back for a cancelled order, and what the shop changed since it was paid (DAN-273). */
 const MONEY = "giveBack { paymentPence counterPence } changes { at changes { field before after } lines { number nameEn nameZh detail beforeQty afterQty } }";
+/** The allergens the shop kept with each line (DAN-308). The same `lines` again: GraphQL merges them. */
+const KEPT_ALLERGENS = "lines { allergens { listed { id nameEn nameZh } notGivenFor { nameEn nameZh } } }";
 
 /**
  * The order fields to ask for, for queries and the live channel alike; with
  * the newer ones unless said otherwise: the estimated wait (DAN-58), whether
  * the shop turned the order down (DAN-131), its promo code and whether it was
  * free (DAN-67), which way it was paid online (DAN-244), a transfer's
- * reference (DAN-272), what is said of money once paid (DAN-273), and whether
- * the bank has a payment that is waited for (DAN-262). A cloud that refuses any
- * is asked again without them.
+ * reference (DAN-272), what is said of money once paid (DAN-273), whether
+ * the bank has a payment that is waited for (DAN-262), and each line's
+ * allergens as they were ordered (DAN-308). A cloud that refuses any is asked
+ * again without them.
  */
-export const orderFields = (withWait = waits) => `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank` : ""}`;
+export const orderFields = (withWait = waits, withRecent = false) =>
+  `${withRecent ? ORDER.replace("reference amountPence }", "reference amountPence changedAt }") : ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank ${KEPT_ALLERGENS}` : ""}${withRecent ? ` ${STOPPED}` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";
-const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments { card atShop } ordering { acceptingOrders table collection delivery deliveryFeePence deliveryMinimumPence payInPerson cashOnDelivery card bankTransfer deliveryQuoted deliveryFreeOverPence } stripePublishableKey stripeAccount`;
+/** How far the shop delivers, in its own words (DAN-211, text 33). */
+const AREA = " deliveryAreaEn deliveryAreaZh";
+const SHOP_FIELDS = `name nameZh address city phone theme { ${THEME} } payments { card atShop } ordering { acceptingOrders table collection delivery deliveryFeePence deliveryMinimumPence${AREA} payInPerson cashOnDelivery card bankTransfer deliveryQuoted deliveryFreeOverPence } stripePublishableKey stripeAccount`;
 /** With each way of ordering's own payments (DAN-63), for a cloud that knows them. */
 const SHOP_FIELDS_BY_WAY = `${SHOP_FIELDS.replace("deliveryFreeOverPence }", `deliveryFreeOverPence payments { table { ${WAY_PAY} } collection { ${WAY_PAY} } delivery { ${WAY_PAY} } } }`)} emailBills`;
 const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence allergens soldOut kind includes { number qty } photo";
@@ -220,17 +241,21 @@ const ITEM_PLAIN = "id number categoryId nameEn nameZh descriptionEn pricePence 
  */
 export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: Menu; groups: ConstraintGroup[] }> {
   // Whether to ask what an owner can say of a dish: it has none of the 14 (DAN-211, text 55). Left out once the cloud says
-  // by name that it does not know it, and only that: what is blank is then not known.
+  // by name that it does not know it, and only that: what is blank is then not known. The same for what an extra brings
+  // (DAN-310), which came after.
   let withNone = true;
+  let withExtras = true;
+  // And how far the shop delivers (DAN-211, text 33), left out the same way.
+  let withArea = true;
   const askOnce = (byWay = false, withGroups = false, withLevels = false, withOpen = false, withBrand = false, withDemo = false, withPromo = false, withBookings = false, withServing = false, withPaysAtEnd = false, withShort = false) =>
     call<Loaded>(
       `query Shop {${withGroups ? `\n      constraintGroups { ${CONSTRAINT_FIELDS} }` : ""}${withServing ? `\n      serving { ${SERVING_FIELDS} }` : ""}
-      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}${withPaysAtEnd ? " tablePaysAtEnd" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
+      shop { ${(byWay ? SHOP_FIELDS_BY_WAY : SHOP_FIELDS).replace(withArea ? "" : AREA, "").replace("ordering { acceptingOrders", `ordering { acceptingOrders${withOpen ? " open" : ""}${withPromo ? " promoCodes" : ""}${withPaysAtEnd ? " tablePaysAtEnd" : ""}`)}${withBrand ? " brand { colour logo }" : ""}${withBookings ? " bookings { offered largestParty daysAhead }" : ""}${withDemo ? " demo" : ""}${withServing ? " squareApplicationId squareLocationId squareEnvironment" : ""} }
       catalog {${withShort ? "\n        shortSets { number short reason }" : ""}
         categories { id nameEn nameZh sort }
         items { ${ITEM_PLAIN}${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} options { id nameEn nameZh kind choices { id nameEn nameZh pricePence allergens${withGroups ? " constraints" : ""}${withNone ? " noAllergens" : ""} } } }
       }
-      addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required }
+      addons { id nameEn nameZh scope${withLevels ? " level targets" : ""} kind value auto required${withExtras ? ` allergens noAllergens${withGroups ? " constraints" : ""}` : ""} }
     }`,
       {},
       options,
@@ -241,9 +266,12 @@ export async function loadShop(options?: Options): Promise<{ shop: Shop; menu: M
     try {
       return await askOnce(...rungs);
     } catch (error) {
-      if (!withNone || !unknownField(error) || !(error as Error).message.includes('"noAllergens"')) throw error;
-      withNone = false;
-      return askOnce(...rungs);
+      const said = unknownField(error) ? (error as Error).message : "";
+      if (withExtras && /^Unknown field "(allergens|noAllergens|constraints)" on type "Addon"/.test(said)) withExtras = false;
+      else if (withNone && said.includes('"noAllergens"')) withNone = withExtras = false;
+      else if (withArea && said.includes('"deliveryArea')) withArea = false;
+      else throw error;
+      return ask(...rungs);
     }
   };
   let data;
@@ -439,15 +467,17 @@ export async function paySquareOrder(token: string, sourceId: string, options?: 
 }
 
 export async function loadOrder(token: string, options?: Options): Promise<PublicOrder> {
-  const ask = (withWait: boolean) => call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields(withWait)} } }`, { token }, options);
-  if (!waits) return (await ask(false)).order;
-  try {
-    return (await ask(true)).order;
-  } catch (error) {
-    // A cloud from before the estimated wait (DAN-58) does not know the field.
-    if (!(error instanceof ApiError && error.code === "error")) throw error;
-    noWaits();
-    return (await ask(false)).order;
+  for (;;) {
+    const asked = { waits, recent };
+    try {
+      return (await call<{ order: PublicOrder }>(`query Order($token: String!) { order(token: $token) { ${orderFields(asked.waits, asked.recent)} } }`, { token }, options)).order;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === "error")) throw error;
+      if (asked.recent && refusedRecent(error.message)) continue;
+      // A cloud from before the estimated wait (DAN-58) does not know the field.
+      if (!asked.waits) throw error;
+      noWaits();
+    }
   }
 }
 
@@ -502,12 +532,19 @@ export async function emailBill(token: string, email: string, locale: string, op
  * `order_finished` or `rate_limited`.
  */
 export async function setMyDetails(token: string, customerName: string, phone: string, options?: Options): Promise<PublicOrder> {
-  const data = await call<{ setMyDetails: PublicOrder }>(
-    `mutation MyDetails($token: String!, $customerName: String!, $phone: String!) { setMyDetails(token: $token, customerName: $customerName, phone: $phone) { ${orderFields()} } }`,
-    { token, customerName, phone },
-    options,
-  );
-  return data.setMyDetails;
+  const withRecent = recent;
+  try {
+    const data = await call<{ setMyDetails: PublicOrder }>(
+      `mutation MyDetails($token: String!, $customerName: String!, $phone: String!) { setMyDetails(token: $token, customerName: $customerName, phone: $phone) { ${orderFields(waits, withRecent)} } }`,
+      { token, customerName, phone },
+      options,
+    );
+    return data.setMyDetails;
+  } catch (error) {
+    // Refused for a field before anything was done, by a cloud from before it: sent again without.
+    if (!withRecent || !(error instanceof ApiError) || !refusedRecent(error.message)) throw error;
+    return setMyDetails(token, customerName, phone, options);
+  }
 }
 
 /**

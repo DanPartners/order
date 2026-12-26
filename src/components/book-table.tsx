@@ -60,10 +60,10 @@ type Answer<T> = { key: string; attempt: number; found: T | null; failed: string
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : "error");
 
 /**
- * The code of a refused asking or Book. `party_too_large`, or `bad_booking`
- * from a cloud from before it, may be a party the shop no longer takes online,
- * so the shop is read again first: the page then decides by the largest party
- * it gives now, never by the code (DAN-211, text 53).
+ * The code of a refused asking or Book. A `party_too_large` is a party the
+ * shop no longer takes online, and a `bad_booking` may be one, so the shop is
+ * read again first: the page then decides by the largest party it gives now,
+ * never by the code (DAN-211, text 53).
  */
 async function refusedWith(error: unknown): Promise<string> {
   const code = codeOf(error);

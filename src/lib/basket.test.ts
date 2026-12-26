@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { add, allergensIn, allergensOf, allergenState, billAllergens, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, roomFor, total, unitWithExtras, withParts, type Basket } from "./basket";
+import { add, allergenRows, canAddAllergens, allergensOf, allergenState, choicesNow, count, countOf, extrasFor, firstChoices, followed, keyOf, leastPrice, lineAllergens, lines, listsAllergens, MAX_LINES, MAX_QTY, named, offSale, orderLines, parse, plain, plainLineOf, roomFor, total, unitWithExtras, withParts, type Basket } from "./basket";
 import type { Addon, MenuItem, OptionGroup } from "./types";
 
 function dish(number: number, pricePence: number, extra: Partial<MenuItem> = {}): MenuItem {
@@ -96,7 +96,7 @@ describe("basket", () => {
     // One the menu no longer has cannot be drawn at all.
     expect(held.map((line) => line.item.number)).toEqual([81, 7, 6]);
     expect(total(held)).toBe(390 + 250 + 200);
-    expect(allergensIn(held, later)).toEqual(expect.arrayContaining(["eggs", "soya", "milk"]));
+    expect(held.flatMap((line) => lineAllergens(line, later).listed)).toEqual(expect.arrayContaining(["eggs", "soya", "milk"]));
   });
 
   it("adds what each choice costs to the dish, and says exactly how each line is taken", () => {
@@ -152,11 +152,12 @@ describe("basket", () => {
     expect(defaulted[0].unitPence).toBe(820);
   });
 
-  it("lists every allergen: the dishes, those inside a set meal, and the choices taken", () => {
-    expect(allergensIn(lines([entry(201, 1)], menu), menu)).toEqual(["eggs", "gluten", "sesame", "soya"]);
-    expect(allergensIn(lines([entry(25, 1, ["regular"])], withSizes), withSizes)).toEqual(["gluten"]);
+  it("lists every allergen of a line, in the shop's order: the item, those inside a set meal, and the choices taken", () => {
+    const listed = (basket: Basket, items: MenuItem[]) => lineAllergens(lines(basket, items)[0], items).listed;
+    expect(listed([entry(201, 1)], menu)).toEqual(["gluten", "eggs", "sesame", "soya"]);
+    expect(listed([entry(25, 1, ["regular"])], withSizes)).toEqual(["gluten"]);
     // The fried egg brings eggs and milk that the dish itself does not have.
-    expect(allergensIn(lines([entry(25, 1, ["regular", "egg"])], withSizes), withSizes)).toEqual(["eggs", "gluten", "milk"]);
+    expect(listed([entry(25, 1, ["regular", "egg"])], withSizes)).toEqual(["gluten", "eggs", "milk"]);
   });
 
   it("says whether an item's card carries the Allergens mark: its own, or one only a choice brings", () => {
@@ -165,6 +166,21 @@ describe("basket", () => {
     expect(listsAllergens(dish(7, 500, { options: SIZES }), menu)).toBe(true);
     expect(listsAllergens(dish(7, 500, { options: [SIZES[0]] }), menu)).toBe(false);
     expect(listsAllergens(dish(5, 300), menu)).toBe(false);
+  });
+
+  it("marks an item that only an extra brings an allergen to (DAN-310), and not for one the item does not have", () => {
+    const cheese = addon("cheese", "item", { level: "item", targets: ["item-5"], allergens: ["milk"] });
+    expect(listsAllergens(dish(5, 300), menu, [cheese])).toBe(true);
+    expect(listsAllergens(dish(7, 500), menu, [cheese])).toBe(false);
+    expect(listsAllergens(dish(5, 300), menu, [{ ...cheese, allergens: [] }])).toBe(false);
+    // Beside what the dish itself says: something below can add to it, or nobody has said what it brings (DAN-310).
+    expect(canAddAllergens(dish(5, 300), [cheese], [])).toBe(true);
+    expect(canAddAllergens(dish(5, 300), [cheese], ["milk"])).toBe(false);
+    expect(canAddAllergens(dish(5, 300), [{ ...cheese, allergens: [], noAllergens: false }], ["milk"])).toBe(true);
+    expect(canAddAllergens(dish(5, 300), [{ ...cheese, allergens: [], noAllergens: true }], [])).toBe(false);
+    expect(canAddAllergens(dish(5, 300), [{ ...cheese, value: -80 }], [])).toBe(false);
+    expect(canAddAllergens(dish(7, 500, { options: SIZES }), [], [])).toBe(true);
+    expect(canAddAllergens(dish(7, 500, { options: [SIZES[0]] }), [], [])).toBe(false);
   });
 
   describe("a set meal brings what its dishes bring (DAN-211, text 69)", () => {
@@ -179,8 +195,9 @@ describe("basket", () => {
 
     it("lists the set's own allergens and each dish's, once, as the bill does", () => {
       const meal = set([1, 25, 81, 5], { allergens: ["sesame"] });
-      expect(allergensOf(meal, parts)).toEqual(["crustaceans", "eggs", "gluten", "sesame"]);
-      expect(allergensOf(meal, parts)).toEqual(allergensIn(lines([entry(101, 1)], [...parts, meal]), [...parts, meal]));
+      // In one order everywhere: on its page, and in the check before ordering.
+      expect(allergensOf(meal, parts)).toEqual(["gluten", "crustaceans", "eggs", "sesame"]);
+      expect(lineAllergens(lines([entry(101, 1)], [...parts, meal])[0], [...parts, meal]).listed).toEqual(allergensOf(meal, parts));
       expect(allergensOf(set([99, 5]), parts)).toEqual([]);
       // A dish alone is as it was.
       expect(allergensOf(parts[0], parts)).toEqual(["gluten", "crustaceans"]);
@@ -191,15 +208,15 @@ describe("basket", () => {
       const meal = set([81, 5]);
       expect(allergensOf(meal, soldOut)).toEqual(["eggs"]);
       expect(listsAllergens(meal, soldOut)).toBe(true);
-      expect(allergensIn(lines([entry(101, 1)], [...soldOut, meal]), [...soldOut, meal])).toEqual(["eggs"]);
+      expect(lineAllergens(lines([entry(101, 1)], [...soldOut, meal])[0], [...soldOut, meal]).listed).toEqual(["eggs"]);
     });
 
     it("counts a dish listed in two entries once", () => {
       // The shop's cloud adds the two together as it reads a menu file, so this is the site's own care.
       const meal = set([1, 1, 25]);
       expect(withParts(meal, parts).map((each) => each.number)).toEqual([101, 1, 25]);
-      expect(allergensOf(meal, parts)).toEqual(["crustaceans", "gluten"]);
-      expect(allergensIn(lines([entry(101, 1)], [...parts, meal]), [...parts, meal])).toEqual(["crustaceans", "gluten"]);
+      expect(allergensOf(meal, parts)).toEqual(["gluten", "crustaceans"]);
+      expect(lineAllergens(lines([entry(101, 1)], [...parts, meal])[0], [...parts, meal]).listed).toEqual(["gluten", "crustaceans"]);
     });
 
     it("carries the mark when only a dish in it lists one", () => {
@@ -395,23 +412,73 @@ describe("none of the 14, or not filled in (DAN-211, text 55)", () => {
     expect(said(set([none, unsaid]), [none])).toEqual({ allergens: [], blank: [], none: false });
   });
 
-  it("names the blank dishes of a bill once, and says none of the 14 only of a bill that is all checked", () => {
-    const choice = (id: string, extra: object) => ({ id, nameEn: id, nameZh: id, pricePence: 0, allergens: [], ...extra });
-    const sauced = dish(5, 500, { noAllergens: true, options: [{ id: "sauce", nameEn: "Sauce", nameZh: "醬", kind: "any", choices: [choice("blank", { noAllergens: false }), choice("none", { noAllergens: true })] }] });
+  describe("one line of the order, as the shop keeps it (DAN-308, DAN-310)", () => {
+    const choice = (id: string, extra: object) => ({ id, nameEn: id, nameZh: `${id}中`, pricePence: 0, allergens: [], ...extra });
+    const sauces = [choice("chilli", { noAllergens: false }), choice("salt", { noAllergens: true }), choice("soy", { allergens: ["soya" as const], noAllergens: false })];
+    const sauced = dish(5, 500, { noAllergens: true, options: [{ id: "sauce", nameEn: "Sauce", nameZh: "醬", kind: "any", choices: sauces }] });
     const meal = set([none, blank]);
     const menu = [listed, none, blank, unsaid, sauced, meal];
-    const bill = (...entries: ReturnType<typeof entry>[]) => {
-      const answer = billAllergens(lines(entries, menu), menu);
-      return { blank: answer.blank.map((each) => each.number), none: answer.none };
+    const extra = (id: string, more: Partial<Addon>) => addon(id, "item", { level: "item", targets: ["item-2"], allergens: [], noAllergens: false, ...more });
+    const extras = [
+      extra("cheese", { allergens: ["milk"] }),
+      extra("herbs", { noAllergens: true }),
+      extra("seeds", {}),
+      // What the shop always adds, and money off, which is no food.
+      extra("dressing", { targets: ["item-3"], required: true, allergens: ["mustard"] }),
+      extra("offer", { value: -50 }),
+      extra("half", { kind: "percent", value: 1000, allergens: ["nuts"] }),
+    ];
+    const says = (number: number, options: string[] = [], addons: string[] = [], items = menu) => {
+      const { listed, notGivenFor, known } = lineAllergens(lines([entry(number, 1, options, addons)], items, extras)[0], items);
+      return { listed, notGiven: notGivenFor.map((each) => each.nameEn), known };
     };
-    expect(bill(entry(2, 2))).toEqual({ blank: [], none: true });
-    expect(bill(entry(2, 1), entry(3, 1))).toEqual({ blank: [3], none: false });
-    expect(bill(entry(3, 1), entry(100, 1), entry(1, 1))).toEqual({ blank: [3], none: false });
-    expect(bill(entry(2, 1), entry(4, 1))).toEqual({ blank: [], none: false });
-    expect(bill(entry(5, 1, ["none"]))).toEqual({ blank: [], none: true });
-    // A choice not filled in does not make the dish blank, and the bill does not call it checked.
-    expect(bill(entry(5, 1, ["blank"]))).toEqual({ blank: [], none: false });
-    expect(bill()).toEqual({ blank: [], none: false });
+
+    it("lists, says none, or names what is not filled in", () => {
+      expect(says(1)).toEqual({ listed: ["eggs"], notGiven: [], known: true });
+      expect(says(2)).toEqual({ listed: [], notGiven: [], known: true });
+      expect(says(3, [], [])).toEqual({ listed: ["mustard"], notGiven: ["Dish 3"], known: true });
+      // A cloud that does not say which of the two it is.
+      expect(says(4)).toEqual({ listed: [], notGiven: [], known: false });
+    });
+
+    it("counts the choices taken, each by its own name where nobody has filled it in", () => {
+      expect(says(5, ["salt"])).toEqual({ listed: [], notGiven: [], known: true });
+      expect(says(5, ["soy", "chilli"])).toEqual({ listed: ["soya"], notGiven: ["chilli"], known: true });
+      const { notGivenFor } = lineAllergens(lines([entry(5, 1, ["chilli"])], menu)[0], menu);
+      expect(notGivenFor).toEqual([{ nameEn: "chilli", nameZh: "chilli中" }]);
+    });
+
+    it("counts the extras: those ticked, and the ones the shop always adds, but not money off", () => {
+      expect(says(2, [], ["cheese"])).toEqual({ listed: ["milk"], notGiven: [], known: true });
+      expect(says(2, [], ["herbs"])).toEqual({ listed: [], notGiven: [], known: true });
+      expect(says(2, [], ["cheese", "seeds"])).toEqual({ listed: ["milk"], notGiven: ["seeds"], known: true });
+      expect(says(2, [], ["half"])).toEqual({ listed: ["nuts"], notGiven: [], known: true });
+      expect(says(2, [], ["offer"])).toEqual({ listed: [], notGiven: [], known: true });
+      // Of a cloud from before an extra could say, nothing is known of it.
+      const before = lineAllergens(lines([entry(2, 1, [], ["sauce"])], menu, [addon("sauce", "item")])[0], menu);
+      expect(before).toEqual({ listed: [], notGivenFor: [], known: false });
+    });
+
+    it("reads a set meal from its items, and names the set itself where one of them is not on the menu", () => {
+      expect(says(100)).toEqual({ listed: [], notGiven: ["Dish 3"], known: true });
+      const short = [listed, set([listed, none])];
+      expect(says(100, [], [], short)).toEqual({ listed: ["eggs"], notGiven: ["Dish 100"], known: true });
+      // Nothing filled in for the set itself is no gap: its items speak for it.
+      expect(says(100, [], [], [listed, none, set([listed, none])])).toEqual({ listed: ["eggs"], notGiven: [], known: true });
+    });
+
+    it("has a row for each way an item is taken, in the order they are on the bill", () => {
+      const by = (id: string) => ({ id, name: "", number: 1 });
+      const basket = [entry(5, 1, ["soy"]), entry(1, 2), entry(5, 1, ["salt"]), { ...entry(1, 1), id: "line-9", by: by("guest") }];
+      const rows = allergenRows(lines(basket, menu, extras), menu);
+      // The same item taken the same way by two guests of a table is one row.
+      expect(rows.map((row) => [row.item.number, row.taken.map((each) => each.nameEn), row.allergens.listed])).toEqual([
+        [5, ["soy"], ["soya"]],
+        [1, [], ["eggs"]],
+        [5, ["salt"], []],
+      ]);
+      expect(allergenRows(lines([entry(2, 1, [], ["cheese"])], menu, extras), menu)[0].taken.map((each) => each.nameEn)).toEqual(["cheese"]);
+    });
   });
 });
 

@@ -68,6 +68,12 @@ export type Ordering = {
   delivery: boolean;
   deliveryFeePence: number | null;
   deliveryMinimumPence: number | null;
+  /**
+   * How far the shop delivers, in the owner's own words (DAN-211, text 33): sent where it delivers and the owner wrote
+   * it, in one language or both. Missing from an older cloud.
+   */
+  deliveryAreaEn?: string | null;
+  deliveryAreaZh?: string | null;
   payInPerson: boolean;
   cashOnDelivery: boolean;
   card: boolean;
@@ -135,6 +141,13 @@ export type Addon = {
   auto: boolean;
   /** Always applied: it cannot be taken off. */
   required: boolean;
+  /**
+   * The allergens it brings to its item, whether the shop has checked it and it has none of the 14, and everything it
+   * brings from the shop's groups (DAN-310), as a choice of an item's options has them. Missing from a cloud from before.
+   */
+  allergens?: Allergen[];
+  noAllergens?: boolean;
+  constraints?: string[];
 };
 
 /** An add-on as the shop applied it, with what it came to. */
@@ -152,7 +165,15 @@ export type PricedLine = {
   addons?: AppliedAddon[];
   /** What the line comes to: the dishes and its add-ons. */
   totalPence?: number;
+  /** Its allergens as the menu had them when it was ordered (DAN-308). Null: the shop sells no food, or the order is from before. */
+  allergens?: KeptAllergens | null;
 };
+
+/**
+ * The allergens the shop keeps with a line of an order (DAN-308): every one listed for something on it, in the law's
+ * words, and what has nothing filled in, by name. Both empty: the shop has checked all of it, and it has none of the 14.
+ */
+export type KeptAllergens = { listed: { id: string; nameEn: string; nameZh: string }[]; notGivenFor: { nameEn: string; nameZh: string }[] };
 
 /** What a basket comes to, worked out by the shop: before any delivery fee. */
 /** A promo code as an order has it (DAN-67): what it was then, and what it took off (a minus, in pence). `value`: pence, or hundredths of a percent. */
@@ -264,7 +285,12 @@ export type OnlineWay = "card" | "pay_by_bank" | "link" | "other";
 
 export type OrderStatus = "awaiting_payment" | "new" | "preparing" | "ready" | "completed" | "expired" | "rejected" | "cancelled";
 
+/** The shop of an order whose shop Dan has stopped: whom to ask about it, as the menu's page cannot say it any more (DAN-211, text 64). */
+export type StoppedShop = { name: string; nameZh: string; phone: string; address: string; city: string };
+
 export type PublicOrder = {
+  /** Set while Dan has stopped the shop (DAN-211, text 64): the order can be read, and nothing more. Missing from an older cloud. */
+  shopStopped?: StoppedShop | null;
   number: number | null;
   status: OrderStatus;
   createdAt: string;
@@ -288,7 +314,15 @@ export type PublicOrder = {
    */
   bankReference?: string | null;
   /** How to pay an unpaid bank-transfer order. */
-  bankTransfer?: { accountName: string; sortCode: string; accountNumber: string; reference: string; amountPence: number } | null;
+  bankTransfer?: {
+    accountName: string;
+    sortCode: string;
+    accountNumber: string;
+    reference: string;
+    amountPence: number;
+    /** When the account's name, sort code or number last changed (DAN-211, text 46). Null if never; missing from an older cloud. */
+    changedAt?: string | null;
+  } | null;
   lines: PricedLine[];
   /** The add-ons on the bill, with what each came to. Already in the total. */
   addons?: AppliedAddon[];

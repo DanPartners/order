@@ -3,8 +3,9 @@ import { cloud, cloudShopOn, cloudShopSkip, itemId, makeCloudShop, owner, servin
 
 /*
  * A customer can tell a dish with none of the 14 allergens from one that is not filled in (DAN-211, text 55), on the
- * dish's page and on the bill, against the real cloud. The last part runs on a cloud from before the owner could say so
- * (CLOUD_BIN), where every dish reads as it did.
+ * dish's page and in the check before ordering, which goes item by item (DAN-309), against the real cloud. The last part
+ * runs on a cloud from before the owner could say so (CLOUD_BIN), where every dish reads as it did.
+ * DAN_PICTURES=<folder> also saves pictures there.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 test.use({ viewport: { width: 320, height: 568 } });
@@ -34,14 +35,18 @@ const BLANK = {
   noPhone: { en: "The shop has not filled in the allergens for this item. Ask the shop before you order.", zh: "店舖尚未填寫此項目的致敏原資料。點餐前請先向店舖查詢。" },
 };
 const NOT_GIVEN = { en: "No allergens are given for: Chicken curry.", zh: "以下項目未有致敏原資料：咖喱雞。" };
-const BILL_NONE = {
-  en: "The shop has checked these items: none of the 14 allergens to declare. If you have an allergy, ask about traces.",
-  zh: "店舖已核對這些項目，並無 14 種法定致敏原中任何須申報的成分。如有過敏，請查詢微量致敏原。",
+/** In the check before ordering: said under the item, then once under them all what to do about it. */
+const ITEM_BLANK = { en: "The shop has not filled in the allergens for this item.", zh: "店舖尚未填寫此項目的致敏原資料。" };
+const ITEM_NONE = { en: "The shop has checked this item: none of the 14 allergens to declare.", zh: "店舖已核對此項目，並無 14 種法定致敏原中任何須申報的成分。" };
+const ASK = { en: `Some allergens are not given. Ask before you order: ${PHONE}.`, zh: `部分致敏原資料未有提供。點餐前請先查詢：${PHONE}。` };
+const NO_CLAIM = { en: "None to declare is not a free-from or gluten-free claim.", zh: "沒有須申報的致敏原，並不代表不含致敏原或無麩質。" };
+const TRACES = {
+  alone: { en: `${NO_CLAIM.en} If you have an allergy, ask the shop about traces before you order: ${PHONE}.`, zh: `${NO_CLAIM.zh}如有過敏，點餐前請先向店舖查詢微量致敏原：${PHONE}。` },
+  too: { en: `${NO_CLAIM.en} If you have an allergy, ask about traces too.`, zh: `${NO_CLAIM.zh}如有過敏，亦請查詢微量致敏原。` },
 };
 const LANGUAGES = ["en", "zh"] as const;
 type Language = (typeof LANGUAGES)[number];
 
-const SAVE_GROUPS = "mutation($g: [ConstraintGroupInput!]!) { saveConstraintGroups(groups: $g) { id } }";
 const UPDATE = "mutation($id: ID!, $p: ItemPatch!) { updateItem(id: $id, patch: $p) { id } }";
 const SHOP_PATCH = "mutation($p: ShopPatch!) { updateShop(patch: $p) { phone } }";
 
@@ -50,7 +55,6 @@ let cards: string[];
 let knows = false;
 
 const staff = <T,>(request: APIRequestContext, query: string, variables: Record<string, unknown> = {}) => owner<T>(request, shop.token, query, variables);
-const allergens = (request: APIRequestContext, group: { on: boolean; ask?: string }) => staff(request, SAVE_GROUPS, { g: [{ id: "allergens", ...group }] });
 
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext();
@@ -98,7 +102,7 @@ async function sheet(page: Page, number: number) {
 async function look(page: Page, name: string) {
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => [...document.querySelectorAll("[data-testid='dish-chooser'], [data-testid='bill']")].every((node) => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
-  await page.screenshot({ path: `/home/user/stack/pictures/O08c/${name}.png` });
+  await page.screenshot({ path: `${process.env.DAN_PICTURES ?? test.info().outputDir}/${name}.png` });
 }
 /** The dishes on a new order, on to the step where the allergens are confirmed. */
 async function toAllergens(page: Page, numbers: number[], language: Language = "en") {
@@ -153,25 +157,40 @@ test.describe("a cloud that knows the field", () => {
       await expect(page.getByTestId("chooser-none")).toHaveText(NONE.phone[language]);
     });
 
-    test(`the bill names the blank dishes, and says so where all are checked (${language})`, async ({ page }) => {
+    test(`the check goes item by item, and says once what to do about it (${language})`, async ({ page }) => {
       await open(page, language);
-      await toAllergens(page, [11, 14], language);
-      const check = page.getByTestId("allergen-check");
-      await expect(check.locator("li")).toHaveCount(2);
-      await expect(check.getByTestId("bill-not-filled")).toHaveText(NOT_GIVEN[language]);
-      await check.scrollIntoViewIfNeeded();
-      await look(page, `bill-listed-and-blank-${language}`);
+      const items = page.getByTestId("allergen-item");
+      const blank = page.getByTestId("allergens-not-given");
+      const ask = page.getByTestId("allergens-ask");
+      const traces = page.getByTestId("allergens-traces");
 
-      await toAllergens(page, [14], language);
-      await expect(check.getByTestId("bill-not-filled")).toHaveText(NOT_GIVEN[language]);
-      await expect(check).not.toContainText(BILL_NONE[language]);
+      await toAllergens(page, [11, 14, 12], language);
+      await expect(items).toHaveCount(3);
+      await expect(items.nth(0)).toContainText(language === "en" ? "Prawn toast" : "蝦多士");
+      await expect(items.nth(0).locator("li")).toHaveText(language === "en" ? ["Cereals containing gluten", "Crustaceans"] : ["含麩質穀物 Cereals containing gluten", "甲殼類 Crustaceans"]);
+      await expect(blank).toHaveCount(1);
+      await expect(items.nth(1).getByTestId("allergens-not-given")).toHaveText(ITEM_BLANK[language]);
+      await expect(items.nth(2)).toContainText(ITEM_NONE[language]);
+      await expect(ask).toHaveText(ASK[language]);
+      await expect(traces).toHaveText(TRACES.too[language]);
+      await page.getByTestId("allergen-check").scrollIntoViewIfNeeded();
+      await look(page, `check-three-kinds-${language}`);
+
+      // A set names the part of it that is not filled in, beside what the others list.
+      await toAllergens(page, [101], language);
+      await expect(items.locator("li")).toHaveCount(2);
+      await expect(blank).toHaveText(NOT_GIVEN[language]);
+      await expect(ask).toHaveText(ASK[language]);
+      await expect(traces).toHaveCount(0);
       await expect(page.getByTestId("allergen-confirm")).toBeVisible();
 
       await toAllergens(page, [12, 103], language);
-      await expect(check).toContainText(BILL_NONE[language]);
-      await expect(page.getByTestId("bill-not-filled")).toHaveCount(0);
-      await check.scrollIntoViewIfNeeded();
-      await look(page, `bill-all-checked-${language}`);
+      await expect(items.filter({ hasText: ITEM_NONE[language] })).toHaveCount(2);
+      await expect(blank).toHaveCount(0);
+      await expect(ask).toHaveCount(0);
+      await expect(traces).toHaveText(TRACES.alone[language]);
+      await page.getByTestId("allergen-check").scrollIntoViewIfNeeded();
+      await look(page, `check-all-checked-${language}`);
     });
 
     test(`at a table, and at a shop with no number, the sentences say whom to ask (${language})`, async ({ page, request }) => {
@@ -196,27 +215,6 @@ test.describe("a cloud that knows the field", () => {
       }
     });
   }
-
-  test("a shop that asks only where something is ticked names a blank dish with no tick, and one with the check off says nothing", async ({ page, request }) => {
-    try {
-      await allergens(request, { on: true, ask: "when_tagged" });
-      await open(page, "en");
-      await toAllergens(page, [14]);
-      await expect(page.getByTestId("allergens-not-given")).toContainText(NOT_GIVEN.en);
-      await expect(page.getByTestId("allergen-confirm")).toHaveCount(0);
-      await look(page, "bill-blank-no-tick-en");
-      await toAllergens(page, [12]);
-      await expect(page.getByTestId("allergens-not-given")).toHaveCount(0);
-      await expect(page.getByTestId("allergen-check")).toHaveCount(0);
-
-      await allergens(request, { on: false });
-      await toAllergens(page, [14, 11]);
-      await expect(page.getByTestId("allergens-not-given")).toHaveCount(0);
-      await expect(page.getByTestId("allergen-check")).toHaveCount(0);
-    } finally {
-      await allergens(request, { on: true, ask: "every_order" });
-    }
-  });
 });
 
 test.describe("a cloud from before the field", () => {
@@ -231,6 +229,6 @@ test.describe("a cloud from before the field", () => {
     await page.keyboard.press("Escape");
     await toAllergens(page, [12, 14]);
     await expect(page.getByTestId("allergen-check")).toContainText("None of these items list an allergen. If you have an allergy, call the shop before ordering.");
-    await expect(page.getByTestId("bill-not-filled")).toHaveCount(0);
+    await expect(page.getByTestId("allergens-not-given")).toHaveCount(0);
   });
 });
