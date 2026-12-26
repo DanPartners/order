@@ -1,14 +1,32 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { toPay } from "./checkout";
 import { cloud, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { spills } from "./spills";
 
 /**
- * A table closed while guests still use it (DAN-274): an order's own page
- * stays. Each test has a shop of its own in a local Dan cloud, so that the
- * cloud does not close it for being unwatched before the test is done.
+ * A table closed while guests still use it (DAN-274): the phone's bill is put
+ * away and the guest is taken to the words at the top of the menu, with the +
+ * buttons off until they ask for collection or scan again; an order's own page
+ * stays. Each test has a shop of
+ * its own in a local Dan cloud, so that the cloud does not close it for being
+ * unwatched before the test is done. DAN_PICTURES names a folder for pictures.
  */
 test.skip(!cloudShopOn, cloudShopSkip);
 test.setTimeout(150_000);
+
+const WORDS = {
+  en: {
+    button: "EN",
+    closed: "This table is closed. Scan the code on your table to order again.",
+    collect: "Order for collection",
+  },
+  zh: {
+    button: "中文",
+    closed: "這張枱已關。請再掃描枱上的二維碼點餐。",
+    collect: "自取點餐",
+  },
+};
+type Language = keyof typeof WORDS;
 
 /** A shop that takes orders from its table 1 and for collection, with the path on the table's card. */
 async function shopWithTable(request: APIRequestContext) {
@@ -32,17 +50,100 @@ async function aPhone(page: Page) {
 }
 
 /** Scans the table's card. */
-async function sitDown(page: Page, card: string) {
+async function sitDown(page: Page, card: string, language: Language = "en") {
   await page.goto(card);
   await expect(page.getByTestId("ordering-for")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: WORDS[language].button, exact: true }).click();
 }
 
+const bill = (page: Page) => page.getByTestId("bill");
 const notice = (page: Page) => page.getByTestId("table-notice");
 const plus = (page: Page) => page.getByTestId("add-81");
+const scrolled = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
 const openBill = async (page: Page) => {
   await page.getByTestId("basket-bar").click();
   await expect(page.getByTestId("checkout-step")).toBeVisible();
 };
+async function look(page: Page, name: string, shown: string) {
+  for (const [width, height] of [[320, 568], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.locator(".ss-collapse[data-moving]")).toHaveCount(0);
+    await page.getByTestId(shown).scrollIntoViewIfNeeded();
+    for (const id of ["table-notice-collection"]) {
+      for (const button of await page.getByTestId(id).all()) expect((await button.boundingBox())!.height, `${id} at ${width}`).toBeGreaterThanOrEqual(44);
+    }
+    await expect.poll(() => spills(page), { message: `${name}, ${width}px wide`, timeout: 6_000 }).toEqual([]);
+    if (process.env.DAN_PICTURES) {
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${process.env.DAN_PICTURES}/${name}-${width}.png` });
+    }
+  }
+}
+
+/** The page as a closed table leaves it: at the top, at the words, with nothing to add to. */
+async function toldAtTheTop(page: Page, language: Language) {
+  await expect(notice(page)).toHaveAttribute("data-notice", "closed", { timeout: 15_000 });
+  await expect(notice(page)).toContainText(WORDS[language].closed);
+  await expect.poll(() => scrolled(page)).toBe(0);
+  await expect(notice(page)).toBeInViewport();
+  await expect(plus(page)).toBeDisabled();
+  await expect(page.getByTestId("basket-bar")).toHaveCount(0);
+}
+
+for (const language of ["en", "zh"] as const) {
+  const words = WORDS[language];
+  test(`a guest down the menu is taken to the words when the table closes, and adds nothing until they ask for collection (${language}) (DAN-274)`, async ({ page, request }) => {
+    const { shop, tableId, card } = await shopWithTable(request);
+    await aPhone(page);
+    await sitDown(page, card, language);
+    await plus(page).click();
+    await expect(page.getByTestId("basket-bar")).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    expect(await scrolled(page)).toBeGreaterThan(100);
+
+    await closeTable(request, shop, tableId);
+    await toldAtTheTop(page, language);
+    await expect(bill(page)).toHaveAttribute("data-bill-state", "away");
+    await expect(notice(page).getByTestId("table-notice-collection")).toHaveText(words.collect);
+    await look(page, `closed-menu-${language}`, "table-notice");
+
+    await page.getByTestId("table-notice-collection").click();
+    await expect(notice(page)).toHaveCount(0);
+    await expect(plus(page)).toBeEnabled();
+    await plus(page).click();
+    await expect(page.getByTestId("basket-bar")).toBeVisible();
+
+    // The card scanned again sits them at the table once more.
+    await sitDown(page, card, language);
+    await expect(plus(page)).toBeEnabled();
+  });
+}
+
+test("the bill that is up is put away, and the phone's own dishes wait to be asked for (DAN-274)", async ({ page, request }) => {
+  const { shop, tableId, card } = await shopWithTable(request);
+  await aPhone(page);
+  // A dish of the phone's own, for collection, from before it sat down.
+  await page.goto(`/${shop.address}`);
+  await page.getByTestId("add-81").click({ timeout: 15_000 });
+  await expect(page.getByTestId("basket-bar")).toBeVisible();
+  await sitDown(page, card);
+  await plus(page).click();
+  await openBill(page);
+  await toPay(page);
+
+  await closeTable(request, shop, tableId);
+  await expect(bill(page)).toHaveAttribute("data-bill-state", "away", { timeout: 15_000 });
+  await toldAtTheTop(page, "en");
+  await expect.poll(() => new URL(page.url()).hash).toBe("");
+  await look(page, "closed-from-the-bill-en", "table-notice");
+
+  await page.getByTestId("table-notice-collection").click();
+  await expect(bill(page)).toHaveAttribute("data-bill-state", "peek");
+  await openBill(page);
+  await expect(page.getByTestId("checkout-step")).toContainText("Egg fried rice");
+});
 
 for (const how of ["the table", "the shop"] as const) {
   test(`an order's own page stays open when ${how} closes (DAN-274)`, async ({ page, request }) => {

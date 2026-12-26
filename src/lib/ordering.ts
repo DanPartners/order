@@ -39,6 +39,17 @@ export function offerFor(ordering: Ordering, table: string | null, paying = fals
   return ways.length ? { open: true, reason: null, ways } : { open: false, reason: "table_only", ways: [] };
 }
 
+/**
+ * Whether nothing is added after a table closed under the phone (DAN-274), until the guest scans again or presses
+ * "Order for collection": their next dish would go to the shop without its table. Not where a shop that is taking
+ * orders does not collect, as there is no such button to press there.
+ */
+export function heldAfterClose(ordering: Ordering, closed: boolean): boolean {
+  if (!closed) return false;
+  const offer = offerFor(ordering, null);
+  return !offer.open || offer.ways.includes("collection");
+}
+
 export type PayWay = "card" | "at_shop" | "bank_transfer";
 
 /**

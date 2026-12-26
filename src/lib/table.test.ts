@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COPY, errorKey, loadErrorKey } from "./i18n";
-import { nextTableTry, seatAddress, seatFrom, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable } from "./table";
+import { closedUnder, nextTableTry, seatAddress, seatFrom, setTableNotice, tableCode, tableInAddress, tableNoticeCopy, tableToTry, withoutOldTable } from "./table";
 
 const KEY = "a".repeat(64);
 
@@ -106,5 +106,15 @@ describe("a phone that could not sit down yet (DAN-260)", () => {
     expect(tableToTry("rate_limited", "?t=t3&k=abcdefghijklmnop")).toBe("link");
     expect(tableToTry("table_code_old", "?t=t3&k=abcdefghijklmnop")).toBeNull();
     setTableNotice(null);
+  });
+});
+
+describe("a table that closed under the phone (DAN-274)", () => {
+  it("is told by the notice, at no table", () => {
+    expect(closedUnder("closed", false)).toBe(true);
+    expect(closedUnder("table_closed", false)).toBe(true);
+    expect(closedUnder("closed", true)).toBe(false);
+    expect(closedUnder("table_code_old", false)).toBe(false);
+    expect(closedUnder(null, false)).toBe(false);
   });
 });

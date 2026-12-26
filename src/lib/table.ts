@@ -166,6 +166,15 @@ export function useTableNotice(): TableNotice | null {
   return useSyncExternalStore(subscribe, () => (typeof window === "undefined" ? null : readNotice()), () => null);
 }
 
+/** Whether the phone is at no table because the one it was at closed (DAN-274). */
+export const closedUnder = (notice: TableNotice | null, seated: boolean): boolean => !seated && (notice === "closed" || notice === "table_closed");
+
+export function useTableClosed(): boolean {
+  const seat = useSeat();
+  const notice = useTableNotice();
+  return closedUnder(notice, seat !== null);
+}
+
 /**
  * The line a notice shows. A demo has no code to scan (RK, 17 Dec 2026): a
  * demo's table that closed says so, and points at the button below where the
