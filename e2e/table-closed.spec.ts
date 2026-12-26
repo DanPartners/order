@@ -225,6 +225,40 @@ for (const language of ["en", "zh"] as const) {
   });
 }
 
+test("a payment whose time runs out at a closed table is left too, with nothing said of a bill at that table (DAN-274)", async ({ page, request }) => {
+  const { shop, tableId, card } = await shopWithTable(request);
+  await aPhone(page);
+  // The shop says that the time to pay for the order ran out: five minutes are too long to wait for here.
+  let ranOut = false;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (!ranOut || !(route.request().postData() ?? "").includes("query Order(")) return route.fallback();
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replace('"awaiting_payment"', '"expired"') }).catch(() => undefined);
+  });
+  await sitDown(page, card);
+  await plus(page).click();
+  await openBill(page);
+  await toPay(page);
+  await expect(page.getByTestId("stub-card-form")).toBeVisible();
+  await page.evaluate(() => void ((window as unknown as { stubStripe: { decline: string | null } }).stubStripe.decline = "Your card was declined."));
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("pay-failed")).toHaveText("Your card was declined.");
+
+  await closeTable(request, shop, tableId);
+  await expect(notice(page)).toHaveAttribute("data-notice", "closed", { timeout: 15_000 });
+  ranOut = true;
+  // Out of sight and back again: the page asks the shop about the order at once.
+  for (const state of ["hidden", "visible"]) {
+    await page.evaluate((to) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  }
+  await expect(bill(page)).toHaveAttribute("data-bill-state", "away", { timeout: 40_000 });
+  await toldAtTheTop(page, "en");
+  await expect(page.getByTestId("pay-lapsed")).toHaveCount(0);
+});
+
 for (const language of ["en", "zh"] as const) {
   const words = WORDS[language];
   test(`"Not at a table?" says it is collection now, with the way back to the table and its bill (${language}) (DAN-274)`, async ({ page, request }) => {
