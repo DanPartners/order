@@ -507,10 +507,14 @@ test("'Send this one too' refused by the shop leaves the first order to be seen,
   try {
     await soldOut(request, 81, true);
     await page.getByTestId("send-too").click();
-    await expect(page.getByTestId("checkout-refused")).toBeVisible();
+    // Refused as sold out: the dish comes off the bill, and the line that says so is the refusal (DAN-261).
+    await expect(page.getByTestId("taken-off")).toContainText("81 Egg fried rice");
     await expect(page.getByTestId("first-order")).toContainText(HAS);
     expect(sent).toHaveLength(2);
+    // The bill is now without that dish, and a page loaded again does not know it took it off: it asks, and the first order is there to see.
     await page.reload();
+    await expect(page.getByTestId("first-order")).toContainText(HAS, { timeout: 15_000 });
+    await page.getByTestId("see-first-order").click();
     await opened(page, (await named(request, who.name))[0].number);
     expect(await named(request, who.name)).toHaveLength(1);
   } finally {

@@ -614,8 +614,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
     askedAgain.current = orderNow;
     wayBack.go();
   }, [endedUnheard, orderNow, wayBack]);
-  // Under 600px of screen, the reason and the way back would make the fixed foot more than a third of it: they go to the
-  // end of the bill's body, and are brought into sight there (DAN-211, text 05).
+  // Under 600px of screen, the reason and the way back, or the line about a changed table's bill, would make the fixed foot
+  // more than a third of it: they go to the end of the bill's body, and are brought into sight there (DAN-211, text 05).
   const short = useMedia("(max-height: 599px)");
   useBackFromPay(backHeld, () => {
     // Nothing while the payment is going through.
@@ -1387,6 +1387,24 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const failedHere = paying && notice !== null && !lapsedHere;
   // Under why the payment did not go through, under a total that changed, and under why it could not be given up.
   const anotherWay = backable && (wayBack.said !== null || failedNow !== null);
+  // Somebody else at the table changed the bill meanwhile: said with the new total, and with the way to the dishes (DAN-211, text 44).
+  const changedSaid = (
+    <div data-testid="table-changed">
+      <Notice tone="warn">{t("tableChanged").replace("{amount}", formatPence(due))}</Notice>
+      <LinkButton
+        className="mt-1"
+        disabled={busy}
+        onClick={() => {
+          setFlagged([]);
+          setRefused(null);
+          backToFirst(over);
+        }}
+        data-testid="see-the-order"
+      >
+        {t("seeTheOrder")}
+      </LinkButton>
+    </div>
+  );
   const whyNot = (
     <>
       <div data-testid="pay-failed">
@@ -2073,6 +2091,12 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
             </Collapse>
           </div>
         ) : null}
+        {/* On a short screen the line about a changed table's bill is here too, and brought into sight again at each new total (DAN-211, text 83). */}
+        {short && changedHere ? (
+          <div key={due} ref={intoSight} className="py-3">
+            {changedSaid}
+          </div>
+        ) : null}
         {/* On a short screen, here and not in the foot. Keyed by its words, so that new ones are brought into sight too.
             The room under them keeps the last part of a pixel out from under the foot. */}
         {short && failedHere ? (
@@ -2088,25 +2112,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         <div className="px-clear-5">
           {paying ? refusedAt("send", "pb-3.5") : null}
           {/* Somebody else at the table changed the bill meanwhile: said with the new total, and with the way to the dishes (DAN-211, text 44). */}
-          <Collapse open={changedHere}>
-            {changedHere ? (
-              <div className="pb-3.5" data-testid="table-changed">
-                <Notice tone="warn">{t("tableChanged").replace("{amount}", formatPence(due))}</Notice>
-                <LinkButton
-                  className="mt-1"
-                  disabled={busy}
-                  onClick={() => {
-                    setFlagged([]);
-                    setRefused(null);
-                    backToFirst(over);
-                  }}
-                  data-testid="see-the-order"
-                >
-                  {t("seeTheOrder")}
-                </LinkButton>
-              </div>
-            ) : null}
-          </Collapse>
+          <Collapse open={changedHere && !short}>{changedHere && !short ? <div className="pb-3.5">{changedSaid}</div> : null}</Collapse>
           <Collapse open={fillInHere}>
             {fillInHere ? (
               <div className="pb-3.5" data-testid="pay-fill-in">

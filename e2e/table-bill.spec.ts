@@ -101,6 +101,10 @@ test("a code and the charges changed on one phone are on the other, with who did
   await toCheck(jo);
   await ann.getByTestId("bill-addon-tip").click();
   await expect(jo.getByTestId("table-changed")).toContainText("同枱有人更改了訂單，現在是 £10.62。");
+  // On a screen this short the line is part of the bill that scrolls, seen whole, and the foot stays a third of it or less.
+  await expect(jo.getByTestId("table-changed")).toBeInViewport({ ratio: 1 });
+  const body = (await jo.getByTestId("table-changed").locator("xpath=ancestor::div[contains(@class, 'overflow-y-auto')]").boundingBox())!;
+  expect(568 - (body.y + body.height)).toBeLessThanOrEqual(568 / 3);
   await picture(jo, "table-changed-zh-320");
   await toPay(jo, { payWith: "at_shop" });
   await ann.getByTestId("promo-remove").click();
