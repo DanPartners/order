@@ -88,12 +88,31 @@ const status = (page: Page) => page.getByTestId("order-status");
 const strip = (page: Page) => page.getByTestId("your-order");
 
 /** Egg fried rice on the bill, and through its steps to the card. */
-async function toTheCard(page: Page, language: "en" | "zh" = "en") {
+async function toTheCard(page: Page, language: "en" | "zh" = "en", note = "") {
   await page.goto(`/${shop.address}`);
   if (language === "zh") await chinese(page);
   await addRice(page);
   if ((page.viewportSize()?.width ?? 0) < 1024) await page.getByTestId("basket-bar").click();
+  if (note) await writeNote(page, note);
   await toPay(page);
+}
+
+async function writeNote(page: Page, note: string) {
+  await toCheck(page);
+  await page.getByTestId("add-note").click();
+  await page.locator("#notes").fill(note);
+}
+
+/** From the order's page back to the menu, and a new order begun: nothing typed or ticked for the last one is on it. */
+async function startsAfresh(page: Page, says: string, add: (page: Page) => Promise<void> = addRice) {
+  await page.goBack();
+  await expect(page, says).not.toHaveURL(/\/order\//);
+  await add(page);
+  await page.getByTestId("basket-bar").click();
+  await page.getByTestId("checkout-next").click();
+  await expect(step(page), says).toHaveAttribute("data-step", "check");
+  await expect(page.getByTestId("allergen-confirm"), says).not.toBeChecked();
+  await expect(page.locator("#notes"), says).toHaveCount(0);
 }
 
 async function pressPay(page: Page) {
@@ -101,15 +120,15 @@ async function pressPay(page: Page) {
   await cardAsked(page);
 }
 
-const orderIds = async (request: APIRequestContext) => (await call<{ orders: { id: string }[] }>(request, "{ orders { id } }")).orders.map((order) => order.id);
+const orderIds = async (request: APIRequestContext, at: CloudShop = shop) => (await owner<{ orders: { id: string }[] }>(request, at.token, "{ orders { id } }")).orders.map((order) => order.id);
 
 /** The shop's side of the payment just made: the shop has the order, and this is its id. */
-async function arrives(request: APIRequestContext): Promise<string> {
-  const before = await orderIds(request);
-  await cardPaid(request, shop);
+async function arrives(request: APIRequestContext, at: CloudShop = shop): Promise<string> {
+  const before = await orderIds(request, at);
+  await cardPaid(request, at);
   let id: string | undefined;
   await expect
-    .poll(async () => (id = (await orderIds(request)).find((one) => !before.includes(one))), { timeout: 10_000 })
+    .poll(async () => (id = (await orderIds(request, at)).find((one) => !before.includes(one))), { timeout: 10_000 })
     .toBeDefined();
   return id!;
 }
@@ -126,7 +145,7 @@ test("paid, the line lost, and the shop ends the order meanwhile: the line back,
   const away: ((typeof meanwhile)[number] & Awaited<ReturnType<typeof customer>>)[] = [];
   for (const what of meanwhile) {
     const one = await customer(browser);
-    await toTheCard(one.page);
+    await toTheCard(one.page, "en", "Blue door");
     await pressPay(one.page);
     one.line.cut = true;
     await what.act(await arrives(request));
@@ -140,6 +159,8 @@ test("paid, the line lost, and the shop ends the order meanwhile: the line back,
     if (one.says) await expect(one.page.getByRole("main"), one.name).toContainText(one.says);
     if (one.name === "accepted") expect(await stamps(one.page), one.name).toContain("paid");
     else expect(await stamps(one.page), one.name).toEqual([]);
+    // A tick given for one order never stands for the next.
+    if (one.says) await startsAfresh(one.page, one.name);
     await one.context.close();
   }
 });
@@ -163,6 +184,75 @@ test("an order whose time to pay ran out stays on the bill, which says so", asyn
   await one.page.waitForTimeout(2_000);
   await expect(one.page).not.toHaveURL(/\/order\//);
   expect(await stamps(one.page)).toEqual([]);
+  await one.context.close();
+});
+
+const reject = (request: APIRequestContext, id: string, at: CloudShop = shop) => owner(request, at.token, "mutation($id: ID!) { rejectOrder(id: $id) { id } }", { id });
+
+/**
+ * The next time the phone asks for `asked`, its payment has gone through meanwhile and the shop has turned the order down.
+ * Nothing else the phone asks is answered until then, so what it is told is the answer to that.
+ */
+async function turnedDownBehindIt(page: Page, request: APIRequestContext, asked: string, at: CloudShop = shop) {
+  let meanwhile = false;
+  await page.route(`${cloud}/graphql**`, async (route) => {
+    if (meanwhile) return route.abort("connectionreset");
+    if (!(route.request().postData() ?? "").includes(asked)) return route.fallback();
+    meanwhile = true;
+    await reject(request, await arrives(request, at), at);
+    meanwhile = false;
+    await route.fallback();
+  });
+}
+
+/** The order's page, opened on an order the shop has turned down, with no stamp on the way. */
+async function turnedDown(page: Page) {
+  await expect(status(page)).toHaveAttribute("data-status", "cancelled", { timeout: 20_000 });
+  await expect(page.getByRole("main")).toContainText("Sorry, the shop could not take your order this time.");
+  expect(await stamps(page)).toEqual([]);
+}
+
+async function refuseCard(page: Page) {
+  await page.evaluate(() => void ((window as unknown as { stubStripe: { decline: string } }).stubStripe.decline = "Your card was declined."));
+  await page.getByTestId("send-order").click();
+  await expect(page.getByTestId("pay-failed")).toBeVisible();
+}
+
+test("'Pay another way' finds the payment went through and the order turned down: its page, no stamp, and the next starts afresh", async ({ browser, request }) => {
+  const one = await customer(browser);
+  await toTheCard(one.page, "en", "Blue door");
+  await refuseCard(one.page);
+  await turnedDownBehindIt(one.page, request, "giveUpPayment(");
+  await one.page.getByTestId("pay-another-way").click();
+  await turnedDown(one.page);
+  await startsAfresh(one.page, "pay another way");
+  await one.context.close();
+});
+
+/**
+ * A dish on the table's bill, once the shop has taken it. With the live channel refused the phone has not yet read that
+ * the cart went to the shop: its first try is refused, and it reads the cart and tries again by itself.
+ */
+async function addAtTable(page: Page) {
+  const taken = page.waitForResponse(async (response) => (response.request().postData() ?? "").includes("addToTableCart(") && !((await response.json()) as { errors?: unknown }).errors);
+  await addRice(page);
+  await taken;
+}
+
+test("a table's 'Back to the bill' finds the payment went through and the order turned down: its page, no stamp, and the next starts afresh", async ({ browser, request }) => {
+  const { at, path } = await aTable(request, "waypaying");
+  const one = await customer(browser);
+  await one.page.goto(path);
+  await expect(one.page.getByTestId("ordering-for")).toBeVisible({ timeout: 15_000 });
+  await addRice(one.page);
+  await one.page.getByTestId("basket-bar").click();
+  await writeNote(one.page, "Blue door");
+  await toPay(one.page);
+  await refuseCard(one.page);
+  await turnedDownBehindIt(one.page, request, "cancelTablePayment(", at);
+  await one.page.getByTestId("pay-back-to-bill").click();
+  await turnedDown(one.page);
+  await startsAfresh(one.page, "back to the bill", addAtTable);
   await one.context.close();
 });
 
@@ -213,15 +303,21 @@ test("a step of the bill opened with nothing on the bill shows the menu, beside 
   }
 });
 
-test("beside the menu at a table, a reload keeps the step while the table's bill has dishes on it", async ({ browser, request }) => {
-  const at = await makeCloudShop(request, "waytable");
+/** A shop of its own that serves at one table: the shop, and the path on the table's card. */
+async function aTable(request: APIRequestContext, label: string) {
+  const at = await makeCloudShop(request, label);
   await owner(request, at.token, "mutation($s: OrderingSettingsInput!) { updateOrderingSettings(settings: $s) { __typename } }", { s: serving("table") });
-  const table = `tway${Date.now()}`;
+  const table = `${label}${Date.now()}`;
   await owner(request, at.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables: [{ id: table, name: "1", areaId: null }] } });
   const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, at.token, "{ tableCodes { tableId code } }");
+  return { at, path: `/${at.address}/t/${tableCodes.find((entry) => entry.tableId === table)!.code}` };
+}
+
+test("beside the menu at a table, a reload keeps the step while the table's bill has dishes on it", async ({ browser, request }) => {
+  const { path } = await aTable(request, "waytable");
   // The table's shared bill comes by the live channel.
   const one = await customer(browser, { viewport: WIDE, live: true });
-  await one.page.goto(`/${at.address}/t/${tableCodes.find((entry) => entry.tableId === table)!.code}`);
+  await one.page.goto(path);
   await expect(one.page.getByTestId("ordering-for")).toBeVisible();
   await addRice(one.page);
   await toCheck(one.page);

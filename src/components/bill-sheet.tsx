@@ -166,10 +166,11 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   }, []);
 
   // What the customer typed stays on the bill while that shows their order, and goes once the order has gone to the shop (DAN-211, text 28).
+  // One the shop has turned down or cancelled had gone to it too, and has no stamp: a tick given for it never stands for the next (DAN-276).
   useEffect(() => (placed ? holdAnswers() : undefined), [placed]);
   useEffect(() => {
-    if (stamp) clearAnswers();
-  }, [stamp]);
+    if (stamp || ended) clearAnswers();
+  }, [stamp, ended]);
 
   // A card order on the bill: the shop says when it has the payment, on the order's live channel or when it is asked (DAN-259).
   useEffect(() => {
