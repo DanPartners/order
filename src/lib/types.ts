@@ -299,7 +299,15 @@ export type PublicOrder = {
    */
   bankReference?: string | null;
   /** How to pay an unpaid bank-transfer order. */
-  bankTransfer?: { accountName: string; sortCode: string; accountNumber: string; reference: string; amountPence: number } | null;
+  bankTransfer?: {
+    accountName: string;
+    sortCode: string;
+    accountNumber: string;
+    reference: string;
+    amountPence: number;
+    /** When the account's name, sort code or number last changed (DAN-211, text 46). Null if never; missing from an older cloud. */
+    changedAt?: string | null;
+  } | null;
   lines: PricedLine[];
   /** The add-ons on the bill, with what each came to. Already in the total. */
   addons?: AppliedAddon[];

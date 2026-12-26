@@ -1023,3 +1023,24 @@ describe("how far a shop delivers (DAN-211, text 33)", () => {
     expect(asked[1]).toContain("shortSets");
   });
 });
+
+describe("when a shop's bank details changed (DAN-211, text 46)", () => {
+  it("is asked of an order that is read, and left out for a cloud from before", async () => {
+    vi.resetModules();
+    const fresh = await import("./api");
+    const where = { base: "https://api.shop.example", shop: "goldendragon.dan.partners" };
+    const asked: string[] = [];
+    const older = (_input: RequestInfo | URL, init?: RequestInit) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      asked.push(query);
+      const body = query.includes("changedAt ") || query.includes("changedAt }") ? { errors: [{ message: 'Unknown field "changedAt" on type "BankTransferDetails"' }] } : { data: { order: { number: 3 } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    expect(fresh.orderFields(false)).not.toContain("changedAt }");
+    expect((await fresh.loadOrder("a".repeat(32), { fetchImpl: older, ...where })).number).toBe(3);
+    expect(asked[0]).toContain("amountPence changedAt }");
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain("reference amountPence }");
+    expect(asked[1]).not.toContain("shopStopped");
+  });
+});

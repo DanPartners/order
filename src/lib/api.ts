@@ -181,14 +181,15 @@ export const noWaits = () => {
 };
 
 /**
- * Whether the cloud says that Dan has stopped a shop (DAN-211, text 64). Asked of an order that is read, never of one
- * that is being placed. A cloud from before refuses the field by name, and it is not asked for again.
+ * Whether the cloud says that Dan has stopped a shop (DAN-211, text 64) and when a shop's bank details changed (text
+ * 46). Asked of an order that is read, never of one that is being placed. A cloud from before refuses a field by name,
+ * and neither is asked for again.
  */
 let recent = true;
 export const knowsRecent = () => recent;
 /** Whether a refusal is of a field that new: then it is asked for no more. */
 export function refusedRecent(message: string | undefined): boolean {
-  if (!/^Unknown field "(shopStopped)"/.test(message ?? "")) return false;
+  if (!/^Unknown field "(shopStopped|changedAt)"/.test(message ?? "")) return false;
   recent = false;
   return true;
 }
@@ -212,7 +213,7 @@ const MONEY = "giveBack { paymentPence counterPence } changes { at changes { fie
  * is asked again without them.
  */
 export const orderFields = (withWait = waits, withRecent = false) =>
-  `${ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank` : ""}${withRecent ? ` ${STOPPED}` : ""}`;
+  `${withRecent ? ORDER.replace("reference amountPence }", "reference amountPence changedAt }") : ORDER}${current ? " paidPence squarePayment" : ""}${withWait ? ` wait { readyBy ahead } rejected bankReference ${PROMO} ${PAID_WAY} ${MONEY} paymentAtBank` : ""}${withRecent ? ` ${STOPPED}` : ""}`;
 
 /** What one way of ordering takes as payment (DAN-63). */
 const WAY_PAY = "inPerson card bankTransfer";

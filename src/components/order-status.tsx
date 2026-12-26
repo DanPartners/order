@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isToken, photoUrl } from "@/lib/api";
-import { bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
+import { bankChanged, bankCopyText, copyToClipboard, type BankField } from "@/lib/bank";
 import { paidAtShop, toPayAtCounter, transferNotMade } from "@/lib/bill";
 import { askAfterCollected } from "@/lib/after-collected";
 import { askUntilPaid, followOrder } from "@/lib/follow";
@@ -647,7 +647,7 @@ function OrderStatus({ shop, menu, onStopped }: { shop: Shop; menu: Menu; onStop
       <Collapse open={Boolean(bank)} className="grid-cols-1">
         {bank ? (
           <div className="pt-4">
-            <BankTransfer details={bank} payBy={order.payBy} />
+            <BankTransfer details={bank} payBy={order.payBy} changed={bankChanged(order)} />
           </div>
         ) : null}
       </Collapse>
@@ -922,7 +922,7 @@ const BANK_ROWS: { field: BankField; label: CopyKey; copy: CopyKey; id: string }
  * without the pound sign (DAN-163). Where the browser will not copy, the value
  * is selected instead. Nothing here says it is paid: the shop confirms that.
  */
-function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["bankTransfer"]>; payBy: string | null }) {
+function BankTransfer({ details, payBy, changed }: { details: NonNullable<PublicOrder["bankTransfer"]>; payBy: string | null; changed: boolean }) {
   const { t, locale } = useI18n();
   const [copied, setCopied] = useState<BankField | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -967,6 +967,12 @@ function BankTransfer({ details, payBy }: { details: NonNullable<PublicOrder["ba
           </p>
         ) : null}
       </div>
+      {/* Another account than the one this customer may have read (DAN-211, text 46): said above it, and read out as it comes. */}
+      {changed ? (
+        <Notice tone="warn" className="mt-3" data-testid="bank-changed">
+          {t("bankChanged")}
+        </Notice>
+      ) : null}
       <dl className="mt-2">
         {BANK_ROWS.map(({ field, label, copy: copyLabel, id }) => {
           const reference = field === "reference";
