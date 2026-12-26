@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { ApiError } from "@/lib/api-error";
 import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
-import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, sayWentThrough, useOthersDid, useWentThrough, type CartSent } from "@/lib/table-cart";
+import { closeRefused, guestLabel, MAX_NAME, nameTableGuest, refusedToTell, sameGuest, sayWentThrough, sentToSay, useOthersDid, useRefusedRead, useWentThrough, type CartSent } from "@/lib/table-cart";
 import type { TableGuest } from "@/lib/types";
 import { useExit } from "@/lib/use-exit";
 import { useOrderBasket } from "@/lib/use-order-basket";
@@ -147,7 +147,8 @@ export function TableSentNote() {
   const [shutEmptied, setShutEmptied] = useState(0);
   // This guest's own payment, which went through as they gave it up, on a phone that cannot open its order (DAN-211, text 05).
   const paid = Boolean(useWentThrough(table?.token ?? null)) && cart?.lines.length === 0;
-  const last = cart?.lastSent && cart.lines.length === 0 && !sameGuest(cart.lastSent.by, cart.you) ? cart.lastSent : null;
+  const sent = cart ? sentToSay(cart) : null;
+  const last = cart && sent && cart.lines.length === 0 && !sameGuest(sent.by, cart.you) ? sent : null;
   // What there is to say, kept while its note leaves.
   const now: { paid: true } | { emptied: number } | { sent: NonNullable<typeof last> } | null = paid ? { paid: true } : did.emptied ? (shutEmptied === did.changes ? null : { emptied: did.changes }) : last && shut !== last.at ? { sent: last } : null;
   const { shown, leaving } = useExit(now, now === null ? "" : "paid" in now ? "paid" : "sent" in now ? `sent ${now.sent.at}` : `emptied ${now.emptied}`, 200);
@@ -174,6 +175,42 @@ export function TableSentNote() {
     <AtTheFoot leaving={leaving} onClose={() => setShut(shown.sent.at)} data-testid="cart-sent-note">
       <TableSent sent={shown.sent} you={cart?.you ?? null} className="min-w-0 flex-1" />
     </AtTheFoot>
+  );
+}
+
+/**
+ * The orders of this sitting that the shop turned down or cancelled, said on
+ * every phone at the table until the guest closes the note (DAN-276): also one
+ * that closed the note about the sending, and with new dishes on the bill. On
+ * the bill it is in the bill's own flow. `float`: over the menu on a phone,
+ * while the bill is down.
+ */
+export function TableRefusedNote({ float = false, className = "" }: { float?: boolean; className?: string }) {
+  const { t } = useI18n();
+  const { table } = useOrderBasket();
+  const numbers = refusedToTell(table?.cart ?? null, useRefusedRead(table?.token ?? null));
+  // Kept while its note leaves.
+  const { shown, leaving } = useExit(numbers.length > 0 ? numbers : null, numbers.join(","), float ? 200 : 600);
+  if (!shown) return null;
+  const note = (
+    <div className={`flex items-start gap-2 ${float ? "rounded-tile bg-card p-1.5 shadow-float" : className}`} inert={leaving || undefined} data-testid="table-refused-note">
+      <Notice tone="alert" className="min-w-0 flex-1" data-testid="table-refused">
+        {shown.map((number) => (
+          <span key={number} className="block">
+            {t("tableRefused").replace("{n}", orderLabel(number))}
+          </span>
+        ))}
+      </Notice>
+      <IconButton label={t("close")} onClick={() => table && closeRefused(table.token, shown)} data-testid="table-refused-close">
+        <CloseIcon className="size-4" />
+      </IconButton>
+    </div>
+  );
+  if (!float) return <Collapse open={!leaving}>{note}</Collapse>;
+  return (
+    <div data-leaving={leaving || undefined} className="rise">
+      {note}
+    </div>
   );
 }
 

@@ -60,7 +60,7 @@ import { WalletSheet } from "./pay";
 import { Figure, Figured } from "./rolling";
 import type { SquarePay } from "./square-payment";
 import { StripeMethods } from "./stripe-methods";
-import { TableGuestName } from "./table-cart";
+import { TableGuestName, TableRefusedNote } from "./table-cart";
 import { TablePaymentBack, useStopping } from "./table-payment-back";
 import { TakenOffNote, useGone } from "./taken-off-note";
 import { ArrowIcon, Button, Field, Hint, Label, LinkButton, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
@@ -657,6 +657,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
         {atBank ? bankLine("mb-4 text-left") : null}
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
+        {billSeen ? <TableRefusedNote className="mb-4 text-left" /> : null}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
         {heldByNote ? <div className="-mt-2.5 mb-4 text-left">{heldByNote}</div> : null}
         {refused && !saidWhich && stands(refused) ? (
@@ -1239,6 +1240,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         </div>
 
         {/* What came off the order because it is no longer served at this time of day (DAN-166), on whichever page the customer is. */}
+        {billSeen ? <TableRefusedNote className="mt-3" /> : null}
         {billSeen ? <TakenOffNote withDishes className="mt-3" /> : null}
         {heldByNote}
 

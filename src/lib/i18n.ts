@@ -232,6 +232,7 @@ const en = {
   payLapsed: "The time to pay ran out, so nothing was charged. The order is back on the table’s bill.",
   cartSentBy: "{name} sent the table’s order.",
   cartSentByNumber: "{name} sent the table’s order as {n}.",
+  tableRefused: "The shop could not take order {n}. Ask a member of staff.",
   // Somebody else changed the bill while this guest was paying for it, or took the last of it off (DAN-211, text 44).
   tableChanged: "Someone at your table changed the order. It is now {amount}.",
   seeTheOrder: "See the order",
@@ -834,6 +835,7 @@ const zhHant: { [K in CopyKey]: string } = {
   payLapsed: "付款時間已過，沒有扣款。訂單已回到這張枱的賬單。",
   cartSentBy: "{name} 已送出這張枱的訂單。",
   cartSentByNumber: "{name} 已送出這張枱的訂單，編號 {n}。",
+  tableRefused: "店舖未能接訂單 {n}，請向員工查詢。",
   tableChanged: "同枱有人更改了訂單，現在是 {amount}。",
   seeTheOrder: "查看訂單",
   tableEmptied: "同枱有人移除了賬單上最後一項。",
