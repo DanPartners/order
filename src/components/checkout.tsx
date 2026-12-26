@@ -34,7 +34,7 @@ import type { Menu, PayWith, PlaceOrderInput, PublicOrder, QuoteInput, Shop } fr
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { followOrder } from "@/lib/follow";
 import { onceArrived } from "@/lib/history-back";
-import { isOver, latestOrder, notePlaced } from "@/lib/placed";
+import { forgetLatest, isOver, latestOrder, notePlaced } from "@/lib/placed";
 import { sitePath } from "@/lib/site";
 import { useLeaving } from "@/lib/use-leaving";
 import type { StripeForm } from "@/lib/stripe-form";
@@ -63,7 +63,7 @@ import { FirstOrder } from "./first-order";
 import { Figure, Figured } from "./rolling";
 import type { SquarePay } from "./square-payment";
 import { StripeMethods } from "./stripe-methods";
-import { TableGuestName } from "./table-cart";
+import { TableGuestName, TableRefusedNote } from "./table-cart";
 import { TablePaymentBack, useStopping } from "./table-payment-back";
 import { TakenOffNote, useGone } from "./taken-off-note";
 import { ArrowIcon, Button, Field, Hint, Label, LinkButton, MinusIcon, Notice, PlusIcon, QtyButton } from "./ui";
@@ -187,6 +187,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
   const giveUp = async (token: string) => {
     setGoingBack("busy");
     const found = await giveUpTablePayment(token, waiting);
+    // Given up by the guest, or found to have run out: they know it, and the menu keeps no line for it (DAN-276).
+    if (waiting && (found.kind === "back" || found.kind === "lapsed")) forgetLatest(waiting);
     if (found.kind === "paid") {
       // It went through after all, and the order is shown. A phone that does not know which it is says so, on the menu too.
       if (!waiting) sayWentThrough(token);
@@ -707,6 +709,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
       <div className="px-clear-5 py-6 text-center" data-testid="bill-empty">
         {atBank ? bankLine("mb-4 text-left") : null}
         {/* The order was refused and nothing of it is left: an item that has just sold out, say. */}
+        {billSeen ? <TableRefusedNote className="mb-4 text-left" /> : null}
         {billSeen ? <TakenOffNote className="mb-4 text-left" /> : null}
         {/* Not "press the button again" where there is no button: the page asks about the order by itself (DAN-211, text 76). */}
         {heldByNote ? <div className="-mt-2.5 mb-4 text-left">{heldByNote}</div> : null}
@@ -1495,6 +1498,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
         </div>
 
         {/* What came off the order because it is no longer served at this time of day (DAN-166), on whichever page the customer is. */}
+        {billSeen ? <TableRefusedNote className="mt-3" /> : null}
         {billSeen ? <TakenOffNote withDishes className="mt-3" /> : null}
         {heldByNote}
 
@@ -2070,15 +2074,20 @@ export function Checkout({ shop, menu, bill: { open: billOpen, over, seen: billS
                 <Notice tone="warn" className="mb-2">
                   {t("statusExpired")}
                 </Notice>
-                <LinkButton
-                  onClick={() => {
-                    putOnBill(basket);
-                    onBack();
-                  }}
-                >
-                  <ArrowIcon back />
-                  {t("backToBill")}
-                </LinkButton>
+                {/* Not while a payment waits for its answer: this part of the bill takes no press then. */}
+                {busy ? null : (
+                  <LinkButton
+                    onClick={() => {
+                      // Given up, as above: the dishes are back on the bill.
+                      forgetLatest(unpaid.token);
+                      putOnBill(basket);
+                      onBack();
+                    }}
+                  >
+                    <ArrowIcon back />
+                    {t("backToBill")}
+                  </LinkButton>
+                )}
               </div>
             ) : null}
             {/* Sent without a name or phone: they can be added on the order page once it has gone (DAN-165). */}

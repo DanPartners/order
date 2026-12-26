@@ -45,5 +45,10 @@ export function TakenOffNote({ float = false, withDishes = false, className = ""
     </div>
   );
   if (!float) return <Collapse open={!leaving}>{note}</Collapse>;
-  return <div data-leaving={leaving || undefined} className={`rise fixed inset-x-4 top-[calc(var(--site-bar,4.5rem)+0.75rem)] z-20 mx-auto max-w-md ${className}`}>{note}</div>;
+  // Where it floats is the menu's to say: it shares that place with the table's refused orders (DAN-276).
+  return (
+    <div data-leaving={leaving || undefined} className={`rise ${className}`}>
+      {note}
+    </div>
+  );
 }

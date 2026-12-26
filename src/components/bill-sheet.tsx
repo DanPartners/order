@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { count, lines, total } from "@/lib/basket";
-import { numberOnBill } from "@/lib/bill";
+import { billNext, numberOnBill } from "@/lib/bill";
 import { clearAnswers, holdAnswers, sentAs, setAnswer, useAnswer } from "@/lib/checkout-answers";
 import { waysAreAsked, waysShown } from "@/lib/give-up";
 import { askUntilPaid, followOrder } from "@/lib/follow";
@@ -103,6 +103,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const named = useStepName();
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [stamp, setStamp] = useState<"paid" | "sent" | null>(null);
+  // The order was ended while the bill waited for it: its page opens with no stamp (DAN-276).
+  const [ended, setEnded] = useState(false);
   // The card payment's time ran out (the shop said so): at a table, the cart is back on the bill (DAN-145).
   const [lapsed, setLapsed] = useState(false);
   // The card has been taken, and the shop's word that it has the order is still to come. And whether nobody has given it for ten seconds (DAN-259).
@@ -163,10 +165,12 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     }
   }, [has, named]);
 
-  // Nothing left on a phone's bill and nothing placed: it goes down.
+  // Nothing left on the bill and nothing placed: it goes down, and its step leaves the address, beside the menu too
+  // (DAN-276). There, at a table, not before the shared cart has been read: until then nobody knows it is empty.
+  const unread = wide && table !== null && table.cart === null;
   useEffect(() => {
-    if (!wide && !has && isStepName(named)) putDown();
-  }, [wide, has, named]);
+    if (!has && !unread && isStepName(named)) putDown();
+  }, [has, unread, named]);
 
   const openBill = () => goToStep("order");
   const closeBill = useCallback(() => {
@@ -212,20 +216,27 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     setNumber(next.order.number);
     setLapsed(false);
     setTaken(false);
+    setEnded(false);
     // Paid in person, it is with the shop already: stamped SENT. So is a bank transfer: its bank details are on the
     // order's own page, and the shop marks it paid when the money arrives. A card order waits for its payment, on the bill;
     // a demo shop's was paid before it was sent (DAN-110), and is stamped PAID at once.
     // A free order (DAN-67) had nothing to pay: it is sent, not paid.
-    if (next.order.payment.free) setStamp("sent");
+    // Sent before, and ended by the shop since (a second press finds the order it already has): no stamp (DAN-276).
+    const action = billNext(next.order);
+    if (action === "page") setEnded(true);
+    // Its time to pay ran out: it never reached the shop, so it is not stamped as sent.
+    else if (action === "lapse") setLapsed(true);
+    else if (next.order.payment.free) setStamp("sent");
     else if (next.order.payment.status === "paid") setStamp("paid");
     else if (next.order.status !== "awaiting_payment" || next.order.payment.method === "bank_transfer") setStamp("sent");
   }, []);
 
   // What the customer typed stays on the bill while that shows their order, and goes once the order has gone to the shop (DAN-211, text 28).
+  // One the shop has turned down or cancelled had gone to it too, and has no stamp: a tick given for it never stands for the next (DAN-276).
   useEffect(() => (placed ? holdAnswers() : undefined), [placed]);
   useEffect(() => {
-    if (stamp) clearAnswers();
-  }, [stamp]);
+    if (stamp || ended) clearAnswers();
+  }, [stamp, ended]);
 
   // A card order on the bill: the shop says when it has the payment, on the order's live channel or when it is asked (DAN-259).
   useEffect(() => {
@@ -236,9 +247,11 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
         onData: ({ order }) => {
           latest.current = order;
           setNumber(order.number);
-          if (order.status === "expired") setLapsed(true);
-          // Paid, however far the shop has got with it since.
-          else if (order.status !== "awaiting_payment") setStamp("paid");
+          const next = billNext(order);
+          if (next === "lapse") setLapsed(true);
+          // Paid and on its way, however far the shop has got with it since.
+          else if (next === "stamp") setStamp("paid");
+          else if (next === "page") setEnded(true);
         },
         onNoAnswer: setNoAnswer,
       },
@@ -273,7 +286,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
       latest.current = order;
       setNumber(order.number);
     }
-    setStamp("paid");
+    if (order && billNext(order) === "page") setEnded(true);
+    else setStamp("paid");
   }, []);
 
   // Given up to pay another way (DAN-211, text 05): back to the ways to pay, on the same checkout, so that nothing typed or
@@ -294,7 +308,8 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
   const showPlaced = useCallback((order: PublicOrder) => {
     latest.current = order;
     setNumber(order.number);
-    setStamp(order.payment.status === "paid" ? "paid" : "sent");
+    if (billNext(order) === "page") setEnded(true);
+    else setStamp(order.payment.status === "paid" ? "paid" : "sent");
   }, []);
   const wayBack = useGiveUp({ placed, lapsed, onBack: backToWays, onShow: showPlaced, onTaken });
 
@@ -304,25 +319,36 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     rememberSitting(placed.table, placed.order.lines);
   }, [stamp, placed]);
 
-  // Stamped: a moment to see it. Then the order's own page comes in under the bill, with the order as it is now, and the
-  // bill lifts off it. Where motion is reduced the page simply follows.
+  // The order's page is fetched while the bill still waits for its payment, its files with it (DAN-276): a line that
+  // breaks as the bill is stamped then leaves the customer nothing to fetch from this site.
+  const sent = placed?.token;
   useEffect(() => {
-    if (!stamp || !placed) return;
+    if (sent) router.prefetch(sitePath(`/order/${sent}`), { kind: "full" } as Parameters<typeof router.prefetch>[1]);
+  }, [sent, router]);
+
+  // Stamped: a moment to see it. Then the order's own page comes in under the bill, with the order as it is now, and the
+  // bill lifts off it. Where motion is reduced the page simply follows. An order that was ended has no stamp to see.
+  useEffect(() => {
+    if ((!stamp && !ended) || !placed) return;
     const still = prefersStill();
     const go = window.setTimeout(
-      () => {
-        const order = latest.current ?? placed.order;
-        handOver(placed.token, order);
-        const paper = wide ? slip.current : sheet.current;
-        if (!still && paper) liftSlip(paper, wide ? null : dim.current);
-        setLeaving(true);
-        clearStep();
-        router.push(sitePath(`/order/${placed.token}`), { transitionTypes: FORWARD });
-      },
-      still ? 700 : 1000,
+      () =>
+        // Not while the browser is still on its way back over the bill's steps: a bill put down as its basket emptied
+        // does that, and the arrival would take the order's page away again. With no stamp there is no second of waiting
+        // in which it arrives first (DAN-276).
+        onceArrived(() => {
+          const order = latest.current ?? placed.order;
+          handOver(placed.token, order);
+          const paper = wide ? slip.current : sheet.current;
+          if (!still && paper) liftSlip(paper, wide ? null : dim.current);
+          setLeaving(true);
+          clearStep();
+          router.push(sitePath(`/order/${placed.token}`), { transitionTypes: FORWARD });
+        }),
+      !stamp ? 0 : still ? 700 : 1000,
     );
     return () => window.clearTimeout(go);
-  }, [stamp, placed, router, wide]);
+  }, [stamp, ended, placed, router, wide]);
 
   // What was just added, printed on the bill for a moment. The words stay while they fade. At a table, what another guest
   // added says who (DAN-136).

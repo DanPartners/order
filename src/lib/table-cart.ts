@@ -5,6 +5,7 @@ import { call, loadOrder } from "./api";
 import { ApiError, unknownField } from "./api-error";
 import type { Basket } from "./basket";
 import type { OffReason, TakenOffItem } from "./serving";
+import { shopKey } from "./site";
 import type { PublicOrder, TableGuest } from "./types";
 
 /**
@@ -60,6 +61,8 @@ export type TableCart = {
    * phone at the table says so, so that nobody pays twice.
    */
   paymentAtBank: boolean;
+  /** The numbers of this sitting's orders that the shop turned down or cancelled, smallest first (DAN-276). */
+  refused: number[];
   lastSent: CartSent | null;
   /**
    * What the shop took off the cart because it is no longer served at this
@@ -83,7 +86,7 @@ let asksExtras = true;
 
 /** What the cloud is asked for, with the table, to know the cart. */
 export const cartFields = () =>
-  `you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying paymentAtBank lastSent { by { number name } number at } takenOff { number nameEn nameZh${asksReason ? " reason" : ""} }${asksExtras ? " promoCode { code by { number name } } addons addonsSet { id ticked by { number name } } promoTakenOff { code reason }" : ""} }`;
+  `you { number name } cart { version lines { id number qty options addons by { number name } } sending { number name } paying paymentAtBank refused lastSent { by { number name } number at } takenOff { number nameEn nameZh${asksReason ? " reason" : ""} }${asksExtras ? " promoCode { code by { number name } } addons addonsSet { id ticked by { number name } } promoTakenOff { code reason }" : ""} }`;
 
 /**
  * The cloud refused `asked` for a field it does not have. True when it is now
@@ -177,6 +180,8 @@ export function readCart(token: string, table: { you?: unknown; cart?: unknown }
     sending,
     paying: sending !== null && raw.paying === true,
     paymentAtBank: raw.paymentAtBank === true,
+    // An answer from before the shop's cloud had the list has none.
+    refused: Array.isArray(raw.refused) ? raw.refused.filter((number): number is number => Number.isInteger(number) && (number as number) > 0) : [],
     lastSent: sent && sentBy ? { by: sentBy, number: Number.isInteger(sent.number) ? (sent.number as number) : null, at: typeof sent.at === "string" ? sent.at : "" } : null,
     takenOff,
     ...extrasFrom(raw),
@@ -196,6 +201,12 @@ export function guestLabel(guest: TableGuest, guestN: string): string {
 
 /** Whether two guests are one: the same place at the table. */
 export const sameGuest = (a: TableGuest | null | undefined, b: TableGuest | null | undefined) => Boolean(a && b && a.number === b.number);
+
+/** Which refused orders this phone has read of, for one sitting: kept for this tab, as the seat is (DAN-276). */
+const READ_KEY = "dan.customer.refused-read";
+type Read = { table: string; numbers: number[] };
+const NONE_READ: number[] = [];
+let readNote: Read | null | undefined;
 
 const listeners = new Set<() => void>();
 let held: TableCart | null = null;
@@ -313,6 +324,47 @@ export function useTableCart(token: string | null): TableCart | null {
 }
 
 export const othersDid = (token: string | null): OthersDid => (token && held?.token === token ? others : NOTHING_DONE);
+
+function keptRead(): Read | null {
+  if (readNote !== undefined) return readNote;
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(shopKey(READ_KEY)) ?? "null") as Read | null;
+    readNote = kept && typeof kept.table === "string" && Array.isArray(kept.numbers) ? kept : null;
+  } catch {
+    readNote = null;
+  }
+  return readNote;
+}
+
+/** The refused orders this phone has closed the note on, at the table it is at (`token`). */
+export function refusedRead(token: string | null): number[] {
+  const kept = keptRead();
+  return token && kept?.table === token ? kept.numbers : NONE_READ;
+}
+
+/** The guest has read that these were not taken: they are not said again on this phone. */
+export function closeRefused(token: string, numbers: number[]) {
+  readNote = { table: token, numbers: [...new Set([...refusedRead(token), ...numbers])] };
+  try {
+    window.sessionStorage.setItem(shopKey(READ_KEY), JSON.stringify(readNote));
+  } catch {
+    // Kept in memory for this visit.
+  }
+  tell();
+}
+
+export function useRefusedRead(token: string | null): number[] {
+  return useSyncExternalStore(subscribe, () => refusedRead(token), () => NONE_READ);
+}
+
+/** The refused orders this phone has still to say. */
+export const refusedToTell = (cart: TableCart | null, read: number[]): number[] => cart?.refused.filter((number) => !read.includes(number)) ?? [];
+
+/** The last sending as the note may still tell it: not for an order the shop has since refused (DAN-276). */
+export function sentToSay(cart: TableCart): CartSent | null {
+  const sent = cart.lastSent;
+  return sent && !(sent.number !== null && cart.refused.includes(sent.number)) ? sent : null;
+}
 
 /** What somebody else at the table did to its cart, as it happens. */
 export function useOthersDid(token: string | null): OthersDid {

@@ -122,9 +122,10 @@ describe("a shop with no phone number (DAN-273)", () => {
     expect(copyFor("zh-Hant", true).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。");
   });
 
-  // The button that calls is not drawn without a number. The words for booking a table have their own test below.
+  // The button that calls is not drawn without a number, and nor is the line under an order on its way (DAN-211, text 31).
+  // The words for booking a table have their own test below.
   it("has a twin for every sentence that says to call the shop", () => {
-    const button = ["call", "callShop"];
+    const button = ["call", "callShop", "orderLate"];
     for (const [locale, says] of [["en", /call the shop|call them/i], ["zh-Hant", /致電店舖/]] as const) {
       const calling = Object.entries(COPY[locale]).filter(([key, text]) => !button.includes(key) && says.test(text));
       expect(calling.length).toBeGreaterThan(8);
