@@ -522,7 +522,7 @@ test("a delivery priced by Uber keeps its address and has to be priced again (th
   await expect(page.getByTestId("quote-fee")).toHaveCount(0);
   await stripeSays(page, { decline: null });
   await cardButton(page).click();
-  await expect(page.getByTestId("delivery-quote")).toContainText("Get the delivery price first.");
+  await expect(page.getByTestId("delivery-quote")).toContainText("Get the delivery fee first.");
   expect(told.placed).toHaveLength(1);
   expect(priced).toBe(1);
   await page.getByTestId("get-quote").click();
@@ -593,7 +593,8 @@ for (const [how, put] of [
     await againAfterClosing(page, [2]);
     await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
     await page.getByTestId("send-order").click();
-    await expect(page.getByTestId("bill-empty")).toContainText("An item in your order has just sold out.");
+    // The cloud names the dish, so the note that says what came off says the refusal (DAN-261).
+    await expect(page.getByTestId("bill-empty").getByTestId("taken-off")).toContainText("2 Mini vegetable spring rolls has just sold out, so your order was not sent.");
     // The menu has been read again by now, without the dish: the bill is still up.
     await page.waitForTimeout(1_500);
     await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "open");
@@ -611,6 +612,23 @@ for (const [how, put] of [
   });
 }
 
+test("the last portions that the waiting order holds, taken off by hand: the refusal is over, and no empty bill stays up for it", async ({ page, request }) => {
+  await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 3 });
+  await phone(page);
+  await billOf(page, pro, [2]);
+  await refused(page);
+  // The menu on this phone was read before the order took one of the three.
+  await againAfterClosing(page, [2, 2, 2]);
+  await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
+  await page.getByTestId("send-order").click();
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await expect(holds(page)).toHaveText(HOLDS);
+  const less = page.getByTestId("bill").getByRole("button", { name: "Remove one: 2", exact: true });
+  for (let left = 0; left < 3; left++) await less.click();
+  await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
+  await expect(page.getByTestId("your-order")).toBeVisible();
+});
+
 test("on a phone that knows no earlier order, the bill whose only dish sold out goes down as before", async ({ page, browser, request }) => {
   await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
   await phone(page);
@@ -624,6 +642,46 @@ test("on a phone that knows no earlier order, the bill whose only dish sold out 
   await context.close();
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("bill")).toHaveAttribute("data-bill-state", "away");
+});
+
+test("the last portion that the waiting order holds: the refusal as the order is sent says so too", async ({ page, request }) => {
+  await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
+  await phone(page);
+  await billOf(page, pro, [2, 81]);
+  await refused(page);
+  // The menu on this phone was read before the order took it. With another dish, so that the bill stays up: a phone's
+  // bill with nothing left on it goes down, and takes the refusal with it.
+  await againAfterClosing(page, [2, 81]);
+  await toPay(page, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
+  await page.getByTestId("send-order").click();
+  // The dish is gone itself, so the note that names what came off says the refusal (DAN-261), and the line stands under it.
+  await expect(page.getByTestId("bill").getByTestId("taken-off")).toHaveText("Just sold out, so taken off your order: 2 Mini vegetable spring rolls.");
+  await expect(holds(page)).toHaveText(HOLDS);
+  await expect(holds(page)).toBeInViewport();
+  // It is about that note, and goes with it.
+  await page.getByTestId("bill").getByTestId("taken-off-close").click();
+  await expect(holds(page)).toHaveCount(0);
+});
+
+test("the last portion that the waiting order holds, all a bill beside the menu had: the emptied bill says so too", async ({ page, context, request }) => {
+  await owner(request, pro.token, LEFT, { id: await itemId(request, pro, 2), n: 1 });
+  const size = { width: 1280, height: 900 };
+  // A second tab whose menu is read while the last one is still there.
+  const other = await context.newPage();
+  await phone(other, { size });
+  await other.goto(`/${pro.address}`);
+  await expect(other.getByRole("button", { name: /^Add: 2 / }).first()).toBeVisible();
+  await phone(page, { size });
+  await billOf(page, pro, [2]);
+  await refused(page);
+  await other.bringToFront();
+  await add(other, 2);
+  await toPay(other, { payWith: "at_shop", name: "Late Comer", phone: anyPhone() });
+  await other.getByTestId("send-order").click();
+  const empty = other.getByTestId("bill-empty");
+  await expect(empty.getByTestId("taken-off")).toHaveText("2 Mini vegetable spring rolls has just sold out, so your order was not sent. Choose something else.");
+  await expect(holds(other)).toHaveText(HOLDS);
+  await expect(holds(other)).toBeInViewport();
 });
 
 /** How much of the screen is taken by what stays under the bill's scrolling body. */

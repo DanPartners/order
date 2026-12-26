@@ -160,8 +160,8 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
       { ...rice, beforeQty: 2, afterQty: 1 },
       { ...rice, detail: "Large, Extra chilli", beforeQty: 0, afterQty: 1 },
     ];
-    expect(words(change({ lines }))).toEqual(["Added: 2 × Spring rolls", "Removed: 1 × Egg fried rice", "Egg fried rice: 2 changed to 1", "Added: 1 × Egg fried rice (Large, Extra chilli)"]);
-    expect(words(change({ lines }), "zh-Hant")).toEqual(["新增：2 × 春卷", "移除：1 × 蛋炒飯", "蛋炒飯：由 2 改為 1", "新增：1 × 蛋炒飯（Large, Extra chilli）"]);
+    expect(words(change({ lines }))).toEqual(["Added: 2\u00a0×\u00a0Spring rolls", "Removed: 1\u00a0×\u00a0Egg fried rice", "Egg fried rice: 2 changed to 1", "Added: 1\u00a0×\u00a0Egg fried rice (Large, Extra chilli)"]);
+    expect(words(change({ lines }), "zh-Hant")).toEqual(["新增：2\u00a0×\u00a0春卷", "移除：1\u00a0×\u00a0蛋炒飯", "蛋炒飯：由 2 改為 1", "新增：1\u00a0×\u00a0蛋炒飯（Large, Extra chilli）"]);
   });
 
   it("says each detail that changed, was added or removed, under the page's own word for it", () => {
@@ -186,7 +186,7 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
     expect(words(change({ changes: fields }), "zh-Hant")).toEqual([
       "姓名：由「Sam」改為「Sam Lee」",
       "新增電話號碼：07700 900123",
-      "送貨地址：由「1 High Street」改為「2 High Street」",
+      "外送地址：由「1 High Street」改為「2 High Street」",
       "已移除給店舖的備註",
       "枱號：由「3」改為「5」",
       "新增賬單的收費及折扣：Service charge",
@@ -198,14 +198,14 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
   it("writes the time as the page writes times, with the date when it was not today in London", () => {
     const now = Date.parse("2026-12-26T23:30:00Z");
     expect(changedWhen("2026-12-26T09:05:00Z", "en", now)).toBe("09:05");
-    expect(changedWhen("2026-12-25T23:05:00Z", "en", now)).toBe("25 Dec 2026, 23:05");
+    expect(changedWhen("2026-12-25T23:05:00Z", "en", now)).toBe("25\u00a0Dec 2026, 23:05");
     // In summer London is an hour ahead of this: 23:30 UTC is already the next day there.
     expect(changedWhen("2026-06-30T23:30:00Z", "en", Date.parse("2026-07-01T10:00:00Z"))).toBe("00:30");
   });
 
   it("has the lead-in, the sums and the last word in both languages, and with no number", () => {
     expect(COPY.en.changedAt).toBe("The shop changed this order at {time}:");
-    expect(COPY["zh-Hant"].changedAt).toBe("店舖於{time}更改了此訂單：");
+    expect(COPY["zh-Hant"].changedAt).toBe("店舖於 {time} 更改了這張訂單：");
     expect(COPY.en.changePaidTotal).toBe("You paid {paid}. The total is now {total}.");
     expect(COPY["zh-Hant"].changePaidTotal).toBe("你已支付 {paid}，現時總額為 {total}。");
     expect(COPY.en.changeDisagree).toBe("If you did not agree to this, call the shop: {phone}.");
@@ -216,7 +216,7 @@ describe("what the shop changed since a paid order (DAN-273)", () => {
     expect(COPY["zh-Hant"].changeDueBack).toBe("店舖已更改你的訂單，應退回 {sum} 給你，請向店舖查詢。");
     expect(COPY.en.changeToPay).toBe("The shop changed your order. {sum} is still to pay at the shop.");
     expect(COPY["zh-Hant"].changeToPay).toBe("店舖已更改你的訂單，尚欠 {sum}，請在店舖付款。");
-    expect(COPY.en.changeSettled).toBe("If this is settled already, you need do nothing.");
+    expect(COPY.en.changeSettled).toBe("If this is settled already, there is nothing more to do.");
     expect(COPY["zh-Hant"].changeSettled).toBe("如已處理，毋須再作安排。");
   });
 });

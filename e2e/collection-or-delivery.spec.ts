@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { toCheck, toPay } from "./checkout";
-import { cardAsked, cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, type CloudShop } from "./cloud-shop";
+import { cardAsked, cardPaid, cloud, cloudCommand, cloudShopOn, cloudShopSkip, makeCloudShop, owner, serving, standInStripe, stripeThere, type CloudShop } from "./cloud-shop";
 
 /**
  * Collection or delivery (DAN-211, text 28), against a real Dan cloud with
@@ -96,7 +96,10 @@ async function turn(page: Page, size: typeof ACROSS) {
 
 const step = (page: Page) => page.getByTestId("checkout-step");
 const radio = (page: Page, way: "collection" | "delivery") => page.getByTestId(`way-${way}`);
-const decline = (page: Page, words: string | null) => page.evaluate((said) => void ((window as unknown as { stubStripe: { decline: string | null } }).stubStripe.decline = said), words);
+const decline = async (page: Page, words: string | null) => {
+  await stripeThere(page);
+  await page.evaluate((said) => void ((window as unknown as { stubStripe: { decline: string | null } }).stubStripe.decline = said), words);
+};
 
 /** `phone`: the cloud takes 3 orders from one in 10 minutes. */
 async function typeDelivery(page: Page, phone = "07700 900111") {
@@ -227,7 +230,7 @@ test("a tablet turned and turned back loses nothing, before the order is placed 
     await expect(step(page)).toHaveAttribute("data-step", "pay");
     await deliveryIsThere(page);
     // The card form is a new one, and the page says so until a card is typed again.
-    await expect(page.getByTestId("card-again")).toContainText("Please type your card again.");
+    await expect(page.getByTestId("card-again")).toContainText("Enter your card details again.");
     await page.getByTestId("card-again").scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await page.screenshot({ path: test.info().outputPath(`turned-${size.width}.png`) });
@@ -550,6 +553,7 @@ test("a card refused while the tablet is being turned: the page still says why, 
       if (what === "hold") stubStripe.hold = true;
       else stubStripe.release();
     }, does);
+  await stripeThere(page);
   await stub("hold");
   await decline(page, "Your card has insufficient funds.");
   await page.getByTestId("send-order").click();
@@ -574,10 +578,10 @@ test("a card refused while the tablet is being turned: the page still says why, 
   await expect(page.getByTestId("pay-failed")).toHaveCount(0);
 });
 
-test("a card refused at a table: back on its bill, the note, the code and the service charge taken off are as they were, and a code that has ended says so", async ({ page, request }) => {
+test("a card refused at a table: back on its bill, the note, the code and the service charge the customer chose are as they were, and a code that has ended says so", async ({ page, request }) => {
   const own = await makeCloudShop(request, "tableways");
   await owner(request, own.token, SAVE, { s: serving("table") });
-  await owner(request, own.token, "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }", { a: [{ id: "service", nameEn: "Service charge", nameZh: "服務費", level: "bill", kind: "percent", value: 1000, auto: true }] });
+  await owner(request, own.token, "mutation($a: [AddonInput!]!) { updateAddons(addons: $a) { id } }", { a: [{ id: "service", nameEn: "Service charge", nameZh: "服務費", level: "bill", kind: "percent", value: 1250, auto: true }] });
   cloudCommand(["shop", "plan", own.address, "pro"]);
   const code = { code: "LUNCH10", kind: "percent", value: 1000, ways: ["eat_in"] };
   const SAVE_CODE = "mutation($i: PromoCodeInput!) { savePromoCode(input: $i) { id } }";
@@ -594,11 +598,14 @@ test("a card refused at a table: back on its bill, the note, the code and the se
   await billWith(page, [81], PHONE, `/${own.address}/t/${tableCodes.find((entry) => entry.tableId === table)!.code}`);
   // Nothing about how to get it is asked, or said, at a table.
   await expect(page.getByTestId("checkout-way")).toHaveCount(0);
-  await expect(page.getByTestId("checkout-total")).toHaveText("£4.29");
-  await page.getByTestId("bill-addon-service").uncheck();
+  // A charge the customer may refuse never starts ticked, whatever the shop saved (DAN-291).
+  await expect(page.getByTestId("bill-addon-service")).not.toBeChecked();
+  await expect(page.getByTestId("checkout-total")).toHaveText("£3.90");
+  await page.getByTestId("bill-addon-service").check();
+  await expect(page.getByTestId("checkout-total")).toHaveText("£4.39");
   await page.getByTestId("promo-input").fill("LUNCH10");
   await page.getByTestId("promo-input").press("Enter");
-  await expect(page.getByTestId("checkout-total")).toHaveText("£3.51");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£3.95");
   await toCheck(page);
   await expect(page.getByTestId("chosen-way")).toHaveCount(0);
   await page.getByTestId("add-note").click();
@@ -611,11 +618,11 @@ test("a card refused at a table: back on its bill, the note, the code and the se
     await expect(page.getByTestId("pay-failed")).toHaveText("Your card was declined.");
     await page.getByTestId("pay-back-to-bill").click();
     await expect(step(page)).toHaveAttribute("data-step", "order", { timeout: 10_000 });
-    await expect(page.getByTestId("bill-addon-service")).not.toBeChecked();
+    await expect(page.getByTestId("bill-addon-service")).toBeChecked();
   };
   await refusedAndBack();
   await expect(page.getByTestId("promo-applied")).toHaveText("LUNCH10");
-  await expect(page.getByTestId("checkout-total")).toHaveText("£3.51");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£3.95");
   await toCheck(page);
   await expect(page.locator("#notes")).toHaveValue("No spring onion");
   await toPay(page);
@@ -629,7 +636,7 @@ test("a card refused at a table: back on its bill, the note, the code and the se
   await expect(page.getByTestId("promo-dropped")).toHaveText("This code can no longer be used, so it was taken off. Check the new total.", { timeout: 15_000 });
   await expect(page.getByTestId("promo-input")).toBeVisible();
   await expect(page.getByTestId("promo-error")).toHaveCount(0);
-  await expect(page.getByTestId("checkout-total")).toHaveText("£3.90");
+  await expect(page.getByTestId("checkout-total")).toHaveText("£4.39");
   await toCheck(page);
   await expect(page.locator("#notes")).toHaveValue("No spring onion");
 });

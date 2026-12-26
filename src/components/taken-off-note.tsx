@@ -3,7 +3,9 @@
 import { useI18n } from "@/lib/i18n";
 import { takenOffText, type TakenOffItem } from "@/lib/serving";
 import { closeTakenOff, useTakenOff } from "@/lib/taken-off";
+import { useExit } from "@/lib/use-exit";
 import { useOrderBasket } from "@/lib/use-order-basket";
+import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { CloseIcon, IconButton, Notice } from "./ui";
 
 /**
@@ -13,22 +15,27 @@ import { CloseIcon, IconButton, Notice } from "./ui";
  * own order.
  */
 export function useGone(): TakenOffItem[] {
-  const { table } = useOrderBasket();
-  return useTakenOff(table ? (table.cart?.takenOff ?? null) : null, table !== null);
+  const { table, basket } = useOrderBasket();
+  return useTakenOff(table ? (table.cart?.takenOff ?? null) : null, table !== null, table?.cart ? basket.length : null);
 }
 
 /**
  * The note that says which items came off the order, and why, until the
  * guest closes it. On the bill it is in the bill's own flow. `float`: over
  * the menu on a phone, under the site's bar, so it is seen wherever the guest
- * is on the menu while the bill is down.
+ * is on the menu while the bill is down. `withDishes`: in a bill that has
+ * dishes, which is not the order that was not sent (DAN-261).
  */
-export function TakenOffNote({ float = false, className = "" }: { float?: boolean; className?: string }) {
+export function TakenOffNote({ float = false, withDishes = false, className = "" }: { float?: boolean; withDishes?: boolean; className?: string }) {
   const { t, locale } = useI18n();
-  const gone = useGone();
-  if (gone.length === 0) return null;
+  const all = useGone();
+  const now = withDishes ? all.filter((item) => !item.unsent) : all;
+  // Kept while its note leaves.
+  const { shown, leaving } = useExit(now.length > 0 ? now : null, now.map((item) => item.number).join(","), float ? 200 : 600);
+  if (!shown) return null;
+  const gone = shown;
   const note = (
-    <div className={`flex items-start gap-2 ${float ? "rounded-tile bg-card p-1.5 shadow-float" : className}`} data-testid="taken-off-note" data-numbers={gone.map((item) => item.number).join(",")}>
+    <div className={`flex items-start gap-2 ${float ? "rounded-tile bg-card p-1.5 shadow-float" : className}`} inert={leaving || undefined} data-testid="taken-off-note" data-numbers={gone.map((item) => item.number).join(",")}>
       <Notice tone="alert" className="min-w-0 flex-1" data-testid="taken-off">
         {takenOffText(gone, t, locale)}
       </Notice>
@@ -37,6 +44,6 @@ export function TakenOffNote({ float = false, className = "" }: { float?: boolea
       </IconButton>
     </div>
   );
-  if (!float) return note;
-  return <div className={`rise fixed inset-x-4 top-[calc(var(--site-bar,4.5rem)+0.75rem)] z-20 mx-auto max-w-md ${className}`}>{note}</div>;
+  if (!float) return <Collapse open={!leaving}>{note}</Collapse>;
+  return <div data-leaving={leaving || undefined} className={`rise fixed inset-x-4 top-[calc(var(--site-bar,4.5rem)+0.75rem)] z-20 mx-auto max-w-md ${className}`}>{note}</div>;
 }

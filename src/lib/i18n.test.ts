@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { REFUSALS } from "./bookings";
 import { COPY, copyFor, NO_PHONE, type CopyKey } from "./i18n";
 
 describe("the copy", () => {
@@ -15,7 +16,7 @@ describe("the copy", () => {
     expect(COPY.en.item).toBe("item");
     expect(COPY.en.items).toBe("items");
     expect(COPY.en.stepPreparing).toBe("Being prepared");
-    expect(COPY.en.statusPreparing).toBe("Your order: being prepared.");
+    expect(COPY.en.statusPreparing).toBe("Your order is being prepared.");
     expect(COPY.en.errSoldOut).toMatch(/^An item /);
     expect(COPY["zh-Hant"].menu).toBe("餐牌");
     expect(COPY["zh-Hant"].item).toBe("項目");
@@ -31,6 +32,59 @@ describe("the copy", () => {
   it("asks for a note for the shop, not the kitchen", () => {
     expect(COPY.en.notes).toBe("Note for the shop");
     expect(COPY["zh-Hant"].notes).toBe("給店舖的備註");
+  });
+});
+
+/** The names this site no longer uses, each with the one it has (DAN-301). */
+const OLD_NAMES: Record<"en" | "zh-Hant", RegExp> = {
+  en: /receipt|restaurant|card form|\btap\b|\bpick\b|delivery price/i,
+  "zh-Hant": /帳單|收據|櫃枱|店員|餐廳|示範店舖|商店|店鋪|送貨地址|郵遞區號|總數|做好|枱上點餐|打開|本頁/,
+};
+/** Words the shop owner agreed, or that a brief gave, as they are. */
+const SAID_PLEASE: CopyKey[] = ["errTooLarge", "errPromoTries", "demoDetails"];
+/** Three sentences about a demo that the legal review wrote: their Chinese stays as it was written, 示範店舖 with it. */
+const LEGAL_DEMO: CopyKey[] = ["demoSeeAsShop", "demoNoSale", "demoDetails"];
+
+describe("one name for one thing (DAN-301)", () => {
+  it("has no name that was given up", () => {
+    for (const locale of ["en", "zh-Hant"] as const) {
+      for (const noPhone of [false, true]) {
+        for (const [key, text] of Object.entries(copyFor(locale, noPhone))) {
+          expect(LEGAL_DEMO.includes(key as CopyKey) ? text.replaceAll("示範店舖", "") : text, key).not.toMatch(OLD_NAMES[locale]);
+        }
+      }
+    }
+  });
+
+  it("calls what a delivery costs the delivery fee while it is worked out too", () => {
+    expect(COPY.en.feeWorking).toBe("Working out the delivery fee…");
+    expect(COPY["zh-Hant"].feeWorking).toBe("正在計算運費…");
+  });
+
+  it("does not say please for a routine step", () => {
+    for (const [key, text] of Object.entries(COPY.en)) if (!SAID_PLEASE.includes(key as CopyKey)) expect(text, key).not.toMatch(/please/i);
+  });
+
+  it("starts a line that stands alone with a capital", () => {
+    // A word that belongs to a figure or to a longer sentence has none: "3 items", "15 min", "from £6.80".
+    const partOf: CopyKey[] = ["item", "items", "each", "inOrder", "priceFrom", "waitMinutesUnit", "demoNewTab", "privacyNotice", "headOnline", "headCounter", "headLeaving", "headBank", "headCash", "promoWayCollection", "promoWayDelivery", "promoWayEatIn"];
+    for (const [key, text] of Object.entries(COPY.en)) if (!partOf.includes(key as CopyKey)) expect(text, key).toMatch(/^[A-Z{+0-9]/);
+  });
+
+  it("is set with the marks of type, not the keyboard's: a curly apostrophe, one ellipsis, no space that lets a figure leave its unit", () => {
+    for (const locale of ["en", "zh-Hant"] as const) {
+      for (const noPhone of [false, true]) {
+        for (const [key, text] of Object.entries(copyFor(locale, noPhone))) {
+          expect(text, key).not.toMatch(/['"]|\.\.\.|\d x |[\u2013\u2014]/);
+          expect(text, key).not.toMatch(/(\d|\{n\}) (minutes?|hours?|people|person|letters|characters|分鐘|小時|位|個字)/);
+        }
+      }
+    }
+  });
+
+  it("names the same figures and places in both languages", () => {
+    const marks = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+    for (const key of Object.keys(COPY.en) as CopyKey[]) expect(marks(COPY["zh-Hant"][key]), key).toEqual(marks(COPY.en[key]));
   });
 });
 
@@ -62,15 +116,15 @@ describe("a shop with no phone number (DAN-273)", () => {
   });
 
   it("says only to order again where an order's card cannot be taken (DAN-262)", () => {
-    expect(copyFor("en", false).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way, or call the shop.");
-    expect(copyFor("en", true).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Please order again and pay another way.");
-    expect(copyFor("zh-Hant", false).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式，或致電店舖。");
-    expect(copyFor("zh-Hant", true).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，本頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。");
+    expect(copyFor("en", false).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Order again and pay another way, or call the shop.");
+    expect(copyFor("en", true).orderNoCard).toBe("Card payment is not available right now. Already paid? Do not pay again: this page changes by itself. Not paid? Order again and pay another way.");
+    expect(copyFor("zh-Hant", false).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請重新點餐並選擇其他付款方式，或致電店舖。");
+    expect(copyFor("zh-Hant", true).orderNoCard).toBe("現在未能用卡付款。如已付款，請勿再次付款，這一頁會自動更新。如未付款，請重新點餐並選擇其他付款方式。");
   });
 
   it("says nothing was charged there once the shop's word is that the bank does not have it (DAN-262)", () => {
-    expect(copyFor("en", false).orderNoCardNotCharged).toBe("Card payment is not available right now. Nothing was charged. Please order again and pay another way, or call the shop.");
-    expect(copyFor("en", true).orderNoCardNotCharged).toBe("Card payment is not available right now. Nothing was charged. Please order again and pay another way.");
+    expect(copyFor("en", false).orderNoCardNotCharged).toBe("Card payment is not available right now. Nothing was charged. Order again and pay another way, or call the shop.");
+    expect(copyFor("en", true).orderNoCardNotCharged).toBe("Card payment is not available right now. Nothing was charged. Order again and pay another way.");
     expect(copyFor("en", false).orderNoCardNotChargedAnother).toBe("Card payment is not available right now. Nothing was charged. Pay another way, or call the shop.");
     expect(copyFor("en", true).orderNoCardNotChargedAnother).toBe("Card payment is not available right now. Nothing was charged. Pay another way.");
     expect(copyFor("zh-Hant", false).orderNoCardNotCharged).toBe("現在未能用卡付款，沒有扣款。請重新點餐並選擇其他付款方式，或致電店舖。");
@@ -79,7 +133,7 @@ describe("a shop with no phone number (DAN-273)", () => {
     expect(copyFor("zh-Hant", true).orderNoCardNotChargedAnother).toBe("現在未能用卡付款，沒有扣款。請改用其他付款方式。");
   });
 
-  // The button that calls is not drawn without a number. The words for booking a table are not this ticket's.
+  // The button that calls is not drawn without a number. The words for booking a table have their own test below.
   it("has a twin for every sentence that says to call the shop", () => {
     const button = ["call", "callShop"];
     for (const [locale, says] of [["en", /call the shop|call them/i], ["zh-Hant", /致電店舖/]] as const) {
@@ -89,6 +143,41 @@ describe("a shop with no phone number (DAN-273)", () => {
         for (const language of ["en", "zh-Hant"] as const) expect(NO_PHONE[language][key as CopyKey], `${language} ${key}`).toBeTruthy();
       }
       for (const [key, text] of Object.entries(copyFor(locale, true))) if (!button.includes(key)) expect(text, key).not.toMatch(says);
+    }
+  });
+
+  it("names nobody to call anywhere on the booking pages, refusals included (DAN-211, text 53)", () => {
+    // "Call us on {phone}" is drawn only with a number.
+    const but = ["bookMore"];
+    const booking = [...(Object.keys(COPY.en) as CopyKey[]).filter((key) => key.startsWith("book")), ...Object.values(REFUSALS)];
+    for (const [locale, says] of [["en", /\bcall\b/i], ["zh-Hant", /致電/]] as const) {
+      const calling = booking.filter((key) => !but.includes(key) && says.test(COPY[locale][key]));
+      expect(calling.length).toBeGreaterThanOrEqual(10);
+      for (const key of calling) expect(copyFor(locale, true)[key], `${locale} ${key}`).not.toMatch(says);
+    }
+  });
+
+  it("says a largest party of one as one person, where there is a number to call (DAN-211, text 53)", () => {
+    expect(COPY.en.bookTooManyOne).toBe("Online we take 1\u00a0person. For more, call us.");
+    expect(COPY["zh-Hant"].bookTooManyOne).toBe("網上訂座最多 1\u00a0位，人數更多請致電。");
+  });
+
+  it("says these on the booking pages, word for word (DAN-211, text 53)", () => {
+    const words: [CopyKey, string, string][] = [
+      ["bookTooManyOne", "Online we take 1\u00a0person.", "網上訂座最多 1\u00a0位。"],
+      ["bookMoreCall", "More than {n}? Ask at the shop.", "多於 {n}\u00a0位？請到店舖查詢。"],
+      ["errBookingsFull", "Online booking is full for today. Ask at the shop.", "今日網上訂座已滿，請到店舖查詢。"],
+      ["errBookingsOff", "We are not taking bookings online now. Ask at the shop.", "現時不接受網上訂座，請到店舖查詢。"],
+      ["errBookingLimited", "Too many bookings from here. Try again later.", "這裡的訂座次數太多，請稍後再試。"],
+      ["errBookingGone", "This booking link no longer works. Use the link in your latest email, or ask at the shop.", "此訂座連結已失效，請使用最新電郵中的連結，或到店舖查詢。"],
+      ["errTooLate", "The booking time has come, so it cannot be cancelled online. Ask at the shop.", "訂座時間已到，無法在網上取消，請到店舖查詢。"],
+      ["bookingStarted", "The booking time has come. To change anything, ask at the shop.", "訂座時間已到，如需更改請到店舖查詢。"],
+    ];
+    for (const [key, en, zh] of words) {
+      expect(copyFor("en", true)[key], key).toBe(en);
+      expect(copyFor("zh-Hant", true)[key], key).toBe(zh);
+      expect(copyFor("en", false)[key], key).toBe(COPY.en[key]);
+      expect(copyFor("zh-Hant", false)[key], key).toBe(COPY["zh-Hant"][key]);
     }
   });
 });

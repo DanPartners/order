@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ApiError } from "@/lib/api-error";
 import { orderLabel } from "@/lib/format";
 import { errorKey, useI18n } from "@/lib/i18n";
 import { guestLabel, MAX_NAME, nameTableGuest, sameGuest, sayWentThrough, useOthersDid, useWentThrough, type CartSent } from "@/lib/table-cart";
 import type { TableGuest } from "@/lib/types";
+import { useExit } from "@/lib/use-exit";
 import { useOrderBasket } from "@/lib/use-order-basket";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { DetailsUse } from "./details-use";
 import { Button, CloseIcon, Field, IconButton, LinkButton, Notice } from "./ui";
 
 /**
@@ -23,13 +26,21 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const tile = useRef<HTMLDivElement>(null);
   if (!you) return null;
   const label = guestLabel(you, t("guestN"));
 
   const open = () => {
     setName(you.name);
     setFailed(null);
-    setEditing(true);
+    // Drawn before the tap is over, so that a phone brings its keyboard up.
+    flushSync(() => setEditing(true));
+    tile.current?.querySelector<HTMLElement>("#table-guest-name")?.focus();
+  };
+  /** The field has gone, and the button it opened from has the keyboard again. */
+  const shut = () => {
+    flushSync(() => setEditing(false));
+    tile.current?.querySelector<HTMLElement>("[data-testid=table-guest-edit]")?.focus({ preventScroll: true });
   };
   const save = async () => {
     if (busy) return;
@@ -37,7 +48,7 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
     setFailed(null);
     try {
       await nameTableGuest(token, name);
-      setEditing(false);
+      shut();
     } catch (error) {
       setFailed(error instanceof ApiError ? error.code : "error");
     } finally {
@@ -46,7 +57,7 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
   };
 
   return (
-    <div className="mt-2 mb-2 tile py-2 pr-2 pl-3.5" data-testid="table-guest">
+    <div ref={tile} className="mt-2 mb-2 tile py-2 pr-2 pl-3.5" data-testid="table-guest">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 basis-28 truncate">
           {t("youAre")} <strong className="font-display" data-testid="table-guest-name">{label}</strong>
@@ -67,23 +78,32 @@ export function TableGuestName({ token, you }: { token: string; you: TableGuest 
               value={name}
               maxLength={MAX_NAME}
               autoComplete="given-name"
-              onChange={(event) => setName(event.target.value)}
+              enterKeyHint="done"
+              onChange={(event) => {
+                setName(event.target.value);
+                setFailed(null);
+              }}
               onKeyDown={(event) => {
                 // Inside the checkout's form: Enter saves the name, and sends nothing.
                 if (event.key === "Enter") {
                   event.preventDefault();
                   void save();
                 }
-                if (event.key === "Escape") setEditing(false);
+                // The name alone is put away: the bill hears nothing of it.
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  shut();
+                }
               }}
               error={failed ? t(errorKey(failed)) : null}
               data-testid="table-guest-input"
             />
+            <DetailsUse className="pb-1" />
             <div className="flex items-center gap-2">
-              <Button type="button" variant="line" className="min-h-control px-4 text-sm" disabled={busy} onClick={() => void save()} data-testid="table-guest-save">
+              <Button type="button" variant="line" className="min-h-control px-4 text-sm" busy={busy} working={t("billSaving")} onClick={() => void save()} data-testid="table-guest-save">
                 {t("saveName")}
               </Button>
-              <LinkButton onClick={() => setEditing(false)}>
+              <LinkButton onClick={shut}>
                 {t("cancel")}
               </LinkButton>
             </div>
@@ -126,37 +146,39 @@ export function TableSentNote() {
   const did = useOthersDid(table?.token ?? null);
   const [shutEmptied, setShutEmptied] = useState(0);
   // This guest's own payment, which went through as they gave it up, on a phone that cannot open its order (DAN-211, text 05).
-  const paid = useWentThrough(table?.token ?? null);
-  if (paid && cart?.lines.length === 0) {
+  const paid = Boolean(useWentThrough(table?.token ?? null)) && cart?.lines.length === 0;
+  const last = cart?.lastSent && cart.lines.length === 0 && !sameGuest(cart.lastSent.by, cart.you) ? cart.lastSent : null;
+  // What there is to say, kept while its note leaves.
+  const now: { paid: true } | { emptied: number } | { sent: NonNullable<typeof last> } | null = paid ? { paid: true } : did.emptied ? (shutEmptied === did.changes ? null : { emptied: did.changes }) : last && shut !== last.at ? { sent: last } : null;
+  const { shown, leaving } = useExit(now, now === null ? "" : "paid" in now ? "paid" : "sent" in now ? `sent ${now.sent.at}` : `emptied ${now.emptied}`, 200);
+  if (!shown) return null;
+  if ("paid" in shown) {
     return (
-      <AtTheFoot onClose={() => sayWentThrough(null)} data-testid="cart-paid-note">
+      <AtTheFoot leaving={leaving} onClose={() => sayWentThrough(null)} data-testid="cart-paid-note">
         <Notice tone="ok" className="min-w-0 flex-1">
           {t("errAlreadyPaid")}
         </Notice>
       </AtTheFoot>
     );
   }
-  if (did.emptied) {
-    if (shutEmptied === did.changes) return null;
+  if ("emptied" in shown) {
     return (
-      <AtTheFoot onClose={() => setShutEmptied(did.changes)} data-testid="cart-emptied-note">
+      <AtTheFoot leaving={leaving} onClose={() => setShutEmptied(shown.emptied)} data-testid="cart-emptied-note">
         <Notice tone="warn" className="min-w-0 flex-1">
           {t("tableEmptied")}
         </Notice>
       </AtTheFoot>
     );
   }
-  const sent = cart?.lastSent && cart.lines.length === 0 && !sameGuest(cart.lastSent.by, cart.you) ? cart.lastSent : null;
-  if (!sent || shut === sent.at) return null;
   return (
-    <AtTheFoot onClose={() => setShut(sent.at)} data-testid="cart-sent-note">
-      <TableSent sent={sent} you={cart?.you ?? null} className="min-w-0 flex-1" />
+    <AtTheFoot leaving={leaving} onClose={() => setShut(shown.sent.at)} data-testid="cart-sent-note">
+      <TableSent sent={shown.sent} you={cart?.you ?? null} className="min-w-0 flex-1" />
     </AtTheFoot>
   );
 }
 
 /** A note at the foot of the screen, where the bill was, that the guest can close. */
-function AtTheFoot({ onClose, children, ...props }: { onClose: () => void; children: React.ReactNode; "data-testid": string }) {
+function AtTheFoot({ leaving, onClose, children, ...props }: { leaving: boolean; onClose: () => void; children: React.ReactNode; "data-testid": string }) {
   const { t } = useI18n();
   const note = useRef<HTMLDivElement>(null);
   // Call staff is at the foot of a phone's screen too, and stands above the note while it is there.
@@ -172,7 +194,7 @@ function AtTheFoot({ onClose, children, ...props }: { onClose: () => void; child
     };
   }, []);
   return (
-    <div ref={note} className="foot-note rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" {...props}>
+    <div ref={note} data-leaving={leaving || undefined} inert={leaving || undefined} className="foot-note rise fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md" {...props}>
       <div className="flex items-center gap-2 rounded-tile bg-card p-1.5 shadow-float">
         {children}
         <IconButton label={t("close")} onClick={onClose} data-testid="cart-sent-close">

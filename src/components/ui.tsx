@@ -3,6 +3,8 @@
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
+import { States } from "@/stageshow/kit/motion/States";
+import { Spinner } from "@/stageshow/kit/parts/Spinner";
 import { buttonClass, pillClass, type ButtonVariant } from "./button-style";
 
 export function Kicker({ children, className = "" }: { children: React.ReactNode; className?: string }) {
@@ -151,9 +153,45 @@ export function IconButton({
   );
 }
 
+/**
+ * What a button that waits for an answer needs (DAN-303): `busy` says whether
+ * it is waiting now, and `working` what it is doing, for a screen reader.
+ */
+type Waiting = { busy?: boolean; working?: string };
+
+/**
+ * While its answer is on the way a button turns: a spinner in the place of its
+ * words, which keep their room, so it stays as wide as it was. It takes no
+ * second press, and it is not `disabled`, or the browser would take the
+ * keyboard's place from it. It is not greyed: it is the thing going on.
+ */
+function waits({ busy, working }: Waiting, { children, onClick }: Pick<React.ComponentProps<"button">, "children" | "onClick">, size: number): React.ComponentProps<"button"> {
+  if (busy === undefined) return { children, onClick };
+  return {
+    "aria-busy": busy || undefined,
+    "aria-disabled": busy || undefined,
+    // Prevented too, as Enter in a field of its form presses the button.
+    onClick: (event) => (busy ? event.preventDefault() : onClick?.(event)),
+    children: (
+      <States
+        value={busy ? "busy" : "idle"}
+        states={{
+          idle: children,
+          busy: (
+            <>
+              <Spinner size={size} />
+              <span className="sr-only">{working}</span>
+            </>
+          ),
+        }}
+      />
+    ),
+  };
+}
+
 /** A second action, a small bordered button (`pillClass`). */
-export function LinkButton({ className = "", ...props }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
-  return <button type="button" {...props} className={pillClass(className)} />;
+export function LinkButton({ className = "", busy, working, children, onClick, ...props }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type"> & Waiting & React.RefAttributes<HTMLButtonElement>) {
+  return <button type="button" {...props} {...waits({ busy, working }, { children, onClick }, 16)} className={pillClass(className)} />;
 }
 
 /** A filled − or + for a quantity, large enough for a thumb. */
@@ -178,8 +216,8 @@ export function QtyButton({
 }
 
 /** A button with words (`buttonClass`). */
-export function Button({ variant = "ink", className = "", ...props }: React.ComponentProps<"button"> & { variant?: ButtonVariant }) {
-  return <button {...props} className={buttonClass(variant, className)} />;
+export function Button({ variant = "ink", className = "", busy, working, children, onClick, ...props }: React.ComponentProps<"button"> & { variant?: ButtonVariant } & Waiting) {
+  return <button {...props} {...waits({ busy, working }, { children, onClick }, 20)} className={buttonClass(variant, className)} />;
 }
 
 export function Field({
@@ -189,7 +227,8 @@ export function Field({
   id,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; error?: string | null; id: string }) {
-  const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+  // Both are read with the field: what is wrong does not take the hint away.
+  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined;
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
@@ -198,7 +237,7 @@ export function Field({
         aria-describedby={describedBy}
         aria-invalid={error ? true : undefined}
         {...props}
-        className="mt-1.5 field min-h-12 text-lg outline-none"
+        className="mt-1.5 field min-h-12 text-lg"
       />
       {/* The error opens its own line; the hint stays where it is under it. */}
       <Collapse open={Boolean(error)}>

@@ -5,10 +5,12 @@ import { ApiError, loadShop } from "./api";
 import { applyTheme } from "./apply-theme";
 import type { ConstraintGroup } from "./constraints";
 import { onlyStripeFrames } from "./frames";
-import { readAgainIn, stoppedServing, without } from "./serving";
+import { goneFromOrder, mergeTakenOff, readAgainIn, stoppedServing, without } from "./serving";
 import { noteShopPhone } from "./shop-phone";
 import { placeOf } from "./site";
 import { readLocal, writeLocal } from "./storage";
+import { heldSeat } from "./table";
+import { reloadTableCart } from "./table-cart";
 import { sayTakenOff } from "./taken-off";
 import type { Menu, Shop } from "./types";
 
@@ -24,6 +26,11 @@ type State =
  * page that does is an order's, while the shop's settings can change what its
  * guest has to do (`useShopReadAgain`, DAN-211, text 71).
  *
+ * What is on this phone's own order and has sold out or left the menu comes
+ * off it as the menu is read, so that a dish back on sale is not put back by
+ * itself, and the guest is told which (DAN-261). A table's cart is the shop's:
+ * it is read again with the menu.
+ *
  * A shop with menus by time of day (DAN-166) says when what it serves next
  * changes: the menu is read again then, once, and again if the page was in
  * the background at that moment. What is on this phone's own order and is no
@@ -36,8 +43,12 @@ let again: number | null = null;
 let readFor: string | null = null;
 /** When the shop was last asked for, on the page's own clock. */
 let askedAt = -Infinity;
-/** Which asking is the latest, and the reading that answers it: an earlier one that comes late is not taken. */
+/** Which asking is the latest, and the reading that answers it. */
 let asking = 0;
+/** Which asking the last answer taken was to: an answer older than that comes late, and is passed over. */
+let taken = 0;
+/** The table's cart being read with the answer last taken. */
+let tableRead: Promise<unknown> = Promise.resolve();
 let latest: Promise<void> = Promise.resolve();
 /** How often a page that waits on one of the shop's settings reads it again. */
 const READ_AGAIN_MS = 60_000;
@@ -55,7 +66,7 @@ function noShopNamed(): "which_shop" | "no_shop" | null {
   return window.location.pathname === "/" ? "which_shop" : "no_shop";
 }
 
-/** Asks for the shop. Done once the screens have the latest answer, however many askings there were meanwhile. */
+/** Asks for the shop. Done once the screens have an answer at least as new as this asking, or the latest has failed. */
 function refresh(): Promise<void> {
   askedAt = performance.now();
   latest = read(++asking);
@@ -65,26 +76,34 @@ function refresh(): Promise<void> {
 async function read(mine: number): Promise<void> {
   try {
     const { shop, menu, groups } = await loadShop();
-    if (mine !== asking) return latest;
+    // Taken although a later asking is on its way or has failed (DAN-211, text 71). One passed over is done once the
+    // table's cart has been read with the answer that was taken.
+    if (mine < taken) {
+      await tableRead;
+      return;
+    }
+    taken = mine;
     applyTheme(shop.theme);
     if (!shop.squareApplicationId) onlyStripeFrames();
-    // The menu moved on with the time of day: what this phone's own order had of what is no longer served comes off.
-    if (state.status === "ready") {
-      const basket = readLocal().basket;
-      const gone = stoppedServing(
-        basket.map((entry) => entry.number),
-        state.menu,
-        menu,
-      );
-      if (gone.length > 0) {
-        writeLocal({ basket: without(basket, gone) });
-        sayTakenOff(gone);
-      }
+    // The menu moved on: what this phone's own order had that is sold out or off the menu (DAN-261), or no longer served at
+    // this time of day (DAN-166), comes off, and the guest is told which.
+    const basket = readLocal().basket;
+    const numbers = basket.map((entry) => entry.number);
+    const before = state.status === "ready" ? state.menu : null;
+    const gone = mergeTakenOff(goneFromOrder(numbers, before, menu), before ? stoppedServing(numbers, before, menu) : []);
+    if (gone.length > 0) {
+      writeLocal({ basket: without(basket, gone) });
+      sayTakenOff(gone);
     }
     noteShopPhone(shop.phone);
     set({ status: "ready", shop, menu, groups });
     readAgainWhenItChanges(menu);
+    // The table's cart too (DAN-261): the shop takes off it what is sold out or off the menu as a phone reads it. On a first
+    // load the table's own channel brings it.
+    const seat = heldSeat();
+    if (before && shop.ordering.table && seat?.status === "open") await (tableRead = reloadTableCart(seat.token).catch(() => undefined));
   } catch (error) {
+    // An earlier reading that fails changes nothing: whoever awaited it is done when the latest one is.
     if (mine !== asking) return latest;
     // Keep showing the last good menu if a refresh fails.
     // No shop at this address (DAN-45) is not a missing order: its own message.
@@ -123,6 +142,11 @@ function readIfItChanged() {
 /** Loads the shop and menu again, for example after a dish sold out. */
 export function reloadShop() {
   return refresh();
+}
+
+/** The shop as last read, for what has just asked for it again; none before the first reading. */
+export function shopNow(): Shop | null {
+  return state.status === "ready" ? state.shop : null;
 }
 
 /**

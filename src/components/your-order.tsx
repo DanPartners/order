@@ -79,14 +79,14 @@ export function YourOrder({ shop, hold = false }: { shop: Shop; hold?: boolean }
     <>
       <Collapse open={show} className="grid-cols-1">
         {show && order ? (
-          <div>
+          <div className="pt-2">
             <OrderLine href={path(`/order/${token}`)} status={order.status} ready={ready} state={say} number={order.number} />
           </div>
         ) : null}
       </Collapse>
       <Collapse open={out && noAnswer} className="grid-cols-1">
         {out && noAnswer ? (
-          <div className={order ? "pt-2" : ""}>
+          <div className="pt-2">
             <NoAnswer shop={shop} />
           </div>
         ) : null}

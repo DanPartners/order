@@ -8,7 +8,7 @@ import { loadErrorKey, type CopyKey } from "./i18n";
 import { live } from "./live";
 import { shopKey } from "./site";
 import { clearSitting } from "./sitting";
-import { CART_FIELDS } from "./table-cart";
+import { askWithoutReason, cartFields } from "./table-cart";
 
 /**
  * The table a guest is sitting at (RK, 8 Dec 2026, DAN-130).
@@ -78,6 +78,9 @@ function read(): Seat | null {
   }
   return cache;
 }
+
+/** The seat as it is now, for what is not a screen. */
+export const heldSeat = (): Seat | null => read();
 
 function readNotice(): TableNotice | null {
   if (notice !== undefined) return notice;
@@ -395,20 +398,31 @@ export function followTable(token: string, handlers: { onData: (table: PublicTab
     ended = true;
     handlers.onClosed();
   };
-  return live<{ table: PublicTable }>({
-    base,
-    params: { shop },
-    query: `subscription Table($token: String!) { table(token: $token) { name status callable calls { kind at seenAt } ${CART_FIELDS} } }`,
-    variables: { token },
-    onData: ({ table }) => {
-      if (table.status === "closed") close();
-      else handlers.onData(table);
-    },
-    onDone: close,
-    onRefused: (code) => {
-      if (code === "table_closed") close();
-    },
-  });
+  let stop = () => {};
+  const subscribe = () => {
+    const fields = cartFields();
+    stop = live<{ table: PublicTable }>({
+      base,
+      params: { shop },
+      query: `subscription Table($token: String!) { table(token: $token) { name status callable calls { kind at seenAt } ${fields} } }`,
+      variables: { token },
+      onData: ({ table }) => {
+        if (table.status === "closed") close();
+        else handlers.onData(table);
+      },
+      onDone: close,
+      onRefused: (code) => {
+        if (code === "table_closed") close();
+        // A cloud from before the reason a dish came off (DAN-261) refuses the whole channel: asked once more without it.
+        else if (code === "error" && fields.includes(" reason }")) {
+          askWithoutReason();
+          subscribe();
+        }
+      },
+    });
+  };
+  subscribe();
+  return () => stop();
 }
 
 /** The table as the shop says it is now, for the phone at it with `token`. */

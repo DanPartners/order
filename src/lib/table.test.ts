@@ -75,7 +75,7 @@ describe("why the phone is not at a table", () => {
 
   it("sends a guest whose card is dead to the staff, and one with an old code to the card (DAN-211, text 32)", () => {
     expect(COPY.en[tableNoticeCopy("table_gone", false, false)]).toBe("This card no longer works. Ask a member of staff.");
-    expect(COPY["zh-Hant"][tableNoticeCopy("table_gone", false, false)]).toBe("這張卡已失效，請問店員。");
+    expect(COPY["zh-Hant"][tableNoticeCopy("table_gone", false, false)]).toBe("這張卡已失效，請向員工查詢。");
     expect(tableNoticeCopy("table_code_old", false, false)).toBe("tableCodeOld");
     // Another try of the same card would not help.
     setTableNotice("table_gone", "abcd2345");
