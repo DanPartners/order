@@ -279,3 +279,50 @@ test("an order with a good code goes through after others on the same Wi-Fi type
   await page.getByTestId("send-order").click();
   await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 15_000 });
 });
+
+test("at a table, a wrong code is said once, and one refused for too little food goes on the table's bill once there is enough (DAN-211, texts 27 and 83)", async ({ page, request, browser }) => {
+  await owner(request, shop.token, SAVE, { s: { ...both, table: true } });
+  await owner(request, shop.token, CODE, { i: { code: "SEAT10", kind: "percent", value: 1000, minPence: 1500, ways: ["eat_in"] } });
+  const table = `tkept${Date.now()}`;
+  await owner(request, shop.token, "mutation($p: FloorPlanInput!) { saveFloorPlan(plan: $p) { tables { id } } }", { p: { areas: [], tables: [{ id: table, name: "1", areaId: null }] } });
+  const { tableCodes } = await owner<{ tableCodes: { tableId: string; code: string }[] }>(request, shop.token, "{ tableCodes { tableId code } }");
+  const card = `/${shop.address}/t/${tableCodes.find((entry) => entry.tableId === table)!.code}`;
+  await network(page);
+  await page.goto(card);
+  await page.getByRole("button", { name: /^Add: 1 / }).first().click();
+  const friend = await (await browser.newContext()).newPage();
+  await network(friend);
+  await friend.goto(card);
+  await page.getByTestId("basket-bar").click();
+  await friend.getByTestId("basket-bar").click();
+  await expect(friend.getByTestId("checkout-total")).toHaveText("£11.80");
+
+  // "Continue" tries a code left in the box once, says why, and the next press goes on without it.
+  await box(page).fill("nosuch");
+  await goOn(page);
+  await expect(said(page)).toHaveText(WORDS.en.unknown);
+  await expect(step(page)).toHaveAttribute("data-step", "order");
+  await goOn(page);
+  await expect(step(page)).toHaveAttribute("data-step", "check");
+  await back(page);
+
+  await type(page, "seat10");
+  await expect(said(page)).toHaveText(WORDS.en.minimum);
+  await expect(applied(friend)).toHaveCount(0);
+  await line(page, 1, "Add").click();
+  for (const phone of [page, friend]) {
+    await expect(applied(phone)).toHaveText("SEAT10", { timeout: 15_000 });
+    await expect(phone.getByTestId("checkout-total")).toHaveText("£21.24");
+  }
+  await expect(page.getByTestId("checkout-promo-by")).toHaveText("Added by you");
+  await expect(said(page)).toHaveCount(0);
+
+  // Taken off by the friend, it stays off: this phone does not put it back by itself.
+  await friend.getByTestId("promo-remove").click();
+  await expect(page.getByTestId("checkout-total")).toHaveText("£23.60");
+  await line(page, 1, "Add").click();
+  await expect(friend.getByTestId("checkout-total")).toHaveText("£35.40");
+  await page.waitForTimeout(1500);
+  await expect(applied(page)).toHaveCount(0);
+  await friend.context().close();
+});
