@@ -350,8 +350,13 @@ export type PlaceOrderInput = {
   phone: string;
   notes: string;
   lines: OrderLineInput[];
-  /** The bill add-ons ticked. Left out: the ones ticked to begin with. Required ones apply either way. */
+  /**
+   * The bill add-ons ticked. Left out: the ones ticked to begin with. Required ones apply either way. With `tableCart`,
+   * and `promoCode` left out too: the ones ticked on the table's bill (DAN-211, text 83).
+   */
   addons?: string[];
+  /** The total the customer saw: another one by now places nothing (`total_changed`). Sent for a table's bill (DAN-211, text 83). */
+  expectedTotalPence?: number;
   payWith: PayWith;
   allergensConfirmed: boolean;
   /** The groups of constraints the customer ticked, by id (DAN-69). Left out for a cloud from before them. */

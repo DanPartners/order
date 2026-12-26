@@ -23,8 +23,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 const WORDS = "The shop could not be reached. Check your connection, or call the shop.";
-/** Once the shop is known to have no phone number, as this one has none (DAN-273). */
-const NO_PHONE_WORDS = "The shop could not be reached. Check your connection, or ask at the shop.";
+/** What an order that got no answer says: it may have arrived (DAN-211, text 76). */
+const UNANSWERED = "We could not hear back from the shop. Your order may have arrived. Press the button again to check: the same order is never sent twice.";
 
 /** Stops the page's clock, so that it moves only as far as it is told to. */
 const stopClock = async (page: Page) => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
@@ -103,9 +103,9 @@ async function givesUpAt30(page: Page) {
   await stopClock(page);
   await page.clock.runFor(20_000);
   await expect(send).toHaveAttribute("data-state", "busy");
-  await expect(page.getByText(NO_PHONE_WORDS)).toHaveCount(0);
+  await expect(page.getByText(UNANSWERED)).toHaveCount(0);
   await page.clock.runFor(10_100);
-  await expect(page.getByText(NO_PHONE_WORDS)).toBeVisible();
+  await expect(page.getByText(UNANSWERED)).toBeVisible();
   await expect(send).toHaveAttribute("data-state", "idle");
   await expect(send).toBeEnabled();
   await page.clock.resume();
@@ -141,6 +141,8 @@ test("an order that reached the shop, with only its answer lost, is opened by th
     const answer = await route.fetch({ headers: from(route, page, address) });
     expect(await answer.json(), "the shop took the order").toMatchObject({ data: { placeOrder: { token: expect.any(String) } } });
   });
+  // The page asks about the order by itself (DAN-211, text 76): the question is lost too, so that it is the press that finds it.
+  await page.route(`${cloud}/graphql**`, (route) => ((route.request().postData() ?? "").includes("sentOrder(") ? route.abort("connectionreset") : route.fallback()));
   const send = await readyToSend(page, name);
   await send.click();
   await expect.poll(async () => (await ordersOf(page, name)).length).toBe(1);

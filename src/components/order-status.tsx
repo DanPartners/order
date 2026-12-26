@@ -30,6 +30,7 @@ import { States } from "@/stageshow/kit/motion/States";
 import { Bill } from "./bill";
 import { buttonClass } from "./button-style";
 import { DemoNote } from "./demo";
+import { MissedNote } from "./missed-note";
 import { MyDetails } from "./my-details";
 import { callHref, CallShop, NoAnswer } from "./no-answer";
 import { GiveBack, OrderChanges } from "./order-money";
@@ -325,6 +326,8 @@ function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const photo = order.lines.map((line) => photoUrl(menu.items.find((item) => item.number === line.number)?.photo, "thumb")).find(Boolean) ?? null;
   return (
     <div className="mx-auto max-w-read pb-10" data-testid="order-status" data-status={order.status} data-payment={order.payment.status} {...HERE}>
+      <MissedNote token={token} order={order} />
+
       {/* The shop cannot be asked: what is under this is what it said last (DAN-259). */}
       <Collapse open={noAnswer && !over} className="grid-cols-1">
         {noAnswer && !over ? (

@@ -364,7 +364,7 @@ const withOrdinaryPostcode = <T extends { postcode?: string }>(input: T): T => (
 export async function placeOrder(input: PlaceOrderInput, options?: Options) {
   const data = await call<{ placeOrder: { token: string; order: PublicOrder } }>(
     // Without the wait: the order's own page asks for it. With a code, what it took off and whether the order was free.
-    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)}${input.promoCode ? ` ${PROMO}` : ""} } } }`,
+    `mutation Place($input: PlaceOrderInput!) { placeOrder(input: $input) { token order { ${orderFields(false)}${input.promoCode || input.expectedTotalPence !== undefined ? ` ${PROMO}` : ""} } } }`,
     { input: withOrdinaryPostcode(input) },
     options,
   );
@@ -420,6 +420,26 @@ export async function loadOrder(token: string, options?: Options): Promise<Publi
 export async function giveUpPayment(token: string, options?: Options): Promise<Pick<PublicOrder, "status">> {
   const data = await call<{ giveUpPayment: Pick<PublicOrder, "status"> }>("mutation GiveUp($token: String!) { giveUpPayment(token: $token) { status } }", { token }, options);
   return data.giveUpPayment;
+}
+
+/**
+ * The order this phone sent with this key, or null where the shop has none of
+ * it (DAN-211, text 76). It places nothing: it is asked about a send that had
+ * no answer.
+ */
+export async function sentOrder(sendKey: string, options?: Options) {
+  try {
+    const data = await call<{ sentOrder: { token: string; order: PublicOrder } | null }>(
+      `query Sent($sendKey: String!) { sentOrder(sendKey: $sendKey) { token order { ${orderFields(false)} ${PROMO} } } }`,
+      { sendKey },
+      options,
+    );
+    return data.sentOrder;
+  } catch (error) {
+    // A cloud from before the question: as before it, a changed order is a new one, and nothing is said.
+    if (error instanceof ApiError && error.code === "error" && error.message.startsWith("Unknown field")) return null;
+    throw error;
+  }
 }
 
 /**
